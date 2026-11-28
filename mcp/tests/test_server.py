@@ -51,6 +51,7 @@ async def test_search_sends_the_query_with_the_token(mock: Mock) -> None:
         (lambda: server.tinycrm_get_contact("c1"), "/api/v1/agent/contacts/c1"),
         (lambda: server.tinycrm_get_organization("o1"), "/api/v1/agent/organizations/o1"),
         (lambda: server.tinycrm_get_pipeline(), "/api/v1/agent/deals/open"),
+        (lambda: server.tinycrm_get_deal("d1"), "/api/v1/agent/deals/d1"),
         (lambda: server.tinycrm_get_today_tasks(), "/api/v1/agent/tasks/today"),
     ],
 )
@@ -91,7 +92,7 @@ async def test_an_unreachable_server_is_a_tool_error() -> None:
         server._client = None
 
 
-async def test_the_server_lists_its_ten_tools(mock: Mock) -> None:
+async def test_the_server_lists_its_eleven_tools(mock: Mock) -> None:
     async with Client(server.server) as client:
         tools = {t.name: t for t in (await client.list_tools()).tools}
 
@@ -100,6 +101,7 @@ async def test_the_server_lists_its_ten_tools(mock: Mock) -> None:
         "tinycrm_get_contact",
         "tinycrm_get_organization",
         "tinycrm_get_pipeline",
+        "tinycrm_get_deal",
         "tinycrm_get_today_tasks",
         "tinycrm_propose_contact_creation",
         "tinycrm_propose_contact_update",
