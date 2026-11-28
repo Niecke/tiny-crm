@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.auth.api_tokens import ApiToken
 from app.auth.users import User
 from app.main import app
-from app.models import Contact, Deal, Interaction, Organization, Task
+from app.models import Contact, Deal, DealStageEvent, Interaction, Organization, Task
 from app.routers.briefing import current_time
 from tests.conftest import Account
 
@@ -63,6 +63,7 @@ ROUTES = [
     "/v1/agent/contacts/00000000-0000-0000-0000-000000000000",
     "/v1/agent/organizations/00000000-0000-0000-0000-000000000000",
     "/v1/agent/deals/open",
+    "/v1/agent/deals/00000000-0000-0000-0000-000000000000",
     "/v1/agent/tasks/today",
 ]
 
@@ -337,15 +338,31 @@ async def test_an_organization_lists_its_people_deals_and_interactions(
     alice_token: dict[str, str],
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    org = Organization(user_id=alice.id, name="Acme GmbH", domain="acme.test", industry="Tools")
+    org = Organization(
+        user_id=alice.id,
+        name="Acme GmbH",
+        domain="acme.test",
+        industry="Tools",
+        address="Hauptstraße 1, 1010 Wien",
+    )
+    beta = Contact(user_id=alice.id, name="Beta", job_title="CEO", organization=org)
     await seed(
         session_factory,
         org,
-        Contact(user_id=alice.id, name="Beta", job_title="CEO", organization=org),
+        beta,
         Contact(user_id=alice.id, name="Alpha", organization=org),
         Contact(user_id=alice.id, name="Archived", organization=org, archived_at=NOW),
         Contact(user_id=alice.id, name="Elsewhere"),
-        deal(alice, "Open one", "negotiation", organization=org),
+        deal(
+            alice,
+            "Open one",
+            "negotiation",
+            organization=org,
+            contact=beta,
+            fixed_value=Decimal("1200"),
+            currency="CHF",
+        ),
+        deal(alice, "Unlinked one", "lead", organization=org, stage_changed_at=NOW - timedelta(5)),
         deal(alice, "Won one", "won", organization=org),
         deal(alice, "Archived one", "lead", organization=org, archived_at=NOW),
         Interaction(
@@ -366,7 +383,22 @@ async def test_an_organization_lists_its_people_deals_and_interactions(
     assert body["domain"] == "acme.test"
     assert [c["name"] for c in body["contacts"]] == ["Alpha", "Beta"]
     assert body["contacts"][1]["job_title"] == "CEO"
-    assert [(d["title"], d["stage"]) for d in body["open_deals"]] == [("Open one", "negotiation")]
+    assert body["address"] == "Hauptstraße 1, 1010 Wien"
+    assert [(d["title"], d["stage"]) for d in body["open_deals"]] == [
+        ("Open one", "negotiation"),
+        ("Unlinked one", "lead"),
+    ]
+    linked, unlinked = body["open_deals"]
+    assert linked["contact_id"] == str(beta.id)
+    assert linked["contact_name"] == "Beta"
+    assert linked["currency"] == "CHF"
+    assert Decimal(linked["expected_value"]) == Decimal("1200")
+    assert unlinked == {
+        "id": unlinked["id"],
+        "title": "Unlinked one",
+        "stage": "lead",
+        "currency": "EUR",
+    }
     assert [i["subject"] for i in body["recent_interactions"]] == ["Kickoff"]
     assert "email" not in body
 
@@ -380,6 +412,7 @@ async def test_an_empty_organization_sends_no_empty_lists(
     org = Organization(user_id=alice.id, name="Lonely")
     await seed(session_factory, org)
     body = (await client.get(f"/v1/agent/organizations/{org.id}", headers=alice_token)).json()
+    assert "address" not in body
     assert body == {"id": str(org.id), "name": "Lonely"}
 
 
@@ -451,8 +484,14 @@ async def test_the_pipeline_is_the_open_deals_with_totals_per_currency(
     assert Decimal(body["totals"]["USD"]) == Decimal("200")
     assert "truncated" not in body
     proposal = body["deals"][2]
+    assert proposal["contact_id"] == str(contact.id)
     assert proposal["contact_name"] == "Anna"
+    assert proposal["organization_id"] == str(org.id)
     assert proposal["organization_name"] == "Acme"
+    for unlinked in body["deals"][0], body["deals"][1], body["deals"][3]:
+        assert not {"contact_id", "contact_name", "organization_id", "organization_name"} & set(
+            unlinked
+        )
     assert proposal["probability"] == 40
     assert proposal["days_in_stage"] == 3
     assert "probability" not in body["deals"][0]
@@ -473,6 +512,126 @@ async def test_the_pipeline_is_truncated_after_200_deals(
 async def test_an_empty_pipeline(client: AsyncClient, alice_token: dict[str, str]) -> None:
     body = (await client.get("/v1/agent/deals/open", headers=alice_token)).json()
     assert body == {"deals": [], "totals": {}}
+
+
+# --- One deal ----------------------------------------------------------------
+
+
+async def test_a_deal_comes_with_its_links_and_stage_moves(
+    client: AsyncClient,
+    alice: Account,
+    alice_token: dict[str, str],
+    pinned_clock: Callable[[datetime], None],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    contact = Contact(user_id=alice.id, name="Anna")
+    org = Organization(user_id=alice.id, name="Acme")
+    the_deal = deal(
+        alice,
+        "Platform rebuild",
+        "proposal",
+        value_type="rate_based",
+        rate=Decimal("800"),
+        rate_unit="day",
+        estimated_volume=Decimal("20"),
+        volume_unit="day",
+        currency="EUR",
+        probability=50,
+        expected_close_date=NOW.date() + timedelta(days=14),
+        contact=contact,
+        organization=org,
+        notes="word  " * 100,
+    )
+    await seed(session_factory, contact, org, the_deal)
+    await seed(
+        session_factory,
+        DealStageEvent(
+            deal_id=the_deal.id, from_stage=None, to_stage="lead", changed_at=NOW - timedelta(10)
+        ),
+        DealStageEvent(
+            deal_id=the_deal.id,
+            from_stage="lead",
+            to_stage="proposal",
+            changed_at=NOW - timedelta(3),
+        ),
+    )
+
+    response = await client.get(f"/v1/agent/deals/{the_deal.id}", headers=alice_token)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["title"] == "Platform rebuild"
+    assert body["stage"] == "proposal"
+    assert body["value_type"] == "rate_based"
+    assert Decimal(body["rate"]) == Decimal("800")
+    assert body["rate_unit"] == "day"
+    assert Decimal(body["expected_value"]) == Decimal("16000")
+    assert body["probability"] == 50
+    assert body["days_in_stage"] == 3
+    assert body["contact"] == {"id": str(contact.id), "name": "Anna"}
+    assert body["organization"] == {"id": str(org.id), "name": "Acme"}
+    assert [(e.get("from_stage"), e["to_stage"]) for e in body["stage_events"]] == [
+        ("lead", "proposal"),
+        (None, "lead"),
+    ]
+    assert "from_stage" not in body["stage_events"][1]
+    assert len(body["notes"]) <= 281 and body["notes"].endswith("…")
+    assert "archived" not in body
+    assert "fixed_value" not in body
+
+
+async def test_a_lost_deal_can_be_read(
+    client: AsyncClient,
+    alice: Account,
+    alice_token: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    the_deal = deal(alice, "Gone", "lost", lost_reason="Budget cut", closed_at=NOW)
+    await seed(session_factory, the_deal)
+    body = (await client.get(f"/v1/agent/deals/{the_deal.id}", headers=alice_token)).json()
+    assert body["stage"] == "lost"
+    assert body["lost_reason"] == "Budget cut"
+    assert datetime.fromisoformat(body["closed_at"]) == NOW
+
+
+async def test_an_archived_deal_is_still_there_but_flagged(
+    client: AsyncClient,
+    alice: Account,
+    alice_token: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    the_deal = deal(alice, "Shelved", archived_at=NOW)
+    await seed(session_factory, the_deal)
+    body = (await client.get(f"/v1/agent/deals/{the_deal.id}", headers=alice_token)).json()
+    assert body["archived"] is True
+
+
+async def test_another_tenants_deal_is_not_found(
+    client: AsyncClient,
+    alice: Account,
+    alice_token: dict[str, str],
+    bob_token: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    the_deal = deal(alice, "Alice's")
+    await seed(session_factory, the_deal)
+    response = await client.get(f"/v1/agent/deals/{the_deal.id}", headers=bob_token)
+    assert response.status_code == 404
+    unknown = "/v1/agent/deals/00000000-0000-0000-0000-000000000000"
+    assert (await client.get(unknown, headers=alice_token)).status_code == 404
+
+
+async def test_a_deal_without_links_sends_no_nulls(
+    client: AsyncClient,
+    alice: Account,
+    alice_token: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    the_deal = deal(alice, "Bare")
+    await seed(session_factory, the_deal)
+    body = (await client.get(f"/v1/agent/deals/{the_deal.id}", headers=alice_token)).json()
+    assert not {"contact", "organization", "notes", "stage_events", "archived"} & set(body)
+    assert None not in body.values()
 
 
 # --- Tasks -------------------------------------------------------------------
