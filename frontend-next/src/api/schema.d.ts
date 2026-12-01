@@ -1690,6 +1690,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agent/deals/{deal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Deal
+         * @description One deal in any stage, with who it is with and its latest stage moves.
+         *
+         *     Archived ones are flagged.
+         */
+        get: operations["get_deal_v1_agent_deals__deal_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agent/tasks/today": {
         parameters: {
             query?: never;
@@ -1853,10 +1875,60 @@ export interface components {
             probability?: number | null;
             /** Expected Close Date */
             expected_close_date?: string | null;
+            /** Contact Id */
+            contact_id?: string | null;
             /** Contact Name */
             contact_name?: string | null;
+            /** Organization Id */
+            organization_id?: string | null;
             /** Organization Name */
             organization_name?: string | null;
+        };
+        /** AgentDealDetail */
+        AgentDealDetail: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Stage */
+            stage: string;
+            /** Currency */
+            currency: string;
+            /** Days In Stage */
+            days_in_stage: number;
+            /** Archived */
+            archived?: boolean | null;
+            /** Value Type */
+            value_type: string;
+            /** Fixed Value */
+            fixed_value?: string | null;
+            /** Rate */
+            rate?: string | null;
+            /** Rate Unit */
+            rate_unit?: string | null;
+            /** Estimated Volume */
+            estimated_volume?: string | null;
+            /** Volume Unit */
+            volume_unit?: string | null;
+            /** Expected Value */
+            expected_value?: string | null;
+            /** Probability */
+            probability?: number | null;
+            /** Expected Close Date */
+            expected_close_date?: string | null;
+            /** Closed At */
+            closed_at?: string | null;
+            /** Lost Reason */
+            lost_reason?: string | null;
+            contact?: components["schemas"]["AgentRef"] | null;
+            organization?: components["schemas"]["AgentRef"] | null;
+            /** Notes */
+            notes?: string | null;
+            /** Stage Events */
+            stage_events?: components["schemas"]["AgentStageEvent"][] | null;
         };
         /** AgentHit */
         AgentHit: {
@@ -1919,6 +1991,14 @@ export interface components {
             title: string;
             /** Stage */
             stage: string;
+            /** Currency */
+            currency: string;
+            /** Expected Value */
+            expected_value?: string | null;
+            /** Contact Id */
+            contact_id?: string | null;
+            /** Contact Name */
+            contact_name?: string | null;
         };
         /** AgentOrganization */
         AgentOrganization: {
@@ -1937,6 +2017,8 @@ export interface components {
             email?: string | null;
             /** Phone */
             phone?: string | null;
+            /** Address */
+            address?: string | null;
             /** Industry */
             industry?: string | null;
             /** Notes */
@@ -1975,6 +2057,20 @@ export interface components {
             q: string;
             /** Hits */
             hits: components["schemas"]["AgentHit"][];
+        };
+        /** AgentStageEvent */
+        AgentStageEvent: {
+            /** From Stage */
+            from_stage?: string | null;
+            /** To Stage */
+            to_stage: string;
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
+            /** Lost Reason */
+            lost_reason?: string | null;
         };
         /** AgentTask */
         AgentTask: {
@@ -8199,6 +8295,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentPipeline"];
+                };
+            };
+        };
+    };
+    get_deal_v1_agent_deals__deal_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentDealDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

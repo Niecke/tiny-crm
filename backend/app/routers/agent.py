@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import raiseload
+from sqlalchemy.orm import raiseload, selectinload
 
 from app.archive import live, require_live
 from app.auth.agent import current_token_user, proposing_token_user
@@ -31,7 +31,7 @@ from app.auth.users import User
 from app.briefing import DayWindow, briefing_queries
 from app.config import settings
 from app.db import get_session
-from app.models import Contact, Deal, Interaction, Organization, Task
+from app.models import Contact, Deal, DealStageEvent, Interaction, Organization, Task
 from app.models.deal import OPEN_STAGES
 from app.models.interaction import interaction_contacts, interaction_organizations
 from app.models.proposal import AgentProposal
@@ -48,6 +48,7 @@ from app.routers.search import MIN_QUERY_LENGTH, checked_terms, search_one
 from app.schemas.agent import (
     AgentContact,
     AgentDeal,
+    AgentDealDetail,
     AgentHit,
     AgentInteraction,
     AgentOrganization,
@@ -56,6 +57,7 @@ from app.schemas.agent import (
     AgentPipeline,
     AgentRef,
     AgentSearch,
+    AgentStageEvent,
     AgentTask,
     AgentTasks,
     HitType,
@@ -70,6 +72,7 @@ RECENT_INTERACTIONS = 5
 EXCERPT_LENGTH = 280
 MAX_ORG_CONTACTS = 25
 MAX_PIPELINE_DEALS = 200
+RECENT_STAGE_EVENTS = 10
 
 # Searched in this order; the value is the hit's `type`.
 _SEARCH_TYPES: dict[str, HitType] = {
@@ -219,7 +222,7 @@ async def get_organization(
             live(Deal),
         )
         .order_by(Deal.stage_changed_at.desc(), Deal.id)
-        .options(raiseload("*"))
+        .options(selectinload(Deal.contact), raiseload("*"))
     )
     return AgentOrganization(
         id=organization.id,
@@ -228,12 +231,26 @@ async def get_organization(
         domain=organization.domain,
         email=organization.email,
         phone=organization.phone,
+        address=organization.address,
         industry=organization.industry,
         notes=_excerpt(organization.notes),
         contacts=_or_none(
             [AgentOrgContact(id=c.id, name=c.name, job_title=c.job_title) for c in people]
         ),
-        open_deals=_or_none([AgentOrgDeal(id=d.id, title=d.title, stage=d.stage) for d in deals]),
+        open_deals=_or_none(
+            [
+                AgentOrgDeal(
+                    id=d.id,
+                    title=d.title,
+                    stage=d.stage,
+                    currency=d.currency,
+                    expected_value=d.expected_value,
+                    contact_id=d.contact_id,
+                    contact_name=d.contact_name,
+                )
+                for d in deals
+            ]
+        ),
         recent_interactions=await _recent_interactions(
             session,
             user,
@@ -289,13 +306,76 @@ async def open_deals(
                 expected_value=d.expected_value,
                 probability=d.probability,
                 expected_close_date=d.expected_close_date,
+                contact_id=d.contact_id,
                 contact_name=d.contact_name,
+                organization_id=d.organization_id,
                 organization_name=d.organization_name,
             )
             for d in rows[:MAX_PIPELINE_DEALS]
         ],
         totals=totals,
         truncated=True if len(rows) > MAX_PIPELINE_DEALS else None,
+    )
+
+
+@router.get("/deals/{deal_id}", response_model=AgentDealDetail, response_model_exclude_none=True)
+async def get_deal(
+    deal_id: UUID,
+    now: datetime = Depends(current_time),
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_token_user),
+) -> AgentDealDetail:
+    """One deal in any stage, with who it is with and its latest stage moves.
+
+    Archived ones are flagged.
+    """
+    deal = await session.get(Deal, deal_id)
+    if deal is None or deal.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Deal not found")
+    window = DayWindow.containing(now, ZoneInfo(settings.briefing_timezone))
+    # The deal is the caller's, checked above, so its events need no user filter.
+    events = await session.scalars(
+        select(DealStageEvent)
+        .where(DealStageEvent.deal_id == deal.id)
+        .order_by(DealStageEvent.changed_at.desc(), DealStageEvent.id)
+        .limit(RECENT_STAGE_EVENTS)
+    )
+    contact = deal.contact
+    organization = deal.organization
+    return AgentDealDetail(
+        id=deal.id,
+        title=deal.title,
+        stage=deal.stage,
+        currency=deal.currency,
+        days_in_stage=window.days_late(deal.stage_changed_at),
+        archived=True if deal.archived_at is not None else None,
+        value_type=deal.value_type,
+        fixed_value=deal.fixed_value,
+        rate=deal.rate,
+        rate_unit=deal.rate_unit,
+        estimated_volume=deal.estimated_volume,
+        volume_unit=deal.volume_unit,
+        expected_value=deal.expected_value,
+        probability=deal.probability,
+        expected_close_date=deal.expected_close_date,
+        closed_at=deal.closed_at,
+        lost_reason=deal.lost_reason,
+        contact=AgentRef(id=contact.id, name=contact.name) if contact is not None else None,
+        organization=AgentRef(id=organization.id, name=organization.name)
+        if organization is not None
+        else None,
+        notes=_excerpt(deal.notes),
+        stage_events=_or_none(
+            [
+                AgentStageEvent(
+                    from_stage=e.from_stage,
+                    to_stage=e.to_stage,
+                    changed_at=e.changed_at,
+                    lost_reason=e.lost_reason,
+                )
+                for e in events
+            ]
+        ),
     )
 
 

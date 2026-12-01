@@ -68,6 +68,10 @@ class AgentOrgDeal(BaseModel):
     id: UUID
     title: str
     stage: str
+    currency: str
+    expected_value: Decimal | None = None
+    contact_id: UUID | None = None
+    contact_name: str | None = None
 
 
 class AgentOrganization(BaseModel):
@@ -77,6 +81,7 @@ class AgentOrganization(BaseModel):
     domain: str | None = None
     email: str | None = None
     phone: str | None = None
+    address: str | None = None
     industry: str | None = None
     notes: str | None = None
     contacts: list[AgentOrgContact] | None = None
@@ -93,8 +98,41 @@ class AgentDeal(BaseModel):
     expected_value: Decimal | None = None
     probability: int | None = None
     expected_close_date: date | None = None
+    contact_id: UUID | None = None
     contact_name: str | None = None
+    organization_id: UUID | None = None
     organization_name: str | None = None
+
+
+class AgentStageEvent(BaseModel):
+    from_stage: str | None = None
+    to_stage: str
+    changed_at: datetime
+    lost_reason: str | None = None
+
+
+class AgentDealDetail(BaseModel):
+    id: UUID
+    title: str
+    stage: str
+    currency: str
+    days_in_stage: int
+    archived: bool | None = None
+    value_type: str
+    fixed_value: Decimal | None = None
+    rate: Decimal | None = None
+    rate_unit: str | None = None
+    estimated_volume: Decimal | None = None
+    volume_unit: str | None = None
+    expected_value: Decimal | None = None
+    probability: int | None = None
+    expected_close_date: date | None = None
+    closed_at: datetime | None = None
+    lost_reason: str | None = None
+    contact: AgentRef | None = None
+    organization: AgentRef | None = None
+    notes: str | None = None
+    stage_events: list[AgentStageEvent] | None = None
 
 
 class AgentPipeline(BaseModel):

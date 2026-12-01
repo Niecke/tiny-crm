@@ -674,16 +674,25 @@ proposals they stage for approval, #321.
     is per type (default 5, max 20).
   - `GET /contacts/{id}` — profile and the five latest interactions (archived
     contacts are returned with `archived: true`).
-  - `GET /organizations/{id}` — people (max 25), open deals, latest interactions.
-    Not in the issue's list; the MCP tool `tinycrm_get_organization` needs it.
+  - `GET /organizations/{id}` — profile (with `address`), people (max 25), open
+    deals (each with `currency`, `expected_value`, and `contact_id` /
+    `contact_name` when linked), latest interactions. Not in the issue's list;
+    the MCP tool `tinycrm_get_organization` needs it.
   - `GET /deals/open` — open deals in stage order with `days_in_stage`, and
-    `totals` of expected value per currency; capped at 200 (`truncated`).
+    `totals` of expected value per currency; capped at 200 (`truncated`). Each
+    deal carries `contact_id` / `organization_id` next to the names when linked
+    (#410).
+  - `GET /deals/{id}` — one deal in any stage, won and lost included (#410):
+    value fields, stage, `days_in_stage`, probability, dates, `lost_reason`,
+    notes excerpt, `contact` and `organization` as `{id, name}`, and the ten
+    latest `stage_events` (newest first). Archived deals are returned with
+    `archived: true`; another user's or an unknown id is 404.
   - `GET /tasks/today` — open `overdue` and `today` tasks in `BRIEFING_TIMEZONE`.
   - `POST /proposals` — stage a create, update or archive (below); needs the
     `propose` scope (403 without), the only non-GET route here.
 - **MCP server** (`mcp/`, own uv project, stdio): tools `tinycrm_search`,
   `tinycrm_get_contact`, `tinycrm_get_organization`, `tinycrm_get_pipeline`,
-  `tinycrm_get_today_tasks`, and the proposal tools
+  `tinycrm_get_deal`, `tinycrm_get_today_tasks`, and the proposal tools
   `tinycrm_propose_contact_creation`, `tinycrm_propose_contact_update`,
   `tinycrm_propose_deal_update`, `tinycrm_propose_task_creation`,
   `tinycrm_propose_interaction_log`; `TINYCRM_URL` and `TINYCRM_API_TOKEN`. See

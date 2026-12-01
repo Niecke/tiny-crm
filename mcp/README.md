@@ -71,6 +71,7 @@ one `POST` each and need a token with the `propose` scope.
 | `tinycrm_get_contact` | `contact_id` (string, from search) | `GET /v1/agent/contacts/{id}` |
 | `tinycrm_get_organization` | `organization_id` (string, from search) | `GET /v1/agent/organizations/{id}` |
 | `tinycrm_get_pipeline` | none | `GET /v1/agent/deals/open` |
+| `tinycrm_get_deal` | `deal_id` (string, from search, pipeline or organization; any stage) | `GET /v1/agent/deals/{id}` |
 | `tinycrm_get_today_tasks` | none | `GET /v1/agent/tasks/today` |
 | `tinycrm_propose_contact_creation` | `name`, `reason`; optional `job_title`, `organization_id`, `email`, `phone`, `city`, `country`, `tags`, `notes` | `POST /v1/agent/proposals` |
 | `tinycrm_propose_contact_update` | `contact_id`, `changes` (object of contact fields), `reason` | `POST /v1/agent/proposals` |
@@ -104,9 +105,9 @@ archived ones).
     "notes_excerpt": "Wants a proposal by the end of the month…"}]}
 ```
 
-`tinycrm_get_organization` — `{id, name, domain?, email?, phone?, industry?, notes?,
-contacts?: [{id, name, job_title?}], open_deals?: [{id, title, stage}],
-recent_interactions?: […]}`.
+`tinycrm_get_organization` — `{id, name, domain?, email?, phone?, address?, industry?,
+notes?, contacts?: [{id, name, job_title?}], open_deals?: [{id, title, stage, currency,
+expected_value?, contact_id?, contact_name?}], recent_interactions?: […]}`.
 
 `tinycrm_get_pipeline`:
 
@@ -114,12 +115,30 @@ recent_interactions?: […]}`.
 {"deals": [
   {"id": "…", "title": "Acme rollout", "stage": "proposal", "currency": "EUR",
    "expected_value": "12000.00", "probability": 40, "days_in_stage": 3,
-   "organization_name": "Acme GmbH"}],
+   "organization_id": "…", "organization_name": "Acme GmbH"}],
  "totals": {"EUR": "12000.00"}}
 ```
 
 `truncated: true` is added when there are more than 200 open deals; `totals`
 always covers all of them.
+
+`tinycrm_get_deal` — any stage, won and lost included:
+
+```json
+{"id": "…", "title": "Acme rollout", "stage": "lost", "currency": "EUR",
+ "days_in_stage": 12, "value_type": "fixed", "fixed_value": "12000.00",
+ "expected_value": "12000.00", "probability": 0,
+ "closed_at": "2026-11-02T10:00:00Z", "lost_reason": "Went with an agency",
+ "contact": {"id": "…", "name": "Anna Berger"},
+ "organization": {"id": "…", "name": "Acme GmbH"},
+ "stage_events": [
+   {"from_stage": "proposal", "to_stage": "lost", "changed_at": "2026-11-02T10:00:00Z",
+    "lost_reason": "Went with an agency"},
+   {"from_stage": "lead", "to_stage": "proposal", "changed_at": "2026-10-20T08:00:00Z"}]}
+```
+
+`archived: true` is added for an archived deal; `stage_events` holds the ten
+latest moves, newest first.
 
 `tinycrm_get_today_tasks`:
 

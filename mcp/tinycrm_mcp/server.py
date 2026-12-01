@@ -134,8 +134,9 @@ async def tinycrm_search(query: str, limit: int = 5) -> dict[str, Any]:
     """Find contacts, organizations and open deals matching every word of `query`.
 
     Returns `{q, hits: [{type, id, title, subtitle?}]}` where type is `contact`,
-    `organization` or `deal`. Use the id with tinycrm_get_contact or
-    tinycrm_get_organization. `limit` is the most hits per type (1-20, default 5).
+    `organization` or `deal`. Use the id with tinycrm_get_contact,
+    tinycrm_get_organization or tinycrm_get_deal. `limit` is the most hits per type
+    (1-20, default 5).
     """
     return await _get("/search", {"q": query, "limit": limit})
 
@@ -149,16 +150,30 @@ async def tinycrm_get_contact(contact_id: str) -> dict[str, Any]:
 
 @server.tool()
 async def tinycrm_get_organization(organization_id: str) -> dict[str, Any]:
-    """An organization with its contacts, open deals and five most recent interactions.
-    `organization_id` is an id from tinycrm_search."""
+    """An organization (domain, email, phone, address, industry, notes) with its
+    contacts, open deals and five most recent interactions. Each deal carries its
+    `contact_id` / `contact_name` when it is linked to a contact, plus
+    `expected_value` and `currency`. `organization_id` is an id from tinycrm_search."""
     return await _get(f"/organizations/{quote(organization_id, safe='')}")
 
 
 @server.tool()
 async def tinycrm_get_pipeline() -> dict[str, Any]:
     """The open pipeline: every deal still being prepared or competed for, in stage
-    order, with `days_in_stage` and `totals` of expected value per currency."""
+    order, with `days_in_stage` and `totals` of expected value per currency. Each
+    deal carries `contact_id` / `organization_id` next to their names when linked."""
     return await _get("/deals/open")
+
+
+@server.tool()
+async def tinycrm_get_deal(deal_id: str) -> dict[str, Any]:
+    """One deal in any stage, won and lost ones included: its value (value type,
+    fixed value or rate and volume, expected value, currency), stage, days in stage,
+    probability, expected close and closed dates, lost reason, notes excerpt, the
+    `contact` and `organization` it is linked to as `{id, name}`, and its latest stage
+    moves. Archived deals carry `archived: true`. `deal_id` is an id from
+    tinycrm_search, tinycrm_get_pipeline or tinycrm_get_organization."""
+    return await _get(f"/deals/{quote(deal_id, safe='')}")
 
 
 @server.tool()
