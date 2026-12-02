@@ -30,7 +30,7 @@ services:
   # startup check passes the way it does against Hetzner in production. Replaced
   # MinIO, which stopped publishing images (#112).
   s3:
-    image: docker.io/versity/versitygw:v1.10.0@sha256:2df780de109d16491cb99c25f4c0bc9085b286e77b5b47b56121b340094e70bb
+    image: docker.io/versity/versitygw:v1.11.0@sha256:5da5e2cd887eec7ae6ab1cd6f5099207c754964358ab6351da2a9d6b80507e4e
     # The entrypoint builds the command from VGW_* variables; the directories
     # have to exist before the gateway starts.
     entrypoint: ["/bin/sh", "-ec", "mkdir -p /data/buckets /data/versions && exec /usr/local/bin/docker-entrypoint.sh"]
