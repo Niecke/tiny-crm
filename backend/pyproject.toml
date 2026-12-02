@@ -30,7 +30,7 @@ dependencies = [
     # The background worker's job queue, app/jobs/. Pinned exactly: a new version
     # can bring schema migrations, and those need an Alembic revision naming them
     # (alembic/versions/v2w3x4y5z6a7_procrastinate_schema.py) before it runs.
-    "procrastinate==3.10.0",
+    "procrastinate==3.12.0",
     # procrastinate's driver; the app itself stays on asyncpg. [binary] brings
     # its own libpq, which the slim base image does not have.
     "psycopg[binary]>=3.3.6",
