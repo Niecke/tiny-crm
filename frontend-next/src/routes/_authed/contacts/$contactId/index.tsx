@@ -34,6 +34,7 @@ import { DocumentRows } from '../../../../components/DocumentRows'
 import { linkedDocumentsQuery } from '../../../../documents'
 import { InteractionList } from '../../../../components/InteractionList'
 import { linkedInteractionsQuery, useToggleHappened } from '../../../../interactions'
+import { tagTone } from '../../../../googleSync'
 
 const tabs = ['timeline', 'tasks', 'interactions', 'deals', 'documents'] as const
 type TabId = (typeof tabs)[number]
@@ -454,7 +455,7 @@ function ContactFacts({ contact: c }: { contact: ContactRead }) {
         <Fact label="Tags">
           <span className="chips">
             {c.tags.map((t) => (
-              <span key={t} className="badge">
+              <span key={t} className="badge" data-tone={tagTone(t)}>
                 {t}
               </span>
             ))}

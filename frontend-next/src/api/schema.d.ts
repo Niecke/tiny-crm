@@ -481,6 +481,115 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/google/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Google Status
+         * @description The connected account and how its last sync went.
+         */
+        get: operations["google_status_google_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/google/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Google Connect
+         * @description The Google consent URL to send the browser to.
+         *
+         *     Asks for contacts access offline (a refresh token, for the CronJob), with
+         *     the consent screen every time so a reconnect gets a fresh token too. Sets
+         *     a short-lived cookie the callback checks the state against.
+         */
+        get: operations["google_connect_google_connect_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/google/connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Google Disconnect
+         * @description Revoke the grant and forget the account. The links between contacts stay,
+         *     so reconnecting the same account does not duplicate anything.
+         */
+        delete: operations["google_disconnect_google_connection_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/google/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Google Sync
+         * @description Sync now, or with ?dry_run=true report what a sync would do.
+         *
+         *     A real sync is refused (409) until a dry run has been confirmed with
+         *     POST /google/sync/confirm, and while another sync of the same account is
+         *     running.
+         */
+        post: operations["google_sync_google_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/google/sync/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Google Sync Confirm
+         * @description Accept the dry run's matches: from now on syncs write to both sides.
+         */
+        post: operations["google_sync_confirm_google_sync_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/organizations/": {
         parameters: {
             query?: never;
@@ -3286,6 +3395,43 @@ export interface components {
             /** New */
             new: unknown;
         };
+        /**
+         * GoogleConnect
+         * @description Where to send the browser to grant access. A URL rather than a redirect:
+         *     the API is called with a bearer token, which a plain navigation cannot carry.
+         */
+        GoogleConnect: {
+            /** Authorization Url */
+            authorization_url: string;
+        };
+        /**
+         * GoogleStatus
+         * @description The account page's Google card.
+         */
+        GoogleStatus: {
+            /** Configured */
+            configured: boolean;
+            /** Connected */
+            connected: boolean;
+            /** Email */
+            email?: string | null;
+            /** Label */
+            label: string;
+            /** Last Synced At */
+            last_synced_at?: string | null;
+            /** Last Error */
+            last_error?: string | null;
+            /**
+             * Conflict Count
+             * @default 0
+             */
+            conflict_count: number;
+            /**
+             * Matching Confirmed
+             * @default false
+             */
+            matching_confirmed: boolean;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -4202,6 +4348,97 @@ export interface components {
             /** Median Days In Stage */
             median_days_in_stage: number | null;
             oldest: components["schemas"]["OldestDeal"];
+        };
+        /**
+         * SyncAmbiguous
+         * @description A CRM contact that matches more than one Google contact, or shares its
+         *     one match with another CRM contact. Left unlinked and not pushed until the
+         *     duplicates are cleaned up on either side.
+         */
+        SyncAmbiguous: {
+            contact: components["schemas"]["SyncContactRef"];
+            /** Candidates */
+            candidates: components["schemas"]["SyncGoogleRef"][];
+        };
+        /** SyncContactRef */
+        SyncContactRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** SyncGoogleRef */
+        SyncGoogleRef: {
+            /** Resource Name */
+            resource_name: string;
+            /** Name */
+            name?: string | null;
+        };
+        /** SyncMatch */
+        SyncMatch: {
+            contact: components["schemas"]["SyncContactRef"];
+            google: components["schemas"]["SyncGoogleRef"];
+            /**
+             * Matched On
+             * @enum {string}
+             */
+            matched_on: "email" | "phone";
+        };
+        /**
+         * SyncReport
+         * @description What a sync did — or, for a dry run, would do.
+         */
+        SyncReport: {
+            /** Dry Run */
+            dry_run: boolean;
+            /**
+             * Matches
+             * @default []
+             */
+            matches: components["schemas"]["SyncMatch"][];
+            /**
+             * Ambiguous
+             * @default []
+             */
+            ambiguous: components["schemas"]["SyncAmbiguous"][];
+            /**
+             * Create In Google
+             * @default []
+             */
+            create_in_google: components["schemas"]["SyncContactRef"][];
+            /**
+             * Create In Crm
+             * @default []
+             */
+            create_in_crm: components["schemas"]["SyncGoogleRef"][];
+            /**
+             * Updated In Crm
+             * @default 0
+             */
+            updated_in_crm: number;
+            /**
+             * Updated In Google
+             * @default 0
+             */
+            updated_in_google: number;
+            /**
+             * Unlinked
+             * @default 0
+             */
+            unlinked: number;
+            /**
+             * Deleted In Google
+             * @default 0
+             */
+            deleted_in_google: number;
+            /**
+             * Conflicts
+             * @default 0
+             */
+            conflicts: number;
         };
         /**
          * TaskCompletionRead
@@ -5642,6 +5879,116 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    google_status_google_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleStatus"];
+                };
+            };
+        };
+    };
+    google_connect_google_connect_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleConnect"];
+                };
+            };
+        };
+    };
+    google_disconnect_google_connection_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    google_sync_google_sync_post: {
+        parameters: {
+            query?: {
+                /** @description Report what would happen; write nothing. */
+                dry_run?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    google_sync_confirm_google_sync_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleStatus"];
                 };
             };
         };

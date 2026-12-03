@@ -1642,6 +1642,158 @@
         ]
       }
     },
+    "/google/status": {
+      "get": {
+        "tags": [
+          "google"
+        ],
+        "summary": "Google Status",
+        "description": "The connected account and how its last sync went.",
+        "operationId": "google_status_google_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleStatus"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/google/connect": {
+      "get": {
+        "tags": [
+          "google"
+        ],
+        "summary": "Google Connect",
+        "description": "The Google consent URL to send the browser to.\n\nAsks for contacts access offline (a refresh token, for the CronJob), with\nthe consent screen every time so a reconnect gets a fresh token too. Sets\na short-lived cookie the callback checks the state against.",
+        "operationId": "google_connect_google_connect_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleConnect"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/google/connection": {
+      "delete": {
+        "tags": [
+          "google"
+        ],
+        "summary": "Google Disconnect",
+        "description": "Revoke the grant and forget the account. The links between contacts stay,\nso reconnecting the same account does not duplicate anything.",
+        "operationId": "google_disconnect_google_connection_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/google/sync": {
+      "post": {
+        "tags": [
+          "google"
+        ],
+        "summary": "Google Sync",
+        "description": "Sync now, or with ?dry_run=true report what a sync would do.\n\nA real sync is refused (409) until a dry run has been confirmed with\nPOST /google/sync/confirm, and while another sync of the same account is\nrunning.",
+        "operationId": "google_sync_google_sync_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "dry_run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Report what would happen; write nothing.",
+              "default": false,
+              "title": "Dry Run"
+            },
+            "description": "Report what would happen; write nothing."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/google/sync/confirm": {
+      "post": {
+        "tags": [
+          "google"
+        ],
+        "summary": "Google Sync Confirm",
+        "description": "Accept the dry run's matches: from now on syncs write to both sides.",
+        "operationId": "google_sync_confirm_google_sync_confirm_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleStatus"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/organizations/": {
       "get": {
         "tags": [
@@ -11698,6 +11850,88 @@
         "title": "FieldChange",
         "description": "One field's value before and after, as JSON holds it.\n\nAmounts come back as strings and dates as ISO 8601, the same spelling the\nrecord itself uses. Link lists (`contact_ids`, ...) are sorted id lists."
       },
+      "GoogleConnect": {
+        "properties": {
+          "authorization_url": {
+            "type": "string",
+            "title": "Authorization Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "authorization_url"
+        ],
+        "title": "GoogleConnect",
+        "description": "Where to send the browser to grant access. A URL rather than a redirect:\nthe API is called with a bearer token, which a plain navigation cannot carry."
+      },
+      "GoogleStatus": {
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          },
+          "connected": {
+            "type": "boolean",
+            "title": "Connected"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "last_synced_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Synced At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "conflict_count": {
+            "type": "integer",
+            "title": "Conflict Count",
+            "default": 0
+          },
+          "matching_confirmed": {
+            "type": "boolean",
+            "title": "Matching Confirmed",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "configured",
+          "connected",
+          "label"
+        ],
+        "title": "GoogleStatus",
+        "description": "The account page's Google card."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -14173,6 +14407,166 @@
         ],
         "title": "StageVelocity",
         "description": "Now, one stage in play."
+      },
+      "SyncAmbiguous": {
+        "properties": {
+          "contact": {
+            "$ref": "#/components/schemas/SyncContactRef"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/SyncGoogleRef"
+            },
+            "type": "array",
+            "title": "Candidates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "contact",
+          "candidates"
+        ],
+        "title": "SyncAmbiguous",
+        "description": "A CRM contact that matches more than one Google contact, or shares its\none match with another CRM contact. Left unlinked and not pushed until the\nduplicates are cleaned up on either side."
+      },
+      "SyncContactRef": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "SyncContactRef"
+      },
+      "SyncGoogleRef": {
+        "properties": {
+          "resource_name": {
+            "type": "string",
+            "title": "Resource Name"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "resource_name"
+        ],
+        "title": "SyncGoogleRef"
+      },
+      "SyncMatch": {
+        "properties": {
+          "contact": {
+            "$ref": "#/components/schemas/SyncContactRef"
+          },
+          "google": {
+            "$ref": "#/components/schemas/SyncGoogleRef"
+          },
+          "matched_on": {
+            "type": "string",
+            "enum": [
+              "email",
+              "phone"
+            ],
+            "title": "Matched On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "contact",
+          "google",
+          "matched_on"
+        ],
+        "title": "SyncMatch"
+      },
+      "SyncReport": {
+        "properties": {
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run"
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/SyncMatch"
+            },
+            "type": "array",
+            "title": "Matches",
+            "default": []
+          },
+          "ambiguous": {
+            "items": {
+              "$ref": "#/components/schemas/SyncAmbiguous"
+            },
+            "type": "array",
+            "title": "Ambiguous",
+            "default": []
+          },
+          "create_in_google": {
+            "items": {
+              "$ref": "#/components/schemas/SyncContactRef"
+            },
+            "type": "array",
+            "title": "Create In Google",
+            "default": []
+          },
+          "create_in_crm": {
+            "items": {
+              "$ref": "#/components/schemas/SyncGoogleRef"
+            },
+            "type": "array",
+            "title": "Create In Crm",
+            "default": []
+          },
+          "updated_in_crm": {
+            "type": "integer",
+            "title": "Updated In Crm",
+            "default": 0
+          },
+          "updated_in_google": {
+            "type": "integer",
+            "title": "Updated In Google",
+            "default": 0
+          },
+          "unlinked": {
+            "type": "integer",
+            "title": "Unlinked",
+            "default": 0
+          },
+          "deleted_in_google": {
+            "type": "integer",
+            "title": "Deleted In Google",
+            "default": 0
+          },
+          "conflicts": {
+            "type": "integer",
+            "title": "Conflicts",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "dry_run"
+        ],
+        "title": "SyncReport",
+        "description": "What a sync did — or, for a dry run, would do."
       },
       "TaskCompletionRead": {
         "properties": {

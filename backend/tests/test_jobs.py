@@ -17,8 +17,7 @@ from typing import Any
 
 import pytest
 import typer
-from procrastinate.exceptions import ConnectorException, UniqueViolation
-from procrastinate.manager import QUEUEING_LOCK_CONSTRAINT
+from procrastinate.exceptions import ConnectorException
 from procrastinate.testing import InMemoryConnector
 
 import app.jobs
@@ -200,35 +199,32 @@ def _refuse_retry(
 
 
 async def test_a_dead_job_whose_replacement_is_waiting_is_given_up(
-    run_jobs: RunJobs,
-    job_queue: InMemoryConnector,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
+    run_jobs: RunJobs, job_queue: InMemoryConnector, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A queueing lock allows one waiting job. The dead one was running, so a
     second could be queued behind it; queueing the dead one again would make
-    two, and Postgres refuses. It must neither stop the sweep nor stay behind
-    for the next one to trip over."""
+    two, so procrastinate ends it as failed instead. It must neither stop the
+    sweep nor be logged as queued again."""
     dead = await ping.configure(queueing_lock="reset:alice").defer_async()
     after_it = await ping.defer_async()
     await _abandon(job_queue, dead, after_it)
     replacement = await ping.configure(queueing_lock="reset:alice").defer_async()
-    # The in-memory queue does not enforce the lock on a retry; Postgres does.
-    _refuse_retry(
-        monkeypatch,
-        job_queue,
-        dead,
-        UniqueViolation(constraint_name=QUEUEING_LOCK_CONSTRAINT, queueing_lock="reset:alice"),
-    )
 
-    sweep = await retry_stalled_jobs.configure(task_kwargs={"timestamp": 0}).defer_async()
+    # Ahead of the replacement, so that it is still waiting when the sweep runs.
+    sweep = await retry_stalled_jobs.configure(
+        task_kwargs={"timestamp": 0}, priority=1
+    ).defer_async()
     await run_jobs()
 
-    assert job_queue.jobs[dead]["status"] == "aborted"
+    assert job_queue.jobs[dead]["status"] == "failed"
     assert job_queue.jobs[after_it]["status"] == "succeeded"
     assert job_queue.jobs[replacement]["status"] == "succeeded"
     assert job_queue.jobs[sweep]["status"] == "succeeded"
-    assert "given up, a newer job with its queueing lock is already waiting" in caplog.text
+    assert (
+        f"Job {dead} (ping) was left behind by a dead worker; not queued again, ended as failed"
+        in caplog.text
+    )
+    assert f"Job {dead} (ping) was left behind by a dead worker; queued again" not in caplog.text
 
 
 async def test_a_job_that_cannot_be_queued_again_does_not_hold_up_the_rest(

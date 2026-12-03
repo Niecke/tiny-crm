@@ -28,6 +28,7 @@ from app.routers import (
     contacts,
     deals,
     documents,
+    google,
     history,
     interactions,
     metrics,
@@ -157,6 +158,7 @@ app.include_router(contacts.router)
 app.include_router(captures.router)
 app.include_router(proposals.router)
 app.include_router(business_cards.router)
+app.include_router(google.router)
 app.include_router(organizations.router)
 app.include_router(deals.router)
 app.include_router(tasks.router)

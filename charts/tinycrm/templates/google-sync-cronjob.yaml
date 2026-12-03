@@ -1,0 +1,100 @@
+{{- if .Values.googleSync.enabled }}
+{{- $clientId := required "googleSync.clientId is required when googleSync.enabled — the Google Cloud OAuth client (deploy/README.md)" .Values.googleSync.clientId }}
+{{- $clientSecret := required "googleSync.clientSecret is required when googleSync.enabled — the Google Cloud OAuth client (deploy/README.md)" .Values.googleSync.clientSecret }}
+{{- $key := required "googleSync.tokenEncryptionKey is required when googleSync.enabled — a Fernet key (deploy/README.md)" .Values.googleSync.tokenEncryptionKey }}
+{{- $host := required "ingress.host is required when googleSync.enabled — the OAuth redirect URI and APP_URL are built from it" .Values.ingress.host }}
+# Two-way sync with Google Contacts (backend/app/google_sync.py) for every
+# account whose owner connected Google and confirmed the first dry run.
+#
+# A CronJob rather than a loop inside the API, like the briefing: a run that
+# fails is a failed Job (`python -m app.cli google-sync` exits non-zero when any
+# account failed), and the reason is on the owner's account page. The "Sync
+# now" button runs the same code in the API; a per-user advisory lock keeps
+# the two from overlapping.
+#
+# Its own Secret rather than the backend's: that one also carries the JWT
+# signing key and the object-store credentials, none of which this needs.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "tinycrm.fullname" . }}-google-sync
+  labels:
+    {{- include "tinycrm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: google-sync
+type: Opaque
+stringData:
+  DATABASE_URL: {{ include "tinycrm.databaseUrl" . | quote }}
+  GOOGLE_CLIENT_SECRET: {{ $clientSecret | quote }}
+  # Opens the stored refresh tokens. Must be the backend's key.
+  GOOGLE_TOKEN_ENCRYPTION_KEY: {{ $key | quote }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "tinycrm.fullname" . }}-google-sync
+  labels:
+    {{- include "tinycrm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: google-sync
+spec:
+  schedule: {{ .Values.googleSync.schedule | quote }}
+  concurrencyPolicy: {{ .Values.googleSync.concurrencyPolicy }}
+  startingDeadlineSeconds: {{ .Values.googleSync.startingDeadlineSeconds }}
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # No retry within a slot: the next run is a quarter hour away and picks
+      # up where this one stopped.
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            {{- include "tinycrm.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: google-sync
+        spec:
+          restartPolicy: Never
+          {{- with .Values.priorityClassName }}
+          priorityClassName: {{ . | quote }}
+          {{- end }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: google-sync
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              # The same image the API runs, so the button and the schedule
+              # run the same sync.
+              image: {{ include "tinycrm.image" (list "backend" .Values.backend.image) | quote }}
+              imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+              command: ["python", "scripts/google_sync.py"]
+              envFrom:
+                - secretRef:
+                    name: {{ include "tinycrm.fullname" . }}-google-sync
+              env:
+                - name: GOOGLE_CLIENT_ID
+                  value: {{ $clientId | quote }}
+                # The backend's own value: the sync checks that the whole OAuth
+                # client is configured before it starts.
+                - name: GOOGLE_REDIRECT_URI
+                  value: {{ printf "https://%s/api/google/callback" $host | quote }}
+                - name: GOOGLE_SYNC_LABEL
+                  value: {{ .Values.googleSync.label | quote }}
+                - name: APP_URL
+                  value: {{ printf "https://%s" $host | quote }}
+              resources:
+                {{- toYaml .Values.googleSync.resources | nindent 16 }}
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}
+{{- end }}

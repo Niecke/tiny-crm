@@ -16,6 +16,7 @@ from httpx2 import AsyncClient
 
 from app.routers import documents
 from tests.conftest import Account, create_resource
+from tests.fake_google import FakeGoogle, connect_and_confirm
 
 OCCURRED_AT = (datetime.now(UTC) - timedelta(days=1)).isoformat()
 
@@ -283,3 +284,68 @@ async def test_widened_search_does_not_leak_cross_tenant_records(
         theirs = await client.get(path, params={"search": term}, headers=bob.headers)
         assert theirs.json()["total"] == 0, (path, term)
         assert theirs.json()["items"] == []
+
+
+# --- Google Contacts sync -----------------------------------------------------------
+# One connection per user, addressed as "mine" rather than by id: there is no
+# id for Bob to guess. What has to hold is that every route acts on the caller's
+# own connection and never reaches Alice's.
+
+GOOGLE_ROUTES = [
+    ("GET", "/google/status"),
+    ("GET", "/google/connect"),
+    ("DELETE", "/google/connection"),
+    ("POST", "/google/sync?dry_run=true"),
+    ("POST", "/google/sync"),
+    ("POST", "/google/sync/confirm"),
+]
+
+
+@pytest.mark.parametrize(("method", "path"), GOOGLE_ROUTES)
+async def test_every_google_route_requires_a_token(
+    method: str, path: str, client: AsyncClient, google: FakeGoogle
+) -> None:
+    assert (await client.request(method, path)).status_code == 401
+
+
+async def test_another_user_cannot_see_or_drive_the_google_sync(
+    client: AsyncClient, alice: Account, bob: Account, google: FakeGoogle
+) -> None:
+    await create_resource(client, alice, "/contacts/", {"name": "Ada Lovelace"})
+    await connect_and_confirm(client, alice)
+    calls_before = list(google.calls)
+
+    status = await client.get("/google/status", headers=bob.headers)
+    assert status.status_code == 200
+    assert status.json()["connected"] is False
+    assert status.json()["email"] is None
+
+    assert (await client.post("/google/sync", headers=bob.headers)).status_code == 404
+    assert (
+        await client.post("/google/sync", params={"dry_run": "true"}, headers=bob.headers)
+    ).status_code == 404
+    assert (await client.post("/google/sync/confirm", headers=bob.headers)).status_code == 404
+    assert (await client.delete("/google/connection", headers=bob.headers)).status_code == 404
+
+    # Nothing reached Google on Alice's behalf, and her connection stands.
+    assert google.calls == calls_before
+    assert google.revoked == []
+    mine = await client.get("/google/status", headers=alice.headers)
+    assert mine.json()["connected"] is True
+    assert mine.json()["last_synced_at"] is None
+
+
+async def test_alices_consent_cannot_be_completed_into_bobs_account(
+    client: AsyncClient, alice: Account, bob: Account, google: FakeGoogle
+) -> None:
+    started = await client.get("/google/connect", headers=alice.headers)
+    state = started.json()["authorization_url"].split("state=", 1)[1]
+
+    # Bob, signed in, follows Alice's link: the state names Alice, not the caller.
+    callback = await client.get(
+        "/google/callback", params={"state": state, "code": "good-code"}, headers=bob.headers
+    )
+
+    assert callback.status_code == 303
+    bobs = await client.get("/google/status", headers=bob.headers)
+    assert bobs.json()["connected"] is False

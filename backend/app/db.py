@@ -47,6 +47,16 @@ async def one_at_a_time(session: AsyncSession, key: str) -> None:
     await session.execute(select(func.pg_advisory_xact_lock(func.hashtext(key))))
 
 
+async def try_one_at_a_time(session: AsyncSession, key: str) -> bool:
+    """`one_at_a_time`, without the wait: False at once if `key` is held.
+
+    For work where a second caller should hear "busy" rather than queue up
+    behind the first — a sync that is already running is not worth repeating.
+    """
+    held = await session.scalar(select(func.pg_try_advisory_xact_lock(func.hashtext(key))))
+    return bool(held)
+
+
 def escape_like(text: str) -> str:
     """`text` with its own `%`, `_` and `\\` taken literally in a LIKE.
 
