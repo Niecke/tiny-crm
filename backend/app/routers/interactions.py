@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import AwareDatetime
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.archive import archived_is, require_archived, require_live, set_archived
@@ -86,6 +86,9 @@ async def list_interactions(
     occurred_after: AwareDatetime | None = None,
     occurred_before: AwareDatetime | None = None,
     archived: bool = False,
+    # Only interactions linked to nothing: no contact, organization, deal or
+    # project. They show up on no detail page, so this is how to find them.
+    unlinked: bool = False,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
 ) -> Page[InteractionRead]:
@@ -94,6 +97,7 @@ async def list_interactions(
     `upcoming=true` returns only planned (future) entries, oldest first so the
     next appointment comes up top; `upcoming=false` returns only the past log.
     `occurred_after` / `occurred_before` bound `occurred_at` inclusively.
+    `unlinked=true` returns only interactions without any link.
     """
     query = select(Interaction).where(
         Interaction.user_id == user.id, archived_is(Interaction, archived)
@@ -107,6 +111,14 @@ async def list_interactions(
     ):
         if target_id is not None:
             query = filter_by_link(query, table, "interaction_id", column, target_id)
+    if unlinked:
+        for _field, _attr, _model, table, _column in LINKS:
+            # Correlate only to Interaction: when the same link table is
+            # joined by a link-id filter above, auto-correlation would strip
+            # it from the subquery and leave it without a FROM.
+            query = query.where(
+                ~exists().where(table.c.interaction_id == Interaction.id).correlate(Interaction)
+            )
     now = datetime.now(UTC)
     if upcoming is True:
         query = query.where(Interaction.occurred_at >= now)

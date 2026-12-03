@@ -1105,6 +1105,7 @@ export interface paths {
          *     `upcoming=true` returns only planned (future) entries, oldest first so the
          *     next appointment comes up top; `upcoming=false` returns only the past log.
          *     `occurred_after` / `occurred_before` bound `occurred_at` inclusively.
+         *     `unlinked=true` returns only interactions without any link.
          */
         get: operations["list_interactions_interactions__get"];
         put?: never;
@@ -7310,6 +7311,7 @@ export interface operations {
                 occurred_after?: string | null;
                 occurred_before?: string | null;
                 archived?: boolean;
+                unlinked?: boolean;
             };
             header?: never;
             path?: never;

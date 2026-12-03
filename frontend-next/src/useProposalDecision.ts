@@ -38,7 +38,7 @@ export function useProposalDecision(api: Api) {
     onError: (error, { proposal }, context) => {
       for (const [key, data] of context?.lists ?? []) queryClient.setQueryData(key, data)
       queryClient.setQueryData(['proposals', 'count'], context?.count)
-      const message = error instanceof ApiError ? error.message : 'The request failed.'
+      const message = error instanceof ApiError ? decisionMessage(error) : 'The request failed.'
       setErrors((current) => ({ ...current, [proposal.id]: message }))
     },
     onSettled: (_data, _error, { proposal }) => invalidateAfterDecision(queryClient, proposal),
@@ -49,6 +49,25 @@ export function useProposalDecision(api: Api) {
     reject: (proposal: ProposalRead, reason: string) => mutation.mutate({ proposal, reject: { reason } }),
     errors,
   }
+}
+
+// A refused approval answers 422 with FastAPI's list of errors, one per
+// problem in the payload (a wrong type, an unknown field, a missing link).
+// Word each as "field: message", with the field taken from `loc` after
+// "payload", so the card says what to change. Anything else keeps the
+// message unwrap gave it.
+export function decisionMessage(error: ApiError): string {
+  const { detail } = error
+  if (!Array.isArray(detail)) return error.message
+  const lines = detail
+    .filter((item): item is { msg: string; loc?: unknown } => typeof item?.msg === 'string')
+    .map(({ msg, loc }) => {
+      const path = Array.isArray(loc) ? [...loc] : []
+      if (path[0] === 'body') path.shift()
+      if (path[0] === 'payload') path.shift()
+      return path.length ? `${path.join('.')}: ${msg}` : msg
+    })
+  return lines.length ? lines.join('; ') : error.message
 }
 
 // The inbox and the badge, then whatever the change touched, through the same

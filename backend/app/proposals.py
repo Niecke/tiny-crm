@@ -44,6 +44,14 @@ SCHEMAS: dict[EntityType, tuple[type[BaseModel], type[BaseModel], type[BaseModel
     "interaction": (InteractionCreate, InteractionUpdate, InteractionRead),
 }
 
+# Create proposals of these types must link to at least one other record (#417):
+# an interaction or task about nothing shows up on no contact, deal or project
+# page, so an agent's misspelt link field would otherwise go unnoticed.
+_REQUIRED_LINKS: dict[EntityType, tuple[str, ...]] = {
+    "interaction": ("contact_ids", "organization_ids", "deal_ids", "project_ids"),
+    "task": ("contact_id", "deal_id", "interaction_id"),
+}
+
 # entity type -> (ORM class, the attribute that names a row, label for errors).
 MODELS: dict[EntityType, tuple[Any, str, str]] = {
     "contact": (Contact, "name", "Contact"),
@@ -115,12 +123,41 @@ def validate_payload(
     if action == "update" and not payload:
         raise HTTPException(status_code=422, detail="An update needs at least one field")
     schema = create_schema if action == "create" else update_schema
+    # The schemas ignore unknown fields, which suits the web forms but turned a
+    # misspelt field (`contact_id` for `contact_ids`) into a silently dropped
+    # one (#417). Refuse them here, in pydantic's own error shape, together
+    # with any invalid values so one round trip names every problem. Every
+    # `loc` starts with "payload", the request field the errors are about.
+    errors: list[dict[str, Any]] = [
+        {
+            "type": "extra_forbidden",
+            "loc": ["payload", name],
+            "msg": "Extra inputs are not permitted",
+            "input": payload[name],
+        }
+        for name in sorted(set(payload) - set(schema.model_fields))
+    ]
+    # The link rule is checked on the raw payload, so a missing link is named
+    # in the same list as every other problem rather than in a second round.
+    links = _REQUIRED_LINKS.get(entity_type) if action == "create" else None
+    if links and not any(payload.get(field) for field in links):
+        article = "An" if entity_type[0] in "aeiou" else "A"
+        errors.append(
+            {
+                "type": "missing_link",
+                "loc": ["payload"],
+                "msg": f"{article} {entity_type} proposal needs at least one of {', '.join(links)}",
+                "input": None,
+            }
+        )
     try:
         model = schema.model_validate(payload)
     except ValidationError as exc:
-        raise HTTPException(
-            status_code=422, detail=json.loads(exc.json(include_url=False, include_context=False))
-        ) from exc
+        for error in json.loads(exc.json(include_url=False, include_context=False)):
+            error["loc"] = ["payload", *error["loc"]]
+            errors.append(error)
+    if errors:
+        raise HTTPException(status_code=422, detail=errors)
     return model.model_dump(mode="json", exclude_unset=True)
 
 

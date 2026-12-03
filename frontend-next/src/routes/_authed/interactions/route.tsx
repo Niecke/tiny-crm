@@ -12,6 +12,8 @@ const searchSchema = z.object({
   planned: z.number().int().min(2).optional().catch(undefined),
   // The archive instead of the list (#140).
   archived: z.boolean().optional().catch(undefined),
+  // Only interactions linked to nothing, to find and fix them (#417).
+  unlinked: z.boolean().optional().catch(undefined),
   page: z.number().int().min(2).optional().catch(undefined),
 })
 

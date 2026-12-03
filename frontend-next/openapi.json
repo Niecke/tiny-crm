@@ -4200,7 +4200,7 @@
           "interactions"
         ],
         "summary": "List Interactions",
-        "description": "List interactions, newest first.\n\n`upcoming=true` returns only planned (future) entries, oldest first so the\nnext appointment comes up top; `upcoming=false` returns only the past log.\n`occurred_after` / `occurred_before` bound `occurred_at` inclusively.",
+        "description": "List interactions, newest first.\n\n`upcoming=true` returns only planned (future) entries, oldest first so the\nnext appointment comes up top; `upcoming=false` returns only the past log.\n`occurred_after` / `occurred_before` bound `occurred_at` inclusively.\n`unlinked=true` returns only interactions without any link.",
         "operationId": "list_interactions_interactions__get",
         "security": [
           {
@@ -4397,6 +4397,16 @@
               "type": "boolean",
               "default": false,
               "title": "Archived"
+            }
+          },
+          {
+            "name": "unlinked",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Unlinked"
             }
           }
         ],
