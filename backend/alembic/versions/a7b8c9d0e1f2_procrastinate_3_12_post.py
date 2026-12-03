@@ -12,6 +12,15 @@ defer fails — a password-reset mail requested in that window is not sent. It
 ships in the same release as the pre-migrations anyway, instead of one release
 later as v2w3x4y5z6a7 suggests.
 
+The window does not always close by itself. If the release is rolled back after
+this revision ran (Flux rolls back a failed upgrade after three retries, see
+deploy/README.md), the 3.10 image runs on this schema for good: every
+`defer_async` fails, password-reset mails included, and the worker's periodic
+deferrer never schedules `retry_stalled_jobs` or `remove_old_jobs`. Migrations
+do not roll back with the image, so after such a rollback someone has to run
+`alembic downgrade z6a7b8c9d0e1` (this revision's downgrade brings the 3.10
+functions back), or ship a forward fix.
+
 `03.12.00_51` drops its index CONCURRENTLY, which cannot run in a transaction:
 it runs in an autocommit_block() after `03.12.00_50` has been committed. Both
 files use IF EXISTS, so running this revision again after a failure is safe.
@@ -70,12 +79,14 @@ def downgrade() -> None:
 
     Brings back what procrastinate 3.10 calls, from the file that first created
     it, and the (id, lock) index as 03.00.00_50_post_cancel_notification.sql
-    defined it.
+    defined it. The index is built CONCURRENTLY, outside the transaction, so
+    that it does not block writes to procrastinate_jobs while it builds.
     """
     _run_script("03.02.00_01_pre_batch_defer_jobs.sql")
-    op.execute(
-        "CREATE INDEX IF NOT EXISTS procrastinate_jobs_id_lock_idx_v1 "
-        "ON procrastinate_jobs (id, lock) "
-        "WHERE status = ANY (ARRAY['todo'::procrastinate_job_status, "
-        "'doing'::procrastinate_job_status])"
-    )
+    with op.get_context().autocommit_block():
+        op.execute(
+            "CREATE INDEX CONCURRENTLY IF NOT EXISTS procrastinate_jobs_id_lock_idx_v1 "
+            "ON procrastinate_jobs (id, lock) "
+            "WHERE status = ANY (ARRAY['todo'::procrastinate_job_status, "
+            "'doing'::procrastinate_job_status])"
+        )

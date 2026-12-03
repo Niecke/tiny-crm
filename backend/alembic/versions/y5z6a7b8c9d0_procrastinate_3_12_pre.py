@@ -12,9 +12,12 @@ its files.
 builds its index CONCURRENTLY, outside a transaction: it is the next revision,
 z6a7b8c9d0e1, so that a failure there leaves this one recorded as applied.
 
-Expand only: procrastinate 3.10 keeps calling procrastinate_defer_jobs_v1 and
-procrastinate_defer_periodic_job_v2, which are still here, and new jobs get
-`lock_mode` from its default.
+This revision on its own is expand only: procrastinate 3.10 keeps calling
+procrastinate_defer_jobs_v1 and procrastinate_defer_periodic_job_v2, which are
+still here, and new jobs get `lock_mode` from its default. But they survive
+only until a7b8c9d0e1f2, which drops them in the same release: see its note on
+the rollout window and on rollbacks before judging whether 3.10 pods keep
+working.
 
 Revision ID: y5z6a7b8c9d0
 Revises: x4y5z6a7b8c9
