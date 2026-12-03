@@ -114,6 +114,88 @@ sending it, which also turns an iPhone's HEIC into something the API accepts.
 
 ---
 
+## Google Contacts sync
+
+`GET /google/status` · `GET /google/connect` · `GET /google/callback` ·
+`DELETE /google/connection` · `POST /google/sync[?dry_run=true]` ·
+`POST /google/sync/confirm` · screen: Account → **Google Contacts** (#232)
+
+**Both ways, but not everything.** Every live CRM contact is pushed to the
+connected Google account and gets the sync label there (`GOOGLE_SYNC_LABEL`,
+default `tinyCRM`). Only Google contacts *carrying that label* come back, so
+the rest of the phone's address book never lands in the CRM. Labelling a phone
+contact `tinyCRM` is how it gets filed. Archived contacts are left alone until
+restored.
+
+**Connecting.** "Connect Google" asks `GET /google/connect` for the consent URL
+(contacts read/write, offline, with the consent screen every time) and sends
+the browser there; Google comes back to `/google/callback`, which knows whose
+account it is from a signed, ten-minute `state` — valid only in the browser
+that asked, which holds its nonce in a cookie — and lands on
+`/account?google=connected` (or `=error`, storing nothing). The refresh token is
+Fernet-sealed with `GOOGLE_TOKEN_ENCRYPTION_KEY` — its own key, so rotating
+`JWT_SECRET` does not disconnect anyone. Disconnecting revokes it and forgets
+the account but **keeps the links**: reconnecting the same Google account
+duplicates nothing. Connecting a *different* account drops them.
+
+**The first sync is a dry run.** It matches unlinked contacts by email (either
+CRM address against any Google one, case-insensitive), then by phone number
+normalised to digits (`0043 1 234` = `+43 1 234`), and reports the matches,
+the ambiguous cases (several candidates, or two contacts claiming one) and what
+would be created on each side. Nothing is written in either place. Only after
+"Confirm and sync" (`POST /google/sync/confirm`) may a real sync run; before,
+`POST /google/sync` is a **409**. Matching keeps running for every contact
+that is still unlinked, so a contact added later is linked to its phone entry
+rather than duplicated. Ambiguous contacts stay unlinked and unpushed until the
+duplicates are cleaned up.
+
+**What maps.** name ↔ `names[0]` (split on the last space when written),
+job_title / organization ↔ `organizations[0]`, email / email_secondary ↔
+`emailAddresses[0]` / `[1]`, phone / phone_secondary ↔ `phoneNumbers[0]` /
+`[1]`, website ↔ `urls[0]`, the address ↔ `addresses[0]` (country ↔
+`countryCode`), birthday ↔ `birthdays[0]` (one without a year stays in Google
+and is not imported), preferred_language ↔ `locales[0]` (language subtag),
+notes ↔ `biographies[0]`. Status, relation type, source, rate, freelancer
+answer and tags never leave the CRM. Updates name only these person fields,
+and replace only those entries: a third email, a photo or a relation on the
+phone is never touched.
+
+**Organizations are linked, not created.** A company name from Google links
+the contact to a live organization of the same name (ignoring case). A name
+with no match is logged (contact id only) and the contact keeps its own.
+
+**Merging.** Each link stores both sides as they stood after the last sync.
+A field changed on one side goes to the other; changed on both, the newer
+change wins (CRM `updated_at` against the Google contact's `updateTime`) and
+counts as a **conflict** — logged with the contact id and field name, never
+the values, and summed on the account card. A change from Google lands in the
+contact's history like any edit.
+
+**Deletes never cascade into the CRM.** A Google contact that is deleted or
+loses the label unlinks its CRM contact and tags it **`google-deleted`**
+(shown as a warning badge). While tagged it is not pushed again; removing the
+tag puts it back in line, matched or recreated on the next sync. An archived
+contact is tagged the same way, so restoring it does not push it back. A
+Google contact that gets the label again is matched (email, then phone) to
+its tagged CRM contact and relinked, and the tag comes off. A Google change
+to an archived contact waits and is applied once the contact is restored.
+Erasing a linked contact in the CRM queues its Google delete
+(`google_pending_deletes`), done on the next sync; the contact is not imported
+back from Google meanwhile.
+
+**One at a time, loudly.** The CronJob (every 15 minutes,
+`python -m app.cli google-sync` → `scripts/google_sync.py`) and the "Sync now"
+button run the same `app/google_sync.py`, under a per-user advisory lock: a
+second run while one is going is a **409**. Pulls are incremental with the
+People API's sync token, falling back to a full read when it expired. Writes
+use the etag; a contact edited on the phone in between is read again and
+retried once. 429s and 5xx are retried with backoff. A failed run stores its
+reason in `last_error` (shown in red on the account card; an `invalid_grant`
+says to reconnect), answers **502**, and makes the CronJob's run fail. Without
+the `GOOGLE_*` settings every route but `/status` is a **503** naming them.
+
+---
+
 ## Deals
 
 `GET|POST /deals/` · `GET|PATCH|DELETE /deals/{id}` · `POST /deals/{id}/stage`
@@ -836,6 +918,10 @@ All via env or `backend/.env` (see `.env.example`).
 | `APP_URL` | unset | the "Open tinyCRM" link in the briefing |
 | `ANTHROPIC_API_KEY` | unset | reads scanned business cards; without it scanning answers 503 |
 | `BUSINESS_CARD_MODEL` | `claude-opus-5-5` | the Claude model that reads the cards |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | unset | the Google OAuth client; without them (and the two below, and `APP_URL`) Google sync answers 503 |
+| `GOOGLE_REDIRECT_URI` | unset | `https://<host>/api/google/callback`, as registered on the OAuth client |
+| `GOOGLE_TOKEN_ENCRYPTION_KEY` | unset | Fernet key sealing the refresh tokens; a malformed one is reported at startup |
+| `GOOGLE_SYNC_LABEL` | `tinyCRM` | the Google contact group that marks what is synced |
 | `GIT_COMMIT` | `unknown` | injected at image build, served by `/version` |
 
 `GET /health` returns 200 `{status: ok, db: ok}` or **503** when the database
