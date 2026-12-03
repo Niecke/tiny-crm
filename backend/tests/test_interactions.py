@@ -196,3 +196,47 @@ async def test_linking_a_contact_of_another_user_is_refused(
     )
 
     assert response.status_code == 404
+
+
+async def test_unlinked_lists_only_interactions_without_links(
+    client: AsyncClient, alice: Account, bob: Account
+) -> None:
+    """#417: interactions about nothing show up on no detail page; this finds them."""
+    contact = await create_resource(client, alice, "/contacts/", {"name": "Ada"})
+    org = await create_resource(client, alice, "/organizations/", {"name": "ACME"})
+    deal = await create_resource(client, alice, "/deals/", {"title": "Relaunch"})
+    project = await create_resource(
+        client, alice, "/projects/", {"name": "Engine", "start_date": "2026-08-01"}
+    )
+    for field, target in (
+        ("contact_ids", contact),
+        ("organization_ids", org),
+        ("deal_ids", deal),
+        ("project_ids", project),
+    ):
+        await create_resource(
+            client,
+            alice,
+            "/interactions/",
+            {"subject": f"Via {field}", "occurred_at": PAST, field: [target["id"]]},
+        )
+    bare = await create_resource(
+        client, alice, "/interactions/", {"subject": "Bare", "occurred_at": PAST}
+    )
+    archived_bare = await create_resource(
+        client, alice, "/interactions/", {"subject": "Old bare", "occurred_at": PAST}
+    )
+    await client.post(f"/interactions/{archived_bare['id']}/archive", headers=alice.headers)
+    await create_resource(client, bob, "/interactions/", {"subject": "Bob's", "occurred_at": PAST})
+
+    live = (await client.get("/interactions/?unlinked=true", headers=alice.headers)).json()
+    assert [i["id"] for i in live["items"]] == [bare["id"]]
+    assert live["total"] == 1
+
+    archived = (
+        await client.get("/interactions/?unlinked=true&archived=true", headers=alice.headers)
+    ).json()
+    assert [i["id"] for i in archived["items"]] == [archived_bare["id"]]
+
+    everything = (await client.get("/interactions/", headers=alice.headers)).json()
+    assert everything["total"] == 5
