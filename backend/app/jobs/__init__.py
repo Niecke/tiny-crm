@@ -32,9 +32,9 @@ from __future__ import annotations
 import logging
 
 from procrastinate import App, JobContext, PsycopgConnector
-from procrastinate.exceptions import ProcrastinateException, UniqueViolation
+from procrastinate.exceptions import ProcrastinateException
 from procrastinate.jobs import Job, Status
-from procrastinate.manager import QUEUEING_LOCK_CONSTRAINT, JobManager
+from procrastinate.manager import JobManager
 from sqlalchemy.engine import make_url
 
 from app.config import settings
@@ -125,27 +125,26 @@ async def retry_stalled_jobs(context: JobContext, timestamp: int) -> None:
 
 
 async def _hand_out_again(manager: JobManager, job: Job) -> None:
-    try:
-        await manager.retry_job(job)
-    except UniqueViolation as exc:
-        if exc.constraint_name != QUEUEING_LOCK_CONSTRAINT:
-            raise
-        # A queueing lock allows one *waiting* job. This one was running, so a
-        # second could be queued behind it — and now is: its replacement is
-        # already waiting, and queueing this one again would make two. Ended
-        # as aborted rather than left in `doing`, where every sweep would trip
-        # over it again.
-        await manager.finish_job(job, status=Status.ABORTED, delete_job=False)
+    assert job.id is not None
+    await manager.retry_job(job)
+    # The retry does not always queue the job again. A queueing lock allows one
+    # *waiting* job; this one was running, so a second could be queued behind
+    # it. If that replacement is already waiting, procrastinate (3.12) ends the
+    # dead job as failed instead, and the replacement does the work. The log
+    # says what actually happened.
+    [retried] = await manager.list_jobs_async(id=job.id)
+    if retried.status == Status.TODO.value:
         logger.warning(
-            "Job %s (%s) was left behind by a dead worker; given up, a newer job "
-            "with its queueing lock is already waiting",
+            "Job %s (%s) was left behind by a dead worker; queued again", job.id, job.task_name
+        )
+    else:
+        logger.warning(
+            "Job %s (%s) was left behind by a dead worker; not queued again, ended as %s "
+            "(a newer job with its queueing lock may already be waiting)",
             job.id,
             job.task_name,
+            retried.status,
         )
-        return
-    logger.warning(
-        "Job %s (%s) was left behind by a dead worker; queued again", job.id, job.task_name
-    )
 
 
 @jobs_app.periodic(cron="17 3 * * *")
