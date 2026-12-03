@@ -203,6 +203,49 @@ briefing:
       memory: 256Mi
 
 # ---------------------------------------------------------------------------
+# Two-way sync with Google Contacts (backend/app/google_sync.py): every CRM
+# contact is pushed to the Google account the operator connects on the account
+# page, and Google contacts carrying the sync label come back.
+#
+# Two halves. The credentials below are what the API needs for "Connect
+# Google" and "Sync now"; without them those routes answer 503. `enabled`
+# switches on the CronJob that syncs every connected account on a schedule.
+# Off by default because nothing can be synced until the Google Cloud project
+# and its OAuth client exist (deploy/README.md, "Google Contacts sync"), and a
+# CronJob that fails every quarter hour is worse than none.
+# ---------------------------------------------------------------------------
+googleSync:
+  enabled: false
+
+  # The OAuth client of the Google Cloud project (APIs & Services →
+  # Credentials). Its redirect URI must be https://<ingress.host>/api/google/callback.
+  # The ID is not secret; the secret is, and belongs in the cluster Secret.
+  clientId: ""
+  clientSecret: ""
+  # Seals the stored refresh tokens. A Fernet key:
+  #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+  # Changing it disconnects every account (they reconnect from the account page).
+  tokenEncryptionKey: ""
+  # The Google contact group that marks what is synced.
+  label: tinyCRM
+
+  # Every quarter hour. Each run reads only what changed since the last.
+  schedule: "*/15 * * * *"
+  # Never two at once: the API's advisory lock would turn the second away
+  # anyway, as a failed Job.
+  concurrencyPolicy: Forbid
+  # A run that could not start within five minutes is skipped; the next slot
+  # is never far away.
+  startingDeadlineSeconds: 300
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+# ---------------------------------------------------------------------------
 # Off-site backup. One tar per run holding a brotli'd SQL dump and the raw
 # documents, streamed to the GCS backups bucket over its S3 endpoint.
 #

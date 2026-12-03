@@ -27,6 +27,14 @@ stringData:
   # Reads scanned business cards (app/business_cards.py). Unset = no scanning.
   ANTHROPIC_API_KEY: {{ . | quote }}
   {{- end }}
+  {{- with .Values.googleSync.clientSecret }}
+  # The Google OAuth client's secret (app/google_client.py). Unset = no sync.
+  GOOGLE_CLIENT_SECRET: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.googleSync.tokenEncryptionKey }}
+  # Seals the Google refresh tokens at rest (app/google_sync.py).
+  GOOGLE_TOKEN_ENCRYPTION_KEY: {{ . | quote }}
+  {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -66,7 +74,7 @@ spec:
       annotations:
         # Helm does not roll pods when only a referenced Secret changes, so a
         # rotated password would leave the running pods on the old one.
-        checksum/credentials: {{ printf "%s|%s|%s|%s|%s" .Values.postgres.password $jwt $s3SecretKey .Values.backend.mail.brevoApiKey .Values.backend.businessCards.anthropicApiKey | sha256sum }}
+        checksum/credentials: {{ printf "%s|%s|%s|%s|%s|%s|%s" .Values.postgres.password $jwt $s3SecretKey .Values.backend.mail.brevoApiKey .Values.backend.businessCards.anthropicApiKey .Values.googleSync.clientSecret .Values.googleSync.tokenEncryptionKey | sha256sum }}
     spec:
       {{- with .Values.priorityClassName }}
       priorityClassName: {{ . | quote }}
@@ -132,6 +140,18 @@ spec:
             # change, not a release, to trade cost against accuracy.
             - name: BUSINESS_CARD_MODEL
               value: {{ .Values.backend.businessCards.model | quote }}
+            # Google Contacts sync: "Connect Google" and "Sync now" run in the
+            # API, so it needs the OAuth client even with the CronJob off.
+            {{- with .Values.googleSync.clientId }}
+            - name: GOOGLE_CLIENT_ID
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if .Values.ingress.host }}
+            - name: GOOGLE_REDIRECT_URI
+              value: {{ printf "https://%s/api/google/callback" .Values.ingress.host | quote }}
+            {{- end }}
+            - name: GOOGLE_SYNC_LABEL
+              value: {{ .Values.googleSync.label | quote }}
           # readiness only. /health runs SELECT 1 and returns 503 when the
           # database is unreachable — correct for pulling a pod out of the
           # Service, wrong for liveness, where it would restart every backend
