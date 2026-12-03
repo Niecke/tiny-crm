@@ -228,7 +228,10 @@ Attaches many-to-many to **contacts, organizations, deals and projects**.
 **Filters.** `?search` (subject) · `?kind` · `?upcoming` · `?contact_id` ·
 `?organization_id` · `?deal_id` · `?project_id` · `?occurred_after` ·
 `?occurred_before`. The last two bound `occurred_at` inclusively (ISO datetimes),
-for fetching one window such as a calendar month.
+for fetching one window such as a calendar month. `?unlinked=true` (#417) lists
+only interactions linked to no contact, organization, deal or project — they
+show up on no record page; the **Unlinked** checkbox on `/interactions` sets it
+(kept in the URL, combines with search, kind and Archived).
 
 ---
 
@@ -704,7 +707,15 @@ proposals they stage for approval, #321.
   once against the entity's own Create (or, for an update, Update) schema, and
   every id in it (and the target) must be the caller's: 422 for an invalid
   payload, a `version` in the payload, an empty update or a non-empty archive;
-  404 for a missing or foreign id; 409 for an archived target.
+  404 for a missing or foreign id; 409 for an archived target. Unlike the
+  session routes, a proposal refuses **unknown payload fields** (#417) instead
+  of dropping them: 422 with one `extra_forbidden` error per field, `loc`
+  `["payload", "<field>"]` — so `contact_id` sent for an interaction's
+  `contact_ids` no longer lands an interaction linked to nothing. A **create**
+  of an `interaction` needs at least one of `contact_ids`, `organization_ids`,
+  `deal_ids`, `project_ids`, and of a `task` at least one of `contact_id`,
+  `deal_id`, `interaction_id` (422 otherwise; updates keep their links). Both
+  rules also apply to a reviewer's edited payload on approve.
   - *Approvals* (`/approvals`, nav badge with the pending count): one card per
     proposal with the agent's reason and token name. A create previews every
     proposed field, an update shows Current | Proposed with the changed rows
