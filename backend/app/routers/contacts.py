@@ -16,6 +16,7 @@ from app.importers.vcard import contact_to_vcard, contacts_to_vcards, import_vca
 from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.document import Document, document_contacts
+from app.models.google import GoogleContactLink, GooglePendingDelete
 from app.models.interaction import Interaction, interaction_contacts
 from app.models.organization import Organization
 from app.models.task import Task
@@ -543,5 +544,17 @@ async def delete_contact(
     contact = await _get_owned(session, contact_id, user)
     require_archived(contact, "Contact")
     await erase_history(session, contact)
+    # The link goes with the contact; the Google contact goes on the next sync.
+    link = await session.scalar(
+        select(GoogleContactLink).where(GoogleContactLink.contact_id == contact.id)
+    )
+    if link is not None:
+        session.add(
+            GooglePendingDelete(
+                user_id=user.id,
+                account_email=link.account_email,
+                resource_name=link.resource_name,
+            )
+        )
     await session.delete(contact)
     await session.commit()

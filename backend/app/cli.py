@@ -7,6 +7,7 @@
     python -m app.cli unlock you@example.com                       # end a login lock
     python -m app.cli disable-mfa you@example.com                  # lost authenticator
     python -m app.cli ping-worker                                  # is the worker running?
+    python -m app.cli google-sync                                  # sync Google Contacts
 
 Run from the backend directory (/app in the image), so `app` is importable.
 Reads the same environment as the API: DATABASE_URL, and for mail
@@ -40,6 +41,8 @@ from app.auth.throttle import clear_login, clear_reset_mail
 from app.auth.users import User, UserManager
 from app.config import settings
 from app.db import _session_factory
+from app.google_client import http_client
+from app.google_sync import sync_all
 from app.jobs import jobs_app, ping
 from app.logging_config import configure_logging
 from app.mail import MailDeliveryError, get_mail_sender
@@ -157,6 +160,21 @@ async def _ping_worker(queues: list[str], timeout: float) -> None:
             await asyncio.sleep(0.2)
 
 
+async def _google_sync() -> None:
+    client = http_client()
+    if client is None:
+        missing = ", ".join(settings.missing_google_settings())
+        raise _fail(f"Google Contacts sync is not configured ({missing})")
+    try:
+        synced, failed = await sync_all(_session_factory, client)
+    finally:
+        await client.aclose()
+    typer.echo(f"Google Contacts: {synced} account(s) synced, {failed} failed.")
+    if failed:
+        # The reasons are in the log above and on each account page.
+        raise typer.Exit(code=1)
+
+
 @cli.command("create-user")
 def create_user(
     email: str,
@@ -235,6 +253,17 @@ def ping_worker(
     """
     queues = queue or [name for pool in settings.worker_pools for name in pool.queues]
     asyncio.run(_ping_worker(queues, timeout))
+
+
+@cli.command("google-sync")
+def google_sync() -> None:
+    """Sync every connected Google account whose first dry run was confirmed.
+
+    What the CronJob runs. Exits non-zero when any account failed, so a broken
+    sync shows up as a failed Job instead of as contacts quietly drifting apart;
+    the reason is in the log and on the owner's account page.
+    """
+    asyncio.run(_google_sync())
 
 
 if __name__ == "__main__":

@@ -14,7 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import cli
 from app.auth.users import User
-from tests.conftest import Outbox
+from tests.conftest import Account, Outbox, create_resource
+from tests.fake_google import FakeGoogle, connect_and_confirm, invalid_grant
 from tests.test_password_reset import token_from
 
 
@@ -134,3 +135,52 @@ async def test_invite_needs_an_existing_account(
         await cli._invite("nobody@example.com")
 
     assert "no user" in capsys.readouterr().err
+
+
+# --- google-sync ---------------------------------------------------------------
+
+
+@pytest.fixture
+def cli_google(
+    monkeypatch: pytest.MonkeyPatch,
+    session_factory: async_sessionmaker[AsyncSession],
+    google: FakeGoogle,
+) -> FakeGoogle:
+    monkeypatch.setattr(cli, "_session_factory", session_factory)
+    monkeypatch.setattr(cli, "http_client", lambda: google)
+    return google
+
+
+async def test_google_sync_syncs_every_confirmed_account(
+    client: AsyncClient, alice: Account, cli_google: FakeGoogle
+) -> None:
+    await create_resource(client, alice, "/contacts/", {"name": "Ada Lovelace"})
+    await connect_and_confirm(client, alice)
+
+    await cli._google_sync()
+
+    assert len(cli_google.people) == 1
+
+
+async def test_google_sync_exits_non_zero_when_an_account_fails(
+    client: AsyncClient, alice: Account, cli_google: FakeGoogle
+) -> None:
+    await connect_and_confirm(client, alice)
+    cli_google.refresh_error = invalid_grant()
+
+    with pytest.raises(typer.Exit) as exited:
+        await cli._google_sync()
+
+    assert exited.value.exit_code == 1
+
+
+async def test_google_sync_refuses_to_run_unconfigured(
+    monkeypatch: pytest.MonkeyPatch, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    monkeypatch.setattr(cli, "_session_factory", session_factory)
+    monkeypatch.setattr(cli, "http_client", lambda: None)
+
+    with pytest.raises(typer.Exit) as exited:
+        await cli._google_sync()
+
+    assert exited.value.exit_code == 1
