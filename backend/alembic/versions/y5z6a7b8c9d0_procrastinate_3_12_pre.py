@@ -79,7 +79,9 @@ def downgrade() -> None:
         "character varying, character varying, character varying, character varying, "
         "integer, character varying, bigint, jsonb)"
     )
-    op.execute("DROP FUNCTION IF EXISTS procrastinate_defer_jobs_v1(procrastinate_job_to_defer_v1[])")
+    op.execute(
+        "DROP FUNCTION IF EXISTS procrastinate_defer_jobs_v1(procrastinate_job_to_defer_v1[])"
+    )
     op.execute("DROP TYPE IF EXISTS procrastinate_job_to_defer_v1")
     _run_scripts(
         (
@@ -93,7 +95,9 @@ def downgrade() -> None:
         "character varying, character varying, procrastinate_lock_mode, character varying, "
         "character varying, integer, character varying, bigint, jsonb)"
     )
-    op.execute("DROP FUNCTION IF EXISTS procrastinate_defer_jobs_v2(procrastinate_job_to_defer_v2[])")
+    op.execute(
+        "DROP FUNCTION IF EXISTS procrastinate_defer_jobs_v2(procrastinate_job_to_defer_v2[])"
+    )
     op.execute("DROP TYPE IF EXISTS procrastinate_job_to_defer_v2")
     op.execute("ALTER TABLE procrastinate_jobs DROP COLUMN IF EXISTS lock_mode")
     op.execute("DROP TYPE IF EXISTS procrastinate_lock_mode")

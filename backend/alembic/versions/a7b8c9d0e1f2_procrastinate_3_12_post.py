@@ -49,7 +49,9 @@ def _run_script(name: str) -> None:
     v2w3x4y5z6a7 explains."""
     connection = op.get_bind().connection.dbapi_connection
     assert connection is not None
-    script = resources.files("procrastinate.sql.migrations").joinpath(name).read_text(encoding="utf-8")
+    script = (
+        resources.files("procrastinate.sql.migrations").joinpath(name).read_text(encoding="utf-8")
+    )
     connection.run_async(lambda driver: driver.execute(script))
 
 
@@ -72,7 +74,8 @@ def downgrade() -> None:
     """
     _run_script("03.02.00_01_pre_batch_defer_jobs.sql")
     op.execute(
-        "CREATE INDEX IF NOT EXISTS procrastinate_jobs_id_lock_idx_v1 ON procrastinate_jobs (id, lock) "
+        "CREATE INDEX IF NOT EXISTS procrastinate_jobs_id_lock_idx_v1 "
+        "ON procrastinate_jobs (id, lock) "
         "WHERE status = ANY (ARRAY['todo'::procrastinate_job_status, "
         "'doing'::procrastinate_job_status])"
     )
