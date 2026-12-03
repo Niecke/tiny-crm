@@ -11,6 +11,10 @@ import { GlobalSearch } from './GlobalSearch'
 import { QuickCaptureButton } from './QuickCapture'
 import { Button } from './ui/Button'
 
+// Baked in by the Dockerfile; unset on the dev server, where the footer shows
+// only the user.
+const appVersion = import.meta.env.VITE_APP_VERSION
+
 // Every screen of the app. Contacts and Tasks have entries of their own here;
 // the Flutter app reached them only from other screens.
 const nav: { label: string; to: LinkProps['to'] }[] = [
@@ -198,7 +202,7 @@ function Account() {
         <div className="sidebar-user" title={me?.email}>
           {me?.name ?? me?.email}
         </div>
-        <div>React preview · #122</div>
+        {appVersion && <div>{appVersion}</div>}
       </div>
       <Button variant="quiet" onPress={signOut}>
         Sign out
