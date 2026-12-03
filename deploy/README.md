@@ -398,6 +398,68 @@ rather not commit it. Either change rolls the backend pods with the new
 `BUSINESS_CARD_MODEL`; no new image or release is needed. Each scan shows the
 model and tokens it used on the review screen, to compare the cost.
 
+### Turning on Google Contacts sync
+
+Two-way sync between the CRM and a Google account's contacts
+(`app/google_sync.py`, FEATURES.md "Google Contacts sync"). Until the settings
+exist, the account page says sync is not set up and the `/google` routes
+answer 503; nothing else changes. Turning it on is three steps, by hand.
+
+**1. The Google Cloud project** (console.cloud.google.com), once:
+
+- Create a project (or reuse one) and enable the **People API** under APIs &
+  Services → Library.
+- OAuth consent screen: user type *External*, app name tinyCRM, the scopes
+  `.../auth/contacts`, `openid` and `email`. Then **publish it** ("In
+  production"). In *Testing* status Google lets refresh tokens lapse after
+  seven days and every sync starts failing with `invalid_grant`. Publishing
+  an app that only its owner uses needs no verification beyond the
+  unverified-app warning on the consent screen, which the owner clicks
+  through once.
+- Credentials → Create OAuth client ID → *Web application*, with one
+  authorised redirect URI per environment:
+  - `https://crm.niecke-it.de/api/google/callback` (prod)
+  - the staging host's `https://<staging host>/api/google/callback`
+  - `http://localhost:8000/google/callback` (local, `backend/.env`)
+
+A refresh token also lapses after six months unused; the 15-minute CronJob
+keeps it in use.
+
+**2. The Secret.** The client secret and the token key are credentials, so
+they go into `tinycrm-values` per environment, like the others. Generate the
+key once per environment and keep it: changing it disconnects every account
+(each reconnects from the account page).
+
+```bash
+python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+```yaml
+googleSync:
+  clientId: 1234-abc.apps.googleusercontent.com
+  clientSecret: GOCSPX-...
+  tokenEncryptionKey: <the Fernet key>
+```
+
+The redirect URI is built from `ingress.host`; nothing to set.
+
+**3. The CronJob.** Set `googleSync.enabled: true` under `values:` in the
+HelmRelease and merge. Without the credentials the render fails —
+`googleSync.clientId is required` — and Flux keeps the previous release.
+
+Then connect Google on the account page, run the **dry run**, check its
+matches and ambiguous cases, and **Confirm and sync**. Staging first, against a
+test Google account; prod with the dry run before anything else.
+
+```bash
+kubectl -n tinycrm get cronjob tinycrm-google-sync
+kubectl -n tinycrm create job google-sync-now --from=cronjob/tinycrm-google-sync
+kubectl -n tinycrm logs job/google-sync-now
+```
+
+A failed Job means at least one account's sync failed; the reason is in the
+log and on that account's page.
+
 ### Turning on mail
 
 Invites and password-reset links go out through Brevo's API (`app/mail.py`).
