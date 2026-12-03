@@ -13,6 +13,7 @@ from app.google_client import (
     EtagMismatch,
     GoogleApiError,
     GoogleAuthError,
+    GoogleError,
     HttpPeopleClient,
     SyncTokenExpired,
 )
@@ -193,3 +194,39 @@ async def test_the_label_is_found_before_it_is_created() -> None:
 
     assert await _client(handler).find_or_create_group("access", "tinyCRM") == "contactGroups/abc"
     assert calls == ["GET"]
+
+
+async def test_a_create_is_not_retried_when_google_may_have_acted_on_it() -> None:
+    for answer in (httpx2.Response(503), httpx2.ReadTimeout("lost")):
+        seen: list[str] = []
+
+        def handler(
+            request: httpx2.Request, answer: httpx2.Response | Exception = answer
+        ) -> httpx2.Response:
+            seen.append(request.url.path)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        with pytest.raises(GoogleError):
+            await _client(handler).create_contacts("access", [{"names": []}])
+        assert len(seen) == 1
+
+
+async def test_a_create_is_retried_when_google_certainly_did_not_act() -> None:
+    answers: list[httpx2.Response | Exception] = [
+        httpx2.ConnectError("refused"),
+        httpx2.Response(429),
+        httpx2.Response(200, json={"createdPeople": [{"person": {"resourceName": "people/c1"}}]}),
+    ]
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    created = await _client(handler).create_contacts("access", [{"names": []}])
+
+    assert [p["resourceName"] for p in created] == ["people/c1"]
+    assert answers == []

@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, String, func
+from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -54,6 +54,8 @@ class GoogleContactLink(Base):
     """One CRM contact paired with one Google contact."""
 
     __tablename__ = "google_contact_links"
+    # Per user: two users may connect the same Google account.
+    __table_args__ = (UniqueConstraint("user_id", "resource_name"),)
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     contact_id: Mapped[UUID] = mapped_column(
@@ -65,7 +67,7 @@ class GoogleContactLink(Base):
     # different account drops them.
     account_email: Mapped[str] = mapped_column(String)
     # people/c…
-    resource_name: Mapped[str] = mapped_column(String, unique=True)
+    resource_name: Mapped[str] = mapped_column(String)
     etag: Mapped[str | None] = mapped_column(String)
     # The mapped fields as each side held them after the last sync:
     # {"crm": {...}, "google": {...}}. Two halves rather than one, because a
@@ -80,10 +82,11 @@ class GooglePendingDelete(Base):
     """A Google contact to delete on the next sync: its CRM contact was erased."""
 
     __tablename__ = "google_pending_deletes"
+    __table_args__ = (UniqueConstraint("user_id", "resource_name"),)
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), index=True)
     # The account the contact lives in; a reconnect to another drops the row.
     account_email: Mapped[str] = mapped_column(String)
-    resource_name: Mapped[str] = mapped_column(String, unique=True)
+    resource_name: Mapped[str] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

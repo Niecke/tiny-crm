@@ -513,7 +513,8 @@ export interface paths {
          * @description The Google consent URL to send the browser to.
          *
          *     Asks for contacts access offline (a refresh token, for the CronJob), with
-         *     the consent screen every time so a reconnect gets a fresh token too.
+         *     the consent screen every time so a reconnect gets a fresh token too. Sets
+         *     a short-lived cookie the callback checks the state against.
          */
         get: operations["google_connect_google_connect_get"];
         put?: never;

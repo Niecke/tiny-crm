@@ -8,13 +8,15 @@ Connecting is the usual OAuth dance, with one turn: the API is called with a
 bearer token, which a browser navigation cannot carry. So GET /google/connect
 answers with the consent URL for the page to go to, and the callback — which
 Google reaches by redirecting the browser, without any token — learns whose
-account it is from the signed `state` it carries.
+account it is from the signed `state` it carries. The state also carries a
+nonce that must match a cookie /google/connect set, so only the browser that
+asked can finish the dance.
 """
 
 import logging
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +27,7 @@ from app.config import settings
 from app.db import get_session
 from app.google_client import GoogleError, PeopleClient, get_people_client
 from app.google_sync import (
+    STATE_LIFETIME,
     NotConfirmed,
     NotConnected,
     SyncBusy,
@@ -32,6 +35,7 @@ from app.google_sync import (
     connect,
     disconnect,
     issue_state,
+    new_nonce,
     read_state,
     sync_user,
 )
@@ -41,6 +45,8 @@ from app.schemas.google import GoogleConnect, GoogleStatus, SyncReport
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/google", tags=["google"])
+
+NONCE_COOKIE = "tinycrm_google_connect"
 
 
 def _configured(client: PeopleClient | None) -> PeopleClient:
@@ -89,15 +95,28 @@ async def google_status(
 
 @router.get("/connect", response_model=GoogleConnect)
 async def google_connect(
+    response: Response,
     user: User = Depends(current_active_user),
     client: PeopleClient | None = Depends(get_people_client),
 ) -> GoogleConnect:
     """The Google consent URL to send the browser to.
 
     Asks for contacts access offline (a refresh token, for the CronJob), with
-    the consent screen every time so a reconnect gets a fresh token too.
+    the consent screen every time so a reconnect gets a fresh token too. Sets
+    a short-lived cookie the callback checks the state against.
     """
-    return GoogleConnect(authorization_url=_configured(client).authorization_url(issue_state(user)))
+    client = _configured(client)
+    nonce = new_nonce()
+    response.set_cookie(
+        NONCE_COOKIE,
+        nonce,
+        max_age=int(STATE_LIFETIME.total_seconds()),
+        httponly=True,
+        secure=True,
+        # Lax: Google's redirect back is a top-level GET, which carries it.
+        samesite="lax",
+    )
+    return GoogleConnect(authorization_url=client.authorization_url(issue_state(user, nonce)))
 
 
 def _back_to_account(outcome: str) -> RedirectResponse:
@@ -111,6 +130,7 @@ async def google_callback(
     state: str = Query(default=""),
     code: str | None = Query(default=None),
     error: str | None = Query(default=None),
+    nonce: str | None = Cookie(default=None, alias=NONCE_COOKIE),
     session: AsyncSession = Depends(get_session),
     client: PeopleClient | None = Depends(get_people_client),
 ) -> RedirectResponse:
@@ -121,23 +141,30 @@ async def google_callback(
     page, with ?google=connected or ?google=error.
     """
     client = _configured(client)
-    user_id = read_state(state)
+    user_id = read_state(state, nonce)
     if user_id is None:
-        logger.warning("Google callback with an invalid state; nothing stored")
-        return _back_to_account("error")
+        logger.warning("Google callback with an invalid state or nonce; nothing stored")
+        return _done("error")
     user = await session.get(User, user_id)
     if user is None or not user.is_active:
-        return _back_to_account("error")
+        return _done("error")
     if error or not code:
         # Most often "access_denied": the person said no on the consent screen.
         logger.info("Google consent for user %s ended without a grant: %s", user_id, error)
-        return _back_to_account("error")
+        return _done("error")
     try:
         await connect(session, user_id, client, code)
     except GoogleError as exc:
         logger.warning("Connecting Google for user %s failed: %s", user_id, exc)
-        return _back_to_account("error")
-    return _back_to_account("connected")
+        return _done("error")
+    return _done("connected")
+
+
+def _done(outcome: str) -> RedirectResponse:
+    """Back to the account page; the nonce is single-use either way."""
+    response = _back_to_account(outcome)
+    response.delete_cookie(NONCE_COOKIE, httponly=True, secure=True, samesite="lax")
+    return response
 
 
 @router.delete("/connection", status_code=204)

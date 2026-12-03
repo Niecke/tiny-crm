@@ -6,6 +6,9 @@ put an in-memory fake in its place (tests/test_google_sync.py), the way
 business-card scanning swaps out its reader.
 
 * A 429 or 5xx is retried with exponential backoff; anything else is raised.
+  A create is not idempotent: it is retried only when Google certainly did
+  not act on it (429, or the connection never opened), never after a 5xx or
+  a lost answer, which could leave the first attempt's contacts in place.
 * Mutations go out one after another, never in parallel — Google asks for
   that per user ("Mutate requests for the same user should be sent
   sequentially").
@@ -195,6 +198,8 @@ class HttpPeopleClient:
         method: str,
         url: str,
         access: str | None = None,
+        *,
+        idempotent: bool = True,
         **kwargs: Any,
     ) -> httpx2.Response:
         headers = {"Authorization": f"Bearer {access}"} if access else {}
@@ -202,12 +207,15 @@ class HttpPeopleClient:
             try:
                 response = await self._http.request(method, url, headers=headers, **kwargs)
             except httpx2.HTTPError as exc:
-                if attempt + 1 == MAX_ATTEMPTS:
+                never_sent = isinstance(exc, (httpx2.ConnectError, httpx2.ConnectTimeout))
+                if attempt + 1 == MAX_ATTEMPTS or not (idempotent or never_sent):
                     raise GoogleError(
                         f"Could not reach Google ({call}): {type(exc).__name__}"
                     ) from None
             else:
-                transient = response.status_code == 429 or response.status_code >= 500
+                transient = response.status_code == 429 or (
+                    idempotent and response.status_code >= 500
+                )
                 if not transient or attempt + 1 == MAX_ATTEMPTS:
                     return response
             await asyncio.sleep(self._backoff * 2**attempt)
@@ -235,9 +243,16 @@ class HttpPeopleClient:
         raise GoogleApiError(message, response.status_code, reason)
 
     async def _json(
-        self, call: str, method: str, url: str, access: str | None = None, **kwargs: Any
+        self,
+        call: str,
+        method: str,
+        url: str,
+        access: str | None = None,
+        *,
+        idempotent: bool = True,
+        **kwargs: Any,
     ) -> dict[str, Any]:
-        response = await self._send(call, method, url, access, **kwargs)
+        response = await self._send(call, method, url, access, idempotent=idempotent, **kwargs)
         self._raise_for(call, response)
         if not response.content:
             return {}
@@ -391,6 +406,7 @@ class HttpPeopleClient:
                 "POST",
                 f"{PEOPLE_URL}/people:batchCreateContacts",
                 access,
+                idempotent=False,
                 json={
                     "contacts": [{"contactPerson": person} for person in chunk],
                     "readMask": READ_PERSON_FIELDS,

@@ -130,7 +130,8 @@ restored.
 **Connecting.** "Connect Google" asks `GET /google/connect` for the consent URL
 (contacts read/write, offline, with the consent screen every time) and sends
 the browser there; Google comes back to `/google/callback`, which knows whose
-account it is from a signed, ten-minute `state` and lands on
+account it is from a signed, ten-minute `state` — valid only in the browser
+that asked, which holds its nonce in a cookie — and lands on
 `/account?google=connected` (or `=error`, storing nothing). The refresh token is
 Fernet-sealed with `GOOGLE_TOKEN_ENCRYPTION_KEY` — its own key, so rotating
 `JWT_SECRET` does not disconnect anyone. Disconnecting revokes it and forgets
@@ -173,9 +174,14 @@ contact's history like any edit.
 **Deletes never cascade into the CRM.** A Google contact that is deleted or
 loses the label unlinks its CRM contact and tags it **`google-deleted`**
 (shown as a warning badge). While tagged it is not pushed again; removing the
-tag puts it back in line, matched or recreated on the next sync. Erasing a
-linked contact in the CRM queues its Google delete (`google_pending_deletes`),
-done on the next sync.
+tag puts it back in line, matched or recreated on the next sync. An archived
+contact is tagged the same way, so restoring it does not push it back. A
+Google contact that gets the label again is matched (email, then phone) to
+its tagged CRM contact and relinked, and the tag comes off. A Google change
+to an archived contact waits and is applied once the contact is restored.
+Erasing a linked contact in the CRM queues its Google delete
+(`google_pending_deletes`), done on the next sync; the contact is not imported
+back from Google meanwhile.
 
 **One at a time, loudly.** The CronJob (every 15 minutes,
 `python -m app.cli google-sync` → `scripts/google_sync.py`) and the "Sync now"

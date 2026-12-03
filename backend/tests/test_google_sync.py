@@ -4,21 +4,30 @@ Google account (tests/fake_google.py)."""
 from datetime import UTC, datetime
 from typing import Any
 
+import pytest
 from httpx2 import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app import google_sync
 from app.auth.mfa import issue_mfa_token
 from app.auth.users import User
 from app.db import try_one_at_a_time
 from app.google_client import get_people_client
-from app.google_sync import DELETED_TAG, unseal
+from app.google_sync import DELETED_TAG, sync_user, unseal
 from app.main import app
 from app.models.contact import Contact
 from app.models.google import GoogleAccount, GoogleContactLink, GooglePendingDelete
 from app.models.organization import Organization
+from app.routers.google import NONCE_COOKIE
 from tests.conftest import Account, create_resource, erase
-from tests.fake_google import FakeGoogle, connect, connect_and_confirm, invalid_grant
+from tests.fake_google import (
+    FakeGoogle,
+    connect,
+    connect_and_confirm,
+    invalid_grant,
+    start_connect,
+)
 
 PAST = datetime(2001, 1, 1, tzinfo=UTC)
 FUTURE = datetime(2101, 1, 1, tzinfo=UTC)
@@ -121,6 +130,28 @@ async def test_a_bad_state_stores_nothing(
     for state in ("", "forged", foreign):
         response = await client.get(
             "/google/callback", params={"state": state, "code": "good-code"}
+        )
+        assert response.status_code == 303
+        assert response.headers["location"].endswith("google=error")
+
+    assert await _count(session_factory, GoogleAccount) == 0
+    assert not any(call == "exchange" for call, _ in google.calls)
+
+
+async def test_the_consent_finishes_only_in_the_browser_that_started_it(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    # Bob starts a connect and sends his consent URL to Alice. She approves
+    # it in her browser, which holds no nonce or her own.
+    bobs_state, _ = await start_connect(client, bob)
+    _, alices_nonce = await start_connect(client, alice)
+    for cookie in ({}, {"Cookie": f"{NONCE_COOKIE}={alices_nonce}"}):
+        response = await client.get(
+            "/google/callback", params={"state": bobs_state, "code": "good-code"}, headers=cookie
         )
         assert response.status_code == 303
         assert response.headers["location"].endswith("google=error")
@@ -323,6 +354,9 @@ async def test_the_confirmed_first_sync_links_creates_and_labels(
     status = await _status(client, alice)
     assert status["last_synced_at"] is not None
     assert status["last_error"] is None
+    # The matched pairs were read again after joining the label, so the
+    # batch update went through with their new etags.
+    assert "update_one" not in [call for call, _ in google.calls]
 
     # A second run finds nothing to do.
     again = await _synced(client, alice)
@@ -602,3 +636,173 @@ async def test_a_running_sync_turns_the_next_one_away(
     assert response.status_code == 409
     assert "already running" in response.json()["detail"]
     assert (await _sync(client, alice)).status_code == 200
+
+
+async def test_an_erased_contact_stays_gone_after_a_full_pull(
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    contact, name = await _linked(client, alice, google, session_factory)
+    # Two CRM contacts on one Google address: ambiguous, so they stay
+    # unlinked and every run reads Google in full.
+    google.add({"name": "Twin", "email": "twin@example.com"}, labelled=False)
+    google.add({"name": "Twin too", "email": "twin@example.com"}, labelled=False)
+    await create_resource(client, alice, "/contacts/", {"name": "T", "email": "twin@example.com"})
+    assert (await erase(client, alice, f"/contacts/{contact['id']}")).status_code == 204
+
+    dry = (await _sync(client, alice, dry_run=True)).json()
+    assert dry["create_in_crm"] == []
+    google.calls.clear()
+    report = await _synced(client, alice)
+
+    assert [arg for call, arg in google.calls if call == "list"] == ["full"]
+    assert report["deleted_in_google"] == 1
+    assert report["create_in_crm"] == []
+    assert name not in google.people
+    async with session_factory() as session:
+        names = set(await session.scalars(select(Contact.name)))
+    assert "Ada Lovelace" not in names
+    assert (await _synced(client, alice))["unlinked"] == 0
+
+
+async def _archive(client: AsyncClient, account: Account, contact_id: str) -> None:
+    response = await client.post(f"/contacts/{contact_id}/archive", headers=account.headers)
+    assert response.status_code == 200, response.text
+
+
+async def _restore(client: AsyncClient, account: Account, contact_id: str) -> None:
+    response = await client.post(f"/contacts/{contact_id}/restore", headers=account.headers)
+    assert response.status_code == 200, response.text
+
+
+async def test_an_archived_contact_deleted_in_google_is_not_pushed_back_once_restored(
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    contact, name = await _linked(client, alice, google, session_factory)
+    await _archive(client, alice, contact["id"])
+    google.remove(name)
+
+    assert (await _synced(client, alice))["unlinked"] == 1
+    await _restore(client, alice, contact["id"])
+    report = await _synced(client, alice)
+
+    assert DELETED_TAG in (await _contact(client, alice, contact["id"]))["tags"]
+    assert report["create_in_google"] == []
+    assert google.people == {}
+
+
+async def test_a_google_change_to_an_archived_contact_arrives_once_restored(
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    contact, name = await _linked(client, alice, google, session_factory, city="London")
+    await _archive(client, alice, contact["id"])
+    google.edit(name, phone="+43 660 7654321")
+
+    await _synced(client, alice)
+    assert (await _contact(client, alice, contact["id"]))["phone"] is None
+
+    await _restore(client, alice, contact["id"])
+    google.calls.clear()
+    report = await _synced(client, alice)
+
+    # Incremental, and the pull no longer holds the change: read again.
+    assert [arg for call, arg in google.calls if call == "list"] == ["incremental"]
+    assert report["updated_in_crm"] == 1
+    assert (await _contact(client, alice, contact["id"]))["phone"] == "+43 660 7654321"
+    assert (await _synced(client, alice))["updated_in_crm"] == 0
+
+
+async def test_a_contact_labelled_again_is_relinked_not_duplicated(
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    contact, name = await _linked(client, alice, google, session_factory, email="ada@example.com")
+    google.unlabel(name)
+    await _synced(client, alice)
+    assert DELETED_TAG in (await _contact(client, alice, contact["id"]))["tags"]
+
+    google.people[name]["memberships"] = [
+        {"contactGroupMembership": {"contactGroupResourceName": google.label()}}
+    ]
+    google.edit(name)
+    report = await _synced(client, alice)
+
+    assert report["create_in_crm"] == []
+    assert [m["contact"]["id"] for m in report["matches"]] == [contact["id"]]
+    assert (await _links(session_factory)) == {contact["id"]: name}
+    assert DELETED_TAG not in (await _contact(client, alice, contact["id"]))["tags"]
+    assert await _count(session_factory, Contact) == 1
+    assert len(google.people) == 1
+
+
+async def test_contacts_created_in_google_before_a_failure_are_kept(
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(google_sync, "BATCH_LIMIT", 1)
+    for name in ("One", "Two", "Three"):
+        await create_resource(client, alice, "/contacts/", {"name": name})
+    await connect_and_confirm(client, alice)
+
+    create = google.create_contacts
+    made = 0
+
+    async def failing_second(access: str, people: list[Any]) -> list[Any]:
+        nonlocal made
+        made += 1
+        if made == 2:
+            # Not a GoogleError: the transaction is rolled back, the first
+            # batch's link must survive that.
+            raise RuntimeError("boom")
+        return await create(access, people)
+
+    monkeypatch.setattr(google, "create_contacts", failing_second)
+    async with session_factory() as session:
+        with pytest.raises(RuntimeError):
+            await sync_user(session, alice.id, google, dry_run=False)
+
+    assert len(await _links(session_factory)) == 1
+    assert len(google.people) == 1
+
+    monkeypatch.setattr(google, "create_contacts", create)
+    await _synced(client, alice)
+    assert len(await _links(session_factory)) == 3
+    assert len(google.people) == 3
+
+
+async def test_a_short_create_answer_keeps_what_was_linked(
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(google_sync, "BATCH_LIMIT", 2)
+    for name in ("One", "Two", "Three"):
+        await create_resource(client, alice, "/contacts/", {"name": name})
+    await connect_and_confirm(client, alice)
+    create = google.create_contacts
+
+    async def short(access: str, people: list[Any]) -> list[Any]:
+        made = await create(access, people)
+        return made if len(people) == 2 else []
+
+    monkeypatch.setattr(google, "create_contacts", short)
+    response = await _sync(client, alice)
+
+    assert response.status_code == 502
+    assert "created 0 of 1" in response.json()["detail"]
+    assert len(await _links(session_factory)) == 2

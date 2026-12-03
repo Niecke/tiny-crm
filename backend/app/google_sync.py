@@ -20,6 +20,8 @@ never overlap (a second caller gets SyncBusy, a 409):
 3. A linked contact deleted in Google or stripped of the label is unlinked and
    tagged `google-deleted` in the CRM, never deleted. While it carries the tag
    it is not pushed; once the tag is removed it is matched or created anew.
+   A Google contact that gets the label back is matched (email, then phone)
+   to its tagged CRM contact and relinked, and the tag comes off.
 4. Three-way merge per linked pair against the link's snapshot. A field
    changed on one side goes to the other; changed on both, the newer side
    wins and the conflict is counted and logged — contact id and field name,
@@ -44,6 +46,7 @@ the sync token is only stored after a complete run.
 from __future__ import annotations
 
 import logging
+import secrets
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -63,6 +66,7 @@ from app.auth.users import User
 from app.config import settings
 from app.db import try_one_at_a_time
 from app.google_client import (
+    BATCH_LIMIT,
     EtagMismatch,
     GoogleAuthError,
     GoogleError,
@@ -98,6 +102,10 @@ logger = logging.getLogger(__name__)
 
 # The tag a CRM contact gets when its Google contact is deleted or unlabelled.
 DELETED_TAG = "google-deleted"
+
+# Set in a link's snapshot when a Google change was passed over because the
+# CRM contact is archived: the pair is read from Google again once restored.
+REREAD = "reread"
 
 STATE_AUDIENCE = ["tinycrm:google-connect"]
 # Long enough to pick an account and read the consent screen.
@@ -141,25 +149,40 @@ def unseal(sealed: str) -> str | None:
 # --- The OAuth state ------------------------------------------------------------
 
 
-def issue_state(user: User) -> str:
+def new_nonce() -> str:
+    """Ties a consent screen to the browser that asked for it (a cookie)."""
+    return secrets.token_urlsafe(32)
+
+
+def issue_state(user: User, nonce: str) -> str:
     """The `state` for the consent screen: a short-lived JWT naming the user.
 
     The callback is reached by a plain browser redirect, without the bearer
     token, so this is what says whose account the grant belongs to. Its own
-    audience, like the MFA challenge, so no other token passes for it.
+    audience, like the MFA challenge, so no other token passes for it. The
+    nonce must match the cookie GET /google/connect set in the same browser,
+    so a consent URL sent to someone else attaches nothing to the sender.
     """
     return generate_jwt(
-        {"sub": str(user.id), "aud": STATE_AUDIENCE},
+        {"sub": str(user.id), "nonce": nonce, "aud": STATE_AUDIENCE},
         settings.jwt_secret,
         int(STATE_LIFETIME.total_seconds()),
     )
 
 
-def read_state(state: str) -> UUID | None:
+def read_state(state: str, nonce: str | None) -> UUID | None:
+    """Whose grant this is; None if the state is bad or another browser's."""
     try:
-        return UUID(decode_jwt(state, settings.jwt_secret, STATE_AUDIENCE)["sub"])
+        claims = decode_jwt(state, settings.jwt_secret, STATE_AUDIENCE)
+        user_id = UUID(claims["sub"])
+        expected = claims["nonce"]
     except (jwt.PyJWTError, KeyError, TypeError, ValueError):
         return None
+    if not nonce or not isinstance(expected, str):
+        return None
+    if not secrets.compare_digest(expected.encode(), nonce.encode()):
+        return None
+    return user_id
 
 
 # --- Connect and disconnect -----------------------------------------------------
@@ -374,18 +397,33 @@ class _Run:
             for c in contacts
             if c.id not in links and c.archived_at is None and DELETED_TAG not in c.tags
         ]
+        # Unlinked by Google, and live: a labelled Google contact that matches
+        # one is relinked rather than imported a second time.
+        tagged = [
+            c
+            for c in contacts
+            if c.id not in links and c.archived_at is None and DELETED_TAG in c.tags
+        ]
         people, full, next_sync_token = await self._pull(need_full=bool(unlinked))
         linked_names = {link.resource_name for link in links.values()}
+        pending = list(
+            await self.session.scalars(
+                select(GooglePendingDelete).where(GooglePendingDelete.user_id == self.user.id)
+            )
+        )
+        # Erased in the CRM and about to be deleted in Google: the pull may
+        # still hold them, unlinked, but they are no new contact to import.
+        deleting = {row.resource_name for row in pending}
 
-        await self._process_deletes()
+        await self._process_deletes(pending)
         await self._merge_linked(links, by_id, people, full)
 
         candidates = [
             person
             for name, person in people.items()
-            if name not in linked_names and not is_deleted(person)
+            if name not in linked_names and name not in deleting and not is_deleted(person)
         ]
-        await self._place_unlinked(match(unlinked, candidates))
+        await self._place_unlinked(match(unlinked, candidates), tagged)
         await self._push()
 
         if not self.dry_run:
@@ -404,12 +442,7 @@ class _Run:
             pulled = await self.client.list_connections(self.access, None)
         return {p["resourceName"]: p for p in pulled.people}, full, pulled.next_sync_token
 
-    async def _process_deletes(self) -> None:
-        pending = list(
-            await self.session.scalars(
-                select(GooglePendingDelete).where(GooglePendingDelete.user_id == self.user.id)
-            )
-        )
+    async def _process_deletes(self, pending: list[GooglePendingDelete]) -> None:
         self.report.deleted_in_google = len(pending)
         if self.dry_run:
             return
@@ -434,7 +467,10 @@ class _Run:
             if link.resource_name not in people
             and not full
             and contacts[contact_id].archived_at is None
-            and contact_to_fields(contacts[contact_id]) != (link.snapshot or {}).get("crm")
+            and (
+                contact_to_fields(contacts[contact_id]) != (link.snapshot or {}).get("crm")
+                or (link.snapshot or {}).get(REREAD)
+            )
         ]
         if missing:
             fetched = await self.client.get_people(self.access, missing)
@@ -454,6 +490,10 @@ class _Run:
                 continue
             if contact.archived_at is not None:
                 # Read-only until restored (app/archive.py); merged afterwards.
+                # The sync token moves past this change, so mark the pair to
+                # be read again from Google once the contact is live.
+                if not self.dry_run and not (link.snapshot or {}).get(REREAD):
+                    link.snapshot = {**(link.snapshot or {}), REREAD: True}
                 continue
             self._merge_pair(link, contact, person, link.snapshot or None)
 
@@ -462,10 +502,17 @@ class _Run:
         if self.dry_run:
             return
         await self.session.delete(link)
-        if contact.archived_at is None and DELETED_TAG not in contact.tags:
+        if DELETED_TAG in contact.tags:
+            return
+        if contact.archived_at is None:
             before = snapshot(contact)
             contact.tags = [*contact.tags, DELETED_TAG]
             record_update(self.session, self.user, contact, before)
+        else:
+            # Archived records are read-only to people, not to this
+            # bookkeeping: without the tag, restoring it would push it to
+            # Google again. No history entry, as for a record nobody edited.
+            contact.tags = [*contact.tags, DELETED_TAG]
 
     def _merge_pair(
         self,
@@ -530,29 +577,37 @@ class _Run:
             link.etag = person.get("etag")
             link.synced_at = datetime.now(UTC)
 
-    async def _place_unlinked(self, matching: Matching) -> None:
+    async def _place_unlinked(self, matching: Matching, tagged: list[Contact]) -> None:
+        labelled = [p for p in matching.google_only if in_group(p, self.label)]
+        # A Google contact labelled again after it was unlabelled (or deleted
+        # and restored) finds its old CRM contact, which loses the tag.
+        relabelled = match(tagged, labelled)
+        relinked = {p["resourceName"] for _, p, _ in relabelled.pairs}
+        labelled = [p for p in labelled if p["resourceName"] not in relinked]
+
         report = self.report
         report.matches = [
             SyncMatch(contact=_contact_ref(c), google=_google_ref(p), matched_on=on)
-            for c, p, on in matching.pairs
+            for c, p, on in [*matching.pairs, *relabelled.pairs]
         ]
         report.ambiguous = [
             SyncAmbiguous(contact=_contact_ref(c), candidates=[_google_ref(p) for p in people])
             for c, people in matching.ambiguous
         ]
         report.create_in_google = [_contact_ref(c) for c in matching.crm_only]
-        labelled = [p for p in matching.google_only if in_group(p, self.label)]
         report.create_in_crm = [_google_ref(p) for p in labelled]
 
         if self.dry_run:
-            for contact, person, _ in matching.pairs:
+            for contact, person, _ in [*matching.pairs, *relabelled.pairs]:
                 self._merge_pair(_dry_link(contact, person), contact, person, None)
             return
 
         # Created in Google first, so the CRM never links to a contact that
         # does not exist. The label is set on creation and again explicitly.
+        # Each batch is linked and committed as soon as Google answers: what
+        # Google holds is never forgotten, whatever fails after it.
         created: list[Person] = []
-        if matching.crm_only:
+        for chunk in _chunks(matching.crm_only, BATCH_LIMIT):
             bodies = [
                 {
                     **new_person(contact_to_fields(c)),
@@ -560,22 +615,42 @@ class _Run:
                         {"contactGroupMembership": {"contactGroupResourceName": self.label}}
                     ],
                 }
-                for c in matching.crm_only
+                for c in chunk
             ]
-            created = await self.client.create_contacts(self.access, bodies)
-            for contact, person in zip(matching.crm_only, created, strict=True):
+            made = await self.client.create_contacts(self.access, bodies)
+            if len(made) != len(chunk):
+                raise GoogleError(
+                    f"Google created {len(made)} of {len(chunk)} contacts in one batch; "
+                    "the next sync matches what it holds"
+                )
+            for contact, person in zip(chunk, made, strict=True):
                 link = self._new_link(contact, person["resourceName"])
                 self._settle(link, contact, person)
-            await self.session.flush()
+            created.extend(made)
+            await self._checkpoint()
 
         unlabelled = [
             p["resourceName"] for _, p, _ in matching.pairs if not in_group(p, self.label)
         ]
         to_label = [p["resourceName"] for p in created]
+        pairs = matching.pairs
         if to_label or unlabelled:
             await self.client.add_to_group(self.access, self.label, to_label + unlabelled)
+        if unlabelled:
+            # Joining the label gave them new etags; an update needs those.
+            fresh = {
+                p["resourceName"]: p for p in await self.client.get_people(self.access, unlabelled)
+            }
+            pairs = [(c, fresh.get(p["resourceName"], p), on) for c, p, on in pairs]
 
-        for contact, person, _ in matching.pairs:
+        for contact, person, _ in pairs:
+            link = self._new_link(contact, person["resourceName"])
+            self._merge_pair(link, contact, person, None)
+
+        for contact, person, _ in relabelled.pairs:
+            before = snapshot(contact)
+            contact.tags = [t for t in contact.tags if t != DELETED_TAG]
+            record_update(self.session, self.user, contact, before)
             link = self._new_link(contact, person["resourceName"])
             self._merge_pair(link, contact, person, None)
 
@@ -589,6 +664,19 @@ class _Run:
             link = self._new_link(contact, person["resourceName"])
             self._settle(link, contact, person)
         await self.session.flush()
+
+    async def _checkpoint(self) -> None:
+        """Commit what is done so far, then take the sync's lock again.
+
+        The lock is the transaction's, so the commit lets it go for a moment.
+        Should another sync have taken it meanwhile, this one stops: the
+        other carries on from what was just committed.
+        """
+        await self.session.commit()
+        if not await try_one_at_a_time(self.session, lock_key(self.user.id)):
+            raise GoogleError(
+                "Another sync of these contacts started meanwhile — it carries on from here"
+            )
 
     def _new_link(self, contact: Contact, resource_name: str) -> GoogleContactLink:
         # An empty snapshot until the pair has been settled: a run that fails
@@ -640,6 +728,14 @@ def _dry_link(contact: Contact, person: Person) -> GoogleContactLink:
     return GoogleContactLink(contact_id=contact.id, resource_name=person["resourceName"])
 
 
+def lock_key(user_id: UUID) -> str:
+    return f"google-sync:{user_id}"
+
+
+def _chunks(items: list[Contact], size: int) -> list[list[Contact]]:
+    return [items[i : i + size] for i in range(0, len(items), size)]
+
+
 def describe(exc: BaseException) -> str:
     """What `last_error` and the logs say about a failure.
 
@@ -656,7 +752,7 @@ async def sync_user(
     session: AsyncSession, user_id: UUID, client: PeopleClient, *, dry_run: bool
 ) -> SyncReport:
     """Sync one user's contacts with their Google account; see the module."""
-    if not await try_one_at_a_time(session, f"google-sync:{user_id}"):
+    if not await try_one_at_a_time(session, lock_key(user_id)):
         raise SyncBusy
     account = await session.scalar(select(GoogleAccount).where(GoogleAccount.user_id == user_id))
     if account is None:

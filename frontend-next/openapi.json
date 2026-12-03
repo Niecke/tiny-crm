@@ -1675,7 +1675,7 @@
           "google"
         ],
         "summary": "Google Connect",
-        "description": "The Google consent URL to send the browser to.\n\nAsks for contacts access offline (a refresh token, for the CronJob), with\nthe consent screen every time so a reconnect gets a fresh token too.",
+        "description": "The Google consent URL to send the browser to.\n\nAsks for contacts access offline (a refresh token, for the CronJob), with\nthe consent screen every time so a reconnect gets a fresh token too. Sets\na short-lived cookie the callback checks the state against.",
         "operationId": "google_connect_google_connect_get",
         "responses": {
           "200": {

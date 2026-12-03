@@ -36,6 +36,7 @@ from app.google_mapping import (
     person_to_fields,
 )
 from app.main import app
+from app.routers.google import NONCE_COOKIE
 
 if TYPE_CHECKING:
     from tests.conftest import Account
@@ -251,12 +252,25 @@ def google(client: AsyncClient, google_settings: None) -> Iterator[FakeGoogle]:
     yield fake
 
 
-async def connect(client: AsyncClient, account: Account, code: str = GOOD_CODE) -> str:
-    """Go through the consent dance as `account`; the callback's Location."""
+async def start_connect(client: AsyncClient, account: Account) -> tuple[str, str]:
+    """GET /google/connect as `account`: the state and the browser's nonce cookie."""
     started = await client.get("/google/connect", headers=account.headers)
     assert started.status_code == 200, started.text
     state = started.json()["authorization_url"].split("state=", 1)[1]
-    callback = await client.get("/google/callback", params={"state": state, "code": code})
+    # Set Secure, which the test client (http://test) would not send back.
+    nonce = started.cookies[NONCE_COOKIE]
+    client.cookies.clear()
+    return state, nonce
+
+
+async def connect(client: AsyncClient, account: Account, code: str = GOOD_CODE) -> str:
+    """Go through the consent dance as `account`; the callback's Location."""
+    state, nonce = await start_connect(client, account)
+    callback = await client.get(
+        "/google/callback",
+        params={"state": state, "code": code},
+        headers={"Cookie": f"{NONCE_COOKIE}={nonce}"},
+    )
     assert callback.status_code == 303, callback.text
     location: str = callback.headers["location"]
     return location

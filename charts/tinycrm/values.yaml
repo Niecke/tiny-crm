@@ -231,8 +231,9 @@ googleSync:
 
   # Every quarter hour. Each run reads only what changed since the last.
   schedule: "*/15 * * * *"
-  # Never two at once: the API's advisory lock would turn the second away
-  # anyway, as a failed Job.
+  # Never two at once. A user whose sync is already running (Sync now on the
+  # account page) is skipped by the advisory lock and logged; the Job still
+  # succeeds.
   concurrencyPolicy: Forbid
   # A run that could not start within five minutes is skipped; the next slot
   # is never far away.

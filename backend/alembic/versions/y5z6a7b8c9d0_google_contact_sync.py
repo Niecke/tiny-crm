@@ -70,7 +70,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["user_id"], ["user.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("contact_id"),
-        sa.UniqueConstraint("resource_name"),
+        sa.UniqueConstraint("user_id", "resource_name"),
     )
     op.create_index(
         op.f("ix_google_contact_links_user_id"),
@@ -92,7 +92,7 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(["user_id"], ["user.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("resource_name"),
+        sa.UniqueConstraint("user_id", "resource_name"),
     )
     op.create_index(
         op.f("ix_google_pending_deletes_user_id"),
