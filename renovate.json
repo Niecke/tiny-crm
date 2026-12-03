@@ -22,7 +22,7 @@
     "dependencies"
   ],
   "prConcurrentLimit": 5,
-  "prHourlyLimit": 2,
+  "prHourlyLimit": 5,
   "lockFileMaintenance": {
     "enabled": false
   },
