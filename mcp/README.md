@@ -76,8 +76,8 @@ one `POST` each and need a token with the `propose` scope.
 | `tinycrm_propose_contact_creation` | `name`, `reason`; optional `job_title`, `organization_id`, `email`, `phone`, `city`, `country`, `tags`, `notes` | `POST /v1/agent/proposals` |
 | `tinycrm_propose_contact_update` | `contact_id`, `changes` (object of contact fields), `reason` | `POST /v1/agent/proposals` |
 | `tinycrm_propose_deal_update` | `deal_id`, `changes` (object of deal fields), `reason` | `POST /v1/agent/proposals` |
-| `tinycrm_propose_task_creation` | `title`, `reason`; optional `due_date`, `priority`, `contact_id`, `deal_id`, `description` | `POST /v1/agent/proposals` |
-| `tinycrm_propose_interaction_log` | `subject`, `occurred_at`, `reason`; optional `kind` (default `note`), `notes`, `contact_ids`, `organization_ids`, `deal_ids` | `POST /v1/agent/proposals` |
+| `tinycrm_propose_task_creation` | `title`, `reason`, and at least one of `contact_id`, `deal_id`; optional `due_date`, `priority`, `description` | `POST /v1/agent/proposals` |
+| `tinycrm_propose_interaction_log` | `subject`, `occurred_at`, `reason`, and at least one id in `contact_ids`, `organization_ids` or `deal_ids`; optional `kind` (default `note`), `notes` | `POST /v1/agent/proposals` |
 
 Search covers contacts, organizations and **open** deals (not won, lost or
 archived ones).
@@ -158,6 +158,8 @@ approve it in tinyCRM → **Approvals**:
 
 The server checks the proposal against the same rules as the web app, so a
 proposal that could never be applied is refused at once (`invalid proposal: …`).
+That includes a field the entity does not have, and a task or interaction
+creation linked to nothing.
 Every proposal needs a `reason`; it is shown next to the change.
 
 ### Errors

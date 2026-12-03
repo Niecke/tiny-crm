@@ -761,6 +761,24 @@ async def test_every_unknown_field_is_named_in_an_update_too(
     ]
 
 
+async def test_unknown_fields_and_invalid_values_are_named_together(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    contact_id = await contact(client, alice)
+    response = await submit(
+        client,
+        agent,
+        "interaction",
+        "create",
+        {"subject": "Call", "occurred_at": "not a date", "contact_id": contact_id},
+    )
+    assert response.status_code == 422
+    assert [e["loc"] for e in response.json()["detail"]] == [
+        ["payload", "contact_id"],
+        ["payload", "occurred_at"],
+    ]
+
+
 async def test_an_unknown_field_in_an_edited_approval_is_422(
     client: AsyncClient, alice: Account, agent: dict[str, str]
 ) -> None:

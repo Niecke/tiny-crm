@@ -103,7 +103,7 @@ function Activity() {
             ) : upcoming.error ? (
               <p className="form-error">{upcoming.error.message}</p>
             ) : upcoming.data.items.length === 0 && planned === 1 ? (
-              <p className="muted">Nothing planned.</p>
+              <p className="muted">{search || kind || unlinked ? 'Nothing planned matches.' : 'Nothing planned.'}</p>
             ) : (
               <>
                 <InteractionList items={upcoming.data.items} onToggle={toggle} pendingId={pendingId} now={now} compact />

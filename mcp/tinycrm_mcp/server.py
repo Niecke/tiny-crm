@@ -257,7 +257,9 @@ async def tinycrm_propose_task_creation(
     """Propose a new task. Nothing is created until the operator approves it.
 
     `due_date` is ISO 8601 (`2026-12-01`); `priority` an integer; `contact_id` and
-    `deal_id` ids from tinycrm_search. `reason` is why. Returns `{id, status, hint}`.
+    `deal_id` ids from tinycrm_search. At least one of `contact_id` or `deal_id` is
+    required: a task linked to nothing is refused. Unknown fields are refused too.
+    `reason` is why. Returns `{id, status, hint}`.
     """
     payload = _given(
         title=title,
@@ -286,7 +288,9 @@ async def tinycrm_propose_interaction_log(
 
     `kind` is one of call, meeting, event, email, note, other. `occurred_at` is an
     ISO 8601 timestamp with a timezone (`2026-11-10T10:00:00Z`). The id lists come
-    from tinycrm_search. `reason` is why. Returns `{id, status, hint}`.
+    from tinycrm_search. At least one id in `contact_ids`, `organization_ids` or
+    `deal_ids` is required: an interaction linked to nothing is refused. Unknown
+    fields are refused too. `reason` is why. Returns `{id, status, hint}`.
     """
     payload = _given(
         subject=subject,

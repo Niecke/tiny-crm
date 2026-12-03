@@ -125,27 +125,26 @@ def validate_payload(
     schema = create_schema if action == "create" else update_schema
     # The schemas ignore unknown fields, which suits the web forms but turned a
     # misspelt field (`contact_id` for `contact_ids`) into a silently dropped
-    # one (#417). Refuse them here, in pydantic's own error shape.
-    unknown = sorted(set(payload) - set(schema.model_fields))
-    if unknown:
-        raise HTTPException(
-            status_code=422,
-            detail=[
-                {
-                    "type": "extra_forbidden",
-                    "loc": ["payload", name],
-                    "msg": "Extra inputs are not permitted",
-                    "input": payload[name],
-                }
-                for name in unknown
-            ],
-        )
+    # one (#417). Refuse them here, in pydantic's own error shape, together
+    # with any invalid values so one round trip names every problem. Every
+    # `loc` starts with "payload", the request field the errors are about.
+    errors: list[dict[str, Any]] = [
+        {
+            "type": "extra_forbidden",
+            "loc": ["payload", name],
+            "msg": "Extra inputs are not permitted",
+            "input": payload[name],
+        }
+        for name in sorted(set(payload) - set(schema.model_fields))
+    ]
     try:
         model = schema.model_validate(payload)
     except ValidationError as exc:
-        raise HTTPException(
-            status_code=422, detail=json.loads(exc.json(include_url=False, include_context=False))
-        ) from exc
+        for error in json.loads(exc.json(include_url=False, include_context=False)):
+            error["loc"] = ["payload", *error["loc"]]
+            errors.append(error)
+    if errors:
+        raise HTTPException(status_code=422, detail=errors)
     links = _REQUIRED_LINKS.get(entity_type) if action == "create" else None
     if links and not any(getattr(model, field) for field in links):
         article = "An" if entity_type[0] in "aeiou" else "A"
