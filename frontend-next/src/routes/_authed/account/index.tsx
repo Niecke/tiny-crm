@@ -1,10 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
+import { z } from 'zod'
 import { meQuery } from '../../../auth'
+import { GoogleSyncCard } from '../../../components/GoogleSyncCard'
 import { formatDateTime, formatTimeAgo } from '../../../format'
+import { connectOutcome } from '../../../googleSync'
+
+// Google's consent screen comes back here (backend/app/routers/google.py).
+const searchSchema = z.object({
+  google: z.string().optional().catch(undefined),
+})
 
 export const Route = createFileRoute('/_authed/account/')({
+  validateSearch: searchSchema,
   component: AccountPage,
 })
 
@@ -13,6 +22,7 @@ export const Route = createFileRoute('/_authed/account/')({
 function AccountPage() {
   const { api } = Route.useRouteContext()
   const { data: me, error, isPending } = useQuery(meQuery(api))
+  const outcome = connectOutcome(Route.useSearch().google)
 
   return (
     <div className="page page-narrow">
@@ -68,8 +78,15 @@ function AccountPage() {
         <Link to="/account/password" className="button">
           Change password
         </Link>
-      </div >
-    </div >
+      </div>
+
+      {outcome && (
+        <p className="google-sync-outcome" data-tone={outcome.tone} role="status">
+          {outcome.text}
+        </p>
+      )}
+      <GoogleSyncCard />
+    </div>
   )
 }
 

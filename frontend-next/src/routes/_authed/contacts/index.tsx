@@ -17,6 +17,7 @@ import {
   relationOptions,
 } from '../../../contacts'
 import { useDebounced } from '../../../useDebounced'
+import { GOOGLE_DELETED_TAG } from '../../../googleSync'
 
 export const Route = createFileRoute('/_authed/contacts/')({
   component: ContactsList,
@@ -137,6 +138,11 @@ function ContactsList() {
                     <Cell className="col-optional muted">{c.organization_name}</Cell>
                     <Cell>
                       {c.lifecycle_status && <span className="badge">{labelOf(lifecycleOptions, c.lifecycle_status)}</span>}
+                      {c.tags.includes(GOOGLE_DELETED_TAG) && (
+                        <span className="badge" data-tone="warning" title="Deleted or unlabelled in Google — not synced until the tag is removed">
+                          {GOOGLE_DELETED_TAG}
+                        </span>
+                      )}
                     </Cell>
                   </Row>
                 )}
