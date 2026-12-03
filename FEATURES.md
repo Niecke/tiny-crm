@@ -799,13 +799,16 @@ proposals they stage for approval, #321.
   `deal_id`, `interaction_id` (422 otherwise, as a `missing_link` entry with
   `loc` `["payload"]` in the same list as any other payload error; updates keep
   their links). Both rules also apply to a reviewer's edited payload on approve.
+  Every payload error in a proposal 422 has a `loc` starting with `"payload"`
+  (a schema error on `occurred_at` is `["payload", "occurred_at"]`).
   - *Approvals* (`/approvals`, nav badge with the pending count): one card per
     proposal with the agent's reason and token name. A create previews every
     proposed field, an update shows Current | Proposed with the changed rows
     marked and the unchanged ones muted (on a phone each row stacks: field, then
     Current, then Proposed), an archive names the record. **Approve** and **Reject** (with an
     optional note) act in one click and the card leaves the list at once; if the
-    request fails it comes back with the error. **Edit** opens the entity's
+    request fails it comes back with the error (a 422's list as
+    `field: message` for each problem). **Edit** opens the entity's
     normal form prefilled, and saving it approves with the edited payload (kept
     in `applied_payload`; the agent's original stays in `proposed_payload`).
     Tabs Pending / Approved / Rejected; a decided card links to the record.
