@@ -6,10 +6,22 @@ happens to have in backend/.env.
 """
 
 import pytest
+from cryptography.fernet import Fernet
 
 from app.config import DEFAULT_S3_ACCESS_KEY, Settings
 
-_ENV_VARS = ["JWT_SECRET", "CORS_ORIGINS", "S3_ACCESS_KEY", "S3_SECRET_KEY", "ENVIRONMENT"]
+_ENV_VARS = [
+    "JWT_SECRET",
+    "CORS_ORIGINS",
+    "S3_ACCESS_KEY",
+    "S3_SECRET_KEY",
+    "ENVIRONMENT",
+    "GOOGLE_CLIENT_ID",
+    "GOOGLE_CLIENT_SECRET",
+    "GOOGLE_REDIRECT_URI",
+    "GOOGLE_TOKEN_ENCRYPTION_KEY",
+    "APP_URL",
+]
 
 
 @pytest.fixture
@@ -66,3 +78,42 @@ def test_a_wildcard_among_real_origins_still_counts(clean_env: None) -> None:
     )
 
     assert any("CORS_ORIGINS" in problem for problem in settings.insecure_defaults())
+
+
+def _secure(**values: str) -> Settings:
+    return Settings.model_validate(
+        {
+            "jwt_secret": "9f2c" * 16,
+            "cors_origins": ["https://crm.example.com"],
+            "s3_access_key": "real-access-key",
+            "s3_secret_key": "real-secret-key",
+            **values,
+        }
+    )
+
+
+def test_google_sync_names_every_missing_setting(clean_env: None) -> None:
+    assert _secure().missing_google_settings() == [
+        "GOOGLE_CLIENT_ID",
+        "GOOGLE_CLIENT_SECRET",
+        "GOOGLE_REDIRECT_URI",
+        "GOOGLE_TOKEN_ENCRYPTION_KEY",
+        "APP_URL",
+    ]
+
+    configured = _secure(
+        google_client_id="id",
+        google_client_secret="secret",
+        google_redirect_uri="https://crm.example.com/api/google/callback",
+        google_token_encryption_key=Fernet.generate_key().decode(),
+        app_url="https://crm.example.com",
+    )
+    assert configured.missing_google_settings() == []
+    assert configured.insecure_defaults() == []
+
+
+def test_an_encryption_key_that_is_no_fernet_key_is_reported(clean_env: None) -> None:
+    problems = _secure(google_token_encryption_key="not-a-fernet-key").insecure_defaults()
+
+    assert len(problems) == 1
+    assert "GOOGLE_TOKEN_ENCRYPTION_KEY" in problems[0]

@@ -1,5 +1,6 @@
 from enum import StrEnum
 
+from cryptography.fernet import Fernet
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -128,11 +129,46 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     business_card_model: str = "claude-opus-5-5"
 
+    # Two-way sync with Google Contacts (app/google_sync.py). The OAuth client
+    # comes from a Google Cloud project with the People API enabled and its
+    # consent screen *published*: in "Testing" status Google lets refresh
+    # tokens lapse after seven days. Unset means no sync — the /google routes
+    # answer 503 and name what is missing.
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+    # Where Google sends the browser back to: the API's /google/callback, as
+    # registered on the OAuth client, e.g. https://crm.example.com/api/google/callback.
+    google_redirect_uri: str | None = None
+    # A Fernet key (`python -c "from cryptography.fernet import Fernet;
+    # print(Fernet.generate_key().decode())"`). The refresh tokens are sealed
+    # with it, so a database dump alone does not open anyone's address book.
+    # Its own key rather than one derived from JWT_SECRET: rotating the
+    # signing key must not disconnect every Google account.
+    google_token_encryption_key: str | None = None
+    # The Google contact group that marks what is synced. Every contact pushed
+    # from the CRM gets it; only contacts carrying it are read back.
+    google_sync_label: str = "tinyCRM"
+
     def missing_mail_settings(self) -> list[str]:
         """Env vars that must be set before any mail can go out."""
         required = {
             "BREVO_API_KEY": self.brevo_api_key,
             "MAIL_FROM_ADDRESS": self.mail_from_address,
+            "APP_URL": self.app_url,
+        }
+        return [name for name, value in required.items() if not value]
+
+    def missing_google_settings(self) -> list[str]:
+        """Env vars that must be set before Google Contacts can be connected.
+
+        APP_URL is among them: the OAuth callback sends the browser back to
+        the account page there.
+        """
+        required = {
+            "GOOGLE_CLIENT_ID": self.google_client_id,
+            "GOOGLE_CLIENT_SECRET": self.google_client_secret,
+            "GOOGLE_REDIRECT_URI": self.google_redirect_uri,
+            "GOOGLE_TOKEN_ENCRYPTION_KEY": self.google_token_encryption_key,
             "APP_URL": self.app_url,
         }
         return [name for name, value in required.items() if not value]
@@ -158,7 +194,23 @@ class Settings(BaseSettings):
             problems.append("S3_ACCESS_KEY is the MinIO demo credential 'minioadmin'.")
         if self.s3_secret_key == DEFAULT_S3_SECRET_KEY:
             problems.append("S3_SECRET_KEY is the MinIO demo credential 'minioadmin'.")
+        if self.google_token_encryption_key and not _is_fernet_key(
+            self.google_token_encryption_key
+        ):
+            problems.append(
+                "GOOGLE_TOKEN_ENCRYPTION_KEY is not a Fernet key — Google refresh tokens "
+                'could not be sealed. Generate one with `python -c "from cryptography.fernet '
+                'import Fernet; print(Fernet.generate_key().decode())"`.'
+            )
         return problems
+
+
+def _is_fernet_key(key: str) -> bool:
+    try:
+        Fernet(key.encode())
+    except (ValueError, TypeError):
+        return False
+    return True
 
 
 settings = Settings()

@@ -24,6 +24,7 @@ from app.models.capture import Capture
 from app.models.contact import Contact
 from app.models.deal import Deal, DealStageEvent
 from app.models.document import Document
+from app.models.google import GoogleAccount, GoogleContactLink, GooglePendingDelete
 from app.models.interaction import Interaction
 from app.models.organization import Organization
 from app.models.project import Project
@@ -43,6 +44,9 @@ __all__ = [
     "Deal",
     "DealStageEvent",
     "Document",
+    "GoogleAccount",
+    "GoogleContactLink",
+    "GooglePendingDelete",
     "Interaction",
     "Organization",
     "Project",
