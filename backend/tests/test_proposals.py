@@ -72,6 +72,23 @@ async def organization(client: AsyncClient, account: Account, name: str = "ACME 
     return str((await create_resource(client, account, "/organizations/", {"name": name}))["id"])
 
 
+async def contact(client: AsyncClient, account: Account, name: str = "Maria") -> str:
+    return str((await create_resource(client, account, "/contacts/", {"name": name}))["id"])
+
+
+# The field that links a task or an interaction to a contact: a create proposal
+# of either needs at least one link (#417).
+CONTACT_LINK = {"task": "contact_id", "interaction": "contact_ids"}
+
+
+def linked(entity_type: str, payload: dict[str, Any], contact_id: str) -> dict[str, Any]:
+    """`payload`, linked to the contact if the entity type needs a link."""
+    field = CONTACT_LINK.get(entity_type)
+    if field is None:
+        return payload
+    return {**payload, field: [contact_id] if field.endswith("_ids") else contact_id}
+
+
 # --- Submitting --------------------------------------------------------------
 
 
@@ -90,17 +107,21 @@ async def organization(client: AsyncClient, account: Account, name: str = "ACME 
 )
 async def test_every_entity_type_can_be_proposed_as_a_create(
     client: AsyncClient,
+    alice: Account,
     agent: dict[str, str],
     session_factory: async_sessionmaker[AsyncSession],
     entity_type: str,
     payload: dict[str, Any],
 ) -> None:
-    response = await submit(client, agent, entity_type, "create", payload)
+    contact_id = await contact(client, alice)
+    response = await submit(
+        client, agent, entity_type, "create", linked(entity_type, payload, contact_id)
+    )
     assert response.status_code == 201, response.text
     assert set(response.json()) == {"id", "status"}
     assert await count(session_factory, AgentProposal) == 1
-    # Staged, not written.
-    assert await count(session_factory, Contact) == 0
+    # Staged, not written: the one contact is the link target made above.
+    assert await count(session_factory, Contact) == 1
     assert await count(session_factory, Organization) == 0
     assert await count(session_factory, Deal) == 0
     assert await count(session_factory, Task) == 0
@@ -252,8 +273,11 @@ async def test_an_archived_target_is_409(
 async def test_the_inbox_lists_pending_oldest_first_with_provenance(
     client: AsyncClient, alice: Account, agent: dict[str, str]
 ) -> None:
+    contact_id = await contact(client, alice)
     first = await staged(client, agent, "contact", "create", {"name": "First"})
-    second = await staged(client, agent, "task", "create", {"title": "Second"})
+    second = await staged(
+        client, agent, "task", "create", {"title": "Second", "contact_id": contact_id}
+    )
 
     page = (await client.get(INBOX, headers=alice.headers)).json()
     assert [item["id"] for item in page["items"]] == [first, second]
@@ -266,8 +290,9 @@ async def test_the_inbox_lists_pending_oldest_first_with_provenance(
 async def test_the_inbox_filters_by_status_and_entity_type(
     client: AsyncClient, alice: Account, agent: dict[str, str]
 ) -> None:
+    link = await contact(client, alice)
     contact_id = await staged(client, agent, "contact", "create", {"name": "A"})
-    task_id = await staged(client, agent, "task", "create", {"title": "B"})
+    task_id = await staged(client, agent, "task", "create", {"title": "B", "contact_id": link})
     await client.post(f"{INBOX}{contact_id}/reject", headers=alice.headers)
 
     pending = (await client.get(INBOX, headers=alice.headers)).json()
@@ -394,13 +419,19 @@ async def test_approving_a_deal_update_runs_the_stage_rules(
 async def test_approving_a_task_create(
     client: AsyncClient, alice: Account, agent: dict[str, str]
 ) -> None:
+    contact_id = await contact(client, alice)
     proposal_id = await staged(
-        client, agent, "task", "create", {"title": "Call Maria", "due_date": "2026-12-01"}
+        client,
+        agent,
+        "task",
+        "create",
+        {"title": "Call Maria", "due_date": "2026-12-01", "contact_id": contact_id},
     )
     body = (await client.post(f"{INBOX}{proposal_id}/approve", headers=alice.headers)).json()
     task = (await client.get(f"/tasks/{body['target_id']}", headers=alice.headers)).json()
     assert task["title"] == "Call Maria"
     assert task["due_date"].startswith("2026-12-01")
+    assert task["contact_id"] == contact_id
 
 
 async def test_approving_an_interaction_links_its_contacts(
@@ -683,3 +714,163 @@ async def test_an_update_the_router_would_refuse_is_422_and_changes_nothing(
     after = (await client.get(f"/contacts/{contact['id']}", headers=alice.headers)).json()
     assert after["version"] == contact["version"]
     assert after["known_day_rate"] is None
+
+
+# --- Unknown fields and missing links (#417) ---------------------------------
+
+
+async def test_an_unknown_payload_field_is_422_and_named(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    contact_id = await contact(client, alice)
+    response = await submit(
+        client,
+        agent,
+        "interaction",
+        "create",
+        # `contact_id` is a task's field; an interaction takes `contact_ids`.
+        {"subject": "Letter", "occurred_at": "2026-11-24T10:00:00Z", "contact_id": contact_id},
+    )
+    assert response.status_code == 422
+    [error] = response.json()["detail"]
+    assert error["loc"] == ["payload", "contact_id"]
+    assert error["type"] == "extra_forbidden"
+    assert error["input"] == contact_id
+    assert await count(session_factory, AgentProposal) == 0
+
+
+async def test_every_unknown_field_is_named_in_an_update_too(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    contact_id = await contact(client, alice)
+    response = await submit(
+        client,
+        agent,
+        "contact",
+        "update",
+        {"nmae": "Maria Huber", "organisation_id": None, "city": "Graz"},
+        target_id=contact_id,
+    )
+    assert response.status_code == 422
+    assert [e["loc"] for e in response.json()["detail"]] == [
+        ["payload", "nmae"],
+        ["payload", "organisation_id"],
+    ]
+
+
+async def test_an_unknown_field_in_an_edited_approval_is_422(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    proposal_id = await staged(client, agent, "contact", "create", {"name": "Maria"})
+    response = await client.post(
+        f"{INBOX}{proposal_id}/approve",
+        json={"payload": {"name": "Maria", "organization_name": "ACME"}},
+        headers=alice.headers,
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["payload", "organization_name"]
+    assert (await client.get(f"{INBOX}count", headers=alice.headers)).json() == {"pending": 1}
+
+
+@pytest.mark.parametrize(
+    ("entity_type", "payload", "fields"),
+    [
+        (
+            "interaction",
+            {"subject": "Letter", "occurred_at": "2026-11-24T10:00:00Z", "contact_ids": []},
+            "contact_ids, organization_ids, deal_ids, project_ids",
+        ),
+        ("task", {"title": "Follow up", "contact_id": None}, "contact_id, deal_id, interaction_id"),
+    ],
+)
+async def test_an_interaction_or_task_create_without_a_link_is_422(
+    client: AsyncClient,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+    entity_type: str,
+    payload: dict[str, Any],
+    fields: str,
+) -> None:
+    response = await submit(client, agent, entity_type, "create", payload)
+    assert response.status_code == 422
+    assert fields in response.json()["detail"]
+    assert await count(session_factory, AgentProposal) == 0
+
+
+async def test_one_link_of_any_kind_is_enough(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    project = await create_resource(
+        client, alice, "/projects/", {"name": "Engine", "start_date": "2026-08-01"}
+    )
+    interaction = await create_resource(
+        client,
+        alice,
+        "/interactions/",
+        {"subject": "Call", "occurred_at": "2026-11-10T10:00:00Z"},
+    )
+    await staged(
+        client,
+        agent,
+        "interaction",
+        "create",
+        {
+            "subject": "Kickoff",
+            "occurred_at": "2026-11-10T10:00:00Z",
+            "project_ids": [project["id"]],
+        },
+    )
+    await staged(
+        client,
+        agent,
+        "task",
+        "create",
+        {"title": "Send notes", "interaction_id": interaction["id"]},
+    )
+
+
+async def test_an_edited_create_approval_without_a_link_is_422(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    contact_id = await contact(client, alice)
+    proposal_id = await staged(
+        client, agent, "task", "create", {"title": "Follow up", "contact_id": contact_id}
+    )
+    response = await client.post(
+        f"{INBOX}{proposal_id}/approve",
+        json={"payload": {"title": "Follow up", "contact_id": None}},
+        headers=alice.headers,
+    )
+    assert response.status_code == 422
+    assert (await client.get(f"{INBOX}count", headers=alice.headers)).json() == {"pending": 1}
+
+
+async def test_an_update_needs_no_link(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    interaction = await create_resource(
+        client,
+        alice,
+        "/interactions/",
+        {"subject": "Call", "occurred_at": "2026-11-10T10:00:00Z"},
+    )
+    response = await submit(
+        client, agent, "interaction", "update", {"subject": "Call (moved)"}, interaction["id"]
+    )
+    assert response.status_code == 201, response.text
+
+
+async def test_the_session_routes_still_take_unlinked_records_and_extra_fields(
+    client: AsyncClient, alice: Account
+) -> None:
+    """The rules are for agent proposals only; the web client is unchanged."""
+    interaction = await client.post(
+        "/interactions/",
+        json={"subject": "Note", "occurred_at": "2026-11-10T10:00:00Z", "contact_id": None},
+        headers=alice.headers,
+    )
+    task = await client.post("/tasks/", json={"title": "Todo"}, headers=alice.headers)
+    assert (interaction.status_code, task.status_code) == (201, 201)
