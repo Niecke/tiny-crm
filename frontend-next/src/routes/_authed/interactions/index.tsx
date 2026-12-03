@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { InteractionList } from '../../../components/InteractionList'
 import { Pagination } from '../../../components/ui/Pagination'
 import { ArchivedToggle } from '../../../components/Archive'
+import { Checkbox } from '../../../components/ui/Checkbox'
 import { SearchField } from '../../../components/ui/SearchField'
 import { Select } from '../../../components/ui/Select'
 import { PAGE_SIZE } from '../../../contacts'
@@ -20,7 +21,7 @@ export const Route = createFileRoute('/_authed/interactions/')({
 function Activity() {
   const { api } = Route.useRouteContext()
   const filters = Route.useSearch()
-  const { q = '', kind, archived = false, planned = 1, page = 1 } = filters
+  const { q = '', kind, archived = false, unlinked = false, planned = 1, page = 1 } = filters
   const navigate = Route.useNavigate()
 
   const [input, setInput] = useState(q)
@@ -34,8 +35,8 @@ function Activity() {
       })
   }, [search, q, navigate])
 
-  const upcoming = useQuery(interactionsQuery(api, true, { q: search, kind, archived, page: planned }))
-  const log = useQuery(interactionsQuery(api, false, { q: search, kind, archived, page }))
+  const upcoming = useQuery(interactionsQuery(api, true, { q: search, kind, archived, unlinked, page: planned }))
+  const log = useQuery(interactionsQuery(api, false, { q: search, kind, archived, unlinked, page }))
   const { toggle, pendingId, error: toggleError } = useToggleHappened(api)
   const [now] = useState(() => Date.now())
 
@@ -72,6 +73,15 @@ function Activity() {
             void navigate({ search: (prev) => ({ ...prev, archived: v || undefined, planned: undefined, page: undefined }), replace: true })
           }
         />
+        {/* Interactions about no contact, organization, deal or project show up on no record page (#417). */}
+        <Checkbox
+          isSelected={unlinked}
+          onChange={(v) =>
+            void navigate({ search: (prev) => ({ ...prev, unlinked: v || undefined, planned: undefined, page: undefined }), replace: true })
+          }
+        >
+          Unlinked
+        </Checkbox>
       </div>
 
       {toggleError && (
@@ -123,7 +133,7 @@ function Activity() {
             ) : log.error ? (
               <p className="form-error">{log.error.message}</p>
             ) : log.data.items.length === 0 && page === 1 ? (
-              <p className="muted">{search || kind ? 'Nothing logged matches.' : 'No interactions logged yet.'}</p>
+              <p className="muted">{search || kind || unlinked ? 'Nothing logged matches.' : 'No interactions logged yet.'}</p>
             ) : (
               <>
                 <InteractionList items={log.data.items} onToggle={toggle} pendingId={pendingId} now={now} />
