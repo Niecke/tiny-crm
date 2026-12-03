@@ -796,8 +796,9 @@ proposals they stage for approval, #321.
   `contact_ids` no longer lands an interaction linked to nothing. A **create**
   of an `interaction` needs at least one of `contact_ids`, `organization_ids`,
   `deal_ids`, `project_ids`, and of a `task` at least one of `contact_id`,
-  `deal_id`, `interaction_id` (422 otherwise; updates keep their links). Both
-  rules also apply to a reviewer's edited payload on approve.
+  `deal_id`, `interaction_id` (422 otherwise, as a `missing_link` entry with
+  `loc` `["payload"]` in the same list as any other payload error; updates keep
+  their links). Both rules also apply to a reviewer's edited payload on approve.
   - *Approvals* (`/approvals`, nav badge with the pending count): one card per
     proposal with the agent's reason and token name. A create previews every
     proposed field, an update shows Current | Proposed with the changed rows

@@ -735,10 +735,12 @@ async def test_an_unknown_payload_field_is_422_and_named(
         {"subject": "Letter", "occurred_at": "2026-11-24T10:00:00Z", "contact_id": contact_id},
     )
     assert response.status_code == 422
-    [error] = response.json()["detail"]
+    # The misspelt field is named, and so is the link it was meant to be.
+    error, missing = response.json()["detail"]
     assert error["loc"] == ["payload", "contact_id"]
     assert error["type"] == "extra_forbidden"
     assert error["input"] == contact_id
+    assert missing["type"] == "missing_link"
     assert await count(session_factory, AgentProposal) == 0
 
 
@@ -775,6 +777,7 @@ async def test_unknown_fields_and_invalid_values_are_named_together(
     assert response.status_code == 422
     assert [e["loc"] for e in response.json()["detail"]] == [
         ["payload", "contact_id"],
+        ["payload"],
         ["payload", "occurred_at"],
     ]
 
@@ -814,8 +817,22 @@ async def test_an_interaction_or_task_create_without_a_link_is_422(
 ) -> None:
     response = await submit(client, agent, entity_type, "create", payload)
     assert response.status_code == 422
-    assert fields in response.json()["detail"]
+    [error] = response.json()["detail"]
+    assert error["type"] == "missing_link"
+    assert error["loc"] == ["payload"]
+    assert fields in error["msg"]
     assert await count(session_factory, AgentProposal) == 0
+
+
+async def test_a_missing_link_is_named_with_the_other_errors(
+    client: AsyncClient, agent: dict[str, str]
+) -> None:
+    """One round trip names every problem: an invalid value and the missing link."""
+    response = await submit(client, agent, "task", "create", {"title": "X", "priority": "high"})
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert {e["type"] for e in detail} >= {"missing_link"}
+    assert ["payload", "priority"] in [e["loc"] for e in detail]
 
 
 async def test_one_link_of_any_kind_is_enough(
@@ -863,6 +880,7 @@ async def test_an_edited_create_approval_without_a_link_is_422(
         headers=alice.headers,
     )
     assert response.status_code == 422
+    assert [e["type"] for e in response.json()["detail"]] == ["missing_link"]
     assert (await client.get(f"{INBOX}count", headers=alice.headers)).json() == {"pending": 1}
 
 

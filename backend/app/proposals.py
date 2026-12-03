@@ -137,6 +137,19 @@ def validate_payload(
         }
         for name in sorted(set(payload) - set(schema.model_fields))
     ]
+    # The link rule is checked on the raw payload, so a missing link is named
+    # in the same list as every other problem rather than in a second round.
+    links = _REQUIRED_LINKS.get(entity_type) if action == "create" else None
+    if links and not any(payload.get(field) for field in links):
+        article = "An" if entity_type[0] in "aeiou" else "A"
+        errors.append(
+            {
+                "type": "missing_link",
+                "loc": ["payload"],
+                "msg": f"{article} {entity_type} proposal needs at least one of {', '.join(links)}",
+                "input": None,
+            }
+        )
     try:
         model = schema.model_validate(payload)
     except ValidationError as exc:
@@ -145,13 +158,6 @@ def validate_payload(
             errors.append(error)
     if errors:
         raise HTTPException(status_code=422, detail=errors)
-    links = _REQUIRED_LINKS.get(entity_type) if action == "create" else None
-    if links and not any(getattr(model, field) for field in links):
-        article = "An" if entity_type[0] in "aeiou" else "A"
-        raise HTTPException(
-            status_code=422,
-            detail=f"{article} {entity_type} proposal needs at least one of {', '.join(links)}",
-        )
     return model.model_dump(mode="json", exclude_unset=True)
 
 

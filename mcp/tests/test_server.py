@@ -252,7 +252,14 @@ async def test_a_422_carries_the_reason_it_was_refused(mock: Mock) -> None:
 async def test_a_422_for_a_create_without_a_link_names_the_links(mock: Mock) -> None:
     mock.status = 422
     mock.body = {
-        "detail": "A task proposal needs at least one of contact_id, deal_id, interaction_id"
+        "detail": [
+            {
+                "type": "missing_link",
+                "loc": ["payload"],
+                "msg": "A task proposal needs at least one of contact_id, deal_id, interaction_id",
+                "input": None,
+            }
+        ]
     }
     with pytest.raises(TinyCrmError, match="needs at least one of contact_id, deal_id"):
         await server.tinycrm_propose_task_creation("Follow up", "why")

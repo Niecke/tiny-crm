@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from httpx2 import AsyncClient
 
 from tests.conftest import Account, create_resource, erase
@@ -240,3 +241,31 @@ async def test_unlinked_lists_only_interactions_without_links(
 
     everything = (await client.get("/interactions/", headers=alice.headers)).json()
     assert everything["total"] == 5
+
+
+@pytest.mark.parametrize("field", ["contact_id", "organization_id", "deal_id", "project_id"])
+async def test_unlinked_with_a_link_filter_is_an_empty_page(
+    client: AsyncClient, alice: Account, field: str
+) -> None:
+    """Linked to X and linked to nothing cannot both hold: empty, not a 500."""
+    paths = {
+        "contact_id": ("/contacts/", {"name": "Ada"}),
+        "organization_id": ("/organizations/", {"name": "ACME"}),
+        "deal_id": ("/deals/", {"title": "Relaunch"}),
+        "project_id": ("/projects/", {"name": "Engine", "start_date": "2026-08-01"}),
+    }
+    path, body = paths[field]
+    target = await create_resource(client, alice, path, body)
+    await create_resource(
+        client,
+        alice,
+        "/interactions/",
+        {"subject": "Linked", "occurred_at": PAST, f"{field}s": [target["id"]]},
+    )
+    await create_resource(client, alice, "/interactions/", {"subject": "Bare", "occurred_at": PAST})
+
+    response = await client.get(
+        f"/interactions/?unlinked=true&{field}={target['id']}", headers=alice.headers
+    )
+    assert response.status_code == 200
+    assert response.json()["total"] == 0

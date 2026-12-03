@@ -113,7 +113,12 @@ async def list_interactions(
             query = filter_by_link(query, table, "interaction_id", column, target_id)
     if unlinked:
         for _field, _attr, _model, table, _column in LINKS:
-            query = query.where(~exists().where(table.c.interaction_id == Interaction.id))
+            # Correlate only to Interaction: when the same link table is
+            # joined by a link-id filter above, auto-correlation would strip
+            # it from the subquery and leave it without a FROM.
+            query = query.where(
+                ~exists().where(table.c.interaction_id == Interaction.id).correlate(Interaction)
+            )
     now = datetime.now(UTC)
     if upcoming is True:
         query = query.where(Interaction.occurred_at >= now)
