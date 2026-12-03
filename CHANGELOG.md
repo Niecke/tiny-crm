@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.6.0](https://github.com/Niecke/tiny-crm/compare/v0.5.1...v0.6.0) (2026-12-03)
+
+
+### Features
+
+* expose deal links in the agent API and add GET /v1/agent/deals/{id} ([#418](https://github.com/Niecke/tiny-crm/issues/418)) ([c5f3d40](https://github.com/Niecke/tiny-crm/commit/c5f3d405813298eb07cea9a611a7e15fe4eb16c1))
+* reject unknown and unlinked agent proposal payloads, add unlinked interaction filter ([#446](https://github.com/Niecke/tiny-crm/issues/446)) ([8fac632](https://github.com/Niecke/tiny-crm/commit/8fac63211eadc969d1ba957da60f5a98a6dd1e85))
+* two-way contact sync with Google Contacts ([#442](https://github.com/Niecke/tiny-crm/issues/442)) ([be9ecbe](https://github.com/Niecke/tiny-crm/commit/be9ecbea50c4deb5671add95ccb375f3eded1cb8))
+
+
+### Bug Fixes
+
+* **deps:** update docker.io/library/python:3.14-slim docker digest to f57c4c2 ([#420](https://github.com/Niecke/tiny-crm/issues/420)) ([9881589](https://github.com/Niecke/tiny-crm/commit/9881589d3a8199c1ebfadd156c4f062cadd30fd4))
+* **deps:** update docker.io/rclone/rclone docker tag to v1.76.0 ([#440](https://github.com/Niecke/tiny-crm/issues/440)) ([2777030](https://github.com/Niecke/tiny-crm/commit/277703008f522c0fb60aac58ee9ee0de078df795))
+* **deps:** update node.js to v24.23.0 ([#441](https://github.com/Niecke/tiny-crm/issues/441)) ([4e2f087](https://github.com/Niecke/tiny-crm/commit/4e2f08760099db0361d337fabb2be442ddb0ed2f))
+* **deps:** update procrastinate to 3.12.0 ([#445](https://github.com/Niecke/tiny-crm/issues/445)) ([a3416c8](https://github.com/Niecke/tiny-crm/commit/a3416c81adfc66f37f62b01663666158eaa063f7))
+* increase renovate prHourlyLimit ([#447](https://github.com/Niecke/tiny-crm/issues/447)) ([6515f5e](https://github.com/Niecke/tiny-crm/commit/6515f5e8a2723c7b0b82b3e465e5ec0c03321348))
+
 ## [0.5.1](https://github.com/Niecke/tiny-crm/compare/v0.5.0...v0.5.1) (2026-11-22)
 
 
