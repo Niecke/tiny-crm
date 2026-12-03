@@ -625,8 +625,13 @@ class _Run:
         try:
             return await self.client.update_contact(self.access, body)
         except EtagMismatch:
-            [fresh] = await self.client.get_people(self.access, [push.link.resource_name])
-            body = update_body(apply_fields_to_person(fresh, push.to_google))
+            fresh = await self.client.get_people(self.access, [push.link.resource_name])
+            if not fresh:
+                # Deleted in Google meanwhile; the next pull unlinks it.
+                raise GoogleError(
+                    "A contact was deleted in Google during the sync — the next sync picks it up"
+                ) from None
+            body = update_body(apply_fields_to_person(fresh[0], push.to_google))
             return await self.client.update_contact(self.access, body)
 
 
