@@ -7,8 +7,11 @@ waiting for the next run. See app/models/google.py.
 Nothing to backfill: no account is connected. Expand only: three new tables,
 which the previous release ignores.
 
-Revision ID: y5z6a7b8c9d0
-Revises: x4y5z6a7b8c9
+Re-id'd from y5z6a7b8c9d0 and chained after the procrastinate 3.12 revisions,
+because that id collided with the procrastinate 3.12 pre-migration (#448).
+
+Revision ID: b8c9d0e1f2a3
+Revises: a7b8c9d0e1f2
 Create Date: 2026-12-03 12:00:00.000000
 
 """
@@ -21,8 +24,8 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "y5z6a7b8c9d0"
-down_revision: str | Sequence[str] | None = "x4y5z6a7b8c9"
+revision: str = "b8c9d0e1f2a3"
+down_revision: str | Sequence[str] | None = "a7b8c9d0e1f2"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
