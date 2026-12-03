@@ -3313,8 +3313,19 @@ textarea.input {
   margin-top: var(--space-5);
 }
 
-.google-sync-report {
+/* The rows, the hint, the buttons, an error and the report each get a clear
+   gap from the one before, as the other panels leave before their actions. */
+.google-sync .panel-body>*+* {
   margin-top: var(--space-4);
+}
+
+/* A block, so a wrapped error keeps one even pill rather than a ragged
+   inline background. */
+.google-sync .rows .form-error {
+  display: block;
+}
+
+.google-sync-report {
   padding-top: var(--space-3);
   border-top: 1px solid var(--color-border);
 }

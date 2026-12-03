@@ -66,6 +66,9 @@ export function GoogleSyncCard() {
 
   const busy = sync.isPending || confirm.isPending
   const failure = sync.error ?? confirm.error ?? connect.error
+  // A failed sync is also recorded as the account's last error, which the
+  // "Last error" row already shows: say it once.
+  const showFailure = failure && failure.message !== status?.last_error
 
   return (
     <section className="panel google-sync">
@@ -137,7 +140,7 @@ export function GoogleSyncCard() {
           </>
         )}
 
-        {failure && (
+        {showFailure && (
           <p className="form-error" role="alert">
             {failure.message}
           </p>
