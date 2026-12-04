@@ -45,7 +45,7 @@ from app.auth.users import User
 # fails. See app/models/__init__.py — the API is only safe here because it
 # imports every router.
 from app.models import Capture, Deal, Interaction, Task, Watch
-from app.models.deal import IN_PLAY_STAGES, overdue_on
+from app.models.deal import IN_PLAY_STAGES, overdue_on, revisit_due_on
 from app.models.next_step import next_step_exists
 
 logger = logging.getLogger(__name__)
@@ -145,6 +145,10 @@ class Briefing:
     # until something says so. A deal can be here and stalled at once: the two
     # sections ask different questions of it.
     overdue_deals: list[Deal] = field(default_factory=list)
+    # Lost, with a revisit date today or earlier, oldest date first (#118).
+    # The "not this quarter" that was given a date: nothing else would ever
+    # bring a lost deal back up.
+    revisit_deals: list[Deal] = field(default_factory=list)
 
     @property
     def recipient(self) -> str:
@@ -161,6 +165,7 @@ class Briefing:
             or self.captures_waiting
             or self.stalled_deals
             or self.overdue_deals
+            or self.revisit_deals
         )
 
 
@@ -182,6 +187,7 @@ class BriefingQueries:
     captures_waiting: Select[tuple[Capture]]
     stalled_deals: Select[tuple[Deal]]
     overdue_deals: Select[tuple[Deal]]
+    revisit_deals: Select[tuple[Deal]]
 
 
 def briefing_queries(user_id: UUID, window: DayWindow) -> BriefingQueries:
@@ -235,6 +241,11 @@ def briefing_queries(user_id: UUID, window: DayWindow) -> BriefingQueries:
         overdue_deals=select(Deal)
         .where(Deal.user_id == user_id, overdue_on(window.today), live(Deal))
         .order_by(Deal.expected_close_date.asc(), Deal.id.asc()),
+        # A calendar day again, like the expected close: `revisit_due_on` is
+        # the one definition the dashboard will share.
+        revisit_deals=select(Deal)
+        .where(Deal.user_id == user_id, revisit_due_on(window.today), live(Deal))
+        .order_by(Deal.revisit_at.asc(), Deal.id.asc()),
     )
 
 
@@ -252,6 +263,7 @@ async def gather_briefing(session: AsyncSession, user: User, window: DayWindow) 
         captures_waiting=list(await session.scalars(queries.captures_waiting)),
         stalled_deals=list(await session.scalars(queries.stalled_deals)),
         overdue_deals=list(await session.scalars(queries.overdue_deals)),
+        revisit_deals=list(await session.scalars(queries.revisit_deals)),
     )
 
 
@@ -371,6 +383,40 @@ def _overdue_deal_line(deal: Deal, window: DayWindow) -> str:
     return "• " + " · ".join(parts)
 
 
+# How a lost category reads in a sentence. Kept with the line that uses it;
+# the client has its own labels for its own UI.
+LOST_CATEGORY_LABELS = {
+    "price": "price",
+    "timing": "timing",
+    "scope": "scope",
+    "competitor": "competitor",
+    "no_response": "no response",
+    "other": "other",
+}
+
+
+def _revisit_deal_line(deal: Deal, window: DayWindow) -> str:
+    """One lost deal due for a second look: what, with whom, why it was lost
+    and since when it has been due. The category is on the line because it
+    decides what the second look is: "timing" wants a call, "price" a new offer.
+    """
+    parts = [f"*{escape(deal.title)}*"]
+    who = " · ".join(escape(p) for p in (deal.contact_name, deal.organization_name) if p)
+    if who:
+        parts.append(who)
+    if deal.lost_category is not None:
+        label = LOST_CATEGORY_LABELS.get(deal.lost_category, deal.lost_category)
+        parts.append(f"lost on {label}")
+    # Never None here — the query only matches a date up to today.
+    if deal.revisit_at is not None:
+        days = window.days_past(deal.revisit_at)
+        if days == 0:
+            parts.append("_due for a second look today_")
+        else:
+            parts.append(f"_due for a second look since {_count(days, 'day')}_")
+    return "• " + " · ".join(parts)
+
+
 def _capped(lines: list[str]) -> list[str]:
     if len(lines) <= MAX_LINES:
         return lines
@@ -426,6 +472,10 @@ def render_slack(briefing: Briefing, *, app_url: str | None = None) -> dict[str,
             "Deals past expected close",
             [_overdue_deal_line(d, window) for d in briefing.overdue_deals],
         ),
+        (
+            "Lost deals to revisit",
+            [_revisit_deal_line(d, window) for d in briefing.revisit_deals],
+        ),
     ]
 
     blocks: list[dict[str, Any]] = [
@@ -440,7 +490,8 @@ def render_slack(briefing: Briefing, *, app_url: str | None = None) -> dict[str,
                     "text": (
                         "Nothing due, nothing overdue, nothing to sweep, "
                         "nobody waiting to be written to, no deal left "
-                        "without a next step or past its close date. Clear day."
+                        "without a next step or past its close date, no lost "
+                        "deal to revisit. Clear day."
                     ),
                 },
             }
@@ -470,6 +521,7 @@ def render_slack(briefing: Briefing, *, app_url: str | None = None) -> dict[str,
             (len(briefing.captures_waiting), "to write"),
             (len(briefing.stalled_deals), "with no next step"),
             (len(briefing.overdue_deals), "past expected close"),
+            (len(briefing.revisit_deals), "to revisit"),
         ]
         summary = " · ".join(f"{n} {label}" for n, label in counts if n)
     text = f"{window.today:%a} {window.today.day} {window.today:%b}: {summary}"

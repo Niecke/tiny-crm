@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -76,13 +76,16 @@ async def _check_links(
     contact_id: UUID | None,
     organization_id: UUID | None,
     user: User,
-) -> None:
+) -> Contact | None:
     """Refuse a contact or organization that is missing or someone else's.
 
     The FKs alone would accept any existing id, filing a deal against another
     tenant's customer — and leaking that customer's name back on every read.
     Same check contacts.py runs on organization_id, for the same reason.
+
+    Returns the contact, checked, so a new deal can take its source from it.
     """
+    contact = None
     if contact_id is not None:
         contact = await session.get(Contact, contact_id)
         if contact is None or contact.user_id != user.id:
@@ -91,15 +94,25 @@ async def _check_links(
         organization = await session.get(Organization, organization_id)
         if organization is None or organization.user_id != user.id:
             raise HTTPException(status_code=404, detail="Organization not found")
+    return contact
 
 
-def _reject_orphan_lost_reason(stage: str, lost_reason: str | None) -> None:
-    """A lost reason on a deal that is not lost is a contradiction, not a note."""
-    if lost_reason is not None and stage != "lost":
-        raise HTTPException(
-            status_code=422,
-            detail=f"lost_reason is only valid with stage 'lost', not '{stage}'",
-        )
+# Everything that only means something while a deal is lost. apply_stage sets
+# them together and clears them together.
+LOST_FIELDS = ("lost_reason", "lost_category", "revisit_at")
+
+
+def _reject_orphan_lost_fields(stage: str, sent: dict[str, Any]) -> None:
+    """A lost reason, category or revisit date on a deal that is not lost is a
+    contradiction, not a note. `sent` holds only what the caller sent."""
+    if stage == "lost":
+        return
+    for field in LOST_FIELDS:
+        if sent.get(field) is not None:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{field} is only valid with stage 'lost', not '{stage}'",
+            )
 
 
 def _fields_foreign_to(value_type: str) -> tuple[str, ...]:
@@ -155,7 +168,13 @@ def _decided_side(stage: str) -> str | None:
     return "lost" if stage == "lost" else "won"
 
 
-def apply_stage(deal: Deal, stage: str, lost_reason: str | None) -> None:
+def apply_stage(
+    deal: Deal,
+    stage: str,
+    lost_reason: str | None,
+    lost_category: str | None = None,
+    revisit_at: date | None = None,
+) -> None:
     """Move a deal to `stage` and bring everything that depends on it along.
 
     The single place a stage is ever assigned. Both PATCH and the stage endpoint
@@ -179,11 +198,17 @@ def apply_stage(deal: Deal, stage: str, lost_reason: str | None) -> None:
         # A settled deal is 100% or 0%. Anything else leaves a weighted pipeline
         # forecasting money that is already banked, or already gone.
         deal.probability = 0 if stage == "lost" else 100
-        deal.lost_reason = lost_reason if stage == "lost" else None
+        lost = stage == "lost"
+        deal.lost_reason = lost_reason if lost else None
+        deal.lost_category = lost_category if lost else None
+        deal.revisit_at = revisit_at if lost else None
     else:
-        # Back in play, so the decision and its reason go with it.
+        # Back in play, so the decision, its reason and any plan to look at it
+        # again go with it.
         deal.closed_at = None
         deal.lost_reason = None
+        deal.lost_category = None
+        deal.revisit_at = None
 
     # Only an actual move starts the clock. PATCH routes every edit through
     # here, and a deal whose title was fixed has not been in proposal any less
@@ -326,8 +351,8 @@ async def apply_create(session: AsyncSession, body: DealCreate, user: User) -> D
     Split from the route so that approving an agent proposal (#321) runs exactly
     this, in the same transaction that marks the proposal approved.
     """
-    await _check_links(session, body.contact_id, body.organization_id, user)
-    _reject_orphan_lost_reason(body.stage, body.lost_reason)
+    contact = await _check_links(session, body.contact_id, body.organization_id, user)
+    _reject_orphan_lost_fields(body.stage, body.model_dump(include=set(LOST_FIELDS)))
     _reject_contradictory_value(
         body.value_type,
         body.fixed_value,
@@ -337,12 +362,16 @@ async def apply_create(session: AsyncSession, body: DealCreate, user: User) -> D
         body.volume_unit,
     )
 
-    # stage and lost_reason are left for apply_stage, so the deal starts with
+    # stage and the lost fields are left for apply_stage, so the deal starts with
     # no stage and entering its first one is recorded like any later move.
-    deal = Deal(**body.model_dump(exclude={"stage", "lost_reason"}), user_id=user.id)
+    deal = Deal(**body.model_dump(exclude={"stage", *LOST_FIELDS}), user_id=user.id)
+    # A deal made for a contact came from wherever the contact did, unless the
+    # caller says otherwise — the operator is not asked twice (#118).
+    if "source" not in body.model_fields_set and contact is not None:
+        deal.source = contact.source
     # A deal can be entered already won, or already running — work agreed before
     # anyone opened the CRM — so the decided-stage bookkeeping runs on create.
-    apply_stage(deal, body.stage, body.lost_reason)
+    apply_stage(deal, body.stage, body.lost_reason, body.lost_category, body.revisit_at)
 
     session.add(deal)
     await session.flush()
@@ -380,24 +409,23 @@ async def apply_update(session: AsyncSession, deal_id: UUID, body: DealUpdate, u
 
     _merge_value_fields(deal, updates)
 
-    # stage and lost_reason are handed to apply_stage instead of being set
+    # stage and the lost fields are handed to apply_stage instead of being set
     # directly, so a stage change made through PATCH obeys the same rules as one
     # made through the stage endpoint.
     stage = updates.pop("stage", deal.stage)
-    if "lost_reason" in updates:
-        # Only a reason the caller actually sent is checked. One already on a
-        # deal that is now being won or reopened gets cleared, not rejected.
-        lost_reason = updates.pop("lost_reason")
-        _reject_orphan_lost_reason(stage, lost_reason)
-    else:
-        lost_reason = deal.lost_reason
+    # Only what the caller actually sent is checked. A reason already on a deal
+    # that is now being won or reopened gets cleared, not rejected; one not
+    # sent on a deal that stays lost is kept.
+    sent_lost = {field: updates.pop(field) for field in LOST_FIELDS if field in updates}
+    _reject_orphan_lost_fields(stage, sent_lost)
+    lost = {field: sent_lost.get(field, getattr(deal, field)) for field in LOST_FIELDS}
 
     before = snapshot(deal)
     for field, value in updates.items():
         setattr(deal, field, value)
     # Runs last, so a probability sent alongside a close is overridden by the
     # 100/0 the decided stage implies rather than the other way round.
-    apply_stage(deal, stage, lost_reason)
+    apply_stage(deal, stage, lost["lost_reason"], lost["lost_category"], lost["revisit_at"])
     record_update(session, user, deal, before)
     return deal
 
@@ -451,14 +479,14 @@ async def change_stage(
 
     Its own endpoint rather than a PATCH field because moving stage is the one
     edit with consequences — it stamps `closed_at`, pins the probability and
-    takes the lost reason — and because it is what a kanban drag calls.
+    takes the lost reason, category and revisit date — and because it is what a kanban drag calls.
     """
     deal = await _get_owned(session, deal_id, user)
     require_live(deal, "Deal")
 
-    _reject_orphan_lost_reason(body.stage, body.lost_reason)
+    _reject_orphan_lost_fields(body.stage, body.model_dump(include=set(LOST_FIELDS)))
     before = snapshot(deal)
-    apply_stage(deal, body.stage, body.lost_reason)
+    apply_stage(deal, body.stage, body.lost_reason, body.lost_category, body.revisit_at)
     record_update(session, user, deal, before)
 
     await session.commit()

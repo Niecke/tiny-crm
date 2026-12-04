@@ -281,6 +281,9 @@ async def convert_capture(
             expected_close_date=body.deal.expected_close_date,
             organization_id=body.deal.organization_id or contact.organization_id,
             notes=body.deal.notes,
+            # Where the lead came from, so win rate by source can count it
+            # (#118). The capture knows best; the contact is the fallback.
+            source=capture.source or contact.source,
         )
         # A deal born from the inbox is at the start of the pipeline by
         # definition. Set through apply_stage rather than as a column, so the

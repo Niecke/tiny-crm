@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from app.schemas.common import Currency, Money, VersionedUpdate
+from app.schemas.contact import ContactSource
 
 DealStage = Literal[
     # Being prepared: researched and written, not sent. Moving it to `lead` is
@@ -22,6 +23,12 @@ DealStage = Literal[
     "completed",
     "lost",
 ]
+
+# Why a deal was lost, as a closed set so "why do deals die" is a GROUP BY
+# (#118). Sits next to the free-text lost_reason, which keeps the detail.
+# A String column constrained here rather than a Postgres enum, like `stage`:
+# adding a value must never become an ALTER TYPE.
+LostCategory = Literal["price", "timing", "scope", "competitor", "no_response", "other"]
 
 # How a deal is priced. A fixed-price bid has a contract sum; an engagement
 # billed per hour worked has a rate and possibly no end at all.
@@ -74,6 +81,13 @@ class DealCreate(DealValueFields):
     probability: Probability | None = None
     # Rejected unless the deal is actually lost — see apply_stage in the router.
     lost_reason: str | None = None
+    # Same rule as lost_reason: only with stage "lost".
+    lost_category: LostCategory | None = None
+    # When to look at a lost deal again; the briefing lists it from that day.
+    revisit_at: date | None = None
+    # Where the deal came from, same set as Contact.source. Left out, it is
+    # taken from the contact (see apply_create), so nobody is asked twice.
+    source: ContactSource | None = None
     notes: str | None = None
     # Both optional: an inbound enquiry is a deal before it is a person, and a
     # tender is a deal with a contracting authority and no named contact yet.
@@ -95,6 +109,9 @@ class DealUpdate(VersionedUpdate):
     expected_close_date: date | None = None
     probability: Probability | None = None
     lost_reason: str | None = None
+    lost_category: LostCategory | None = None
+    revisit_at: date | None = None
+    source: ContactSource | None = None
     notes: str | None = None
     contact_id: UUID | None = None
     organization_id: UUID | None = None
@@ -106,8 +123,11 @@ class DealStageChange(BaseModel):
     stage: DealStage
     # Sent with a move to "lost". Optional on purpose: requiring it would stall
     # a kanban drag behind a dialog, and an unexplained loss still beats a deal
-    # left sitting in "negotiation" forever.
+    # left sitting in "negotiation" forever. The same goes for the category
+    # and the revisit date.
     lost_reason: str | None = None
+    lost_category: LostCategory | None = None
+    revisit_at: date | None = None
 
 
 class DealRead(BaseModel):
@@ -132,6 +152,9 @@ class DealRead(BaseModel):
     expected_close_date: date | None
     probability: int | None
     lost_reason: str | None
+    lost_category: LostCategory | None
+    revisit_at: date | None
+    source: ContactSource | None
     closed_at: datetime | None
     # When the deal entered its current stage. Deals that existed before this
     # was recorded carry their creation time — a floor, not the real move.
