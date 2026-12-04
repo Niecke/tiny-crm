@@ -5033,6 +5033,8 @@ export interface operations {
                 source?: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
                 country?: string | null;
                 works_with_freelancers?: ("yes" | "no" | "unknown") | null;
+                tag?: string[] | null;
+                sort?: ("name" | "last_contact") | null;
                 archived?: boolean;
             };
             header?: never;
@@ -6529,6 +6531,9 @@ export interface operations {
                 deal_id?: string | null;
                 interaction_id?: string | null;
                 due_before?: string | null;
+                due_after?: string | null;
+                tag?: string[] | null;
+                sort?: ("due_date" | "priority") | null;
                 archived?: boolean;
             };
             header?: never;
@@ -6757,6 +6762,7 @@ export interface operations {
                 organization_id?: string | null;
                 deal_id?: string | null;
                 project_id?: string | null;
+                tag?: string[] | null;
                 archived?: boolean;
             };
             header?: never;
@@ -7310,6 +7316,7 @@ export interface operations {
                 upcoming?: boolean | null;
                 occurred_after?: string | null;
                 occurred_before?: string | null;
+                tag?: string[] | null;
                 archived?: boolean;
                 unlinked?: boolean;
             };
