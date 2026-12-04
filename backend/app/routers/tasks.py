@@ -22,9 +22,11 @@ from app.schemas.task import (
     TaskCompletionRead,
     TaskCreate,
     TaskRead,
+    TaskSort,
     TaskUpdate,
     validate_recurrence,
 )
+from app.tag_filter import has_tags
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -154,10 +156,17 @@ async def list_tasks(
     # start of tomorrow in its own time zone, which the server does not know,
     # so tasks due today count as well as overdue ones.
     due_before: datetime | None = Query(default=None),
+    # Due at or after this moment: with due_before, a window ("due next week").
+    due_after: datetime | None = Query(default=None),
+    # Every given tag, exactly as GET /tags returns it: see app/tag_filter.py.
+    tag: list[str] | None = Query(default=None),
+    sort: TaskSort | None = Query(default=None),
     archived: bool = False,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
 ) -> Page[TaskRead]:
+    if due_after is not None and due_before is not None and due_after > due_before:
+        raise HTTPException(status_code=422, detail="due_after must not be after due_before.")
     query = select(Task).where(Task.user_id == user.id, archived_is(Task, archived))
     if not include_done:
         query = query.where(Task.done.is_(False))
@@ -174,14 +183,20 @@ async def list_tasks(
         query = query.where(Task.interaction_id == interaction_id)
     if due_before is not None:
         query = query.where(Task.due_date < due_before)
+    if due_after is not None:
+        query = query.where(Task.due_date >= due_after)
+    if (tagged := has_tags(Task.tags, tag)) is not None:
+        query = query.where(tagged)
     total = await count_rows(session, query)
     # NULLS LAST so tasks without a due date sink to the bottom; client renders
     # overdue (due_date < now) red, and ascending order naturally floats them up.
-    result = await session.execute(
-        query.order_by(Task.due_date.asc().nulls_last(), Task.created.asc(), Task.id.asc())
-        .offset(skip)
-        .limit(limit)
-    )
+    order: tuple[Any, ...]
+    if sort == "priority":
+        # Most important first; among equals, the one due soonest.
+        order = (Task.priority.desc(), Task.due_date.asc().nulls_last(), Task.id.asc())
+    else:
+        order = (Task.due_date.asc().nulls_last(), Task.created.asc(), Task.id.asc())
+    result = await session.execute(query.order_by(*order).offset(skip).limit(limit))
     return Page[TaskRead](
         items=[TaskRead.model_validate(t) for t in result.scalars().all()],
         total=total,

@@ -135,3 +135,87 @@ async def test_tasks_search_filters_by_title_and_contact_name(
     by_contact = await client.get("/tasks/?search=hopper", headers=alice.headers)
     assert by_contact.json()["total"] == 1
     assert by_contact.json()["items"][0]["title"] == "Send the offer"
+
+
+async def test_the_tag_filter_keeps_tasks_carrying_every_given_tag(
+    client: AsyncClient, alice: Account
+) -> None:
+    await create_resource(client, alice, "/tasks/", {"title": "A", "tags": ["finance", "q3"]})
+    await create_resource(client, alice, "/tasks/", {"title": "B", "tags": ["finance"]})
+    await create_resource(client, alice, "/tasks/", {"title": "C"})
+
+    one = await client.get("/tasks/?tag=finance", headers=alice.headers)
+    both = await client.get("/tasks/?tag=finance&tag=q3", headers=alice.headers)
+    unknown = await client.get("/tasks/?tag=nope", headers=alice.headers)
+
+    assert sorted(t["title"] for t in one.json()["items"]) == ["A", "B"]
+    assert one.json()["total"] == 2
+    assert [t["title"] for t in both.json()["items"]] == ["A"]
+    assert unknown.status_code == 200
+    assert unknown.json()["total"] == 0
+
+
+async def test_due_after_and_due_before_bound_a_window(client: AsyncClient, alice: Account) -> None:
+    for title, due in [
+        ("Before", "2026-09-01T09:00:00Z"),
+        ("On the bound", "2026-09-02T00:00:00Z"),
+        ("Inside", "2026-09-05T09:00:00Z"),
+        ("After", "2026-09-10T00:00:00Z"),
+    ]:
+        await create_resource(client, alice, "/tasks/", {"title": title, "due_date": due})
+    await create_resource(client, alice, "/tasks/", {"title": "Undated"})
+
+    response = await client.get(
+        "/tasks/?due_after=2026-09-02T00:00:00Z&due_before=2026-09-10T00:00:00Z",
+        headers=alice.headers,
+    )
+
+    assert response.status_code == 200
+    # due_after is inclusive, due_before exclusive as it always was.
+    assert [t["title"] for t in response.json()["items"]] == ["On the bound", "Inside"]
+    assert response.json()["total"] == 2
+
+
+async def test_due_after_past_due_before_is_refused(client: AsyncClient, alice: Account) -> None:
+    response = await client.get(
+        "/tasks/?due_after=2026-09-10T00:00:00Z&due_before=2026-09-02T00:00:00Z",
+        headers=alice.headers,
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "due_after must not be after due_before."
+
+
+async def test_sorting_by_priority_puts_the_most_important_first(
+    client: AsyncClient, alice: Account
+) -> None:
+    for title, priority, due in [
+        ("Low soon", 0, "2026-09-01T09:00:00Z"),
+        ("High later", 2, "2026-09-09T09:00:00Z"),
+        ("High undated", 2, None),
+        ("High sooner", 2, "2026-09-03T09:00:00Z"),
+        ("Medium", 1, "2026-09-20T09:00:00Z"),
+    ]:
+        await create_resource(
+            client, alice, "/tasks/", {"title": title, "priority": priority, "due_date": due}
+        )
+
+    by_priority = await client.get("/tasks/?sort=priority", headers=alice.headers)
+    by_due = await client.get("/tasks/", headers=alice.headers)
+
+    assert by_priority.status_code == 200
+    assert [t["title"] for t in by_priority.json()["items"]] == [
+        "High sooner",
+        "High later",
+        "High undated",
+        "Medium",
+        "Low soon",
+    ]
+    # The default order is the due date, as before.
+    assert [t["title"] for t in by_due.json()["items"]] == [
+        "Low soon",
+        "High sooner",
+        "High later",
+        "Medium",
+        "High undated",
+    ]
