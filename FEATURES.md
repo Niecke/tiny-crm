@@ -38,7 +38,8 @@ deploy it is in
 **Fields.** name, job_title, organization_id · email, email_secondary, phone,
 phone_secondary, website · street, postal_code, city, country · birthday,
 preferred_language · lifecycle_status, relation_type, source ·
-known_day_rate + rate_currency, works_with_freelancers · tags, notes.
+known_day_rate + rate_currency, works_with_freelancers · first_contact_basis,
+consent_since, consent_source, do_not_contact · tags, notes.
 
 **Two axes, not one.** `relation_type` (`customer` / `partner` /
 `subcontracting_target` / `contracting_authority`) is *what this party is to
@@ -54,6 +55,22 @@ approach; the UI shows "never asked" as grey, not red.
 in either direction, checked against the *merged* row on PATCH. Money is
 `Numeric(14,2)` and a decimal string over the wire, never a float.
 
+**May I write to them at all? (#125)** `first_contact_basis` records on what
+grounds an unsolicited electronic first approach is lawful (§174 TKG 2021,
+which covers legal entities too): `postal_or_in_person_only` (the default, and
+what every existing record reads as — nothing recorded is no basis) /
+`public_tender` (they invited offers) / `consent_given` / `existing_relationship`
+(§174(4)). `consent_since` and `consent_source` keep where consent came from,
+because "we have consent" without provenance is not a defence.
+`do_not_contact` overrides every basis. An unknown basis is a 422; so is
+`null` for the basis or the flag on PATCH. The rule, applied in the client
+(`channelState` in `frontend-next/src/contacts.ts`): a `mailto:` link is only
+offered when `do_not_contact` is false and the basis is not
+`postal_or_in_person_only`; otherwise the address is shown as text with the
+reason next to it. The contact list shows the state as a chip on every row,
+the record page as a badge. This records a judgement the operator made — no
+ECG-list lookup, no legal advice; `tel:` links are not gated.
+
 **Codes are normalised.** `country` is ISO 3166-1 alpha-2 upper-cased,
 `preferred_language` ISO 639-1 lower-cased, so a filter cannot split "AT",
 "at" and "Austria" into three countries.
@@ -68,7 +85,11 @@ An unknown filter value is a 422, never silently ignored.
 
 `GET|POST /organizations/` · `GET|PATCH|DELETE /organizations/{id}`
 
-name, domain, email, phone, address, industry, notes. `?search` matches name
+name, domain, email, phone, address, industry, notes, and the same
+first_contact_basis, consent_since, consent_source, do_not_contact as a contact,
+with the same default and rule: the organization's own email is gated by the
+organization's fields, each listed contact's email by that contact's — there is
+no inheritance between the two. `?search` matches name
 **or** domain — an email signature often gives the domain and nothing else.
 Reads carry `contact_count`, computed as one correlated subquery on the list
 query rather than a request per row.
