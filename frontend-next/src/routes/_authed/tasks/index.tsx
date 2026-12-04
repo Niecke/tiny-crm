@@ -2,13 +2,15 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { ArchivedToggle } from '../../../components/Archive'
+import { TagFilter } from '../../../components/TagFilter'
 import { TaskList } from '../../../components/TaskList'
 import { Checkbox } from '../../../components/ui/Checkbox'
 import { Pagination } from '../../../components/ui/Pagination'
 import { SearchField } from '../../../components/ui/SearchField'
+import { Select } from '../../../components/ui/Select'
 import { PAGE_SIZE } from '../../../contacts'
 import { formatDay, localDay } from '../../../format'
-import { tasksQuery, useToggleDone } from '../../../tasks'
+import { taskSortOptions, tasksQuery, useToggleDone } from '../../../tasks'
 import { useDebounced } from '../../../useDebounced'
 
 export const Route = createFileRoute('/_authed/tasks/')({
@@ -18,7 +20,7 @@ export const Route = createFileRoute('/_authed/tasks/')({
 function TasksList() {
   const { api } = Route.useRouteContext()
   const filters = Route.useSearch()
-  const { q = '', done = false, archived = false, page = 1 } = filters
+  const { q = '', done = false, tag: tags = [], sort, archived = false, page = 1 } = filters
   const navigate = Route.useNavigate()
 
   const [input, setInput] = useState(q)
@@ -29,7 +31,9 @@ function TasksList() {
       void navigate({ search: (prev) => ({ ...prev, q: search || undefined, page: undefined }), replace: true })
   }, [search, q, navigate])
 
-  const { data, error, isPending, isPlaceholderData } = useQuery(tasksQuery(api, { q: search, done, archived, page }))
+  const { data, error, isPending, isPlaceholderData } = useQuery(
+    tasksQuery(api, { q: search, done, tags, sort, archived, page }),
+  )
   const { toggle, pendingId, error: toggleError, repeated } = useToggleDone(api)
   const [now] = useState(() => Date.now())
 
@@ -38,7 +42,11 @@ function TasksList() {
       <header className="page-header page-header-row">
         <div className="page-header">
           <h1>Tasks</h1>
-          <p>Soonest due first; undated tasks at the end.</p>
+          <p>
+            {sort === 'priority'
+              ? 'Most important first; soonest due among equals.'
+              : 'Soonest due first; undated tasks at the end.'}
+          </p>
         </div>
         <Link to="/tasks/new" search={filters} className="button">
           New task
@@ -55,6 +63,24 @@ function TasksList() {
         >
           Show done
         </Checkbox>
+        <TagFilter
+          value={tags}
+          onChange={(v) =>
+            void navigate({ search: (prev) => ({ ...prev, tag: v.length ? v : undefined, page: undefined }), replace: true })
+          }
+        />
+        <Select
+          label="Sort by"
+          hideLabel
+          options={taskSortOptions}
+          value={sort ?? 'due_date'}
+          onChange={(v) =>
+            void navigate({
+              search: (prev) => ({ ...prev, sort: v && v !== 'due_date' ? v : undefined, page: undefined }),
+              replace: true,
+            })
+          }
+        />
         <ArchivedToggle
           isSelected={archived}
           onChange={(v) =>
@@ -82,6 +108,8 @@ function TasksList() {
         <p className="muted">
           {search
             ? `No task matches “${search}”.`
+            : tags.length
+              ? 'No task matches these filters.'
             : archived
               ? 'Nothing archived.'
               : done
