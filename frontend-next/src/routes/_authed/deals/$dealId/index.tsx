@@ -16,15 +16,21 @@ import { Checkbox } from '../../../../components/ui/Checkbox'
 import { Select } from '../../../../components/ui/Select'
 import {
   archiveDeal,
+  cpvTypeOptions,
+  deadlineDistance,
   dealQuery,
   dealValue,
   deleteDeal,
+  fitOptions,
   isDecided,
+  optionLabel,
+  procedureOptions,
   restoreDeal,
   type Stage,
   stageLabel,
   stageOptions,
   stageTone,
+  triStateLabel,
 } from '../../../../deals'
 import { linkedDocumentsQuery } from '../../../../documents'
 import { formatDateTime, formatDay, localDay } from '../../../../format'
@@ -143,6 +149,7 @@ function DealDetail() {
       <div className="profile">
         <ProfileMain>
           <DealFacts deal={d} onMove={(stage) => mover.move(d, stage)} moving={mover.pendingId === d.id} />
+          {d.deal_kind === 'tender' && <TenderFacts deal={d} now={now} />}
           {d.notes && <Notes>{d.notes}</Notes>}
         </ProfileMain>
 
@@ -279,6 +286,41 @@ function DealFacts({ deal: d, onMove, moving }: { deal: DealRead; onMove: (stage
       {d.closed_at && <Fact label="Decided">{formatDateTime(d.closed_at)}</Fact>}
       {d.probability != null && <Fact label="Probability">{d.probability}%</Fact>}
       {d.lost_reason && <Fact label="Lost because">{d.lost_reason}</Fact>}
+    </Facts>
+  )
+}
+
+// The tender half of a deal (#129): the deadline first, because it is the one
+// fact that cannot be fixed later; then the facts the bid/no-bid rests on.
+function TenderFacts({ deal: d, now }: { deal: DealRead; now: number }) {
+  return (
+    <Facts label="Public tender" before={<h2 className="record-notes-title">Public tender</h2>}>
+      <Fact label="Submission deadline">
+        {d.submission_deadline ? (
+          <>
+            {formatDateTime(d.submission_deadline)}{' '}
+            <span className="row-meta">({deadlineDistance(d.submission_deadline, new Date(now))})</span>
+          </>
+        ) : (
+          <span className="muted">Not known yet</span>
+        )}
+      </Fact>
+      {d.organization_name && <Fact label="Contracting authority">{d.organization_name}</Fact>}
+      {d.procedure && <Fact label="Procedure">{optionLabel(procedureOptions, d.procedure)}</Fact>}
+      {d.cpv_type && <Fact label="Type">{optionLabel(cpvTypeOptions, d.cpv_type)}</Fact>}
+      <Fact label="SME suitable">{triStateLabel(d.sme_suitable)}</Fact>
+      <Fact label="Consortium (ARGE) allowed">{triStateLabel(d.consortium_allowed)}</Fact>
+      <Fact label="Several roles">{triStateLabel(d.multi_role)}</Fact>
+      <Fact label="Fit">
+        {d.fit ? (
+          <>
+            {optionLabel(fitOptions, d.fit)}
+            {d.fit_reason && <span className="row-meta"> — {d.fit_reason}</span>}
+          </>
+        ) : (
+          <span className="muted">Not decided</span>
+        )}
+      </Fact>
     </Facts>
   )
 }
