@@ -753,7 +753,7 @@ export interface paths {
          *
          *     Its own endpoint rather than a PATCH field because moving stage is the one
          *     edit with consequences — it stamps `closed_at`, pins the probability and
-         *     takes the lost reason — and because it is what a kanban drag calls.
+         *     takes the lost reason, category and revisit date — and because it is what a kanban drag calls.
          */
         post: operations["change_stage_deals__deal_id__stage_post"];
         delete?: never;
@@ -2586,6 +2586,31 @@ export interface components {
             stalled_deals: components["schemas"]["BriefingDeal"][];
             /** Overdue Deals */
             overdue_deals: components["schemas"]["BriefingOverdueDeal"][];
+            /** Revisit Deals */
+            revisit_deals: components["schemas"]["BriefingRevisitDeal"][];
+        };
+        /** BriefingRevisitDeal */
+        BriefingRevisitDeal: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Contact Name */
+            contact_name: string | null;
+            /** Organization Name */
+            organization_name: string | null;
+            /** Lost Category */
+            lost_category: ("price" | "timing" | "scope" | "competitor" | "no_response" | "other") | null;
+            /**
+             * Revisit At
+             * Format: date
+             */
+            revisit_at: string;
+            /** Days Since Revisit */
+            days_since_revisit: number;
         };
         /** BriefingTask */
         BriefingTask: {
@@ -3143,6 +3168,12 @@ export interface components {
             probability?: number | null;
             /** Lost Reason */
             lost_reason?: string | null;
+            /** Lost Category */
+            lost_category?: ("price" | "timing" | "scope" | "competitor" | "no_response" | "other") | null;
+            /** Revisit At */
+            revisit_at?: string | null;
+            /** Source */
+            source?: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
             /** Notes */
             notes?: string | null;
             /** Contact Id */
@@ -3212,6 +3243,12 @@ export interface components {
             probability: number | null;
             /** Lost Reason */
             lost_reason: string | null;
+            /** Lost Category */
+            lost_category: ("price" | "timing" | "scope" | "competitor" | "no_response" | "other") | null;
+            /** Revisit At */
+            revisit_at: string | null;
+            /** Source */
+            source: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
             /** Closed At */
             closed_at: string | null;
             /**
@@ -3264,6 +3301,10 @@ export interface components {
             stage: "draft" | "lead" | "qualified" | "proposal" | "negotiation" | "won" | "running" | "completed" | "lost";
             /** Lost Reason */
             lost_reason?: string | null;
+            /** Lost Category */
+            lost_category?: ("price" | "timing" | "scope" | "competitor" | "no_response" | "other") | null;
+            /** Revisit At */
+            revisit_at?: string | null;
         };
         /** DealUpdate */
         DealUpdate: {
@@ -3293,6 +3334,12 @@ export interface components {
             probability?: number | null;
             /** Lost Reason */
             lost_reason?: string | null;
+            /** Lost Category */
+            lost_category?: ("price" | "timing" | "scope" | "competitor" | "no_response" | "other") | null;
+            /** Revisit At */
+            revisit_at?: string | null;
+            /** Source */
+            source?: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
             /** Notes */
             notes?: string | null;
             /** Contact Id */

@@ -2630,7 +2630,7 @@
           "deals"
         ],
         "summary": "Change Stage",
-        "description": "Move a deal along the pipeline.\n\nIts own endpoint rather than a PATCH field because moving stage is the one\nedit with consequences — it stamps `closed_at`, pins the probability and\ntakes the lost reason — and because it is what a kanban drag calls.",
+        "description": "Move a deal along the pipeline.\n\nIts own endpoint rather than a PATCH field because moving stage is the one\nedit with consequences — it stamps `closed_at`, pins the probability and\ntakes the lost reason, category and revisit date — and because it is what a kanban drag calls.",
         "operationId": "change_stage_deals__deal_id__stage_post",
         "security": [
           {
@@ -8732,6 +8732,13 @@
             },
             "type": "array",
             "title": "Overdue Deals"
+          },
+          "revisit_deals": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingRevisitDeal"
+            },
+            "type": "array",
+            "title": "Revisit Deals"
           }
         },
         "type": "object",
@@ -8745,9 +8752,84 @@
           "watches_due",
           "captures_waiting",
           "stalled_deals",
-          "overdue_deals"
+          "overdue_deals",
+          "revisit_deals"
         ],
         "title": "BriefingRead"
+      },
+      "BriefingRevisitDeal": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Name"
+          },
+          "lost_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lost Category"
+          },
+          "revisit_at": {
+            "type": "string",
+            "format": "date",
+            "title": "Revisit At"
+          },
+          "days_since_revisit": {
+            "type": "integer",
+            "title": "Days Since Revisit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "contact_name",
+          "organization_name",
+          "lost_category",
+          "revisit_at",
+          "days_since_revisit"
+        ],
+        "title": "BriefingRevisitDeal"
       },
       "BriefingTask": {
         "properties": {
@@ -10911,6 +10993,57 @@
             ],
             "title": "Lost Reason"
           },
+          "lost_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lost Category"
+          },
+          "revisit_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revisit At"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "referral",
+                  "inbound",
+                  "outbound",
+                  "event",
+                  "job_board",
+                  "tender_portal",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
           "notes": {
             "anyOf": [
               {
@@ -11154,6 +11287,57 @@
             ],
             "title": "Lost Reason"
           },
+          "lost_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lost Category"
+          },
+          "revisit_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revisit At"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "referral",
+                  "inbound",
+                  "outbound",
+                  "event",
+                  "job_board",
+                  "tender_portal",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
           "closed_at": {
             "anyOf": [
               {
@@ -11288,6 +11472,9 @@
           "expected_close_date",
           "probability",
           "lost_reason",
+          "lost_category",
+          "revisit_at",
+          "source",
           "closed_at",
           "stage_changed_at",
           "notes",
@@ -11332,6 +11519,37 @@
               }
             ],
             "title": "Lost Reason"
+          },
+          "lost_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lost Category"
+          },
+          "revisit_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revisit At"
           }
         },
         "type": "object",
@@ -11532,6 +11750,57 @@
               }
             ],
             "title": "Lost Reason"
+          },
+          "lost_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lost Category"
+          },
+          "revisit_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revisit At"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "referral",
+                  "inbound",
+                  "outbound",
+                  "event",
+                  "job_board",
+                  "tender_portal",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
           },
           "notes": {
             "anyOf": [
