@@ -273,14 +273,23 @@ async def log_check(
         # contracting authority is already filed against one.
         organization_id = body.create_deal.organization_id or watch.organization_id
         await _check_organization(session, organization_id, user)
-        # A plain deal for now. Once T38 lands, a tender_portal watch will set
-        # deal_kind=tender here and carry the submission deadline into it.
+        # A find on a tender portal is a tender (#129), so its deadline reaches
+        # the briefing from the first sweep. Anywhere else it is a plain deal,
+        # and a deadline would have nowhere to go.
+        is_tender = watch.kind == "tender_portal"
+        if body.create_deal.submission_deadline is not None and not is_tender:
+            raise HTTPException(
+                status_code=422,
+                detail="submission_deadline is only valid on a tender_portal watch",
+            )
         deal = Deal(
             user_id=user.id,
             title=body.create_deal.title,
             expected_close_date=body.create_deal.expected_close_date,
             organization_id=organization_id,
             notes=body.create_deal.notes,
+            deal_kind="tender" if is_tender else "direct",
+            submission_deadline=body.create_deal.submission_deadline,
         )
         # Through the same path as every other stage, so a find has a
         # stage_changed_at and its entry into the pipeline is on record.
