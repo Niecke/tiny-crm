@@ -318,7 +318,7 @@ async def test_stage_probabilities_are_per_user(
     assert response.status_code == 200
 
     bobs = (await client.get("/deals/stage-probabilities", headers=bob.headers)).json()
-    assert bobs[0] == {"stage": "lead", "probability": 10, "is_default": True}
+    assert bobs[0] == {"stage": "lead", "probability": 10, "is_default": True, "repo_default": 10}
     bob_after = await client.get("/metrics/dashboard", headers=bob.headers)
     assert bob_after.json()["pipeline"]["weighted"] == bob_before.json()["pipeline"]["weighted"]
 

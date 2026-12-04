@@ -126,6 +126,8 @@ class StageProbabilityRead(BaseModel):
     probability: int
     # True while the operator has not set one: the value recorded in the repo.
     is_default: bool
+    # The value recorded in the repo, so a form can show what it started from.
+    repo_default: int
 
 
 class StageProbabilityUpdate(BaseModel):

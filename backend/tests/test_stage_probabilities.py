@@ -18,10 +18,10 @@ from app.models import Deal
 from tests.conftest import Account, create_resource
 
 REPO_DEFAULTS = [
-    {"stage": "lead", "probability": 10, "is_default": True},
-    {"stage": "qualified", "probability": 25, "is_default": True},
-    {"stage": "proposal", "probability": 50, "is_default": True},
-    {"stage": "negotiation", "probability": 75, "is_default": True},
+    {"stage": "lead", "probability": 10, "is_default": True, "repo_default": 10},
+    {"stage": "qualified", "probability": 25, "is_default": True, "repo_default": 25},
+    {"stage": "proposal", "probability": 50, "is_default": True, "repo_default": 50},
+    {"stage": "negotiation", "probability": 75, "is_default": True, "repo_default": 75},
 ]
 
 
@@ -53,10 +53,10 @@ async def test_saved_defaults_replace_the_repo_ones_stage_by_stage(
     assert response.status_code == 200, response.text
 
     expected = [
-        {"stage": "lead", "probability": 5, "is_default": False},
-        {"stage": "qualified", "probability": 25, "is_default": True},
-        {"stage": "proposal", "probability": 60, "is_default": False},
-        {"stage": "negotiation", "probability": 75, "is_default": True},
+        {"stage": "lead", "probability": 5, "is_default": False, "repo_default": 10},
+        {"stage": "qualified", "probability": 25, "is_default": True, "repo_default": 25},
+        {"stage": "proposal", "probability": 60, "is_default": False, "repo_default": 50},
+        {"stage": "negotiation", "probability": 75, "is_default": True, "repo_default": 75},
     ]
     assert response.json() == expected
     assert await _get(client, alice) == expected
@@ -67,6 +67,7 @@ async def test_saved_defaults_replace_the_repo_ones_stage_by_stage(
         "stage": "lead",
         "probability": 15,
         "is_default": False,
+        "repo_default": 10,
     }
 
 

@@ -18,6 +18,8 @@ export const deal = (overrides: Partial<DealRead> = {}): DealRead => ({
   stage: 'lead',
   expected_close_date: null,
   probability: null,
+  effective_probability: 10,
+  probability_source: 'stage_default',
   lost_reason: null,
   closed_at: null,
   stage_changed_at: '2026-09-01T08:00:00Z',

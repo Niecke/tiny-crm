@@ -20,6 +20,7 @@ import {
   dealValue,
   deleteDeal,
   isDecided,
+  probabilityFact,
   restoreDeal,
   type Stage,
   stageLabel,
@@ -245,6 +246,7 @@ function DealDetail() {
 function DealFacts({ deal: d, onMove, moving }: { deal: DealRead; onMove: (stage: Stage) => void; moving: boolean }) {
   const { headline, detail } = dealValue(d)
   const decided = isDecided(d.stage)
+  const probability = probabilityFact(d)
   return (
     <Facts
       before={
@@ -277,7 +279,12 @@ function DealFacts({ deal: d, onMove, moving }: { deal: DealRead; onMove: (stage
         <Fact label={decided ? 'Was expected to close' : 'Expected close'}>{formatDay(d.expected_close_date)}</Fact>
       )}
       {d.closed_at && <Fact label="Decided">{formatDateTime(d.closed_at)}</Fact>}
-      {d.probability != null && <Fact label="Probability">{d.probability}%</Fact>}
+      {probability && (
+        <Fact label="Probability">
+          {probability.value}
+          {probability.stageDefault && <span className="muted"> (stage default)</span>}
+        </Fact>
+      )}
       {d.lost_reason && <Fact label="Lost because">{d.lost_reason}</Fact>}
     </Facts>
   )

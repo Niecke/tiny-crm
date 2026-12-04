@@ -21,6 +21,7 @@ from app.models.contact import Contact
 from app.models.deal import (
     ACTIVE_STAGES,
     DECIDED_STAGES,
+    DEFAULT_STAGE_PROBABILITIES,
     FINISHED_STAGES,
     IN_PLAY_STAGES,
     OPEN_STAGES,
@@ -321,7 +322,12 @@ async def import_deals(
 def _stage_probabilities(defaults: dict[str, tuple[int, bool]]) -> list[StageProbabilityRead]:
     return [
         StageProbabilityRead.model_validate(
-            {"stage": stage, "probability": probability, "is_default": is_default}
+            {
+                "stage": stage,
+                "probability": probability,
+                "is_default": is_default,
+                "repo_default": DEFAULT_STAGE_PROBABILITIES[stage],
+            }
         )
         for stage, (probability, is_default) in defaults.items()
     ]

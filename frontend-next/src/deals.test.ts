@@ -1,6 +1,20 @@
 import { describe, expect, test } from 'vitest'
-import { dealValue, formatMoney, isDecided, scopeOf, stageLabel, stageOptions, stageTone, valueSummary } from './deals'
+import {
+  dealValue,
+  formatMoney,
+  isDecided,
+  probabilityFact,
+  saveStageProbabilities,
+  scopeOf,
+  stageLabel,
+  stageOptions,
+  stageProbabilityBody,
+  stageProbabilityValues,
+  stageTone,
+  valueSummary,
+} from './deals'
 import { deal } from './test/fixtures'
+import { http, server, testApi } from './test/server'
 
 describe('stages', () => {
   test('labels known stages and passes unknown ones through', () => {
@@ -105,5 +119,59 @@ describe('dealValue', () => {
   test('an unpriced deal has no value', () => {
     expect(dealValue(deal())).toEqual({ headline: null, detail: null })
     expect(valueSummary(deal({ is_open_ended: true }))).toBeNull()
+  })
+})
+
+describe('probabilityFact', () => {
+  test('marks a stage default as such', () => {
+    expect(probabilityFact(deal({ effective_probability: 25, probability_source: 'stage_default' }))).toEqual({
+      value: '25%',
+      stageDefault: true,
+    })
+  })
+
+  test('a typed probability is shown plain', () => {
+    expect(
+      probabilityFact(deal({ probability: 40, effective_probability: 40, probability_source: 'typed' })),
+    ).toEqual({ value: '40%', stageDefault: false })
+  })
+
+  test('a draft has none', () => {
+    expect(probabilityFact(deal({ stage: 'draft', effective_probability: null, probability_source: null }))).toBeNull()
+  })
+})
+
+describe('stage probabilities', () => {
+  const rows = [
+    { stage: 'lead', probability: 10, is_default: true, repo_default: 10 },
+    { stage: 'qualified', probability: 30, is_default: false, repo_default: 25 },
+    { stage: 'proposal', probability: 50, is_default: true, repo_default: 50 },
+    { stage: 'negotiation', probability: 75, is_default: true, repo_default: 75 },
+  ] as const
+
+  test('the form starts from the saved values', () => {
+    expect(stageProbabilityValues([...rows])).toEqual({ lead: '10', qualified: '30', proposal: '50', negotiation: '75' })
+  })
+
+  test('saving submits all four stages in pipeline order', async () => {
+    const bodies: unknown[] = []
+    server.use(
+      http.put('/deals/stage-probabilities', async ({ request, response }) => {
+        bodies.push(await request.json())
+        return response(200).json([...rows])
+      }),
+    )
+
+    const body = stageProbabilityBody({ negotiation: '80', proposal: '55', qualified: '30', lead: '5' })
+    await saveStageProbabilities(testApi(), body)
+
+    expect(bodies).toEqual([
+      [
+        { stage: 'lead', probability: 5 },
+        { stage: 'qualified', probability: 30 },
+        { stage: 'proposal', probability: 55 },
+        { stage: 'negotiation', probability: 80 },
+      ],
+    ])
   })
 })

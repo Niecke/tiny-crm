@@ -21,6 +21,7 @@ import {
   type PeriodKind,
   percent,
   periodLabel,
+  probabilitySources,
   periodOptions,
   share,
 } from '../../metrics'
@@ -135,7 +136,7 @@ function Pending({ what, why, issue, lines = 2 }: { what: string; why: string; i
 
 function Pipeline({ data }: { data: DashboardMetrics }) {
   const blocks = byCurrency(data.pipeline.by_stage)
-  const { committed } = data.pipeline
+  const { committed, weighted } = data.pipeline
 
   return (
     <Panel title="What is in play" when="Now">
@@ -216,13 +217,26 @@ function Pipeline({ data }: { data: DashboardMetrics }) {
             )}
           </span>
         </li>
+        <li>
+          <span className="label">Weighted pipeline (typed or stage default)</span>
+          <span className="row-side">
+            {weighted.length === 0 ? (
+              <span className="muted">nothing</span>
+            ) : (
+              weighted.map((m) => {
+                const pair = moneyPair(m)
+                return (
+                  <span key={m.currency} className="numbers-money">
+                    {pair.amount}
+                    {pair.openEnded && <span className="muted"> · {pair.openEnded}</span>}
+                    <span className="muted"> · {probabilitySources(m)}</span>
+                  </span>
+                )
+              })
+            )}
+          </span>
+        </li>
       </ul>
-      <Pending
-        what="Weighted pipeline"
-        why="Needs a default probability per stage; today it would be a sum over whichever deals happen to have one."
-        issue={120}
-        lines={1}
-      />
     </Panel>
   )
 }

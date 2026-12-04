@@ -249,7 +249,11 @@ export function DealForm({
             label="Probability (%)"
             inputMode="numeric"
             isDisabled={decided}
-            description={decided ? `Fixed at ${stage === 'lost' ? 0 : 100}% once the deal is decided.` : undefined}
+            description={
+              decided
+                ? `Fixed at ${stage === 'lost' ? 0 : 100}% once the deal is decided.`
+                : 'Leave empty to use the stage default.'
+            }
           />
         </div>
         {stage === 'lost' && <FormTextField control={control} name="lost_reason" label="Lost because" rows={2} />}
