@@ -291,6 +291,9 @@ that own one object fight over it, and the one that drops it prunes it. So:
 > Never delete `tinycrm-staging-talos`, or drop `namespace.yaml` or
 > `gitrepository.yaml` from `deploy/flux/staging-talos/`, while production
 > runs on Talos. Flux would prune the namespace, and production with it.
+> Both carry `kustomize.toolkit.fluxcd.io/prune: disabled`, so Flux leaves
+> them in place if that happens anyway; they then belong to no Kustomization
+> until one lists them again.
 
 **Bootstrap order.** Staging first, then production, each once:
 
@@ -325,23 +328,33 @@ Staging on Talos starts with an empty database: its Secret's
 `postgres.password` simply initialises the new one.
 
 **CronJobs in the cutover window.** Production on Talos starts with an empty
-database until the restore (runbook 22.4), and shares the backup bucket and the
-Slack webhook with the VM. Its backup would put an empty dump next to the real
-archives, and its briefing would post a second, empty one. So suspend its
-CronJobs right after the apply, and resume them once the restore is done and
-traffic points at Talos. At that point suspend the VM's, so only one cluster
-backs up and posts:
+database until the restore (runbook 22.4), and shares the backup bucket, the
+Slack webhook and the Google accounts with the VM. Its backup would put an
+empty dump next to the real archives, its briefing would post a second, empty
+one, and `google-sync` (every 15 minutes) would sync the same Google accounts
+from sync tokens the VM has since moved past. So no CronJob may run on both
+clusters at once:
+
+1. Suspend Talos's CronJobs once its first install is done. `kubectl apply`
+   returns before Flux has installed the release, and the CronJobs only exist
+   after that, so wait for the HelmRelease first.
+2. Suspend the VM's before the dump for the restore, so `google-sync` writes
+   nothing that the restore would miss.
+3. Resume Talos's once the restore is done and DNS points at Talos.
 
 ```bash
 suspend_cronjobs() {  # context, true|false
-  for cj in $(kubectl --context "$1" -n tinycrm get cronjob -o name); do
+  cjs=$(kubectl --context "$1" -n tinycrm get cronjob -o name)
+  [ -n "$cjs" ] || { echo "no CronJobs in tinycrm on $1" >&2; return 1; }
+  for cj in $cjs; do
     kubectl --context "$1" -n tinycrm patch "$cj" -p "{\"spec\":{\"suspend\":$2}}"
   done
 }
-suspend_cronjobs talos true    # right after applying prod-talos
-# ... restore, switch DNS ...
-suspend_cronjobs talos false
-suspend_cronjobs vm true
+kubectl --context talos -n tinycrm wait --for=condition=Ready helmrelease/tinycrm --timeout=15m
+suspend_cronjobs talos true    # 1. right after the first install
+suspend_cronjobs vm true       # 2. before the dump
+# ... dump, restore, switch DNS ...
+suspend_cronjobs talos false   # 3. after the DNS switch
 ```
 
 The chart does not set `suspend`, but the HelmRelease runs with

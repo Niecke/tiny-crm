@@ -181,6 +181,9 @@ jobs:
           expect_count staging-talos '.kind == "Namespace" and .metadata.name == "tinycrm"' 1
           expect_count staging-talos '.kind == "GitRepository" and .metadata.name == "tinycrm"' 1
           expect_count staging-talos '.kind == "PriorityClass" and .metadata.name == "tinycrm-staging"' 1
+          # Production on Talos lives in that namespace and reads from that
+          # GitRepository: Flux must never prune them.
+          expect_count staging-talos '(.kind == "Namespace" or .kind == "GitRepository") and .metadata.name == "tinycrm" and .metadata.annotations["kustomize.toolkit.fluxcd.io/prune"] == "disabled"' 2
           expect_value staging-talos ingress.className traefik
           expect_value staging-talos ingress.basicAuth.secretName ""
           expect_value staging-talos priorityClassName tinycrm-staging

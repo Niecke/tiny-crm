@@ -4,12 +4,15 @@
 #
 # A copy of ../base/gitrepository.yaml, not a reference to ../base, which would
 # also bring tinycrm-flux. Change both together: CI (flux-render) fails when
-# their specs differ.
+# their specs differ. Unlike the base copy it is never pruned (see
+# namespace.yaml): production on Talos reads from it.
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata:
   name: tinycrm
   namespace: tinycrm
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   # The repository is public, so no secretRef: Flux clones it anonymously and
   # there is no deploy key to rotate.
