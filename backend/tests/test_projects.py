@@ -66,3 +66,135 @@ async def test_linking_another_users_rows_is_refused(
     )
 
     assert response.status_code == 404
+
+
+# --- The deal that paid for it (#119) ------------------------------------------
+
+
+async def test_a_project_records_the_deal_that_paid_for_it(
+    client: AsyncClient, alice: Account
+) -> None:
+    relaunch = await create_resource(client, alice, "/deals/", {"title": "Relaunch"})
+    retainer = await create_resource(client, alice, "/deals/", {"title": "Retainer"})
+
+    created = await create_resource(
+        client,
+        alice,
+        "/projects/",
+        {"name": "Relaunch build", "start_date": "2026-08-01", "deal_id": relaunch["id"]},
+    )
+    assert created["deal_id"] == relaunch["id"]
+
+    read = await client.get(f"/projects/{created['id']}", headers=alice.headers)
+    assert read.json()["deal_id"] == relaunch["id"]
+
+    moved = await client.patch(
+        f"/projects/{created['id']}", json={"deal_id": retainer["id"]}, headers=alice.headers
+    )
+    assert moved.status_code == 200
+    assert moved.json()["deal_id"] == retainer["id"]
+
+    # null unlinks; leaving the field out leaves the link alone.
+    unlinked = await client.patch(
+        f"/projects/{created['id']}", json={"deal_id": None}, headers=alice.headers
+    )
+    assert unlinked.status_code == 200
+    assert unlinked.json()["deal_id"] is None
+
+
+async def test_a_project_without_a_deal_has_none(client: AsyncClient, alice: Account) -> None:
+    created = await create_resource(
+        client, alice, "/projects/", {"name": "Internal tooling", "start_date": "2026-08-01"}
+    )
+    assert created["deal_id"] is None
+
+
+async def test_a_missing_or_another_users_deal_is_refused(
+    client: AsyncClient, alice: Account, bob: Account
+) -> None:
+    bobs_deal = await create_resource(client, bob, "/deals/", {"title": "Bob's deal"})
+    missing = "00000000-0000-0000-0000-000000000001"
+
+    for deal_id in (bobs_deal["id"], missing):
+        response = await client.post(
+            "/projects/",
+            json={"name": "Borrowed money", "start_date": "2026-08-01", "deal_id": deal_id},
+            headers=alice.headers,
+        )
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Deal not found"
+
+    project = await create_resource(
+        client, alice, "/projects/", {"name": "Mine", "start_date": "2026-08-01"}
+    )
+    for deal_id in (bobs_deal["id"], missing):
+        response = await client.patch(
+            f"/projects/{project['id']}", json={"deal_id": deal_id}, headers=alice.headers
+        )
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Deal not found"
+
+    unchanged = await client.get(f"/projects/{project['id']}", headers=alice.headers)
+    assert unchanged.json()["deal_id"] is None
+
+
+async def test_projects_can_be_listed_by_deal(client: AsyncClient, alice: Account) -> None:
+    deal = await create_resource(client, alice, "/deals/", {"title": "Relaunch"})
+    other = await create_resource(client, alice, "/deals/", {"title": "Other"})
+    build = await create_resource(
+        client,
+        alice,
+        "/projects/",
+        {"name": "Build", "start_date": "2026-08-01", "deal_id": deal["id"]},
+    )
+    support = await create_resource(
+        client,
+        alice,
+        "/projects/",
+        {"name": "Support", "start_date": "2026-09-01", "deal_id": deal["id"]},
+    )
+    await create_resource(
+        client,
+        alice,
+        "/projects/",
+        {"name": "Elsewhere", "start_date": "2026-08-01", "deal_id": other["id"]},
+    )
+    await create_resource(
+        client, alice, "/projects/", {"name": "Unpaid", "start_date": "2026-08-01"}
+    )
+
+    listed = await client.get("/projects/", params={"deal_id": deal["id"]}, headers=alice.headers)
+    assert listed.status_code == 200
+    assert listed.json()["total"] == 2
+    assert {p["id"] for p in listed.json()["items"]} == {build["id"], support["id"]}
+
+    searched = await client.get(
+        "/projects/", params={"deal_id": deal["id"], "search": "supp"}, headers=alice.headers
+    )
+    assert [p["id"] for p in searched.json()["items"]] == [support["id"]]
+
+    archived = await client.post(f"/projects/{build['id']}/archive", headers=alice.headers)
+    assert archived.status_code == 200
+    live = await client.get("/projects/", params={"deal_id": deal["id"]}, headers=alice.headers)
+    assert [p["id"] for p in live.json()["items"]] == [support["id"]]
+    put_away = await client.get(
+        "/projects/", params={"deal_id": deal["id"], "archived": True}, headers=alice.headers
+    )
+    assert [p["id"] for p in put_away.json()["items"]] == [build["id"]]
+
+
+async def test_deleting_the_deal_keeps_the_project(client: AsyncClient, alice: Account) -> None:
+    deal = await create_resource(client, alice, "/deals/", {"title": "Relaunch"})
+    project = await create_resource(
+        client,
+        alice,
+        "/projects/",
+        {"name": "Build", "start_date": "2026-08-01", "deal_id": deal["id"]},
+    )
+
+    assert (await erase(client, alice, f"/deals/{deal['id']}")).status_code == 204
+
+    # Losing the deal must never delete the record of the work delivered.
+    survivor = await client.get(f"/projects/{project['id']}", headers=alice.headers)
+    assert survivor.status_code == 200
+    assert survivor.json()["deal_id"] is None

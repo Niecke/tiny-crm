@@ -11,6 +11,7 @@ from app.auth.users import User
 from app.db import contains, count_rows, get_session
 from app.links import load_scoped
 from app.models.contact import Contact
+from app.models.deal import Deal
 from app.models.document import Document
 from app.models.project import Project
 from app.models.task import Task
@@ -27,6 +28,19 @@ async def _get_owned(session: AsyncSession, project_id: UUID, user: User) -> Pro
     return project
 
 
+async def _check_deal(session: AsyncSession, deal_id: UUID | None, user: User) -> None:
+    """Refuse a deal that is missing or someone else's.
+
+    The FK alone would accept any existing id, filing a project under another
+    tenant's deal. Same check deals.py runs on contact_id and organization_id.
+    """
+    if deal_id is None:
+        return
+    deal = await session.get(Deal, deal_id)
+    if deal is None or deal.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Deal not found")
+
+
 def _to_read(p: Project) -> ProjectRead:
     return ProjectRead(
         id=p.id,
@@ -34,6 +48,7 @@ def _to_read(p: Project) -> ProjectRead:
         description=p.description,
         start_date=p.start_date,
         end_date=p.end_date,
+        deal_id=p.deal_id,
         contact_ids=[c.id for c in p.contacts],
         task_ids=[t.id for t in p.tasks],
         document_ids=[d.id for d in p.documents],
@@ -55,12 +70,15 @@ async def list_projects(
     limit: int = Query(default=50, ge=1, le=200),
     search: str | None = None,
     archived: bool = False,
+    deal_id: UUID | None = Query(default=None),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
 ) -> Page[ProjectRead]:
     query = select(Project).where(Project.user_id == user.id, archived_is(Project, archived))
     if search:
         query = query.where(contains(Project.name, search))
+    if deal_id is not None:
+        query = query.where(Project.deal_id == deal_id)
     total = await count_rows(session, query)
     result = await session.execute(
         query.order_by(Project.start_date.desc(), Project.id.asc()).offset(skip).limit(limit)
@@ -88,6 +106,7 @@ async def create_project(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
 ) -> ProjectRead:
+    await _check_deal(session, body.deal_id, user)
     data = body.model_dump(exclude={"contact_ids", "task_ids", "document_ids"})
     project = Project(**data, user_id=user.id)
     project.contacts = await _load_scoped(session, Contact, body.contact_ids, user.id)
@@ -110,6 +129,8 @@ async def update_project(
     require_live(project, "Project")
     updates = body.model_dump(exclude_unset=True)
     check_version(project, updates.pop("version", None), "Project")
+    if "deal_id" in updates:
+        await _check_deal(session, updates["deal_id"], user)
     before = snapshot(project)
     for field, value in updates.items():
         if field == "contact_ids":
