@@ -1106,6 +1106,7 @@ export interface paths {
          *     next appointment comes up top; `upcoming=false` returns only the past log.
          *     `occurred_after` / `occurred_before` bound `occurred_at` inclusively.
          *     `unlinked=true` returns only interactions without any link.
+         *     `direction` keeps only outbound, inbound or internal interactions.
          */
         get: operations["list_interactions_interactions__get"];
         put?: never;
@@ -3465,6 +3466,12 @@ export interface components {
              * @enum {string}
              */
             kind: "call" | "meeting" | "event" | "email" | "note" | "other";
+            /**
+             * Direction
+             * @default outbound
+             * @enum {string}
+             */
+            direction: "outbound" | "inbound" | "internal";
             /** Subject */
             subject: string;
             /** Notes */
@@ -3529,6 +3536,11 @@ export interface components {
              * @enum {string}
              */
             kind: "call" | "meeting" | "event" | "email" | "note" | "other";
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "outbound" | "inbound" | "internal";
             /** Subject */
             subject: string;
             /** Notes */
@@ -3565,6 +3577,8 @@ export interface components {
             version?: number | null;
             /** Kind */
             kind?: ("call" | "meeting" | "event" | "email" | "note" | "other") | null;
+            /** Direction */
+            direction?: ("outbound" | "inbound" | "internal") | null;
             /** Subject */
             subject?: string | null;
             /** Notes */
@@ -7307,6 +7321,7 @@ export interface operations {
                 deal_id?: string | null;
                 project_id?: string | null;
                 kind?: ("call" | "meeting" | "event" | "email" | "note" | "other") | null;
+                direction?: ("outbound" | "inbound" | "internal") | null;
                 upcoming?: boolean | null;
                 occurred_after?: string | null;
                 occurred_before?: string | null;
