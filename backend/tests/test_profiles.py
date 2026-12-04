@@ -415,3 +415,14 @@ async def test_the_profile_link_is_not_editable_through_the_task_api(
     )
 
     assert task["profile_id"] is None
+
+
+async def test_the_task_list_filters_by_profile(client: AsyncClient, alice: Account) -> None:
+    gulp = await _profile(client, alice, name="GULP")
+    await _profile(client, alice, name="LinkedIn")
+    await create_resource(client, alice, "/tasks/", {"title": "Unrelated"})
+
+    response = await client.get("/tasks/", params={"profile_id": gulp["id"]}, headers=alice.headers)
+
+    assert response.status_code == 200
+    assert [t["title"] for t in response.json()["items"]] == ["Review profile: GULP"]
