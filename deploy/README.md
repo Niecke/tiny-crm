@@ -294,20 +294,60 @@ that own one object fight over it, and the one that drops it prunes it. So:
 
 **Bootstrap order.** Staging first, then production, each once:
 
+Both HelmReleases read a `tinycrm-values` Secret (`valuesFrom`), which no
+entry point creates. Copy each one from the VM, unchanged: it holds the S3
+bucket and credentials the environment uses today. `vm` and `talos` below are
+the two kube contexts.
+
 ```bash
-# runbook 22.4a step 2: creates the namespace tinycrm and the GitRepository
-kubectl apply -k deploy/flux/staging-talos/
-flux -n tinycrm get kustomization tinycrm-staging-talos
+copy_values() {  # namespace: the VM's tinycrm-values into the same namespace on Talos
+  kubectl --context vm -n "$1" get secret tinycrm-values -o json |
+    jq 'del(.metadata | .uid, .resourceVersion, .creationTimestamp, .managedFields, .ownerReferences)' |
+    kubectl --context talos -n "$1" apply -f -
+}
+
+# runbook 22.4a step 2: creates the namespace tinycrm, the GitRepository and
+# the namespace tinycrm-staging
+kubectl --context talos apply -k deploy/flux/staging-talos/
+flux --context talos -n tinycrm get kustomization tinycrm-staging-talos
+copy_values tinycrm-staging      # the namespace exists only after the apply
+flux --context talos -n tinycrm-staging reconcile helmrelease tinycrm
 
 # runbook 22.4 step 4, in the cutover window
-kubectl apply -k deploy/flux/prod-talos/
-flux -n tinycrm get kustomization tinycrm-prod-talos
+copy_values tinycrm              # before the apply, so the first install has it
+kubectl --context talos apply -k deploy/flux/prod-talos/
+flux --context talos -n tinycrm get kustomization tinycrm-prod-talos
 ```
 
 `tinycrm-prod-talos` has no `dependsOn` on staging, so a release never waits
 for staging to be Ready; the order above is what makes sure its source exists.
-Staging on Talos starts with an empty database. Both keep the S3 buckets and
-credentials they use today, from their `tinycrm-values` Secrets.
+Staging on Talos starts with an empty database: its Secret's
+`postgres.password` simply initialises the new one.
+
+**CronJobs in the cutover window.** Production on Talos starts with an empty
+database until the restore (runbook 22.4), and shares the backup bucket and the
+Slack webhook with the VM. Its backup would put an empty dump next to the real
+archives, and its briefing would post a second, empty one. So suspend its
+CronJobs right after the apply, and resume them once the restore is done and
+traffic points at Talos. At that point suspend the VM's, so only one cluster
+backs up and posts:
+
+```bash
+suspend_cronjobs() {  # context, true|false
+  for cj in $(kubectl --context "$1" -n tinycrm get cronjob -o name); do
+    kubectl --context "$1" -n tinycrm patch "$cj" -p "{\"spec\":{\"suspend\":$2}}"
+  done
+}
+suspend_cronjobs talos true    # right after applying prod-talos
+# ... restore, switch DNS ...
+suspend_cronjobs talos false
+suspend_cronjobs vm true
+```
+
+The chart does not set `suspend`, but the HelmRelease runs with
+`driftDetection: enabled`, and a release upgrades it. Keep releases out of the
+window, and check `kubectl --context talos -n tinycrm get cronjob` (column
+SUSPEND) after each reconcile; suspend again if it flipped back.
 
 **Volume size.** 10Gi is the Hetzner volume minimum and at least twice the
 measured data (runbook 22.1.7). Raise it in the patch if the data grows past

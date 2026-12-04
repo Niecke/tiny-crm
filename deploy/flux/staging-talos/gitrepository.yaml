@@ -3,7 +3,8 @@
 # its chart from it (sourceRef.namespace: tinycrm). See namespace.yaml.
 #
 # A copy of ../base/gitrepository.yaml, not a reference to ../base, which would
-# also bring tinycrm-flux. Keep the two in step.
+# also bring tinycrm-flux. Change both together: CI (flux-render) fails when
+# their specs differ.
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata:
