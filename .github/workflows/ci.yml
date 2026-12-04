@@ -122,6 +122,96 @@ jobs:
           echo "app_version=$version" >> "$GITHUB_OUTPUT"
           echo "Images report version \`$version\`." >> "$GITHUB_STEP_SUMMARY"
 
+  # The Flux entry points under deploy/flux/: the k3s one and the two Talos
+  # ones (deploy/README.md, "Talos cluster"). Nothing else renders them before
+  # a bootstrap, and a slip here prunes or duplicates production. Cheap, so it
+  # runs on every pull request instead of behind the change filter.
+  flux-render:
+    name: Flux entry points
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Render and check
+        run: |
+          set -euo pipefail
+          # A failed `[ ... ]` prints nothing: name the line that stopped the job.
+          trap 'echo "::error::flux-render stopped at line $LINENO: $BASH_COMMAND" >&2' ERR
+          # Preinstalled on ubuntu-latest, not pinned by us: fail loudly if gone.
+          kubectl version --client
+          yq --version
+
+          out="$RUNNER_TEMP"
+          kubectl kustomize deploy/flux/ > "$out/k3s.yaml"
+          kubectl kustomize deploy/flux/staging-talos/ > "$out/staging-talos.yaml"
+          kubectl kustomize deploy/flux/prod-talos/ > "$out/prod-talos.yaml"
+
+          # Each check runs yq in the job's own shell, never inside `[ "$(...)" ]`:
+          # a failed command substitution there is ignored, so a yq error would
+          # read as "0 found" and every `-eq 0` check would pass.
+          fail() { echo "::error::flux-render: $*" >&2; exit 1; }
+          # eval-all: one result over all documents of a render.
+          q() { R=$(yq ea -N "$2" "$out/$1.yaml") || fail "yq failed on $1: $2"; }
+          expect_count() {  # render, select expression, number of matches
+            q "$1" "[select($2)] | length"
+            [ "$R" = "$3" ] || fail "$1: $R matches of $2, want $3"
+          }
+          expect_value() {  # render, key under the HelmRelease's .spec.values, value
+            q "$1" "select(.kind == \"HelmRelease\") | .spec.values.$2"
+            [ "$R" = "$3" ] || fail "$1: $2 is '$R', want '$3'"
+          }
+
+          # The VM applies tinycrm-flux and never a Talos sync.
+          expect_count k3s '.kind == "Kustomization" and .metadata.name == "tinycrm-flux"' 1
+          expect_count k3s '.kind == "Kustomization" and (.metadata.name | test("-talos$"))' 0
+
+          for env in staging-talos prod-talos; do
+            # Not ../base: tinycrm-flux would apply all of deploy/flux/ on Talos.
+            expect_count $env '.metadata.name == "tinycrm-flux"' 0
+            expect_count $env '.kind == "Kustomization" and .metadata.name == "tinycrm-'$env'" and .spec.path == "./deploy/flux/'$env'"' 1
+            expect_count $env '.kind == "HelmRelease"' 1
+            expect_value $env ingress.tls.clusterIssuer letsencrypt-dns01
+            expect_value $env postgres.storage.storageClass hcloud-volumes
+            expect_value $env backend.forwardedAllowIps 10.244.0.0/16
+          done
+
+          # staging-talos owns the namespace tinycrm and the GitRepository, and
+          # brings the PriorityClass its HelmRelease names.
+          expect_count staging-talos '.kind == "Namespace" and .metadata.name == "tinycrm"' 1
+          expect_count staging-talos '.kind == "GitRepository" and .metadata.name == "tinycrm"' 1
+          expect_count staging-talos '.kind == "PriorityClass" and .metadata.name == "tinycrm-staging"' 1
+          # Production on Talos lives in that namespace and reads from that
+          # GitRepository: Flux must never prune them.
+          expect_count staging-talos '(.kind == "Namespace" or .kind == "GitRepository") and .metadata.name == "tinycrm" and .metadata.annotations["kustomize.toolkit.fluxcd.io/prune"] == "disabled"' 2
+          expect_value staging-talos ingress.className traefik
+          expect_value staging-talos ingress.basicAuth.secretName ""
+          expect_value staging-talos priorityClassName tinycrm-staging
+
+          # Its GitRepository is a copy of base/gitrepository.yaml: same spec.
+          gitrepo='select(.kind == "GitRepository" and .metadata.name == "tinycrm") | .spec | to_json(0)'
+          q k3s "$gitrepo"; k3s_repo=$R
+          q staging-talos "$gitrepo"
+          [ -n "$R" ] && [ "$R" = "$k3s_repo" ] ||
+            fail "GitRepository tinycrm differs: staging-talos/gitrepository.yaml must match base/gitrepository.yaml"
+
+          # prod-talos owns neither, and does not wait for staging.
+          expect_count prod-talos '.kind == "Namespace" or .kind == "GitRepository"' 0
+          expect_count prod-talos '.kind == "Kustomization" and (.spec | has("dependsOn"))' 0
+          expect_value prod-talos ingress.className traefik-public
+
+          # The patches never carry an image tag: promote.yml and release.yml
+          # write only deploy/flux/{staging,prod}/, so the Talos tags must be
+          # exactly the k3s ones.
+          for pair in staging-talos:tinycrm-staging prod-talos:tinycrm; do
+            env=${pair%%:*} ns=${pair#*:}
+            for c in backend frontend backup; do
+              q k3s 'select(.kind == "HelmRelease" and .metadata.namespace == "'$ns'") | .spec.values.'$c'.image.tag'
+              [ -n "$R" ] && [ "$R" != null ] || fail "k3s: no $c image tag in $ns"
+              expect_value $env $c.image.tag "$R"
+            done
+          done
+
   backend-tests:
     name: Backend tests
     needs: changes

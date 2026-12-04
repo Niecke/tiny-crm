@@ -978,6 +978,9 @@ the frontend polls it to prompt a reload after a deploy.
   credentials live in GitHub. Rollback is
   `helm -n tinycrm rollback tinycrm`, and a failed upgrade rolls itself back
   after three retries.
+  The Talos cluster has its own entry points, `deploy/flux/staging-talos/` and
+  `deploy/flux/prod-talos/`, bootstrapped by hand at the cutover; the k3s VM
+  never applies them.
 - **Migrations** run as a Helm pre-upgrade hook (and a one-shot `migrate`
   service in compose), never from the backend image's `CMD` — under a rolling
   update every starting replica would race the same migration.

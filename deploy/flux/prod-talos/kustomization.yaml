@@ -1,0 +1,24 @@
+# Entry point of tinyCRM production on the Talos cluster, bootstrapped by hand
+# once, after staging (Niecke/infrastructure runbook 22.4):
+#
+#   kubectl apply -k deploy/flux/prod-talos/
+#
+# After that, tinycrm-prod-talos (sync.yaml) keeps it in sync with main.
+# - Not listed in ../kustomization.yaml, so the k3s VM never applies it.
+# - Not ../base: that brings tinycrm-flux, which applies all of deploy/flux/.
+# - Not namespace.yaml or gitrepository.yaml: the namespace tinycrm and the
+#   GitRepository tinycrm are owned by tinycrm-staging-talos
+#   (../staging-talos/namespace.yaml). Two Kustomizations that own one object
+#   fight over it, and the one that drops it prunes it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - sync.yaml
+  # The OCIRepository and the HelmRelease, both written by release.yml.
+  - ../prod
+patches:
+  - path: helmrelease-patch.yaml
+    target:
+      kind: HelmRelease
+      name: tinycrm
+      namespace: tinycrm

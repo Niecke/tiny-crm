@@ -1,3 +1,5 @@
+# deploy/flux/staging-talos/gitrepository.yaml is a copy of this for the Talos
+# cluster. Change both together: CI (flux-render) fails when their specs differ.
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata:

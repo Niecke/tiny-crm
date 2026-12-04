@@ -259,6 +259,113 @@ Phase 7's DNS flip pairs with editing one line in
 
 Merge it and Flux rolls the ingress and the frontend's `apiUrl` together.
 
+## Talos cluster
+
+tinyCRM moves from the k3s VM to the Talos cluster (Niecke/infrastructure
+`docs/talos-runbook.md`, section 22). Two more entry points exist for it. They
+reuse `deploy/flux/staging/` and `deploy/flux/prod/` and only patch what differs
+on Talos, so `promote.yml` and `release.yml` move both clusters with the same
+commit.
+
+| Entry point | Flux Kustomization | Adds | Patches on the HelmRelease |
+|---|---|---|---|
+| `deploy/flux/staging-talos/` | `tinycrm-staging-talos` | namespace `tinycrm`, GitRepository `tinycrm`, then `../staging` | `className: traefik` (private LB), no Basic Auth |
+| `deploy/flux/prod-talos/` | `tinycrm-prod-talos` | `../prod` only | `className: traefik-public` |
+
+Both also set `clusterIssuer: letsencrypt-dns01` (certificates are issued
+before DNS points here), `storageClass: hcloud-volumes` with `size: 10Gi`,
+and `backend.forwardedAllowIps: 10.244.0.0/16`, the Talos pod CIDR. The
+patches are JSON merge patches with maps only, and never carry an image tag.
+
+Neither is listed in `deploy/flux/kustomization.yaml`, and neither uses
+`../base`: that brings `tinycrm-flux`, which applies all of `deploy/flux/`,
+the VM's entries included. Merging changes to them bootstraps nothing on Talos;
+the bootstrap is a manual step in the cutover window.
+
+**Ownership.** `tinycrm-staging-talos` owns the namespace `tinycrm` and the
+GitRepository `tinycrm`. Production on Talos lives in that namespace and reads
+from that GitRepository, but `prod-talos` lists neither: two Kustomizations
+that own one object fight over it, and the one that drops it prunes it. So:
+
+> [!WARNING]
+> Never delete `tinycrm-staging-talos`, or drop `namespace.yaml` or
+> `gitrepository.yaml` from `deploy/flux/staging-talos/`, while production
+> runs on Talos. Flux would prune the namespace, and production with it.
+> Both carry `kustomize.toolkit.fluxcd.io/prune: disabled`, so Flux leaves
+> them in place if that happens anyway; they then belong to no Kustomization
+> until one lists them again.
+
+**Bootstrap order.** Staging first, then production, each once:
+
+Both HelmReleases read a `tinycrm-values` Secret (`valuesFrom`), which no
+entry point creates. Copy each one from the VM, unchanged: it holds the S3
+bucket and credentials the environment uses today. `vm` and `talos` below are
+the two kube contexts.
+
+```bash
+copy_values() {  # namespace: the VM's tinycrm-values into the same namespace on Talos
+  kubectl --context vm -n "$1" get secret tinycrm-values -o json |
+    jq 'del(.metadata | .uid, .resourceVersion, .creationTimestamp, .managedFields, .ownerReferences)' |
+    kubectl --context talos -n "$1" apply -f -
+}
+
+# runbook 22.4a step 2: creates the namespace tinycrm, the GitRepository and
+# the namespace tinycrm-staging
+kubectl --context talos apply -k deploy/flux/staging-talos/
+flux --context talos -n tinycrm get kustomization tinycrm-staging-talos
+copy_values tinycrm-staging      # the namespace exists only after the apply
+flux --context talos -n tinycrm-staging reconcile helmrelease tinycrm
+
+# runbook 22.4 step 4, in the cutover window
+copy_values tinycrm              # before the apply, so the first install has it
+kubectl --context talos apply -k deploy/flux/prod-talos/
+flux --context talos -n tinycrm get kustomization tinycrm-prod-talos
+```
+
+`tinycrm-prod-talos` has no `dependsOn` on staging, so a release never waits
+for staging to be Ready; the order above is what makes sure its source exists.
+Staging on Talos starts with an empty database: its Secret's
+`postgres.password` simply initialises the new one.
+
+**CronJobs in the cutover window.** Production on Talos starts with an empty
+database until the restore (runbook 22.4), and shares the backup bucket, the
+Slack webhook and the Google accounts with the VM. Its backup would put an
+empty dump next to the real archives, its briefing would post a second, empty
+one, and `google-sync` (every 15 minutes) would sync the same Google accounts
+from sync tokens the VM has since moved past. So no CronJob may run on both
+clusters at once:
+
+1. Suspend Talos's CronJobs once its first install is done. `kubectl apply`
+   returns before Flux has installed the release, and the CronJobs only exist
+   after that, so wait for the HelmRelease first.
+2. Suspend the VM's before the dump for the restore, so `google-sync` writes
+   nothing that the restore would miss.
+3. Resume Talos's once the restore is done and DNS points at Talos.
+
+```bash
+suspend_cronjobs() {  # context, true|false
+  cjs=$(kubectl --context "$1" -n tinycrm get cronjob -o name)
+  [ -n "$cjs" ] || { echo "no CronJobs in tinycrm on $1" >&2; return 1; }
+  for cj in $cjs; do
+    kubectl --context "$1" -n tinycrm patch "$cj" -p "{\"spec\":{\"suspend\":$2}}"
+  done
+}
+kubectl --context talos -n tinycrm wait --for=condition=Ready helmrelease/tinycrm --timeout=15m
+suspend_cronjobs talos true    # 1. right after the first install
+suspend_cronjobs vm true       # 2. before the dump
+# ... dump, restore, switch DNS ...
+suspend_cronjobs talos false   # 3. after the DNS switch
+```
+
+The chart does not set `suspend`, but the HelmRelease runs with
+`driftDetection: enabled`, and a release upgrades it. Keep releases out of the
+window, and check `kubectl --context talos -n tinycrm get cronjob` (column
+SUSPEND) after each reconcile; suspend again if it flipped back.
+
+**Volume size.** 10Gi is the Hetzner volume minimum and at least twice the
+measured data (runbook 22.1.7). Raise it in the patch if the data grows past
+half of that.
+
 ## Operating it
 
 ```bash
