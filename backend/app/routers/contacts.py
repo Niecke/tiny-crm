@@ -297,6 +297,8 @@ async def get_contact_timeline(
                 func.jsonb_build_object(
                     "kind",
                     Interaction.kind,
+                    "direction",
+                    Interaction.direction,
                     "done",
                     Interaction.done,
                     "duration_minutes",
