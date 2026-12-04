@@ -76,6 +76,100 @@
   -webkit-font-smoothing: antialiased;
 }
 
+/*
+ * The "New" look (#462), chosen per account on /account. Same token names,
+ * other values: cool neutral surfaces, an indigo accent, Inter. It follows the
+ * system's light or dark mode; classic above stays light-only. Colour literals
+ * live only in these :root blocks (and the two white "paper" surfaces, the QR
+ * code and the PDF preview). Every text colour clears 4.5:1 and
+ * --color-border-strong 3:1 on all three surfaces; --color-border is a
+ * decorative hairline and never the only outline of a control.
+ */
+:root[data-theme='new'] {
+  --color-sidebar: #eef0f4;
+  --color-bg: #f6f7f9;
+  --color-surface: #ffffff;
+
+  --color-border: #e2e5ea;
+  --color-border-strong: #7b8493;
+
+  --color-text: #1a1f29;
+  --color-text-muted: #566070;
+
+  --color-accent: #3b4fd8;
+  --color-accent-hover: #2f40b8;
+  --color-accent-soft: #e6e9fb;
+  --color-on-accent: #ffffff;
+
+  --color-danger: #b3261e;
+  --color-danger-soft: #fbe9e7;
+  --color-warning: #855600;
+  --color-warning-soft: #fbf0d4;
+  --color-success: #17703e;
+  --color-success-soft: #e0f3e7;
+
+  --color-hover: rgb(26 31 41 / 0.05);
+  --color-hover-strong: rgb(26 31 41 / 0.09);
+  --color-scrim: rgb(15 18 24 / 0.45);
+
+  --radius-sm: 8px;
+  --radius: 12px;
+
+  --shadow-panel: 0 1px 2px rgb(16 24 40 / 0.06), 0 1px 3px rgb(16 24 40 / 0.04);
+  --shadow-segment: 0 1px 2px rgb(16 24 40 / 0.1);
+  --shadow-raised: 0 2px 6px rgb(16 24 40 / 0.08);
+  --shadow-popover: 0 8px 24px rgb(16 24 40 / 0.12);
+  --shadow-modal: 0 16px 40px rgb(16 24 40 / 0.18);
+  --shadow-drawer: 4px 0 24px rgb(16 24 40 / 0.18);
+  --shadow-fab: 0 6px 16px rgb(16 24 40 / 0.25);
+  --focus-ring: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-accent);
+
+  --font-sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  color-scheme: light;
+  line-height: 1.5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='new'] {
+    --color-sidebar: #12151b;
+    --color-bg: #171a21;
+    --color-surface: #1f232c;
+
+    --color-border: #2c323d;
+    --color-border-strong: #737c8d;
+
+    --color-text: #e6e9ef;
+    --color-text-muted: #a3acba;
+
+    --color-accent: #9aa7ff;
+    --color-accent-hover: #b3bdff;
+    --color-accent-soft: #2a3160;
+    --color-on-accent: #10131a;
+
+    --color-danger: #ff8a80;
+    --color-danger-soft: #4a2320;
+    --color-warning: #f0c060;
+    --color-warning-soft: #45361a;
+    --color-success: #6fd39a;
+    --color-success-soft: #1d3d2b;
+
+    --color-hover: rgb(230 233 239 / 0.07);
+    --color-hover-strong: rgb(230 233 239 / 0.12);
+    --color-scrim: rgb(0 0 0 / 0.6);
+
+    --shadow-panel: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-segment: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-raised: 0 2px 6px rgb(0 0 0 / 0.45);
+    --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.55);
+    --shadow-modal: 0 16px 40px rgb(0 0 0 / 0.65);
+    --shadow-drawer: 4px 0 24px rgb(0 0 0 / 0.6);
+    --shadow-fab: 0 6px 16px rgb(0 0 0 / 0.6);
+
+    color-scheme: dark;
+  }
+}
+
 *,
 *::before,
 *::after {
@@ -3320,6 +3414,11 @@ textarea.input {
 
 /* ---------- Google Contacts sync (account page) ---------- */
 
+/* The theme switch on /account (#462): the switch, its hint, an error. */
+.appearance .panel-body>*+* {
+  margin-top: var(--space-3);
+}
+
 .google-sync {
   margin-top: var(--space-5);
 }
@@ -3370,4 +3469,75 @@ textarea.input {
 .google-sync-outcome[data-tone='danger'] {
   background: var(--color-danger-soft);
   color: var(--color-danger);
+}
+
+/* ---------- New theme: component refinements (#462) ----------
+   Only what the tokens cannot express. Every selector starts with
+   [data-theme='new'], so classic is untouched. No layout changes here. */
+
+[data-theme='new'] body {
+  letter-spacing: -0.006em;
+}
+
+[data-theme='new'] h1,
+[data-theme='new'] h2,
+[data-theme='new'] h3 {
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+[data-theme='new'] .table,
+[data-theme='new'] .summary-value,
+[data-theme='new'] .tab-count {
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme='new'] .table th {
+  background: var(--color-bg);
+  font-size: 0.8rem;
+  text-transform: none;
+  color: var(--color-text-muted);
+}
+
+[data-theme='new'] .table th:first-child {
+  border-top-left-radius: var(--radius-sm);
+  border-bottom-left-radius: var(--radius-sm);
+}
+
+[data-theme='new'] .table th:last-child {
+  border-top-right-radius: var(--radius-sm);
+  border-bottom-right-radius: var(--radius-sm);
+}
+
+[data-theme='new'] .board-column {
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+}
+
+[data-theme='new'] .board-card {
+  background: var(--color-surface);
+  box-shadow: var(--shadow-panel);
+  transition: box-shadow 120ms ease;
+}
+
+[data-theme='new'] .board-card:hover,
+[data-theme='new'] .board-card[data-hovered],
+[data-theme='new'] .board-card[data-dragging] {
+  box-shadow: var(--shadow-raised);
+}
+
+[data-theme='new'] .board-card[data-focus-visible] {
+  box-shadow: var(--focus-ring);
+}
+
+[data-theme='new'] .input:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+[data-theme='new'] .button {
+  font-weight: 550;
+}
+
+[data-theme='new'] .button-quiet {
+  font-weight: 500;
 }
