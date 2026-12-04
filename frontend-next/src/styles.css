@@ -2310,7 +2310,7 @@ textarea.input {
 }
 
 .markdown code {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: 0.9em;
   padding: 0 3px;
   border-radius: 3px;
@@ -3305,6 +3305,112 @@ textarea.input {
 .proposal-actions,
 .proposal-outcome {
   margin-top: var(--space-3);
+}
+
+/* ---------- Interactions: calendar mode (#132) ---------- */
+
+.interactions-month {
+  max-width: 40rem;
+}
+
+.interaction-week .calendar-header {
+  margin-bottom: var(--space-3);
+}
+
+.interaction-week .calendar-heading {
+  font-size: inherit;
+  margin: 0;
+}
+
+/* Seven columns on a desktop, one day under the other on a phone. */
+.week-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.week-day {
+  min-height: 8rem;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.week-day[data-today] {
+  border-color: var(--color-accent);
+}
+
+.week-day-heading {
+  margin: 0 0 var(--space-2);
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.week-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.week-item {
+  display: flex;
+  gap: var(--space-1);
+  align-items: baseline;
+}
+
+.week-item .calendar-dot {
+  flex: none;
+}
+
+.week-item .row-link {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.week-item-meta {
+  color: var(--color-text-muted);
+  font-size: 0.85em;
+}
+
+@media (max-width: 767px) {
+  .week-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .week-day {
+    min-height: 0;
+  }
+}
+
+/* ---------- Calendar feed (account page) ---------- */
+
+.calendar-feed {
+  margin-top: var(--space-5);
+}
+
+.calendar-feed .panel-body>*+* {
+  margin-top: var(--space-4);
+}
+
+.calendar-feed-copy {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin-top: var(--space-2);
+}
+
+.calendar-feed-copy .input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
 }
 
 /* ---------- Google Contacts sync (account page) ---------- */
