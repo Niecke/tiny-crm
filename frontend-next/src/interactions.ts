@@ -17,19 +17,44 @@ export const kindOptions: { value: Kind; label: string }[] = [
 
 export const kindLabel = (kind: string) => kindOptions.find((o) => o.value === kind)?.label ?? kind
 
+export type Direction = NonNullable<InteractionCreate['direction']>
+
+// Who started it (#135). Entries from before the field read as outbound.
+export const directionOptions: { value: Direction; label: string }[] = [
+  { value: 'outbound', label: 'Outbound' },
+  { value: 'inbound', label: 'Inbound' },
+  { value: 'internal', label: 'Internal' },
+]
+
+const arrows: Record<Direction, string> = { outbound: '→', inbound: '←', internal: '↔' }
+
+export const directionLabel = (dir: string) => directionOptions.find((o) => o.value === dir)?.label ?? dir
+export const directionArrow = (dir: string) => arrows[dir as Direction] ?? arrows.outbound
+
 // Planned: in the future. Overdue: planned for a time that has passed, and not
 // marked as happened.
 export const isPlanned = (i: Pick<InteractionRead, 'occurred_at'>, now: number) => Date.parse(i.occurred_at) > now
 export const isOverdueInteraction = (i: Pick<InteractionRead, 'occurred_at' | 'done'>, now: number) =>
   !i.done && Date.parse(i.occurred_at) <= now
 
-export type InteractionFilters = { q?: string; kind?: Kind; archived?: boolean; unlinked?: boolean; page?: number }
+export type InteractionFilters = {
+  q?: string
+  kind?: Kind
+  direction?: Direction
+  archived?: boolean
+  unlinked?: boolean
+  page?: number
+}
 
 // The two halves of the activity screen. Planned is soonest first, the log
 // newest first — the API orders each that way when `upcoming` is set.
-export const interactionsQuery = (api: Api, upcoming: boolean, { q, kind, archived, unlinked, page = 1 }: InteractionFilters) =>
+export const interactionsQuery = (
+  api: Api,
+  upcoming: boolean,
+  { q, kind, direction, archived, unlinked, page = 1 }: InteractionFilters,
+) =>
   queryOptions({
-    queryKey: ['interactions', 'list', upcoming, { q, kind, archived, unlinked, page }],
+    queryKey: ['interactions', 'list', upcoming, { q, kind, direction, archived, unlinked, page }],
     queryFn: () =>
       unwrap(
         api.GET('/interactions/', {
@@ -37,6 +62,7 @@ export const interactionsQuery = (api: Api, upcoming: boolean, { q, kind, archiv
             query: {
               search: q || undefined,
               kind,
+              direction,
               upcoming,
               archived: archived || undefined,
               unlinked: unlinked || undefined,

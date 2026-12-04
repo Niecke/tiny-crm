@@ -1,12 +1,21 @@
 import { createFileRoute, Outlet } from '@tanstack/react-router'
 import { z } from 'zod'
-import { kindOptions } from '../../../interactions'
+import { directionOptions, kindOptions } from '../../../interactions'
 
-// Search, kind, and each panel's page, in the URL.
+// Search, kind, direction, and each panel's page, in the URL.
 const searchSchema = z.object({
   q: z.string().optional().catch(undefined),
   kind: z
     .enum(kindOptions.map((o) => o.value) as [(typeof kindOptions)[number]['value'], ...(typeof kindOptions)[number]['value'][]])
+    .optional()
+    .catch(undefined),
+  direction: z
+    .enum(
+      directionOptions.map((o) => o.value) as [
+        (typeof directionOptions)[number]['value'],
+        ...(typeof directionOptions)[number]['value'][],
+      ],
+    )
     .optional()
     .catch(undefined),
   planned: z.number().int().min(2).optional().catch(undefined),
