@@ -198,7 +198,8 @@ the `GOOGLE_*` settings every route but `/status` is a **503** naming them.
 
 ## Deals
 
-`GET|POST /deals/` · `GET|PATCH|DELETE /deals/{id}` · `POST /deals/{id}/stage`
+`GET|POST /deals/` · `GET|PATCH|DELETE /deals/{id}` · `POST /deals/{id}/stage` ·
+`GET|PUT /deals/stage-probabilities`
 
 **Stages.** `draft → lead → qualified → proposal → negotiation → won →
 running → completed`, plus `lost`. Won ≠ finished: a long engagement stays on
@@ -239,6 +240,19 @@ stage endpoint and PATCH route through it): arriving in a decided stage stamps
 may exist. Sending a `lost_reason` with any stage but `lost` is a 422; one
 already stored on a deal being won or reopened is cleared. Deals created from a
 capture or a watch sweep go through it too.
+
+**Probability: typed, or the stage default** (#120). `probability` is what
+the operator typed and is mostly empty, so each stage in play has a default
+win probability: lead 10, qualified 25, proposal 50, negotiation 75 to start
+with (`DEFAULT_STAGE_PROBABILITIES` in `app/models/deal.py`), changed per user
+under Account → Stage probabilities (`GET|PUT /deals/stage-probabilities`,
+stored in `stage_probabilities`; a stage without a row uses the repo's value).
+The default is **applied when read, never written into the deal**, so a typed
+estimate stays distinguishable from a default and changing a default moves
+every deal relying on it. `DealRead` carries `effective_probability` and
+`probability_source` (`typed`, `stage_default`, or null for a draft and an old
+decided deal with none); the deal page shows "25% (stage default)". Arithmetic
+on numbers the operator chose, not a scoring model.
 
 **Stage history.** `stage_changed_at` is when the deal entered its current
 stage, stamped **only when the stage actually changes** — a PATCH of the title
@@ -628,7 +642,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/projects` | Project list and detail with its contacts, tasks, documents and interactions. |
 | `/documents` | Upload, pdf.js viewer, markdown render, replace content, attach anywhere. |
 | `/interactions` | "Planned" vs. "Activity log". "Follow up" on a tile creates a task carrying the interaction and the person. |
-| `/account`, `/account/password`, `/health`, `/login` | Profile, password change, health, sign-in. |
+| `/account`, `/account/password`, `/account/stage-probabilities`, `/health`, `/login` | Profile, password change, the default win probability per stage in play, health, sign-in. |
 
 Contact detail is a pushed page: fields, chips for status / type / freelancer,
 the address as an envelope, that contact's interactions, documents and open
@@ -716,7 +730,7 @@ resolved. One response, one model per group from [DASHBOARD.md](DASHBOARD.md)
 
 | Group | Now / period | What |
 |---|---|---|
-| `pipeline` (A) | now | deals in play (`lead` to `negotiation`, never `draft`) per stage and currency: count, value, open-ended count; won + running per currency |
+| `pipeline` (A) | now | deals in play (`lead` to `negotiation`, never `draft`) per stage and currency: count, value, open-ended count; won + running per currency; the weighted pipeline per currency — each deal in play times its typed probability, else its stage default — with how many were `typed` and how many `defaulted` |
 | `velocity` (B) | both | per stage in play the median calendar days in stage and the oldest deal; deals entering each stage in the period (`draft` included); all-time conversion to a later stage; median days from opening to first win for deals won in the period |
 | `outcomes` (C) | period | deals decided in the period — moved into won or into lost — as they stand now, per currency: count, value, open-ended count; win rate by count across currencies and by value per currency, null when nothing was decided |
 | `attention` (D) | now | stalled deals, overdue deals, overdue tasks, unconfirmed interactions, waiting captures (with the oldest's age), each with the list request behind it |
@@ -726,8 +740,7 @@ resolved. One response, one model per group from [DASHBOARD.md](DASHBOARD.md)
 **Money is a pair and never crosses currencies:** every amount is a `Decimal`
 string beside the count of deals with no derivable amount, grouped by
 currency. **A group that cannot be computed yet is absent, not zero** —
-`delivery` (F), and within the groups the weighted pipeline (#120), lost
-reasons, win rate by source and revisits (#118) and reply direction (#135).
+`delivery` (F), and within the groups lost reasons, win rate by source and revisits (#118) and reply direction (#135).
 The attention counts run the briefing's own queries
 (`briefing_queries`), so the two cannot disagree about what is late. **Nothing
 archived is counted**, in any group: every number links to a list, and no list
