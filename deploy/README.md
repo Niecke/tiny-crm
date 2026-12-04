@@ -259,6 +259,60 @@ Phase 7's DNS flip pairs with editing one line in
 
 Merge it and Flux rolls the ingress and the frontend's `apiUrl` together.
 
+## Talos cluster
+
+tinyCRM moves from the k3s VM to the Talos cluster (Niecke/infrastructure
+`docs/talos-runbook.md`, section 22). Two more entry points exist for it. They
+reuse `deploy/flux/staging/` and `deploy/flux/prod/` and only patch what differs
+on Talos, so `promote.yml` and `release.yml` move both clusters with the same
+commit.
+
+| Entry point | Flux Kustomization | Adds | Patches on the HelmRelease |
+|---|---|---|---|
+| `deploy/flux/staging-talos/` | `tinycrm-staging-talos` | namespace `tinycrm`, GitRepository `tinycrm`, then `../staging` | `className: traefik` (private LB), no Basic Auth |
+| `deploy/flux/prod-talos/` | `tinycrm-prod-talos` | `../prod` only | `className: traefik-public` |
+
+Both also set `clusterIssuer: letsencrypt-dns01` (certificates are issued
+before DNS points here), `storageClass: hcloud-volumes` with `size: 10Gi`,
+and `backend.forwardedAllowIps: 10.244.0.0/16`, the Talos pod CIDR. The
+patches are JSON merge patches with maps only, and never carry an image tag.
+
+Neither is listed in `deploy/flux/kustomization.yaml`, and neither uses
+`../base`: that brings `tinycrm-flux`, which applies all of `deploy/flux/`,
+the VM's entries included. Merging changes to them bootstraps nothing on Talos;
+the bootstrap is a manual step in the cutover window.
+
+**Ownership.** `tinycrm-staging-talos` owns the namespace `tinycrm` and the
+GitRepository `tinycrm`. Production on Talos lives in that namespace and reads
+from that GitRepository, but `prod-talos` lists neither: two Kustomizations
+that own one object fight over it, and the one that drops it prunes it. So:
+
+> [!WARNING]
+> Never delete `tinycrm-staging-talos`, or drop `namespace.yaml` or
+> `gitrepository.yaml` from `deploy/flux/staging-talos/`, while production
+> runs on Talos. Flux would prune the namespace, and production with it.
+
+**Bootstrap order.** Staging first, then production, each once:
+
+```bash
+# runbook 22.4a step 2: creates the namespace tinycrm and the GitRepository
+kubectl apply -k deploy/flux/staging-talos/
+flux -n tinycrm get kustomization tinycrm-staging-talos
+
+# runbook 22.4 step 4, in the cutover window
+kubectl apply -k deploy/flux/prod-talos/
+flux -n tinycrm get kustomization tinycrm-prod-talos
+```
+
+`tinycrm-prod-talos` has no `dependsOn` on staging, so a release never waits
+for staging to be Ready; the order above is what makes sure its source exists.
+Staging on Talos starts with an empty database. Both keep the S3 buckets and
+credentials they use today, from their `tinycrm-values` Secrets.
+
+**Volume size.** 10Gi is the Hetzner volume minimum and at least twice the
+measured data (runbook 22.1.7). Raise it in the patch if the data grows past
+half of that.
+
 ## Operating it
 
 ```bash
