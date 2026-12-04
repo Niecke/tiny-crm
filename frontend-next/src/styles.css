@@ -3541,3 +3541,9 @@ textarea.input {
 [data-theme='new'] .button-quiet {
   font-weight: 500;
 }
+
+/* Selected segments carry the accent, like selected nav. */
+[data-theme='new'] .segment[data-selected] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
