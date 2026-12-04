@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { type Api, unwrap } from './api/client'
 import type { components } from './api/schema'
 import { meQuery } from './auth'
@@ -43,22 +43,39 @@ export function useAppliedTheme(api: Api) {
 
 // Switching looks. The cached account changes at once, which is what
 // useAppliedTheme reacts to, so the app restyles before the request returns;
-// a failed save puts the old look back.
+// a failed save puts the last saved look back.
+//
+// Clicking again while a save is on its way starts another save. The saves
+// share a scope, so they reach the server one after another, in click order,
+// and only the last pending one writes to the cache when it settles: an
+// earlier one answering (or failing) must not undo the newer choice on screen.
+const SAVE_KEY = ['me', 'ui_theme']
+
 export function useSetTheme(api: Api) {
   const queryClient = useQueryClient()
   const key = meQuery(api).queryKey
+  // The account as the server last confirmed it, to fall back to when the
+  // last save of a burst fails.
+  const saved = useRef<Me | undefined>(undefined)
+  const isLast = () => queryClient.isMutating({ mutationKey: SAVE_KEY }) === 1
 
   return useMutation({
+    mutationKey: SAVE_KEY,
+    scope: { id: 'ui-theme' },
     mutationFn: (ui_theme: UiTheme) => unwrap(api.PUT('/users/me/preferences', { body: { ui_theme } })),
     onMutate: async (ui_theme) => {
       await queryClient.cancelQueries({ queryKey: key })
       const previous = queryClient.getQueryData<Me>(key)
+      // The first save of a burst starts from what the server holds.
+      if (isLast()) saved.current = previous
       if (previous) queryClient.setQueryData<Me>(key, { ...previous, ui_theme })
-      return { previous }
     },
-    onError: (_err, _theme, context) => {
-      if (context?.previous) queryClient.setQueryData<Me>(key, context.previous)
+    onError: () => {
+      if (isLast() && saved.current) queryClient.setQueryData<Me>(key, saved.current)
     },
-    onSuccess: (me) => queryClient.setQueryData<Me>(key, me),
+    onSuccess: (me) => {
+      saved.current = me
+      if (isLast()) queryClient.setQueryData<Me>(key, me)
+    },
   })
 }

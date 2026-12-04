@@ -80,8 +80,8 @@
  * The "New" look (#462), chosen per account on /account. Same token names,
  * other values: cool neutral surfaces, an indigo accent, Inter. It follows the
  * system's light or dark mode; classic above stays light-only. Colour literals
- * live only in these :root blocks (and the two white "paper" surfaces, the QR
- * code and the PDF preview). Every text colour clears 4.5:1 and
+ * live only in these :root blocks (and the white "paper" behind the MFA QR
+ * code). Every text colour clears 4.5:1 and
  * --color-border-strong 3:1 on all three surfaces; --color-border is a
  * decorative hairline and never the only outline of a control.
  */
@@ -3532,6 +3532,12 @@ textarea.input {
 
 [data-theme='new'] .input:focus-visible {
   box-shadow: var(--focus-ring);
+}
+
+/* An invalid field keeps its red when focused: the ring follows the border. */
+[data-theme='new'] .input[aria-invalid='true']:focus-visible,
+[data-theme='new'] .input[data-invalid]:focus-visible {
+  box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-danger);
 }
 
 [data-theme='new'] .button {

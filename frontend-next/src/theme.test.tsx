@@ -93,6 +93,88 @@ describe('useSetTheme', () => {
   })
 })
 
+// One held response per request, in arrival order: `answer(i, ok)` lets the
+// i-th request through with a 200 or a 500.
+function queuedPreferencesEndpoint() {
+  const bodies: { ui_theme: Me['ui_theme'] }[] = []
+  const answers: ((ok: boolean) => void)[] = []
+  const handler = http.put('/users/me/preferences', async ({ request, response }) => {
+    const body = await request.json()
+    bodies.push(body)
+    const ok = await new Promise<boolean>((resolve) => answers.push(resolve))
+    if (!ok) return response.untyped(HttpResponse.json({ detail: 'boom' }, { status: 500 }))
+    return response(200).json(me({ ui_theme: body.ui_theme }))
+  })
+  const answer = async (i: number, ok: boolean) => {
+    await waitFor(() => expect(answers.length).toBeGreaterThan(i))
+    answers[i](ok)
+  }
+  return { handler, bodies, answer }
+}
+
+describe('useSetTheme, clicked again while saving', () => {
+  test('saves in click order, and the first answer does not undo the second click', async () => {
+    const endpoint = queuedPreferencesEndpoint()
+    server.use(endpoint.handler)
+    const { queryClient, wrapper, cached } = seeded('classic')
+    const { result } = renderHook(() => useSetTheme(testApi()), { wrapper })
+
+    act(() => result.current.mutate('new'))
+    await waitFor(() => expect(cached()?.ui_theme).toBe('new'))
+    act(() => result.current.mutate('classic'))
+    await waitFor(() => expect(cached()?.ui_theme).toBe('classic'))
+
+    await endpoint.answer(0, true)
+    await waitFor(() => expect(queryClient.isMutating()).toBe(1))
+    expect(cached()?.ui_theme).toBe('classic')
+
+    await endpoint.answer(1, true)
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+    expect(endpoint.bodies).toEqual([{ ui_theme: 'new' }, { ui_theme: 'classic' }])
+    expect(cached()?.ui_theme).toBe('classic')
+  })
+
+  test('a failed first save leaves the second choice in place', async () => {
+    const endpoint = queuedPreferencesEndpoint()
+    server.use(endpoint.handler)
+    const { queryClient, wrapper, cached } = seeded('classic')
+    const { result } = renderHook(() => useSetTheme(testApi()), { wrapper })
+
+    act(() => result.current.mutate('new'))
+    act(() => result.current.mutate('classic'))
+    act(() => result.current.mutate('new'))
+    await waitFor(() => expect(cached()?.ui_theme).toBe('new'))
+
+    await endpoint.answer(0, false)
+    await endpoint.answer(1, true)
+    await waitFor(() => expect(queryClient.isMutating()).toBe(1))
+    expect(cached()?.ui_theme).toBe('new')
+
+    await endpoint.answer(2, true)
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+    expect(cached()?.ui_theme).toBe('new')
+  })
+
+  test('when the last save fails, the look goes back to the last saved one', async () => {
+    const endpoint = queuedPreferencesEndpoint()
+    server.use(endpoint.handler)
+    const { queryClient, wrapper, cached } = seeded('classic')
+    const { result } = renderHook(() => useSetTheme(testApi()), { wrapper })
+
+    act(() => result.current.mutate('new'))
+    act(() => result.current.mutate('classic'))
+    act(() => result.current.mutate('new'))
+    await waitFor(() => expect(cached()?.ui_theme).toBe('new'))
+
+    await endpoint.answer(0, false)
+    await endpoint.answer(1, true)
+    await endpoint.answer(2, false)
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+    // The server holds 'classic' from the second save.
+    expect(cached()?.ui_theme).toBe('classic')
+  })
+})
+
 describe('useAppliedTheme', () => {
   test("applies the signed-in account's theme to the document", async () => {
     const { wrapper } = seeded('new')

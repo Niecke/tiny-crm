@@ -99,8 +99,8 @@ ratios are in #462; every text colour clears 4.5:1 and
   every selector prefixed `[data-theme='new']`. No component branches on the
   theme: `src/theme.ts` sets the attribute from the account's `ui_theme`, and
   the switch on `/account` changes it.
-- **Colour literals live only in the `:root` blocks** (plus white for the two
-  "paper" surfaces, the MFA QR code and the PDF preview). Hover tints, scrims
+- **Colour literals live only in the `:root` blocks** (plus white for the
+  "paper" behind the MFA QR code). Hover tints, scrims
   and shadows are tokens too (`--color-hover`, `--color-scrim`,
   `--shadow-*`), so a new rule picks up both themes by using them.
 - **No flash on load:** `public/theme-boot.js` reads the last theme from
