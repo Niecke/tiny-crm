@@ -1,79 +1,91 @@
-import { useQuery } from '@tanstack/react-query'
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
-import { useState } from 'react'
-import { Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
-import { z } from 'zod'
-import { ApiError } from '../../../../api/client'
-import type { DealRead } from '../../../../api/types'
-import { ArchiveButton, ArchivedNotice } from '../../../../components/Archive'
-import { useArchive } from '../../../../useArchive'
-import { DocumentRows } from '../../../../components/DocumentRows'
-import { InteractionList } from '../../../../components/InteractionList'
-import { LostReasonDialog } from '../../../../components/LostReasonDialog'
-import { Fact, Facts, Notes, ProfileMain } from '../../../../components/RecordPage'
-import { TaskList } from '../../../../components/TaskList'
-import { Checkbox } from '../../../../components/ui/Checkbox'
-import { Select } from '../../../../components/ui/Select'
+import { useQuery } from "@tanstack/react-query";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
+import { z } from "zod";
+import { ApiError } from "../../../../api/client";
+import type { DealRead } from "../../../../api/types";
+import { ArchiveButton, ArchivedNotice } from "../../../../components/Archive";
+import { useArchive } from "../../../../useArchive";
+import { DocumentRows } from "../../../../components/DocumentRows";
+import { InteractionList } from "../../../../components/InteractionList";
+import { LostReasonDialog } from "../../../../components/LostReasonDialog";
+import {
+  Fact,
+  Facts,
+  Notes,
+  ProfileMain,
+} from "../../../../components/RecordPage";
+import { TaskList } from "../../../../components/TaskList";
+import { Checkbox } from "../../../../components/ui/Checkbox";
+import { Select } from "../../../../components/ui/Select";
 import {
   archiveDeal,
   dealQuery,
   dealValue,
   deleteDeal,
   isDecided,
+  lostCategoryOptions,
   restoreDeal,
   type Stage,
   stageLabel,
   stageOptions,
   stageTone,
-} from '../../../../deals'
-import { linkedDocumentsQuery } from '../../../../documents'
-import { formatDateTime, formatDay, localDay } from '../../../../format'
-import { linkedInteractionsQuery, useToggleHappened } from '../../../../interactions'
-import { linkedTasksQuery, useToggleDone } from '../../../../tasks'
-import { useMoveDeal } from '../../../../useMoveDeal'
-import { useSelectedTabInView } from '../../../../useSelectedTabInView'
+} from "../../../../deals";
+import { labelOf, sourceOptions } from "../../../../contacts";
+import { linkedDocumentsQuery } from "../../../../documents";
+import { formatDateTime, formatDay, localDay } from "../../../../format";
+import {
+  linkedInteractionsQuery,
+  useToggleHappened,
+} from "../../../../interactions";
+import { linkedTasksQuery, useToggleDone } from "../../../../tasks";
+import { useMoveDeal } from "../../../../useMoveDeal";
+import { useSelectedTabInView } from "../../../../useSelectedTabInView";
 
-const tabs = ['tasks', 'interactions', 'documents'] as const
-type TabId = (typeof tabs)[number]
+const tabs = ["tasks", "interactions", "documents"] as const;
+type TabId = (typeof tabs)[number];
 
 const searchSchema = z.object({
   tab: z.enum(tabs).optional().catch(undefined),
-})
+});
 
-export const Route = createFileRoute('/_authed/deals/$dealId/')({
+export const Route = createFileRoute("/_authed/deals/$dealId/")({
   validateSearch: searchSchema,
   component: DealDetail,
-})
+});
 
 function DealDetail() {
-  const { api } = Route.useRouteContext()
-  const { dealId } = Route.useParams()
-  const { tab = 'tasks', ...filters } = Route.useSearch()
-  const navigate = useNavigate()
-  const deal = useQuery(dealQuery(api, dealId))
-  const [showDone, setShowDone] = useState(false)
-  const tasks = useQuery(linkedTasksQuery(api, { deal_id: dealId }, showDone))
-  const interactions = useQuery(linkedInteractionsQuery(api, { deal_id: dealId }))
-  const documents = useQuery(linkedDocumentsQuery(api, { deal_id: dealId }))
-  const taskToggle = useToggleDone(api)
-  const happened = useToggleHappened(api)
-  const mover = useMoveDeal(api)
-  const [now] = useState(() => Date.now())
-  const tabsRef = useSelectedTabInView(tab, deal.isSuccess)
+  const { api } = Route.useRouteContext();
+  const { dealId } = Route.useParams();
+  const { tab = "tasks", ...filters } = Route.useSearch();
+  const navigate = useNavigate();
+  const deal = useQuery(dealQuery(api, dealId));
+  const [showDone, setShowDone] = useState(false);
+  const tasks = useQuery(linkedTasksQuery(api, { deal_id: dealId }, showDone));
+  const interactions = useQuery(
+    linkedInteractionsQuery(api, { deal_id: dealId }),
+  );
+  const documents = useQuery(linkedDocumentsQuery(api, { deal_id: dealId }));
+  const taskToggle = useToggleDone(api);
+  const happened = useToggleHappened(api);
+  const mover = useMoveDeal(api);
+  const [now] = useState(() => Date.now());
+  const tabsRef = useSelectedTabInView(tab, deal.isSuccess);
 
   const archiving = useArchive({
     queryKey: dealQuery(api, dealId).queryKey,
     archive: () => archiveDeal(api, dealId),
     restore: () => restoreDeal(api, dealId),
     remove: () => deleteDeal(api, dealId),
-    leave: () => navigate({ to: '/deals', search: filters, replace: true }),
-  })
+    leave: () => navigate({ to: "/deals", search: filters, replace: true }),
+  });
 
   const back = (
     <Link to="/deals" search={filters} className="back-link">
       ← Deals
     </Link>
-  )
+  );
 
   if (deal.isPending || deal.error) {
     return (
@@ -84,27 +96,33 @@ function DealDetail() {
         ) : (
           <p className="form-error">
             {deal.error instanceof ApiError && deal.error.status === 404
-              ? 'This deal does not exist, or was deleted.'
+              ? "This deal does not exist, or was deleted."
               : deal.error.message}
           </p>
         )}
       </div>
-    )
+    );
   }
 
-  const d = deal.data
+  const d = deal.data;
   const counts: Record<TabId, number | undefined> = {
     tasks: tasks.data?.total,
     interactions: interactions.data?.total,
     documents: documents.data?.total,
-  }
+  };
 
   return (
     <div className="page page-record">
       {back}
 
-      <ArchivedNotice record={d} noun="deal" name={d.title} archiving={archiving}>
-        Its stage history goes with it; its tasks, interactions and documents are kept.
+      <ArchivedNotice
+        record={d}
+        noun="deal"
+        name={d.title}
+        archiving={archiving}
+      >
+        Its stage history goes with it; its tasks, interactions and documents
+        are kept.
       </ArchivedNotice>
 
       <header className="page-header page-header-row">
@@ -116,8 +134,11 @@ function DealDetail() {
             </span>
             {d.organization_id && (
               <>
-                {' '}
-                <Link to="/organizations/$organizationId" params={{ organizationId: d.organization_id }}>
+                {" "}
+                <Link
+                  to="/organizations/$organizationId"
+                  params={{ organizationId: d.organization_id }}
+                >
                   {d.organization_name}
                 </Link>
               </>
@@ -127,7 +148,12 @@ function DealDetail() {
         {!d.archived_at && (
           <div className="header-actions">
             <ArchiveButton archiving={archiving} />
-            <Link to="/deals/$dealId/edit" params={{ dealId }} search={filters} className="button button-quiet">
+            <Link
+              to="/deals/$dealId/edit"
+              params={{ dealId }}
+              search={filters}
+              className="button button-quiet"
+            >
               Edit
             </Link>
           </div>
@@ -142,7 +168,11 @@ function DealDetail() {
 
       <div className="profile">
         <ProfileMain>
-          <DealFacts deal={d} onMove={(stage) => mover.move(d, stage)} moving={mover.pendingId === d.id} />
+          <DealFacts
+            deal={d}
+            onMove={(stage) => mover.move(d, stage)}
+            moving={mover.pendingId === d.id}
+          />
           {d.notes && <Notes>{d.notes}</Notes>}
         </ProfileMain>
 
@@ -150,15 +180,21 @@ function DealDetail() {
           className="panel"
           selectedKey={tab}
           onSelectionChange={(key) => {
-            const next = tabs.find((t) => t === key) ?? 'tasks'
-            void navigate({ to: '.', search: { ...filters, tab: next === 'tasks' ? undefined : next }, replace: true })
+            const next = tabs.find((t) => t === key) ?? "tasks";
+            void navigate({
+              to: ".",
+              search: { ...filters, tab: next === "tasks" ? undefined : next },
+              replace: true,
+            });
           }}
         >
           <TabList className="tabs" aria-label="Linked records" ref={tabsRef}>
             {tabs.map((t) => (
               <Tab key={t} id={t} className="tab">
                 {t[0].toUpperCase() + t.slice(1)}
-                {counts[t] !== undefined && <span className="tab-count">{counts[t]}</span>}
+                {counts[t] !== undefined && (
+                  <span className="tab-count">{counts[t]}</span>
+                )}
               </Tab>
             ))}
           </TabList>
@@ -168,13 +204,17 @@ function DealDetail() {
               <Checkbox isSelected={showDone} onChange={setShowDone}>
                 Show done
               </Checkbox>
-              <Link to="/tasks/new" search={{ dealId, dealTitle: d.title }} className="button button-quiet">
+              <Link
+                to="/tasks/new"
+                search={{ dealId, dealTitle: d.title }}
+                className="button button-quiet"
+              >
                 Add task
               </Link>
             </div>
             {taskToggle.repeated && (
               <p className="notice" role="status">
-                Repeated: “{taskToggle.repeated.title}” is due again{' '}
+                Repeated: “{taskToggle.repeated.title}” is due again{" "}
                 {formatDay(localDay(taskToggle.repeated.due))}.
               </p>
             )}
@@ -183,7 +223,11 @@ function DealDetail() {
             ) : tasks.error ? (
               <p className="form-error">{tasks.error.message}</p>
             ) : tasks.data.items.length === 0 ? (
-              <p className="muted">{showDone ? 'No tasks about this deal.' : 'Nothing outstanding.'}</p>
+              <p className="muted">
+                {showDone
+                  ? "No tasks about this deal."
+                  : "Nothing outstanding."}
+              </p>
             ) : (
               <TaskList
                 tasks={tasks.data.items}
@@ -197,7 +241,11 @@ function DealDetail() {
 
           <TabPanel id="interactions" className="panel-body">
             <div className="tab-toolbar">
-              <Link to="/interactions/new" search={{ dealId }} className="button button-quiet">
+              <Link
+                to="/interactions/new"
+                search={{ dealId }}
+                className="button button-quiet"
+              >
                 Log interaction
               </Link>
             </div>
@@ -220,7 +268,11 @@ function DealDetail() {
 
           <TabPanel id="documents" className="panel-body">
             <div className="tab-toolbar">
-              <Link to="/documents/new" search={{ dealId }} className="button button-quiet">
+              <Link
+                to="/documents/new"
+                search={{ dealId }}
+                className="button button-quiet"
+              >
                 Upload document
               </Link>
             </div>
@@ -237,27 +289,41 @@ function DealDetail() {
         </Tabs>
       </div>
 
-      <LostReasonDialog deal={mover.askingWhy} onConfirm={mover.confirmLost} onCancel={mover.cancelLost} />
+      <LostReasonDialog
+        deal={mover.askingWhy}
+        onConfirm={mover.confirmLost}
+        onCancel={mover.cancelLost}
+      />
     </div>
-  )
+  );
 }
 
-function DealFacts({ deal: d, onMove, moving }: { deal: DealRead; onMove: (stage: Stage) => void; moving: boolean }) {
-  const { headline, detail } = dealValue(d)
-  const decided = isDecided(d.stage)
+function DealFacts({
+  deal: d,
+  onMove,
+  moving,
+}: {
+  deal: DealRead;
+  onMove: (stage: Stage) => void;
+  moving: boolean;
+}) {
+  const { headline, detail } = dealValue(d);
+  const decided = isDecided(d.stage);
   return (
     <Facts
       before={
         <div className="deal-head">
           <div className="deal-value">
-            <span className="deal-headline">{headline ?? <span className="muted">No value yet</span>}</span>
+            <span className="deal-headline">
+              {headline ?? <span className="muted">No value yet</span>}
+            </span>
             {detail && <span className="row-meta">{detail}</span>}
           </div>
           {/* The one move the pipeline is made of; Lost asks why first. An
               archived deal cannot be moved, and its stage is in the header. */}
           {!d.archived_at && (
             <Select
-              label={moving ? 'Stage (moving…)' : 'Stage'}
+              label={moving ? "Stage (moving…)" : "Stage"}
               options={stageOptions}
               value={d.stage}
               onChange={(v) => v && onMove(v)}
@@ -274,11 +340,28 @@ function DealFacts({ deal: d, onMove, moving }: { deal: DealRead; onMove: (stage
         </Fact>
       )}
       {d.expected_close_date && (
-        <Fact label={decided ? 'Was expected to close' : 'Expected close'}>{formatDay(d.expected_close_date)}</Fact>
+        <Fact label={decided ? "Was expected to close" : "Expected close"}>
+          {formatDay(d.expected_close_date)}
+        </Fact>
       )}
-      {d.closed_at && <Fact label="Decided">{formatDateTime(d.closed_at)}</Fact>}
-      {d.probability != null && <Fact label="Probability">{d.probability}%</Fact>}
+      {d.closed_at && (
+        <Fact label="Decided">{formatDateTime(d.closed_at)}</Fact>
+      )}
+      {d.probability != null && (
+        <Fact label="Probability">{d.probability}%</Fact>
+      )}
+      {d.lost_category && (
+        <Fact label="Lost category">
+          {labelOf(lostCategoryOptions, d.lost_category)}
+        </Fact>
+      )}
       {d.lost_reason && <Fact label="Lost because">{d.lost_reason}</Fact>}
+      {d.revisit_at && (
+        <Fact label="Revisit on">{formatDay(d.revisit_at)}</Fact>
+      )}
+      {d.source && (
+        <Fact label="Source">{labelOf(sourceOptions, d.source)}</Fact>
+      )}
     </Facts>
-  )
+  );
 }
