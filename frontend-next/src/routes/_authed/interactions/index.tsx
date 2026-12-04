@@ -82,7 +82,7 @@ function Activity() {
         <ArchivedToggle
           isSelected={archived}
           onChange={(v) =>
-            void navigate({ search: (prev) => ({ ...prev, archived: v || undefined, planned: undefined, page: undefined }), replace: true })
+            void navigate({ search: (prev) => ({ ...prev, archived: v || undefined, tag: undefined, planned: undefined, page: undefined }), replace: true })
           }
         />
         {/* Interactions about no contact, organization, deal or project show up on no record page (#417). */}

@@ -1,5 +1,6 @@
 import { createFileRoute, Outlet } from '@tanstack/react-router'
 import { z } from 'zod'
+import { tagSearch } from '../../../tags'
 import { kindOptions } from '../../../interactions'
 
 // Search, kind, and each panel's page, in the URL.
@@ -10,8 +11,7 @@ const searchSchema = z.object({
     .optional()
     .catch(undefined),
   // Tags picked from GET /tags; a record has to carry all of them (#15).
-  // A single ?tag=vip reaches us as a string, not a one-item array.
-  tag: z.union([z.string().transform((t) => [t]), z.array(z.string())]).optional().catch(undefined),
+  tag: tagSearch,
   planned: z.number().int().min(2).optional().catch(undefined),
   // The archive instead of the list (#140).
   archived: z.boolean().optional().catch(undefined),

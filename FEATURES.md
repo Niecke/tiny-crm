@@ -62,8 +62,7 @@ in either direction, checked against the *merged* row on PATCH. Money is
 `?relation_type` · `?source` · `?country` · `?works_with_freelancers=yes|no|unknown` · `?tag` (see Tags).
 An unknown filter value is a 422, never silently ignored.
 `?sort=name` (default) or `?sort=last_contact` (#15): most recent *past*,
-non-archived interaction linked to the contact and marked as happened (`done`)
-first; never-contacted contacts
+non-archived interaction linked to the contact first; never-contacted contacts
 last, then by name. The **Sort** selector on `/contacts` sets it.
 
 ---
@@ -608,7 +607,8 @@ take a repeatable `?tag=a&tag=b`: only records carrying **every** given tag,
 matched exactly (case included) as `GET /tags` returns them; an unknown tag is an
 empty page, not an error. Each of those list pages has a tag filter
 (`components/TagFilter`) that offers only existing tags — in the archive view,
-those of archived records; nothing typed becomes a filter — shows the picked ones
+those of archived records, and switching to or from the archive clears the
+picked ones; nothing typed becomes a filter — shows the picked ones
 as removable chips, keeps them in the URL (a single `?tag=vip` in a hand-written
 link works too) and starts again at page one.
 

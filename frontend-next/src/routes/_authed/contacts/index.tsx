@@ -119,7 +119,7 @@ function ContactsList() {
         <ArchivedToggle
           isSelected={archived}
           onChange={(v) =>
-            void navigate({ search: (prev) => ({ ...prev, archived: v || undefined, page: undefined }), replace: true })
+            void navigate({ search: (prev) => ({ ...prev, archived: v || undefined, tag: undefined, page: undefined }), replace: true })
           }
         />
       </div>
