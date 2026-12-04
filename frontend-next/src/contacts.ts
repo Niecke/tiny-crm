@@ -57,6 +57,61 @@ export function freelancerAnswer(value: boolean | null | undefined): { label: st
   return { label: 'Never asked about freelancers', tone: 'accent' }
 }
 
+// On what grounds an unsolicited email may go out (§174 TKG 2021). The values
+// are the API's; contacts and organizations share the set.
+type FirstContactBasis = NonNullable<ContactCreate['first_contact_basis']>
+
+export const firstContactBasisOptions: { value: FirstContactBasis; label: string }[] = [
+  { value: 'postal_or_in_person_only', label: 'Postal or in person only' },
+  { value: 'public_tender', label: 'Public tender — they invited offers' },
+  { value: 'consent_given', label: 'Consent given' },
+  { value: 'existing_relationship', label: 'Existing relationship' },
+]
+
+// What a record starts with when nothing has been recorded: the safe
+// assumption, and the server's default. For bodies built outside the forms.
+export const NO_CHANNEL_BASIS = { first_contact_basis: 'postal_or_in_person_only', do_not_contact: false } as const
+
+export type ChannelState = {
+  emailAllowed: boolean
+  // The chip.
+  label: string
+  tone: 'danger' | 'warning' | undefined
+  // Why the email link is disabled; null when it is not.
+  reason: string | null
+}
+
+// May I write to them? The one place the rule lives, so the list chip and every
+// mailto: link agree. "Do not contact" overrides every basis; postal or in
+// person only — the default, nothing recorded — allows no email; every other
+// basis is the operator's recorded judgement that it may go out.
+export function channelState({
+  first_contact_basis,
+  do_not_contact,
+}: {
+  first_contact_basis?: string | null
+  do_not_contact?: boolean | null
+}): ChannelState {
+  if (do_not_contact) {
+    return { emailAllowed: false, label: 'Do not contact', tone: 'danger', reason: 'Do not contact' }
+  }
+  switch (first_contact_basis) {
+    case 'public_tender':
+      return { emailAllowed: true, label: 'Tender', tone: undefined, reason: null }
+    case 'consent_given':
+      return { emailAllowed: true, label: 'Consent', tone: undefined, reason: null }
+    case 'existing_relationship':
+      return { emailAllowed: true, label: 'Existing relationship', tone: undefined, reason: null }
+    default:
+      return {
+        emailAllowed: false,
+        label: 'Postal only',
+        tone: 'warning',
+        reason: 'No basis for unsolicited email — postal or in person only',
+      }
+  }
+}
+
 export type ContactFilters = {
   q?: string
   status?: Lifecycle

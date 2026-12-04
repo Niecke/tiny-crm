@@ -119,7 +119,7 @@ describe('RecordPickers', () => {
     server.use(
       http.get('/organizations/', ({ response }) =>
         response(200).json({
-          items: [{ id: 'org-1', name: 'Acme Solar GmbH', domain: 'acme.at', contact_count: 0, created_at: '', updated_at: '', version: 1 }],
+          items: [{ id: 'org-1', name: 'Acme Solar GmbH', domain: 'acme.at', first_contact_basis: 'postal_or_in_person_only', do_not_contact: false, contact_count: 0, created_at: '', updated_at: '', version: 1 }],
           total: 1,
           skip: 0,
           limit: 50,
