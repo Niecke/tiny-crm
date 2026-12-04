@@ -122,6 +122,73 @@ jobs:
           echo "app_version=$version" >> "$GITHUB_OUTPUT"
           echo "Images report version \`$version\`." >> "$GITHUB_STEP_SUMMARY"
 
+  # The Flux entry points under deploy/flux/: the k3s one and the two Talos
+  # ones (deploy/README.md, "Talos cluster"). Nothing else renders them before
+  # a bootstrap, and a slip here prunes or duplicates production. Cheap, so it
+  # runs on every pull request instead of behind the change filter.
+  flux-render:
+    name: Flux entry points
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Render and check
+        run: |
+          set -euo pipefail
+          # A failed `[ ... ]` prints nothing: name the line that stopped the job.
+          trap 'echo "::error::flux-render stopped at line $LINENO: $BASH_COMMAND" >&2' ERR
+          # Preinstalled on ubuntu-latest, not pinned by us: fail loudly if gone.
+          kubectl version --client
+          yq --version
+
+          out="$RUNNER_TEMP"
+          kubectl kustomize deploy/flux/ > "$out/k3s.yaml"
+          kubectl kustomize deploy/flux/staging-talos/ > "$out/staging-talos.yaml"
+          kubectl kustomize deploy/flux/prod-talos/ > "$out/prod-talos.yaml"
+
+          # -N: no `---` between the results of different documents.
+          count() { yq -N "select($2) | .metadata.name" "$out/$1.yaml" | wc -l; }
+          value() { yq -N "select(.kind == \"HelmRelease\") | .spec.values.$2" "$out/$1.yaml"; }
+
+          # The VM applies tinycrm-flux and never a Talos sync.
+          [ "$(count k3s '.kind == "Kustomization" and .metadata.name == "tinycrm-flux"')" -eq 1 ]
+          [ "$(count k3s '.kind == "Kustomization" and (.metadata.name | test("-talos$"))')" -eq 0 ]
+
+          for env in staging-talos prod-talos; do
+            # Not ../base: tinycrm-flux would apply all of deploy/flux/ on Talos.
+            [ "$(count $env '.metadata.name == "tinycrm-flux"')" -eq 0 ]
+            [ "$(count $env '.kind == "Kustomization" and .metadata.name == "tinycrm-'$env'" and .spec.path == "./deploy/flux/'$env'"')" -eq 1 ]
+            [ "$(count $env '.kind == "HelmRelease"')" -eq 1 ]
+            [ "$(value $env ingress.tls.clusterIssuer)" = letsencrypt-dns01 ]
+            [ "$(value $env postgres.storage.storageClass)" = hcloud-volumes ]
+            [ "$(value $env backend.forwardedAllowIps)" = 10.244.0.0/16 ]
+          done
+
+          # staging-talos owns the namespace tinycrm and the GitRepository, and
+          # brings the PriorityClass its HelmRelease names.
+          [ "$(count staging-talos '.kind == "Namespace" and .metadata.name == "tinycrm"')" -eq 1 ]
+          [ "$(count staging-talos '.kind == "GitRepository" and .metadata.name == "tinycrm"')" -eq 1 ]
+          [ "$(count staging-talos '.kind == "PriorityClass" and .metadata.name == "tinycrm-staging"')" -eq 1 ]
+          [ "$(value staging-talos ingress.className)" = traefik ]
+          [ "$(value staging-talos ingress.basicAuth.secretName)" = "" ]
+          [ "$(value staging-talos priorityClassName)" = tinycrm-staging ]
+
+          # prod-talos owns neither, and does not wait for staging.
+          [ "$(count prod-talos '.kind == "Namespace" or .kind == "GitRepository"')" -eq 0 ]
+          [ "$(count prod-talos '.kind == "Kustomization" and has(.spec.dependsOn)')" -eq 0 ]
+          [ "$(value prod-talos ingress.className)" = traefik-public ]
+
+          # The patches never carry an image tag: promote.yml and release.yml
+          # write only deploy/flux/{staging,prod}/, so the Talos tags must be
+          # exactly the k3s ones.
+          for pair in staging-talos:tinycrm-staging prod-talos:tinycrm; do
+            env=${pair%%:*} ns=${pair#*:}
+            for c in backend frontend backup; do
+              [ "$(value $env $c.image.tag)" = "$(yq -N 'select(.kind == "HelmRelease" and .metadata.namespace == "'$ns'") | .spec.values.'$c'.image.tag' "$out/k3s.yaml")" ]
+            done
+          done
+
   backend-tests:
     name: Backend tests
     needs: changes
