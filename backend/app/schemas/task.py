@@ -88,6 +88,10 @@ class TaskRead(TaskCreate):
     contact_name: str | None = None
     deal_title: str | None = None
     interaction_subject: str | None = None
+    # The profile this task reviews (#110). Read-only: set when the profile is
+    # created, not editable through the task API.
+    profile_id: UUID | None = None
+    profile_name: str | None = None
     created: datetime
     updated: datetime
     # Set once the record has been archived: out of every list, read-only, and

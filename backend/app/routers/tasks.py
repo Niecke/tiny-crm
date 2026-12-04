@@ -14,6 +14,7 @@ from app.db import contains, count_rows, get_session
 from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.interaction import Interaction
+from app.models.profile import Profile
 from app.models.project import project_tasks
 from app.models.task import Task
 from app.recurrence import RECURRENCE_RULES, RecurrenceRule, next_due_date
@@ -116,6 +117,8 @@ async def _spawn_next_occurrence(session: AsyncSession, task: Task) -> Task | No
         contact_id=task.contact_id,
         deal_id=task.deal_id,
         interaction_id=task.interaction_id,
+        # A profile's review series stays a review series (#110).
+        profile_id=task.profile_id,
     )
     session.add(successor)
     # The link rows below reference the new id, so the row has to exist first.
@@ -270,8 +273,23 @@ async def apply_update(
 
     successor = None
     if task.done and not was_done:
+        await _mark_profile_reviewed(session, task)
         successor = await _spawn_next_occurrence(session, task)
     return task, successor
+
+
+async def _mark_profile_reviewed(session: AsyncSession, task: Task) -> None:
+    """Completing a review task is reviewing the profile (#110).
+
+    Same transaction as the completion, so the two cannot disagree. An archived
+    profile is read-only and is left alone; the task still completes.
+    """
+    if task.profile_id is None:
+        return
+    profile = await session.get(Profile, task.profile_id)
+    if profile is None or profile.user_id != task.user_id or profile.archived_at is not None:
+        return
+    profile.last_reviewed_on = datetime.now(UTC).date()
 
 
 @router.patch("/{task_id}", response_model=TaskCompletionRead)
