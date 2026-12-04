@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from app.schemas.common import Currency, Money, VersionedUpdate
 
@@ -27,6 +27,33 @@ DealStage = Literal[
 # billed per hour worked has a rate and possibly no end at all.
 DealValueType = Literal["fixed", "rate_based", "retainer"]
 RateUnit = Literal["hour", "day", "week", "month"]
+
+# A direct deal, or a public tender (#129). The tender fields below are only
+# valid on a tender; the router refuses them on a direct deal.
+DealKind = Literal["direct", "tender"]
+# What is being bought. Labour leasing (Arbeitskräfteüberlassung) is its own
+# kind because it changes who may bid at all.
+CpvType = Literal["service", "supply", "labour_leasing"]
+# The award procedure, as a closed set; `other` keeps an unusual one from being
+# refused rather than forced into the wrong name.
+TenderProcedure = Literal[
+    "open",
+    "restricted",
+    "negotiated",
+    "direct_award",
+    "competitive_dialogue",
+    "framework_call_off",
+    "other",
+]
+# The bid/no-bid verdict: bid alone, bid only as part of a consortium, or not.
+TenderFit = Literal["solo", "consortium_only", "no"]
+
+# Why the verdict went the way it did. "One sentence" in spirit; enforced as
+# not blank and not an essay.
+FIT_REASON_MAX_LENGTH = 500
+FitReason = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=FIT_REASON_MAX_LENGTH)
+]
 
 # What the list is being asked for. Coarser than `stage`, and the questions the
 # UI actually asks: what am I competing for, what is on my plate, what came off,
@@ -66,7 +93,30 @@ class DealValueFields(BaseModel):
     volume_unit: RateUnit | None = None
 
 
-class DealCreate(DealValueFields):
+class DealTenderFields(BaseModel):
+    """The public-tender half of a deal, shared by create and update.
+
+    Everything but `deal_kind` must stay null on a direct deal, and `fit` and
+    `fit_reason` come as a pair; the router checks both against the row as it
+    will be saved, as it does for the pricing fields.
+    """
+
+    deal_kind: DealKind = "direct"
+    cpv_type: CpvType | None = None
+    procedure: TenderProcedure | None = None
+    # When the bid has to be in — a moment, with its time of day.
+    submission_deadline: datetime | None = None
+    # None is "not known yet", not "no".
+    sme_suitable: bool | None = None
+    # Whether a consortium (ARGE) may bid.
+    consortium_allowed: bool | None = None
+    multi_role: bool | None = None
+    fit: TenderFit | None = None
+    # Required whenever `fit` is set.
+    fit_reason: FitReason | None = None
+
+
+class DealCreate(DealValueFields, DealTenderFields):
     title: str
     currency: Currency = "EUR"
     stage: DealStage = "lead"
@@ -98,6 +148,15 @@ class DealUpdate(VersionedUpdate):
     notes: str | None = None
     contact_id: UUID | None = None
     organization_id: UUID | None = None
+    deal_kind: DealKind | None = None
+    cpv_type: CpvType | None = None
+    procedure: TenderProcedure | None = None
+    submission_deadline: datetime | None = None
+    sme_suitable: bool | None = None
+    consortium_allowed: bool | None = None
+    multi_role: bool | None = None
+    fit: TenderFit | None = None
+    fit_reason: FitReason | None = None
 
 
 class DealStageChange(BaseModel):
@@ -144,6 +203,17 @@ class DealRead(BaseModel):
     # per row — same reasoning as ContactRead.organization_name.
     contact_name: str | None
     organization_name: str | None
+
+    # `direct`, or `tender` — then organization is the contracting authority.
+    deal_kind: DealKind
+    cpv_type: CpvType | None
+    procedure: TenderProcedure | None
+    submission_deadline: datetime | None
+    sme_suitable: bool | None
+    consortium_allowed: bool | None
+    multi_role: bool | None
+    fit: TenderFit | None
+    fit_reason: str | None
 
     # All derived from the stage rather than stored, so none of them can
     # disagree with it.
