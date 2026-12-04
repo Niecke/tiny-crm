@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import not_, nulls_last, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.archive import archived_is, require_archived, require_live, set_archived
@@ -29,6 +30,7 @@ from app.models.deal import (
     overdue_on,
 )
 from app.models.organization import Organization
+from app.models.stage_probability import StageProbability
 from app.routers.briefing import current_time
 from app.schemas.deal import (
     DealCreate,
@@ -38,9 +40,12 @@ from app.schemas.deal import (
     DealStageChange,
     DealStatus,
     DealUpdate,
+    StageProbabilityRead,
+    StageProbabilityUpdate,
 )
 from app.schemas.import_export import DealImportSummary
 from app.schemas.page import Page
+from app.stage_probabilities import read_deal, stage_defaults
 from app.uploads import checked_size
 
 router = APIRouter(prefix="/deals", tags=["deals"])
@@ -270,8 +275,10 @@ async def list_deals(
         order = nulls_last(Deal.expected_close_date.asc())
     # id breaks the tie so paging stays stable.
     result = await session.execute(q.order_by(order, Deal.id.asc()).offset(skip).limit(limit))
+    # One query per request, not per row.
+    defaults = await stage_defaults(session, user.id)
     return Page[DealRead](
-        items=[DealRead.model_validate(d) for d in result.scalars().all()],
+        items=[read_deal(d, defaults) for d in result.scalars().all()],
         total=total,
         skip=skip,
         limit=limit,
@@ -311,13 +318,72 @@ async def import_deals(
     return await import_lead_generation_deals(session, user, text)
 
 
+def _stage_probabilities(defaults: dict[str, tuple[int, bool]]) -> list[StageProbabilityRead]:
+    return [
+        StageProbabilityRead.model_validate(
+            {"stage": stage, "probability": probability, "is_default": is_default}
+        )
+        for stage, (probability, is_default) in defaults.items()
+    ]
+
+
+# Declared before the /{deal_id} routes, which would otherwise try to read
+# "stage-probabilities" as a deal id.
+@router.get("/stage-probabilities", response_model=list[StageProbabilityRead])
+async def get_stage_probabilities(
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> list[StageProbabilityRead]:
+    """The default win probability of each stage in play, in pipeline order.
+
+    Applied to a deal with no probability of its own when a weighted figure is
+    computed; never written into the deal. `is_default` is true while the
+    stage still has the value recorded in the repo.
+    """
+    return _stage_probabilities(await stage_defaults(session, user.id))
+
+
+@router.put("/stage-probabilities", response_model=list[StageProbabilityRead])
+async def put_stage_probabilities(
+    body: list[StageProbabilityUpdate],
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> list[StageProbabilityRead]:
+    """Set the default probability of one or more stages in play.
+
+    Stages left out keep theirs. Changes no deal: one without a probability of
+    its own picks the new default up the next time it is read.
+    """
+    # Last one wins if a stage is sent twice; one upsert cannot touch a row twice.
+    values = {entry.stage: entry.probability for entry in body}
+    if values:
+        stmt = insert(StageProbability).values(
+            [
+                {"user_id": user.id, "stage": stage, "probability": probability}
+                for stage, probability in values.items()
+            ]
+        )
+        await session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[StageProbability.user_id, StageProbability.stage],
+                set_={"probability": stmt.excluded.probability},
+            )
+        )
+        await session.commit()
+    return _stage_probabilities(await stage_defaults(session, user.id))
+
+
+async def _read(session: AsyncSession, deal: Deal, user: User) -> DealRead:
+    return read_deal(deal, await stage_defaults(session, user.id))
+
+
 @router.get("/{deal_id}", response_model=DealRead)
 async def get_deal(
     deal_id: UUID,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
-) -> Deal:
-    return await _get_owned(session, deal_id, user)
+) -> DealRead:
+    return await _read(session, await _get_owned(session, deal_id, user), user)
 
 
 async def apply_create(session: AsyncSession, body: DealCreate, user: User) -> Deal:
@@ -354,12 +420,12 @@ async def create_deal(
     body: DealCreate,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
-) -> Deal:
+) -> DealRead:
     deal = await apply_create(session, body, user)
     await session.commit()
     # Reloads expected_value, which Postgres generates rather than the app.
     await session.refresh(deal)
-    return deal
+    return await _read(session, deal, user)
 
 
 async def apply_update(session: AsyncSession, deal_id: UUID, body: DealUpdate, user: User) -> Deal:
@@ -408,11 +474,11 @@ async def update_deal(
     body: DealUpdate,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
-) -> Deal:
+) -> DealRead:
     deal = await apply_update(session, deal_id, body, user)
     await session.commit()
     await session.refresh(deal)
-    return deal
+    return await _read(session, deal, user)
 
 
 def _merge_value_fields(deal: Deal, updates: dict[str, Any]) -> None:
@@ -446,7 +512,7 @@ async def change_stage(
     body: DealStageChange,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
-) -> Deal:
+) -> DealRead:
     """Move a deal along the pipeline.
 
     Its own endpoint rather than a PATCH field because moving stage is the one
@@ -463,7 +529,7 @@ async def change_stage(
 
     await session.commit()
     await session.refresh(deal)
-    return deal
+    return await _read(session, deal, user)
 
 
 @router.post("/{deal_id}/archive", response_model=DealRead)
@@ -471,7 +537,7 @@ async def archive_deal(
     deal_id: UUID,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
-) -> Deal:
+) -> DealRead:
     """Put the deal away: off the board, out of the pipeline and its numbers.
 
     Not the same as losing it. A lost deal is an outcome and stays in the
@@ -480,7 +546,7 @@ async def archive_deal(
     """
     deal = await _get_owned(session, deal_id, user)
     await set_archived(session, deal, True, user)
-    return deal
+    return await _read(session, deal, user)
 
 
 @router.post("/{deal_id}/restore", response_model=DealRead)
@@ -488,11 +554,11 @@ async def restore_deal(
     deal_id: UUID,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
-) -> Deal:
+) -> DealRead:
     """Bring an archived deal back, in the stage it was put away in."""
     deal = await _get_owned(session, deal_id, user)
     await set_archived(session, deal, False, user)
-    return deal
+    return await _read(session, deal, user)
 
 
 @router.delete("/{deal_id}", status_code=204)

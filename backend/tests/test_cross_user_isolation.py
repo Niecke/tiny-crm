@@ -301,6 +301,28 @@ GOOGLE_ROUTES = [
 ]
 
 
+async def test_stage_probabilities_are_per_user(
+    client: AsyncClient, alice: Account, bob: Account
+) -> None:
+    await create_resource(
+        client, bob, "/deals/", {"title": "Bob's lead", "stage": "lead", "fixed_value": "1000.00"}
+    )
+    bob_before = await client.get("/metrics/dashboard", headers=bob.headers)
+    assert bob_before.json()["pipeline"]["weighted"][0]["value"] == "100.00"
+
+    response = await client.put(
+        "/deals/stage-probabilities",
+        json=[{"stage": "lead", "probability": 90}],
+        headers=alice.headers,
+    )
+    assert response.status_code == 200
+
+    bobs = (await client.get("/deals/stage-probabilities", headers=bob.headers)).json()
+    assert bobs[0] == {"stage": "lead", "probability": 10, "is_default": True}
+    bob_after = await client.get("/metrics/dashboard", headers=bob.headers)
+    assert bob_after.json()["pipeline"]["weighted"] == bob_before.json()["pipeline"]["weighted"]
+
+
 @pytest.mark.parametrize(("method", "path"), GOOGLE_ROUTES)
 async def test_every_google_route_requires_a_token(
     method: str, path: str, client: AsyncClient, google: FakeGoogle
