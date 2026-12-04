@@ -31,6 +31,11 @@ const WON: Stage[] = ['won', 'running', 'completed']
 export const DECIDED: Stage[] = [...WON, 'lost']
 export const isDecided = (stage: string) => DECIDED.includes(stage as Stage)
 
+// Won, or the work under way, and still in use: the moment to open the
+// project the deal pays for (#119). A completed deal's work is done.
+export const canStartProject = (d: Pick<DealRead, 'stage' | 'archived_at'>) =>
+  (d.stage === 'won' || d.stage === 'running') && !d.archived_at
+
 // A draft stays plain: nothing has gone out yet.
 export const stageTone = (stage: string): 'success' | 'danger' | 'accent' | undefined =>
   stage === 'draft' ? undefined : stage === 'lost' ? 'danger' : WON.includes(stage as Stage) ? 'success' : 'accent'

@@ -26,6 +26,7 @@ export const deal = (overrides: Partial<DealRead> = {}): DealRead => ({
   organization_id: null,
   contact_name: null,
   organization_name: null,
+  project_ids: [],
   is_open: true,
   is_won: false,
   is_active: true,

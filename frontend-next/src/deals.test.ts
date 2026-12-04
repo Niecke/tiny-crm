@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { dealValue, formatMoney, isDecided, scopeOf, stageLabel, stageOptions, stageTone, valueSummary } from './deals'
+import { canStartProject, dealValue, formatMoney, isDecided, scopeOf, stageLabel, stageOptions, stageTone, valueSummary } from './deals'
 import { deal } from './test/fixtures'
 
 describe('stages', () => {
@@ -105,5 +105,22 @@ describe('dealValue', () => {
   test('an unpriced deal has no value', () => {
     expect(dealValue(deal())).toEqual({ headline: null, detail: null })
     expect(valueSummary(deal({ is_open_ended: true }))).toBeNull()
+  })
+})
+
+describe('canStartProject (#119)', () => {
+  test('a won or running deal offers to start its project', () => {
+    expect(canStartProject(deal({ stage: 'won' }))).toBe(true)
+    expect(canStartProject(deal({ stage: 'running' }))).toBe(true)
+  })
+
+  test('a deal not yet won, finished or lost does not', () => {
+    for (const stage of ['draft', 'lead', 'proposal', 'completed', 'lost'] as const) {
+      expect(canStartProject(deal({ stage }))).toBe(false)
+    }
+  })
+
+  test('an archived deal does not', () => {
+    expect(canStartProject(deal({ stage: 'won', archived_at: '2026-10-01T08:00:00Z' }))).toBe(false)
   })
 })

@@ -1,15 +1,23 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { z } from 'zod'
 import { ProjectForm, type ProjectFields } from '../../../components/ProjectForm'
 import { createProject, invalidateProjects, projectQuery } from '../../../projects'
 
+// Started from a deal (#119): the deal preselected, its title as the name.
+const searchSchema = z.object({
+  deal_id: z.string().optional().catch(undefined),
+  name: z.string().optional().catch(undefined),
+})
+
 export const Route = createFileRoute('/_authed/projects/new')({
+  validateSearch: searchSchema,
   component: NewProject,
 })
 
 function NewProject() {
   const { api } = Route.useRouteContext()
-  const filters = Route.useSearch()
+  const { deal_id, name, ...filters } = Route.useSearch()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const mutation = useMutation({
@@ -31,6 +39,7 @@ function NewProject() {
         <h1>New project</h1>
       </header>
       <ProjectForm
+        prefill={{ deal_id, name }}
         onSubmit={(fields) => mutation.mutate(fields)}
         submitLabel="Create project"
         pending={mutation.isPending}
