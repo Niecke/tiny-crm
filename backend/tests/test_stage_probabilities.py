@@ -12,9 +12,11 @@ from uuid import UUID
 
 import pytest
 from httpx2 import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models import Deal
+from app.models.stage_probability import StageProbability
 from tests.conftest import Account, create_resource
 
 REPO_DEFAULTS = [
@@ -69,6 +71,30 @@ async def test_saved_defaults_replace_the_repo_ones_stage_by_stage(
         "is_default": False,
         "repo_default": 10,
     }
+
+
+async def test_a_stage_saved_at_its_repo_value_reads_as_unchanged(
+    client: AsyncClient,
+    alice: Account,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    # The settings page sends all four; only the one that differs is stored.
+    every_stage = [{"stage": e["stage"], "probability": e["probability"]} for e in REPO_DEFAULTS]
+    every_stage[0]["probability"] = 5
+    saved = (await _put(client, alice, every_stage)).json()
+    assert saved == [
+        {**REPO_DEFAULTS[0], "probability": 5, "is_default": False},
+        *REPO_DEFAULTS[1:],
+    ]
+
+    # Setting it back to the repo value removes the row, so it follows the repo again.
+    every_stage[0]["probability"] = 10
+    assert (await _put(client, alice, every_stage)).json() == REPO_DEFAULTS
+    async with session_factory() as session:
+        rows = await session.execute(
+            select(StageProbability).where(StageProbability.user_id == alice.id)
+        )
+        assert rows.scalars().all() == []
 
 
 @pytest.mark.parametrize(
@@ -155,4 +181,43 @@ async def test_a_deal_reads_back_with_its_effective_probability_and_where_it_cam
     assert (moved.json()["effective_probability"], moved.json()["probability_source"]) == (
         75,
         "stage_default",
+    )
+
+
+@pytest.mark.parametrize("decided", ["won", "lost"])
+async def test_a_reopened_deal_drops_the_pinned_decision_for_its_stage_default(
+    decided: str, client: AsyncClient, alice: Account
+) -> None:
+    deal = await create_resource(
+        client,
+        alice,
+        "/deals/",
+        {"title": "Back", "stage": "proposal", "fixed_value": "10000.00", "currency": "EUR"},
+    )
+    url = f"/deals/{deal['id']}/stage"
+    await client.post(url, json={"stage": decided}, headers=alice.headers)
+    reopened = await client.post(url, json={"stage": "negotiation"}, headers=alice.headers)
+    assert reopened.status_code == 200, reopened.text
+
+    body = reopened.json()
+    assert body["probability"] is None
+    assert (body["effective_probability"], body["probability_source"]) == (75, "stage_default")
+    metrics = (await client.get("/metrics/dashboard", headers=alice.headers)).json()
+    assert metrics["pipeline"]["weighted"][0]["value"] == "7500.00"
+    assert metrics["pipeline"]["weighted"][0]["defaulted"] == 1
+
+
+async def test_a_probability_sent_with_a_reopen_is_kept_as_typed(
+    client: AsyncClient, alice: Account
+) -> None:
+    deal = await create_resource(client, alice, "/deals/", {"title": "Won", "stage": "won"})
+    reopened = await client.patch(
+        f"/deals/{deal['id']}",
+        json={"stage": "proposal", "probability": 40},
+        headers=alice.headers,
+    )
+    assert reopened.status_code == 200, reopened.text
+    assert (reopened.json()["effective_probability"], reopened.json()["probability_source"]) == (
+        40,
+        "typed",
     )

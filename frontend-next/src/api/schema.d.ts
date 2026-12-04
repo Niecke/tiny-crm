@@ -736,8 +736,10 @@ export interface paths {
          * Put Stage Probabilities
          * @description Set the default probability of one or more stages in play.
          *
-         *     Stages left out keep theirs. Changes no deal: one without a probability of
-         *     its own picks the new default up the next time it is read.
+         *     Stages left out keep theirs. A stage set to its repo value is stored as no
+         *     row at all, so it reads as unchanged and follows the repo again. Changes no
+         *     deal: one without a probability of its own picks the new default up the
+         *     next time it is read.
          */
         put: operations["put_stage_probabilities_deals_stage_probabilities_put"];
         post?: never;

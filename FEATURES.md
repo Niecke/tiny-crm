@@ -239,14 +239,17 @@ stage endpoint and PATCH route through it): arriving in a decided stage stamps
 `closed_at`, pins `probability` to 100 or 0, and decides whether `lost_reason`
 may exist. Sending a `lost_reason` with any stage but `lost` is a 422; one
 already stored on a deal being won or reopened is cleared. Deals created from a
-capture or a watch sweep go through it too.
+capture or a watch sweep go through it too. Reopening a decided deal clears
+the pinned 100/0, so it falls back to its stage default; a probability sent
+with the reopen is kept as typed.
 
 **Probability: typed, or the stage default** (#120). `probability` is what
 the operator typed and is mostly empty, so each stage in play has a default
 win probability: lead 10, qualified 25, proposal 50, negotiation 75 to start
 with (`DEFAULT_STAGE_PROBABILITIES` in `app/models/deal.py`), changed per user
 under Account → Stage probabilities (`GET|PUT /deals/stage-probabilities`,
-stored in `stage_probabilities`; a stage without a row uses the repo's value).
+stored in `stage_probabilities`; a stage without a row uses the repo's value,
+and saving a stage at its repo value removes its row, so it follows the repo again).
 The default is **applied when read, never written into the deal**, so a typed
 estimate stays distinguishable from a default and changing a default moves
 every deal relying on it. `DealRead` carries `effective_probability` and

@@ -241,7 +241,7 @@ export const saveStageProbabilities = (api: Api, body: StageProbabilityUpdate[])
   unwrap(api.PUT('/deals/stage-probabilities', { body }))
 
 // The form's values, one string per stage, as the PUT body. Every stage is
-// sent, so saving the form pins what it shows.
+// sent; the server stores only those that differ from the repo's value.
 export const stageProbabilityBody = (values: Record<string, string>): StageProbabilityUpdate[] =>
   IN_PLAY.map((stage) => ({ stage: stage as StageProbabilityUpdate['stage'], probability: Number(values[stage]) }))
 

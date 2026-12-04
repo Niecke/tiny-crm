@@ -5,7 +5,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from sqlalchemy import not_, nulls_last, or_, select
+from sqlalchemy import delete, not_, nulls_last, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -190,6 +190,10 @@ def apply_stage(deal: Deal, stage: str, lost_reason: str | None) -> None:
         # Back in play, so the decision and its reason go with it.
         deal.closed_at = None
         deal.lost_reason = None
+        # So does the 100/0 the decision pinned: the system set it, nobody
+        # typed it, so the deal falls back to its stage default.
+        if previous in DECIDED_STAGES:
+            deal.probability = None
 
     # Only an actual move starts the clock. PATCH routes every edit through
     # here, and a deal whose title was fixed has not been in proposal any less
@@ -357,11 +361,21 @@ async def put_stage_probabilities(
 ) -> list[StageProbabilityRead]:
     """Set the default probability of one or more stages in play.
 
-    Stages left out keep theirs. Changes no deal: one without a probability of
-    its own picks the new default up the next time it is read.
+    Stages left out keep theirs. A stage set to its repo value is stored as no
+    row at all, so it reads as unchanged and follows the repo again. Changes no
+    deal: one without a probability of its own picks the new default up the
+    next time it is read.
     """
     # Last one wins if a stage is sent twice; one upsert cannot touch a row twice.
-    values = {entry.stage: entry.probability for entry in body}
+    sent = {entry.stage: entry.probability for entry in body}
+    values = {s: p for s, p in sent.items() if p != DEFAULT_STAGE_PROBABILITIES[s]}
+    back_to_repo = [s for s in sent if s not in values]
+    if back_to_repo:
+        await session.execute(
+            delete(StageProbability).where(
+                StageProbability.user_id == user.id, StageProbability.stage.in_(back_to_repo)
+            )
+        )
     if values:
         stmt = insert(StageProbability).values(
             [
@@ -375,6 +389,7 @@ async def put_stage_probabilities(
                 set_={"probability": stmt.excluded.probability},
             )
         )
+    if sent:
         await session.commit()
     return _stage_probabilities(await stage_defaults(session, user.id))
 
@@ -470,6 +485,10 @@ async def apply_update(session: AsyncSession, deal_id: UUID, body: DealUpdate, u
     # Runs last, so a probability sent alongside a close is overridden by the
     # 100/0 the decided stage implies rather than the other way round.
     apply_stage(deal, stage, lost_reason)
+    # A probability sent alongside a reopen is typed, so it outlives the reset
+    # of the pinned 100/0 that apply_stage just did.
+    if "probability" in updates and stage not in DECIDED_STAGES:
+        deal.probability = updates["probability"]
     record_update(session, user, deal, before)
     return deal
 

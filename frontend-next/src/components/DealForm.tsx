@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import type { DealCreate, DealRead } from '../api/types'
-import { formatMoney, isDecided, stageOptions, unitOptions, valueTypeOptions } from '../deals'
+import { formatMoney, IN_PLAY, isDecided, type Stage, stageOptions, unitOptions, valueTypeOptions } from '../deals'
 import { ContactPicker, OrganizationPicker } from './RecordPickers'
 import { Button } from './ui/Button'
 import { DatePicker } from './ui/DatePicker'
@@ -91,7 +91,9 @@ const toDefaults = (d: DealRead | undefined, preset: DealPreset): FormInput => (
   stage: d?.stage ?? 'lead',
   lost_reason: d?.lost_reason ?? '',
   expected_close_date: d?.expected_close_date ?? '',
-  probability: d?.probability != null ? String(d.probability) : '',
+  // A decided deal's 100/0 is pinned by the server, not typed: prefilling it
+  // would send it back as a typed estimate when the deal is reopened here.
+  probability: d?.probability != null && !isDecided(d.stage) ? String(d.probability) : '',
   contact_id: d ? (d.contact_id ?? null) : (preset.contact?.id ?? null),
   organization_id: d ? (d.organization_id ?? null) : (preset.organization?.id ?? null),
   notes: d?.notes ?? '',
@@ -252,7 +254,9 @@ export function DealForm({
             description={
               decided
                 ? `Fixed at ${stage === 'lost' ? 0 : 100}% once the deal is decided.`
-                : 'Leave empty to use the stage default.'
+                : IN_PLAY.includes(stage as Stage)
+                  ? 'Leave empty to use the stage default.'
+                  : undefined
             }
           />
         </div>

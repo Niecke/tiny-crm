@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { AttentionRow, DashboardMetrics, MoneyByCurrency } from '../../api/types'
 import { Segmented } from '../../components/ui/Segmented'
 import { WeeklyDeals } from '../../components/WeeklyDeals'
+import { WeightedPipeline } from '../../components/WeightedPipeline'
 import { IN_PLAY, stageLabel } from '../../deals'
 import {
   byCurrency,
@@ -21,7 +22,6 @@ import {
   type PeriodKind,
   percent,
   periodLabel,
-  probabilitySources,
   periodOptions,
   share,
 } from '../../metrics'
@@ -217,25 +217,7 @@ function Pipeline({ data }: { data: DashboardMetrics }) {
             )}
           </span>
         </li>
-        <li>
-          <span className="label">Weighted pipeline (typed or stage default)</span>
-          <span className="row-side">
-            {weighted.length === 0 ? (
-              <span className="muted">nothing</span>
-            ) : (
-              weighted.map((m) => {
-                const pair = moneyPair(m)
-                return (
-                  <span key={m.currency} className="numbers-money">
-                    {pair.amount}
-                    {pair.openEnded && <span className="muted"> · {pair.openEnded}</span>}
-                    <span className="muted"> · {probabilitySources(m)}</span>
-                  </span>
-                )
-              })
-            )}
-          </span>
-        </li>
+        <WeightedPipeline weighted={weighted} />
       </ul>
     </Panel>
   )
