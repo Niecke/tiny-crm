@@ -6039,6 +6039,53 @@
         ]
       }
     },
+    "/users/me/preferences": {
+      "put": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Update Preferences",
+        "description": "Store the account's display preferences; every device signed in gets them.\n\nNot a credential: no password, no rate limit, and every session stays open.",
+        "operationId": "update_preferences_users_me_preferences_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserPreferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/users/me/password": {
       "post": {
         "tags": [
@@ -15407,6 +15454,24 @@
         "title": "TrendMetrics",
         "description": "A fixed window, independent of `period`: the last ten calendar weeks (WEEKS),\noldest first, ending with the current one. Weeks with nothing are zeros,\nso the series has no gaps a chart would have to guess about."
       },
+      "UserPreferences": {
+        "properties": {
+          "ui_theme": {
+            "type": "string",
+            "enum": [
+              "classic",
+              "new"
+            ],
+            "title": "Ui Theme"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ui_theme"
+        ],
+        "title": "UserPreferences",
+        "description": "What PUT /users/me/preferences may change: display settings, no credentials."
+      },
       "UserRead": {
         "properties": {
           "id": {
@@ -15468,6 +15533,15 @@
               }
             ],
             "title": "Mfa Enabled At"
+          },
+          "ui_theme": {
+            "type": "string",
+            "enum": [
+              "classic",
+              "new"
+            ],
+            "title": "Ui Theme",
+            "default": "classic"
           }
         },
         "type": "object",
