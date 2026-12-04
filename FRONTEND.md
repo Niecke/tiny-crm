@@ -85,6 +85,31 @@ Structure comes from tone first and lines second: the sidebar is a darker
 beige with no border, content sits in rounded panels with a hairline border,
 and dividers inside a panel are inset so nothing runs edge to edge.
 
+**Two themes** (#462). Classic is the palette above and stays the default. The
+*New* theme reuses every token name with other values: cool neutral surfaces,
+an indigo accent, larger radii, a soft two-layer panel shadow, and a dark
+variant that follows `prefers-color-scheme`. Its token table and contrast
+ratios are in #462; every text colour clears 4.5:1 and
+`--color-border-strong` 3:1 on all three surfaces in both variants.
+
+- **Mechanism:** a `data-theme` attribute on `<html>`. The values live in
+  `:root[data-theme='new']` and its dark `@media` block, right after `:root`.
+  What tokens cannot express (letter-spacing, tabular numerals, the tinted
+  table header, kanban cards) is one section at the end of the stylesheet,
+  every selector prefixed `[data-theme='new']`. No component branches on the
+  theme: `src/theme.ts` sets the attribute from the account's `ui_theme`, and
+  the switch on `/account` changes it.
+- **Colour literals live only in the `:root` blocks** (plus white for the two
+  "paper" surfaces, the MFA QR code and the PDF preview). Hover tints, scrims
+  and shadows are tokens too (`--color-hover`, `--color-scrim`,
+  `--shadow-*`), so a new rule picks up both themes by using them.
+- **No flash on load:** `public/theme-boot.js` reads the last theme from
+  `localStorage` before the app's modules run — a file, because the CSP
+  refuses inline scripts.
+- **Font:** Inter, bundled from `@fontsource-variable/inter` and served from
+  `/assets/`: the CSP has `font-src 'self'`, so a font CDN is not an option.
+  Only the new theme names the family, so classic never downloads it.
+
 No Tailwind, no CSS-in-JS. At one stylesheet and one developer, the cost of
 either is higher than what it buys. **Revisit if** the stylesheet grows past
 the point where finding a rule is harder than writing a new one — CSS Modules
