@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { ApiError } from '../../../../api/client'
 import type { ContactRead, InteractionRead, TaskRead, TimelineItemType } from '../../../../api/types'
 import { ArchiveButton, ArchivedNotice } from '../../../../components/Archive'
+import { LinkedProfiles } from '../../../../components/LinkedProfiles'
 import { useArchive } from '../../../../useArchive'
 import { Fact, Facts, Notes, ProfileMain } from '../../../../components/RecordPage'
 import { useSelectedTabInView } from '../../../../useSelectedTabInView'
@@ -169,6 +170,7 @@ function ContactDetail() {
         <ProfileMain>
           <ContactFacts contact={c} />
           {c.notes && <Notes>{c.notes}</Notes>}
+          <LinkedProfiles link={{ contact_id: contactId }} />
         </ProfileMain>
 
         <Tabs

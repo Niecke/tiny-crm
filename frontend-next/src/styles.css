@@ -2843,6 +2843,23 @@ textarea.input {
   color: var(--color-text-muted);
 }
 
+/* A profile past its review date (#110): the same warning tone as a due sweep. */
+.table-row[data-overdue] td {
+  background: var(--color-warning-soft);
+}
+
+.table-row[data-overdue] td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-warning);
+}
+
+.sortable {
+  white-space: nowrap;
+}
+
+.linked-profiles .rows {
+  margin: 0;
+}
+
 /* ---------- Narrow screens ---------- */
 
 /* The sidebar gives way to a slim top bar whose menu button opens the nav as
