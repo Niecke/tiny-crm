@@ -1,0 +1,20 @@
+# Applies deploy/flux/prod-talos/ from git, including itself.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: tinycrm-prod-talos
+  namespace: tinycrm
+spec:
+  interval: 5m
+  path: ./deploy/flux/prod-talos
+  sourceRef:
+    kind: GitRepository
+    name: tinycrm
+  # The GitRepository tinycrm comes from tinycrm-staging-talos. No dependsOn
+  # on it: that would make every production reconcile (and so every release)
+  # wait for staging to be Ready. The bootstrap order (runbook 22.4a, then
+  # 22.4) already makes sure the GitRepository exists.
+  # Objects removed from git are removed from the cluster. Deleting
+  # ../prod/helmrelease.yaml uninstalls production on this cluster.
+  prune: true
+  wait: false

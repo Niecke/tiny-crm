@@ -1,0 +1,42 @@
+# What differs on the Talos cluster from ../staging/helmrelease.yaml, and
+# nothing else. Host, bucket, image tags, resources, priorityClassName and
+# valuesFrom all come from there: never set an image tag here, or promote.yml's
+# promotions would stop reaching this cluster.
+#
+# A HelmRelease is a CRD, so kustomize applies this as a JSON merge patch: maps
+# merge key by key, lists replace. Put only maps in here, or a list such as
+# valuesFrom would be overwritten.
+#
+# Not named helmrelease.yaml on purpose: promote.yml writes
+# deploy/flux/staging/helmrelease.yaml, and this is not a full release.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: tinycrm
+  namespace: tinycrm-staging
+spec:
+  values:
+    ingress:
+      # The private Traefik, reachable only through the VPN (Niecke/infrastructure
+      # #170). Also the chart's default, set here so the choice is visible.
+      className: traefik
+      tls:
+        # ClusterIssuer with DNS-01 (Niecke/infrastructure): the Talos ingress
+        # is private and cannot answer HTTP-01.
+        clusterIssuer: letsencrypt-dns01
+      # Behind the private LB, Basic Auth is redundant. An empty name makes the
+      # chart skip the Middleware.
+      basicAuth:
+        secretName: ""
+    postgres:
+      storage:
+        # hcloud-volumes (Hetzner CSI); 10Gi is the Hetzner volume minimum.
+        # Staging starts with an empty database on Talos.
+        storageClass: hcloud-volumes
+        size: 10Gi
+    backend:
+      # The Talos pod CIDR (var.pod_cidr in Niecke/infrastructure
+      # terraform/talos-addons). The chart default 10.42.0.0/16 is the k3s one:
+      # with it uvicorn trusts no Traefik peer, and the login throttle sees
+      # every user as one address.
+      forwardedAllowIps: 10.244.0.0/16

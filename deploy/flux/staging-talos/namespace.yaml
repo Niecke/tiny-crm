@@ -1,0 +1,14 @@
+# On the Talos cluster this namespace holds the Flux source and syncs
+# (gitrepository.yaml, sync.yaml with tinycrm-staging-talos, and
+# tinycrm-prod-talos from ../prod-talos) and tinyCRM production (HelmRelease
+# tinycrm, from ../prod). Staging itself runs in tinycrm-staging.
+#
+# tinycrm-staging-talos owns this namespace and the GitRepository tinycrm,
+# because staging is bootstrapped first and must not need production for its
+# source. tinycrm-prod-talos only uses them. Dropping namespace.yaml or
+# gitrepository.yaml from this directory, or deleting tinycrm-staging-talos,
+# prunes production or its source.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tinycrm

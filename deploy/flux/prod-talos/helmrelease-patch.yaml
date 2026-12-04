@@ -1,0 +1,36 @@
+# What differs on the Talos cluster from ../prod/helmrelease.yaml, and nothing
+# else. Host, image tags and valuesFrom all come from there: never set an image
+# tag here, or release.yml's releases would stop reaching this cluster.
+#
+# A HelmRelease is a CRD, so kustomize applies this as a JSON merge patch: maps
+# merge key by key, lists replace. Put only maps in here, or a list such as
+# valuesFrom would be overwritten.
+#
+# Not named helmrelease.yaml on purpose: release.yml writes
+# deploy/flux/prod/helmrelease.yaml, and this is not a full release.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: tinycrm
+  namespace: tinycrm
+spec:
+  values:
+    ingress:
+      # The public Traefik. The chart's default, traefik, is the private class
+      # on Talos, so production must name the public one.
+      className: traefik-public
+      tls:
+        # DNS-01, so the certificates are issued before DNS points here.
+        clusterIssuer: letsencrypt-dns01
+    postgres:
+      storage:
+        # hcloud-volumes (Hetzner CSI). 10Gi is at least twice the measured
+        # data (runbook 22.1.7) and the Hetzner volume minimum.
+        storageClass: hcloud-volumes
+        size: 10Gi
+    backend:
+      # The Talos pod CIDR (var.pod_cidr in Niecke/infrastructure
+      # terraform/talos-addons). The chart default 10.42.0.0/16 is the k3s one:
+      # with it uvicorn trusts no Traefik peer, and the login throttle sees
+      # every user as one address.
+      forwardedAllowIps: 10.244.0.0/16

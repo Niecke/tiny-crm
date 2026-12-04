@@ -1,0 +1,22 @@
+# The only GitRepository of tinyCRM on the Talos cluster: tinycrm-staging-talos
+# and tinycrm-prod-talos both sync from it, and the staging HelmRelease reads
+# its chart from it (sourceRef.namespace: tinycrm). See namespace.yaml.
+#
+# A copy of ../base/gitrepository.yaml, not a reference to ../base, which would
+# also bring tinycrm-flux. Keep the two in step.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: tinycrm
+  namespace: tinycrm
+spec:
+  # The repository is public, so no secretRef: Flux clones it anonymously and
+  # there is no deploy key to rotate.
+  url: https://github.com/Niecke/tiny-crm
+  ref:
+    branch: main
+  interval: 1m
+  ignore: |
+    /*
+    !/charts
+    !/deploy

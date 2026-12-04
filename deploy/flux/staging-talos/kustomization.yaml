@@ -1,0 +1,27 @@
+# Entry point of tinyCRM staging on the Talos cluster, bootstrapped by hand once
+# (Niecke/infrastructure runbook 22.4a):
+#
+#   kubectl apply -k deploy/flux/staging-talos/
+#
+# After that, tinycrm-staging-talos (sync.yaml) keeps it in sync with main.
+# - Not listed in ../kustomization.yaml, so the k3s VM never applies it.
+# - Not ../base: that brings tinycrm-flux, which applies all of deploy/flux/,
+#   the VM's entries included. The GitRepository is copied here instead.
+# - Not ../prod or ../prod-talos: production has its own entry point,
+#   deploy/flux/prod-talos/.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - gitrepository.yaml
+  - sync.yaml
+  # The namespace tinycrm-staging, the PriorityClass tinycrm-staging (the
+  # HelmRelease sets priorityClassName, so without it every pod is rejected)
+  # and the HelmRelease.
+  - ../staging
+patches:
+  - path: helmrelease-patch.yaml
+    target:
+      kind: HelmRelease
+      name: tinycrm
+      namespace: tinycrm-staging
