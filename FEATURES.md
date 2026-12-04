@@ -18,16 +18,17 @@ deploy it is in
 
 | Entity | What it is | Links to |
 |---|---|---|
-| **Contact** | A person. Address book + the fields that decide whether an approach is worth making. | organization (FK), interactions, projects, documents, tasks, deals |
-| **Organization** | A company. Where a switchboard number and `office@` address belong. | contacts (FK), deals, interactions, documents, watches |
+| **Contact** | A person. Address book + the fields that decide whether an approach is worth making. | organization (FK), interactions, projects, documents, tasks, deals, profiles |
+| **Organization** | A company. Where a switchboard number and `office@` address belong. | contacts (FK), deals, interactions, documents, watches, profiles |
 | **Deal** | An opportunity, from first sniff to finished engagement. | contact + organization (FK), interactions, documents, tasks |
-| **Task** | A to-do, optionally repeating. | contact, deal, interaction (FKs), projects |
+| **Task** | A to-do, optionally repeating. | contact, deal, interaction, profile (FKs), projects |
 | **Interaction** | One touchpoint: call, meeting, email, note. Past = log, future = plan. | contacts, organizations, deals, projects |
 | **Project** | A named piece of work with a start and end. | contacts, tasks, documents, interactions |
 | **Document** | A file in S3 with metadata and a preview. | contacts, organizations, deals, projects |
 | **Capture** | A name or a link parked in seconds, waiting to be worked into a lead. | contact + deal (FK, once worked) |
 | **Watch** | A source you check on a cadence: job board, careers page, tender portal. | organization (FK), watch checks |
 | **WatchCheck** | One append-only sweep of one watch. | watch, created deal / task |
+| **Profile** | A platform profile or agency listing, reviewed on a cadence. | organization + contact (FK), review tasks |
 
 ---
 
@@ -458,10 +459,55 @@ well, and an archived source cannot be swept.
 
 ---
 
+## Profiles & listings — where you are listed, and at what rate
+
+`GET|POST /profiles/` · `GET|PATCH|DELETE /profiles/{id}` ·
+`POST /profiles/{id}/archive` · `POST /profiles/{id}/restore`
+
+Every platform profile and agency listing in one list (#110): GULP,
+freelancermap, Randstad, SOLCOM, LinkedIn, a partner directory. name, type
+(`agency` / `job_board` / `directory` / `social` / `partner_program`), status
+(`registered` / `cv_submitted` / `framework_contract` / `active_in_project` /
+`paused` / `outdated` / `deleted`), `profile_url`, `login` (the email or
+username used — never a password), `day_rate` + `currency`, `availability`
+(free text: "from 01/2027, part-time, remote/Vienna"), `last_reviewed_on`,
+`last_contact_on` (entered by hand), the review cadence (`recurrence_rule` +
+`recurrence_interval`, every 3 months by default), notes, and optional
+`organization_id` / `contact_id` for the agency and the recruiter there.
+Status `deleted` says the profile was removed *on the platform*; erasing the
+CRM record is the usual archive-then-delete.
+
+**The review is a task, unlike a watch's sweep.** Creating a profile creates
+one recurring task, "Review profile: {name}", tagged `profile-review`, linked
+through `tasks.profile_id`, due on `review_due_on` at 09:00 UTC. Watches avoid
+tasks because one per source would bury the real follow-ups under identical
+"check X" rows; a profile's review is one series with one open task at a
+time, which is what you want on the task list and in the briefing. Ticking
+the task done sets the profile's `last_reviewed_on` to today in the same
+transaction, and the next occurrence keeps the link. Renaming the profile or
+changing its cadence updates the open task's title and recurrence. The link
+is set by the server only: `TaskRead` carries `profile_id` / `profile_name`,
+the task API cannot change it.
+
+**Overdue.** `review_due_on` is `last_reviewed_on` (or the day the profile was
+filed) plus one cadence step; `overdue` is true once that day has passed. The
+list highlights overdue rows.
+
+**Filters.** `?type` · `?status` · `?organization_id` · `?contact_id` ·
+`?search` · `?archived`. `?sort=last_reviewed` (default, never reviewed
+first) or `-last_reviewed`. Organization and contact pages list their linked
+profiles.
+
+**Archiving leaves the open review task alone** — nothing cascades. Completing
+it then leaves the archived profile untouched. Erasing a profile keeps its
+review tasks, unlinked.
+
+---
+
 ## Search — one box over everything
 
 `GET /search/?q=` looks through contacts, organizations, deals, tasks,
-interactions, projects, documents, watches and captures at once (#126), and
+interactions, projects, documents, watches, profiles and captures at once (#126), and
 answers with one group per type: the best few hits and how many there are.
 `?type=` with `skip`/`limit` pages through one type. A query needs at least
 two characters: one matches most of every table and no index helps it look.
@@ -490,12 +536,12 @@ picking one opens it, and Enter (or "See all results") opens `/search?q=`.
 ## Archive instead of delete
 
 Every record type — contact, organization, deal, task, interaction, project,
-document, watch, capture — is put away rather than removed (#140).
+document, watch, profile, capture — is put away rather than removed (#140).
 `POST /{type}/{id}/archive` stamps `archived_at`; `POST /{type}/{id}/restore`
 clears it. Both can be repeated without harm, and archiving twice keeps the
 first date.
 
-**What archived means**, the same for all nine (`app/archive.py`):
+**What archived means**, the same for all of them (`app/archive.py`):
 
 - **Out of everything that lists or counts.** Every list, the search, the
   morning briefing and every dashboard number leave it out. `?archived=true` on
@@ -623,6 +669,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/inbox` | The inbox: captures oldest-first beside a triage panel. **Open link** opens the profile in a new tab; one form files the person, opens a deal at stage Lead and logs that you wrote to them, then advances to the next capture. Nav badge counts what is waiting. |
 | `/capture` | Where Android's share sheet lands. Saves what was shared, then offers "Add another" or the inbox. Outside the app shell — arrived at from outside, not navigated to. |
 | `/watches` | Sources: "Due now" / "All active" / "Everything", filter by kind. **Open & sweep** opens the source in a new tab, then offers the check dialog. Nav badge counts what is due. |
+| `/profiles` | Profiles & listings: type, status, agency, day rate, availability and last reviewed side by side, so differences between agencies show at a glance. Filter by type and status, sort by last reviewed; overdue rows are highlighted. Organization and contact pages list their linked profiles. |
 | `/deals` | List beside detail, scoped "On my plate" / "Still competing" / "No next step" / "Past expected close" / "Won" / "Finished" / one stage. Detail moves the deal with stage chips. |
 | `/organizations` | List beside detail: contacts at the company, add-someone-here, attached documents and interactions. |
 | `/projects` | Project list and detail with its contacts, tasks, documents and interactions. |
