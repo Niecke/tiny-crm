@@ -3,6 +3,7 @@ from typing import Any, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import AwareDatetime
 from sqlalchemy import insert, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -155,9 +156,10 @@ async def list_tasks(
     # Due before this moment — the nav's "due" count. The client sends the
     # start of tomorrow in its own time zone, which the server does not know,
     # so tasks due today count as well as overdue ones.
-    due_before: datetime | None = Query(default=None),
+    # Aware only: comparing a naive bound with an aware one would be a 500.
+    due_before: AwareDatetime | None = Query(default=None),
     # Due at or after this moment: with due_before, a window ("due next week").
-    due_after: datetime | None = Query(default=None),
+    due_after: AwareDatetime | None = Query(default=None),
     # Every given tag, exactly as GET /tags returns it: see app/tag_filter.py.
     tag: list[str] | None = Query(default=None),
     sort: TaskSort | None = Query(default=None),

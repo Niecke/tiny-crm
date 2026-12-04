@@ -13,13 +13,16 @@ export function TagFilter({
   label = 'Tags',
   value,
   onChange,
+  archived = false,
 }: {
   label?: string
   value: string[]
   onChange: (tags: string[]) => void
+  // The list shows archived records: offer the tags those carry.
+  archived?: boolean
 }) {
   const { api } = useRouteContext({ from: '/_authed' })
-  const { data: allTags = [] } = useQuery(tagsQuery(api))
+  const { data: allTags = [] } = useQuery(tagsQuery(api, archived))
   const [text, setText] = useState('')
   // The label of the option just picked: the combobox writes it into the
   // input on selection, which must not become the next search.

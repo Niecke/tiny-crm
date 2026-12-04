@@ -164,9 +164,10 @@ async def list_contacts(
     # so every list sorts by something unique-enough plus id as a tiebreaker.
     order: list[Any] = [Contact.name.asc(), Contact.id.asc()]
     if sort == "last_contact":
-        # The last time we actually spoke: a past interaction with them on it.
-        # A planned one has not happened yet and an archived one was put away,
-        # so neither counts. Never contacted sorts last, then by name.
+        # The last time we actually spoke: a past interaction with them on it,
+        # marked as happened. A planned one has not happened yet, a past one
+        # not marked done may never have, and an archived one was put away,
+        # so none of them counts. Never contacted sorts last, then by name.
         last_contact = (
             select(func.max(Interaction.occurred_at))
             .join(interaction_contacts, interaction_contacts.c.interaction_id == Interaction.id)
@@ -174,6 +175,7 @@ async def list_contacts(
                 interaction_contacts.c.contact_id == Contact.id,
                 Interaction.user_id == user.id,
                 Interaction.occurred_at < now,
+                Interaction.done.is_(True),
                 Interaction.archived_at.is_(None),
             )
             .correlate(Contact)

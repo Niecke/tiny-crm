@@ -70,6 +70,7 @@ function Activity() {
           }
         />
         <TagFilter
+          archived={archived}
           value={tags}
           onChange={(v) =>
             void navigate({

@@ -1408,7 +1408,7 @@ export interface paths {
         };
         /**
          * List Tags
-         * @description All distinct tags currently in use across non-archived records.
+         * @description All distinct tags in use across non-archived records, or archived ones.
          */
         get: operations["list_tags_tags_get"];
         put?: never;
@@ -7955,7 +7955,9 @@ export interface operations {
     };
     list_tags_tags_get: {
         parameters: {
-            query?: never;
+            query?: {
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -7969,6 +7971,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -62,7 +62,8 @@ in either direction, checked against the *merged* row on PATCH. Money is
 `?relation_type` · `?source` · `?country` · `?works_with_freelancers=yes|no|unknown` · `?tag` (see Tags).
 An unknown filter value is a 422, never silently ignored.
 `?sort=name` (default) or `?sort=last_contact` (#15): most recent *past*,
-non-archived interaction linked to the contact first; never-contacted contacts
+non-archived interaction linked to the contact and marked as happened (`done`)
+first; never-contacted contacts
 last, then by name. The **Sort** selector on `/contacts` sets it.
 
 ---
@@ -292,7 +293,7 @@ The PATCH response is `TaskCompletionRead` — it carries `next_occurrence` only
 when the server actually created one, so the UI never guesses.
 
 **Filters.** `?search` (title, contact name — #269) · `?include_done` · the three link filters ·
-`?due_before` (exclusive) · `?due_after` (inclusive; after `due_before` is a 422) · `?tag` (see Tags).
+`?due_before` (exclusive) · `?due_after` (inclusive; after `due_before` is a 422) — both with a UTC offset, a naive time is a 422 · `?tag` (see Tags).
 Ordering is due date ascending NULLs last, so overdue floats to the top.
 `?sort=priority` (#15) orders by priority descending, then due date ascending
 NULLs last; the **Sort** selector on `/tasks` sets it.
@@ -594,7 +595,8 @@ silent bug in a smaller box. A picker finds a record by anything its row shows
 contact, a task by contact.
 
 **Tags.** `GET /tags` returns the caller's distinct tags, sorted, across their
-non-archived contacts, tasks, interactions and documents. The Contact, Task,
+non-archived contacts, tasks, interactions and documents; `?archived=true`
+returns those of the archived ones instead (#15). The Contact, Task,
 Interaction and Document forms edit tags with `components/TagPicker`: existing
 tags drop down on focus and while typing, a typed one is added with Enter,
 comma, the "Add" row or on leaving the field, and Backspace in an empty field
@@ -605,9 +607,10 @@ suggests.
 take a repeatable `?tag=a&tag=b`: only records carrying **every** given tag,
 matched exactly (case included) as `GET /tags` returns them; an unknown tag is an
 empty page, not an error. Each of those list pages has a tag filter
-(`components/TagFilter`) that offers only existing tags — nothing typed becomes a
-filter — shows the picked ones as removable chips, keeps them in the URL and
-starts again at page one.
+(`components/TagFilter`) that offers only existing tags — in the archive view,
+those of archived records; nothing typed becomes a filter — shows the picked ones
+as removable chips, keeps them in the URL (a single `?tag=vip` in a hand-written
+link works too) and starts again at page one.
 
 **Deletes preserve history — detached.** Every link between records is
 `SET NULL` or drops only the join row. Deleting a company keeps its people;

@@ -186,6 +186,25 @@ async def test_due_after_past_due_before_is_refused(client: AsyncClient, alice: 
     assert response.json()["detail"] == "due_after must not be after due_before."
 
 
+async def test_a_naive_due_bound_is_refused(client: AsyncClient, alice: Account) -> None:
+    # Without an offset the moment is ambiguous, and it cannot be compared
+    # with an aware bound: a 422, never a 500.
+    mixed = await client.get(
+        "/tasks/?due_after=2026-12-01T00:00:00&due_before=2026-12-08T00:00:00Z",
+        headers=alice.headers,
+    )
+    naive = await client.get("/tasks/?due_before=2026-12-08T00:00:00", headers=alice.headers)
+
+    assert mixed.status_code == 422
+    assert naive.status_code == 422
+
+
+async def test_an_unknown_task_sort_is_refused(client: AsyncClient, alice: Account) -> None:
+    response = await client.get("/tasks/?sort=last_contact", headers=alice.headers)
+
+    assert response.status_code == 422
+
+
 async def test_sorting_by_priority_puts_the_most_important_first(
     client: AsyncClient, alice: Account
 ) -> None:

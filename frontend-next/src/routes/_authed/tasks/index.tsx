@@ -64,6 +64,7 @@ function TasksList() {
           Show done
         </Checkbox>
         <TagFilter
+          archived={archived}
           value={tags}
           onChange={(v) =>
             void navigate({ search: (prev) => ({ ...prev, tag: v.length ? v : undefined, page: undefined }), replace: true })

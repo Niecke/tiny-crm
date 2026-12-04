@@ -58,6 +58,7 @@ function DocumentsList() {
       <div className="toolbar filters">
         <SearchField label="Search documents" placeholder="Search titles and descriptions" value={input} onChange={setInput} />
         <TagFilter
+          archived={archived}
           value={tags}
           onChange={(v) =>
             void navigate({ search: (prev) => ({ ...prev, tag: v.length ? v : undefined, page: undefined }), replace: true })

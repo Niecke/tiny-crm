@@ -95,4 +95,22 @@ describe('TagFilter', () => {
     expect(onChange).toHaveBeenCalledWith(['lead'])
     expect(screen.queryByRole('button', { name: 'Remove tag filter vip' })).not.toBeInTheDocument()
   })
+
+  test('in the archive view it offers the tags of archived records', async () => {
+    server.use(
+      http.get('/tags', ({ query, response }) =>
+        response(200).json(query.get('archived') === 'true' ? ['q3-campaign'] : ['vip']),
+      ),
+    )
+    const { wrapper } = withQueryClient()
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+
+    render(<TagFilter archived value={[]} onChange={onChange} />, { wrapper })
+    await user.click(screen.getByRole('combobox', { name: 'Filter by tags' }))
+    await user.click(await screen.findByRole('option', { name: 'q3-campaign' }))
+
+    expect(onChange).toHaveBeenCalledWith(['q3-campaign'])
+    expect(screen.queryByRole('option', { name: 'vip' })).not.toBeInTheDocument()
+  })
 })

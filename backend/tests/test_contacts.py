@@ -173,7 +173,7 @@ async def test_sorting_by_last_contact_puts_the_most_recently_spoken_to_first(
         for name in names
     }
 
-    async def interaction(when: datetime, *who: str) -> dict[str, Any]:
+    async def interaction(when: datetime, *who: str, done: bool = True) -> dict[str, Any]:
         return await create_resource(
             client,
             alice,
@@ -181,6 +181,7 @@ async def test_sorting_by_last_contact_puts_the_most_recently_spoken_to_first(
             {
                 "subject": "Call",
                 "occurred_at": when.isoformat(),
+                "done": done,
                 "contact_ids": [ids[w] for w in who],
             },
         )
@@ -189,8 +190,10 @@ async def test_sorting_by_last_contact_puts_the_most_recently_spoken_to_first(
     await interaction(now - timedelta(days=1), "Bert")
     await interaction(now - timedelta(days=7), "Dora")
     await interaction(now - timedelta(days=60), "Anna", "Dora")
-    # Carl: only a planned call — that is not contact yet.
-    await interaction(now + timedelta(days=1), "Carl")
+    # Carl: only a planned call — that is not contact yet. Nor is yesterday's
+    # call that was never marked as happened.
+    await interaction(now + timedelta(days=1), "Carl", done=False)
+    await interaction(now - timedelta(days=1), "Carl", done=False)
     # Emil: the most recent one was archived, so it does not count either.
     archived = await interaction(now - timedelta(hours=1), "Emil")
     response = await client.post(f"/interactions/{archived['id']}/archive", headers=alice.headers)
