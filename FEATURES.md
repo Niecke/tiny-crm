@@ -69,16 +69,19 @@ the caller's live contacts that may be the same person — the same email (eithe
 address, ignoring case and surrounding spaces) or a similar name (pg_trgm
 `similarity() ≥ 0.5`, `NAME_SIMILARITY` in `routers/contacts.py`) — email
 matches first. Neither parameter is a 422. The inbox triage panel and the new
-contact form ask it as you type and show "Possibly already a contact"; triage
+contact form ask it as you type (the second email when the first is empty) and show "Possibly already a contact"; triage
 offers **Use this contact**, which switches to "Already a contact" with it
 picked, the new-contact form a link to each match. `POST /contacts/{id}/merge`
 with `{"duplicate_id": …}` folds the duplicate into `{id}`, the contact kept,
 in one transaction: its deals, tasks and captures and its interaction, document
 and project links move over (a record linked to both ends up linked once), the
 kept contact's empty fields are filled from the duplicate (the rate only as a
-pair), tags are unioned, and the duplicate is archived. History records an
-`update` on the kept contact and an `archive` on the duplicate; neither's past
-history moves. Same id twice is a 422, an archived contact on either side a
+pair; the two email and the two phone slots as a set, so an address is neither
+doubled nor lost while a slot is free), tags are unioned (except Google sync's
+`google-deleted` marker), and the duplicate is archived. Each moved record gets
+a new version, so a form opened on it before the merge is refused (409), and an
+`update` entry in its own history. History records an `update` on the kept
+contact and an `archive` on the duplicate; neither's past history moves. Same id twice is a 422, an archived contact on either side a
 409. Restoring the duplicate later brings the contact back, not its records.
 Its Google link stays with it: an archived contact is not synced, and erasing it
 queues the Google delete as usual. The contact page's **Merge duplicate…**
