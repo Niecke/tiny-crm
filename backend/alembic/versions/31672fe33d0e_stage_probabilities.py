@@ -7,8 +7,8 @@ Nothing to backfill: a stage without a row uses the default recorded in the
 repo (DEFAULT_STAGE_PROBABILITIES). Expand only: a new table, which the
 previous release ignores.
 
-Revision ID: c9d0e1f2a3b4
-Revises: b8c9d0e1f2a3
+Revision ID: 31672fe33d0e
+Revises: c9d0e1f2a3b4
 Create Date: 2026-12-04 22:00:00.000000
 
 """
@@ -20,8 +20,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "c9d0e1f2a3b4"
-down_revision: str | Sequence[str] | None = "b8c9d0e1f2a3"
+revision: str = "31672fe33d0e"
+down_revision: str | Sequence[str] | None = "c9d0e1f2a3b4"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
