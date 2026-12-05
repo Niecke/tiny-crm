@@ -10,8 +10,8 @@ Expand only: a new table and a nullable column, both of which the previous
 release ignores. The table gets its search index here too, the same
 expression `app/models/search.py` builds for `/search` (see q7r8s9t0u1v2).
 
-Revision ID: a8b9c0d1e2f3
-Revises: b8c9d0e1f2a3
+Revision ID: 304ca8ea4cad
+Revises: 3579289124ab
 Create Date: 2026-12-04 10:00:00.000000
 
 """
@@ -23,8 +23,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "a8b9c0d1e2f3"
-down_revision: str | Sequence[str] | None = "b8c9d0e1f2a3"
+revision: str = "304ca8ea4cad"
+down_revision: str | Sequence[str] | None = "3579289124ab"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -711,7 +711,7 @@ the export reads every table, and the erase is archive-then-`DELETE`.
 **Export.** `GET /users/me/export`, or **Export all data** on the Account page,
 downloads `tinycrm-export-<date>.zip`. It holds one JSON file per record type —
 `contacts`, `organizations`, `deals`, `deal_stage_events`, `tasks`,
-`interactions`, `projects`, `documents`, `watches`, `watch_checks`, `captures`,
+`interactions`, `projects`, `profiles`, `documents`, `watches`, `watch_checks`, `captures`,
 `proposals`, `history` (the change log) — each a list of rows in the shape the
 API returns them in, links as id lists. **Archived records are included.**
 `profile.json` has the account's id, email and name; `manifest.json` the export
