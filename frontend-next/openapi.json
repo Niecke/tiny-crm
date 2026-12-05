@@ -183,6 +183,45 @@
             }
           },
           {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "name",
+                    "last_contact"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sort"
+            }
+          },
+          {
             "name": "archived",
             "in": "query",
             "required": false,
@@ -389,6 +428,98 @@
               "text/vcard": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/contacts/duplicates": {
+      "get": {
+        "tags": [
+          "contacts"
+        ],
+        "summary": "Find Duplicates",
+        "description": "The caller's live contacts that may be the person about to be filed.\n\nSame email (either address, ignoring case and surrounding spaces) or a\nsimilar name. Email matches come first: an address is close to proof, a\nname only a hint. Nothing here stops a create — the forms call this to warn,\nand the human decides (#141).",
+        "operationId": "find_duplicates_contacts_duplicates_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            }
+          },
+          {
+            "name": "email",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Email"
+            }
+          },
+          {
+            "name": "exclude_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Exclude Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ContactRead"
+                  },
+                  "title": "Response Find Duplicates Contacts Duplicates Get"
                 }
               }
             }
@@ -641,6 +772,65 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Page_TimelineItemRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/contacts/{contact_id}/merge": {
+      "post": {
+        "tags": [
+          "contacts"
+        ],
+        "summary": "Merge Contact",
+        "description": "Merge a duplicate into this contact, which is the one kept.",
+        "operationId": "merge_contact_contacts__contact_id__merge_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "contact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contact Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactMerge"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactRead"
                 }
               }
             }
@@ -2480,6 +2670,90 @@
         }
       }
     },
+    "/deals/stage-probabilities": {
+      "get": {
+        "tags": [
+          "deals"
+        ],
+        "summary": "Get Stage Probabilities",
+        "description": "The default win probability of each stage in play, in pipeline order.\n\nApplied to a deal with no probability of its own when a weighted figure is\ncomputed; never written into the deal. `is_default` is true while the\nstage still has the value recorded in the repo.",
+        "operationId": "get_stage_probabilities_deals_stage_probabilities_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StageProbabilityRead"
+                  },
+                  "type": "array",
+                  "title": "Response Get Stage Probabilities Deals Stage Probabilities Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "deals"
+        ],
+        "summary": "Put Stage Probabilities",
+        "description": "Set the default probability of one or more stages in play.\n\nStages left out keep theirs. A stage set to its repo value is stored as no\nrow at all, so it reads as unchanged and follows the repo again. Changes no\ndeal: one without a probability of its own picks the new default up the\nnext time it is read.",
+        "operationId": "put_stage_probabilities_deals_stage_probabilities_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/StageProbabilityUpdate"
+                },
+                "type": "array",
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StageProbabilityRead"
+                  },
+                  "type": "array",
+                  "title": "Response Put Stage Probabilities Deals Stage Probabilities Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/deals/{deal_id}": {
       "get": {
         "tags": [
@@ -2630,7 +2904,7 @@
           "deals"
         ],
         "summary": "Change Stage",
-        "description": "Move a deal along the pipeline.\n\nIts own endpoint rather than a PATCH field because moving stage is the one\nedit with consequences — it stamps `closed_at`, pins the probability and\ntakes the lost reason — and because it is what a kanban drag calls.",
+        "description": "Move a deal along the pipeline.\n\nIts own endpoint rather than a PATCH field because moving stage is the one\nedit with consequences — it stamps `closed_at`, pins the probability and\ntakes the lost reason, category and revisit date — and because it is what a kanban drag calls.",
         "operationId": "change_stage_deals__deal_id__stage_post",
         "security": [
           {
@@ -2926,6 +3200,62 @@
                 }
               ],
               "title": "Due Before"
+            }
+          },
+          {
+            "name": "due_after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Due After"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "due_date",
+                    "priority"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sort"
             }
           },
           {
@@ -3370,6 +3700,25 @@
             }
           },
           {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
+          },
+          {
             "name": "archived",
             "in": "query",
             "required": false,
@@ -3556,7 +3905,7 @@
           "documents"
         ],
         "summary": "Delete Document",
-        "description": "Erase the document and its file for good. Only once it has been archived.\n\nOn a versioned bucket the delete below leaves earlier versions behind, so\nthis is not yet a complete erasure of the file — see #143.",
+        "description": "Erase the document and its file for good. Only once it has been archived.\n\nEvery stored version of the file goes, delete markers included: the ones\nPUT /content kept on purpose as well as the current one. The same for its\npreview image, under `<storage_key>_preview` whether or not the document\nstill has one — a replacement without a preview leaves the old preview's\nversions behind under that key. Then the row and its change history.\n\nStorage first: if the store refuses, the request fails with 502 and the\nrow stays, so the erase can simply be tried again (#143).",
         "operationId": "delete_document_documents__document_id__delete",
         "security": [
           {
@@ -4344,6 +4693,7 @@
                     "meeting",
                     "event",
                     "email",
+                    "letter",
                     "note",
                     "other"
                   ],
@@ -4404,6 +4754,25 @@
                 }
               ],
               "title": "Occurred Before"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
             }
           },
           {
@@ -6062,29 +6431,51 @@
           "tags"
         ],
         "summary": "List Tags",
-        "description": "All distinct tags currently in use across non-archived records.",
+        "description": "All distinct tags in use across non-archived records, or archived ones.",
         "operationId": "list_tags_tags_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Archived"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "type": "string"
                   },
-                  "type": "array",
                   "title": "Response List Tags Tags Get"
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
+        }
       }
     },
     "/auth/jwt/login": {
@@ -6515,6 +6906,34 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UserRead"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/users/me/export": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Export My Data",
+        "description": "Download all of your data: every record, archived ones included, its\nchange history, and the current file of every document (#143).\n\nNo credentials or sessions are included; app/export.py lists what is left\nout and why.",
+        "operationId": "export_my_data_users_me_export_get",
+        "responses": {
+          "200": {
+            "description": "Everything the account has stored, as a ZIP.",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
@@ -9036,6 +9455,7 @@
               "meeting",
               "event",
               "email",
+              "letter",
               "note",
               "other"
             ],
@@ -9221,6 +9641,13 @@
             },
             "type": "array",
             "title": "Overdue Deals"
+          },
+          "revisit_deals": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingRevisitDeal"
+            },
+            "type": "array",
+            "title": "Revisit Deals"
           }
         },
         "type": "object",
@@ -9234,9 +9661,84 @@
           "watches_due",
           "captures_waiting",
           "stalled_deals",
-          "overdue_deals"
+          "overdue_deals",
+          "revisit_deals"
         ],
         "title": "BriefingRead"
+      },
+      "BriefingRevisitDeal": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Name"
+          },
+          "lost_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lost Category"
+          },
+          "revisit_at": {
+            "type": "string",
+            "format": "date",
+            "title": "Revisit At"
+          },
+          "days_since_revisit": {
+            "type": "integer",
+            "title": "Days Since Revisit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "contact_name",
+          "organization_name",
+          "lost_category",
+          "revisit_at",
+          "days_since_revisit"
+        ],
+        "title": "BriefingRevisitDeal"
       },
       "BriefingTask": {
         "properties": {
@@ -9814,6 +10316,7 @@
               "meeting",
               "event",
               "email",
+              "letter",
               "note",
               "other"
             ],
@@ -10600,6 +11103,21 @@
           "name"
         ],
         "title": "ContactCreate"
+      },
+      "ContactMerge": {
+        "properties": {
+          "duplicate_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Duplicate Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "duplicate_id"
+        ],
+        "title": "ContactMerge",
+        "description": "Which contact to fold into the one named in the path (#141).\n\nThe path names the survivor, the body the duplicate: the contact page a\nmerge is started from is the one being kept."
       },
       "ContactRead": {
         "properties": {
@@ -11400,6 +11918,57 @@
             ],
             "title": "Lost Reason"
           },
+          "lost_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lost Category"
+          },
+          "revisit_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revisit At"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "referral",
+                  "inbound",
+                  "outbound",
+                  "event",
+                  "job_board",
+                  "tender_portal",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
           "notes": {
             "anyOf": [
               {
@@ -11632,6 +12201,32 @@
             ],
             "title": "Probability"
           },
+          "effective_probability": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Probability"
+          },
+          "probability_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "typed",
+                  "stage_default"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probability Source"
+          },
           "lost_reason": {
             "anyOf": [
               {
@@ -11642,6 +12237,57 @@
               }
             ],
             "title": "Lost Reason"
+          },
+          "lost_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lost Category"
+          },
+          "revisit_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revisit At"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "referral",
+                  "inbound",
+                  "outbound",
+                  "event",
+                  "job_board",
+                  "tender_portal",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
           },
           "closed_at": {
             "anyOf": [
@@ -11777,6 +12423,9 @@
           "expected_close_date",
           "probability",
           "lost_reason",
+          "lost_category",
+          "revisit_at",
+          "source",
           "closed_at",
           "stage_changed_at",
           "notes",
@@ -11821,6 +12470,37 @@
               }
             ],
             "title": "Lost Reason"
+          },
+          "lost_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lost Category"
+          },
+          "revisit_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revisit At"
           }
         },
         "type": "object",
@@ -12021,6 +12701,57 @@
               }
             ],
             "title": "Lost Reason"
+          },
+          "lost_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lost Category"
+          },
+          "revisit_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revisit At"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "referral",
+                  "inbound",
+                  "outbound",
+                  "event",
+                  "job_board",
+                  "tender_portal",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
           },
           "notes": {
             "anyOf": [
@@ -12479,6 +13210,7 @@
               "meeting",
               "event",
               "email",
+              "letter",
               "note",
               "other"
             ],
@@ -12528,6 +13260,19 @@
             "type": "array",
             "title": "Tags",
             "default": []
+          },
+          "follow_up_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 365.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Follow Up Days"
           }
         },
         "type": "object",
@@ -12546,6 +13291,7 @@
               "meeting",
               "event",
               "email",
+              "letter",
               "note",
               "other"
             ],
@@ -12613,6 +13359,7 @@
               "meeting",
               "event",
               "email",
+              "letter",
               "note",
               "other"
             ],
@@ -12725,6 +13472,7 @@
                   "meeting",
                   "event",
                   "email",
+                  "letter",
                   "note",
                   "other"
                 ]
@@ -13930,15 +14678,23 @@
             },
             "type": "array",
             "title": "Committed"
+          },
+          "weighted": {
+            "items": {
+              "$ref": "#/components/schemas/WeightedMoney"
+            },
+            "type": "array",
+            "title": "Weighted"
           }
         },
         "type": "object",
         "required": [
           "by_stage",
-          "committed"
+          "committed",
+          "weighted"
         ],
         "title": "PipelineMetrics",
-        "description": "Now. Weighted pipeline is left out until stage-default probabilities\nexist (#120); today it would be a sum over an arbitrary subset."
+        "description": "Now."
       },
       "ProfileCreate": {
         "properties": {
@@ -15513,6 +16269,68 @@
           "stage"
         ],
         "title": "StageMoney"
+      },
+      "StageProbabilityRead": {
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "lead",
+              "qualified",
+              "proposal",
+              "negotiation"
+            ],
+            "title": "Stage"
+          },
+          "probability": {
+            "type": "integer",
+            "title": "Probability"
+          },
+          "is_default": {
+            "type": "boolean",
+            "title": "Is Default"
+          },
+          "repo_default": {
+            "type": "integer",
+            "title": "Repo Default"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stage",
+          "probability",
+          "is_default",
+          "repo_default"
+        ],
+        "title": "StageProbabilityRead",
+        "description": "The default probability for one stage in play."
+      },
+      "StageProbabilityUpdate": {
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "lead",
+              "qualified",
+              "proposal",
+              "negotiation"
+            ],
+            "title": "Stage"
+          },
+          "probability": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Probability"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stage",
+          "probability"
+        ],
+        "title": "StageProbabilityUpdate",
+        "description": "One entry of PUT /deals/stage-probabilities. Stages left out keep theirs."
       },
       "StageVelocity": {
         "properties": {
@@ -17445,6 +18263,46 @@
           "complete"
         ],
         "title": "WeekCount"
+      },
+      "WeightedMoney": {
+        "properties": {
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "value": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Value"
+          },
+          "open_ended": {
+            "type": "integer",
+            "title": "Open Ended"
+          },
+          "typed": {
+            "type": "integer",
+            "title": "Typed"
+          },
+          "defaulted": {
+            "type": "integer",
+            "title": "Defaulted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "currency",
+          "count",
+          "value",
+          "open_ended",
+          "typed",
+          "defaulted"
+        ],
+        "title": "WeightedMoney",
+        "description": "`value` is each deal's expected value times its effective probability:\ntyped on the deal, else its stage's default (#120)."
       },
       "WinRateByValue": {
         "properties": {

@@ -229,3 +229,136 @@ async def test_the_list_can_put_the_longest_waiting_deals_first(
     assert [d["title"] for d in default.json()["items"]] == ["Fresh", "Stale", "Middle"]
 
     assert (await client.get("/deals/?sort=title", headers=alice.headers)).status_code == 422
+
+
+# --- Sending outreach takes a draft deal to lead (#254) -----------------------
+
+
+async def _log(
+    client: AsyncClient, account: Account, deal_id: str, **fields: Any
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "kind": "letter",
+        "subject": "Intro letter",
+        "occurred_at": "2026-11-10T10:00:00Z",
+        "done": True,
+        "deal_ids": [deal_id],
+    }
+    payload.update(fields)
+    return await create_resource(client, account, "/interactions/", payload)
+
+
+async def _stage(client: AsyncClient, account: Account, deal_id: str) -> str:
+    deal = (await client.get(f"/deals/{deal_id}", headers=account.headers)).json()
+    return str(deal["stage"])
+
+
+async def test_a_sent_letter_moves_its_draft_deal_to_lead_on_record(
+    client: AsyncClient, alice: Account, session_factory: Sessions
+) -> None:
+    deal = await _deal(client, alice, stage="draft")
+
+    await _log(client, alice, deal["id"])
+
+    moved = (await client.get(f"/deals/{deal['id']}", headers=alice.headers)).json()
+    assert moved["stage"] == "lead"
+    assert _at(moved) > _at(deal)
+    created, sent = await _events(session_factory, deal["id"])
+    assert created.to_stage == "draft"
+    assert (sent.from_stage, sent.to_stage) == ("draft", "lead")
+
+
+async def test_a_sent_email_moves_a_draft_deal_but_not_one_further_along(
+    client: AsyncClient, alice: Account, session_factory: Sessions
+) -> None:
+    draft = await _deal(client, alice, stage="draft")
+    qualified = await _deal(client, alice, stage="qualified")
+
+    await create_resource(
+        client,
+        alice,
+        "/interactions/",
+        {
+            "kind": "email",
+            "subject": "Intro mail",
+            "occurred_at": "2026-11-10T10:00:00Z",
+            "done": True,
+            "deal_ids": [draft["id"], qualified["id"]],
+        },
+    )
+
+    assert await _stage(client, alice, draft["id"]) == "lead"
+    assert await _stage(client, alice, qualified["id"]) == "qualified"
+    assert len(await _events(session_factory, qualified["id"])) == 1
+
+
+async def test_an_archived_draft_deal_is_not_moved(
+    client: AsyncClient, alice: Account, session_factory: Sessions
+) -> None:
+    deal = await _deal(client, alice, stage="draft")
+    planned = await _log(client, alice, deal["id"], done=False)
+    archived = await client.post(f"/deals/{deal['id']}/archive", headers=alice.headers)
+    assert archived.status_code == 200, archived.text
+
+    sent = await client.patch(
+        f"/interactions/{planned['id']}", json={"done": True}, headers=alice.headers
+    )
+
+    assert sent.status_code == 200, sent.text
+    assert await _stage(client, alice, deal["id"]) == "draft"
+    assert len(await _events(session_factory, deal["id"])) == 1
+
+
+async def test_a_note_moves_nothing(
+    client: AsyncClient, alice: Account, session_factory: Sessions
+) -> None:
+    deal = await _deal(client, alice, stage="draft")
+
+    await _log(client, alice, deal["id"], kind="note")
+
+    assert await _stage(client, alice, deal["id"]) == "draft"
+    assert len(await _events(session_factory, deal["id"])) == 1
+
+
+async def test_a_planned_letter_moves_the_deal_once_it_is_marked_done(
+    client: AsyncClient, alice: Account, session_factory: Sessions
+) -> None:
+    deal = await _deal(client, alice, stage="draft")
+    planned = await _log(client, alice, deal["id"], done=False)
+    assert await _stage(client, alice, deal["id"]) == "draft"
+
+    sent = await client.patch(
+        f"/interactions/{planned['id']}", json={"done": True}, headers=alice.headers
+    )
+    assert sent.status_code == 200, sent.text
+
+    assert await _stage(client, alice, deal["id"]) == "lead"
+    # Editing it afterwards is not sending it again.
+    await _move(client, alice, deal["id"], "draft")
+    retitled = await client.patch(
+        f"/interactions/{planned['id']}", json={"subject": "Intro (v2)"}, headers=alice.headers
+    )
+    assert retitled.status_code == 200
+    assert await _stage(client, alice, deal["id"]) == "draft"
+    assert len(await _events(session_factory, deal["id"])) == 3
+
+
+async def test_a_deal_linked_when_the_note_becomes_a_sent_letter_moves_too(
+    client: AsyncClient, alice: Account
+) -> None:
+    deal = await _deal(client, alice, stage="draft")
+    note = await create_resource(
+        client,
+        alice,
+        "/interactions/",
+        {"kind": "note", "subject": "Letter", "occurred_at": "2026-11-10T10:00:00Z", "done": True},
+    )
+
+    changed = await client.patch(
+        f"/interactions/{note['id']}",
+        json={"kind": "letter", "deal_ids": [deal["id"]]},
+        headers=alice.headers,
+    )
+    assert changed.status_code == 200, changed.text
+
+    assert await _stage(client, alice, deal["id"]) == "lead"

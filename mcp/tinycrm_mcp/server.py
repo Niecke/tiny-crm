@@ -282,15 +282,18 @@ async def tinycrm_propose_interaction_log(
     contact_ids: list[str] | None = None,
     organization_ids: list[str] | None = None,
     deal_ids: list[str] | None = None,
+    follow_up_days: int | None = None,
 ) -> dict[str, Any]:
     """Propose logging an interaction (a call, meeting, email, note…). Nothing is
     logged until the operator approves it.
 
-    `kind` is one of call, meeting, event, email, note, other. `occurred_at` is an
+    `kind` is one of call, meeting, event, email, letter, note, other. `occurred_at` is an
     ISO 8601 timestamp with a timezone (`2026-11-10T10:00:00Z`). The id lists come
     from tinycrm_search. At least one id in `contact_ids`, `organization_ids` or
     `deal_ids` is required: an interaction linked to nothing is refused. Unknown
-    fields are refused too. `reason` is why. Returns `{id, status, hint}`.
+    fields are refused too. `follow_up_days` (1–365, letter or email only) also
+    files a follow-up task due that many days after `occurred_at` once approved.
+    `reason` is why. Returns `{id, status, hint}`.
     """
     payload = _given(
         subject=subject,
@@ -300,6 +303,7 @@ async def tinycrm_propose_interaction_log(
         contact_ids=contact_ids,
         organization_ids=organization_ids,
         deal_ids=deal_ids,
+        follow_up_days=follow_up_days,
     )
     return await _propose("interaction", "create", payload, reason)
 

@@ -7,6 +7,7 @@ import { ApiError } from '../../../../api/client'
 import type { ContactRead, InteractionRead, TaskRead, TimelineItemType } from '../../../../api/types'
 import { ArchiveButton, ArchivedNotice } from '../../../../components/Archive'
 import { LinkedProfiles } from '../../../../components/LinkedProfiles'
+import { MergeContactButton } from '../../../../components/MergeContact'
 import { useArchive } from '../../../../useArchive'
 import { Fact, Facts, Notes, ProfileMain } from '../../../../components/RecordPage'
 import { useSelectedTabInView } from '../../../../useSelectedTabInView'
@@ -151,6 +152,7 @@ function ContactDetail() {
             >
               Export vCard
             </Button>
+            <MergeContactButton survivor={c} />
             <ArchiveButton archiving={archiving} />
             <Link
               to="/contacts/$contactId/edit"

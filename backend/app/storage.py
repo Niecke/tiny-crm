@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import logging
 from collections.abc import AsyncIterator
-from typing import BinaryIO
+from typing import TYPE_CHECKING, BinaryIO
 
 import aioboto3
 from aiobotocore.config import AioConfig
 from botocore.exceptions import ClientError
 
 from app.config import settings
+
+if TYPE_CHECKING:
+    from types_aiobotocore_s3.type_defs import ObjectIdentifierTypeDef
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +103,45 @@ async def get_object_stream(key: str) -> AsyncIterator[bytes]:
             yield chunk
 
 
-async def delete_object(key: str) -> None:
+# DeleteObjects takes at most this many keys per request.
+_DELETE_BATCH = 1000
+
+
+class StorageEraseError(RuntimeError):
+    """Some versions of an object could not be deleted."""
+
+
+async def delete_object_all_versions(key: str) -> None:
+    """Erase `key` for good: every version and every delete marker.
+
+    A plain DeleteObject on a versioned bucket only writes a delete marker and
+    leaves every earlier version readable by its VersionId. This lists the
+    versions and deletes each one by id, so nothing of the object is left.
+
+    The listing is by prefix, so only entries whose key is exactly `key` are
+    taken: erasing `<key>` must not touch `<key>_preview`. An unversioned
+    bucket lists its one object with VersionId "null", which deletes the same
+    way. Raises StorageEraseError if the store refuses any version, so the
+    caller can keep its row and the erase can be retried.
+    """
     async with _session.client("s3", endpoint_url=settings.s3_endpoint_url, config=_config) as s3:
-        await s3.delete_object(Bucket=settings.s3_bucket, Key=key)
+        targets: list[ObjectIdentifierTypeDef] = []
+        paginator = s3.get_paginator("list_object_versions")
+        async for page in paginator.paginate(Bucket=settings.s3_bucket, Prefix=key):
+            for entry in [*page.get("Versions", []), *page.get("DeleteMarkers", [])]:
+                if entry.get("Key") == key and "VersionId" in entry:
+                    targets.append({"Key": key, "VersionId": entry["VersionId"]})
+
+        for start in range(0, len(targets), _DELETE_BATCH):
+            batch = targets[start : start + _DELETE_BATCH]
+            response = await s3.delete_objects(
+                Bucket=settings.s3_bucket,
+                Delete={"Objects": batch, "Quiet": True},
+            )
+            errors = response.get("Errors", [])
+            if errors:
+                first = errors[0]
+                raise StorageEraseError(
+                    f"Could not erase {len(errors)} version(s) of '{key}': "
+                    f"{first.get('Code', '?')} {first.get('Message', '')}".rstrip()
+                )

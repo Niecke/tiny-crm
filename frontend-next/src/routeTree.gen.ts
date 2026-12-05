@@ -32,6 +32,7 @@ import { Route as AuthedAccountIndexRouteImport } from './routes/_authed/account
 import { Route as AuthedAccountApiTokensRouteImport } from './routes/_authed/account/api-tokens'
 import { Route as AuthedAccountMfaRouteImport } from './routes/_authed/account/mfa'
 import { Route as AuthedAccountPasswordRouteImport } from './routes/_authed/account/password'
+import { Route as AuthedAccountStageProbabilitiesRouteImport } from './routes/_authed/account/stage-probabilities'
 import { Route as AuthedApprovalsIndexRouteImport } from './routes/_authed/approvals/index'
 import { Route as AuthedContactsIndexRouteImport } from './routes/_authed/contacts/index'
 import { Route as AuthedContactsNewRouteImport } from './routes/_authed/contacts/new'
@@ -185,6 +186,12 @@ const AuthedAccountPasswordRoute = AuthedAccountPasswordRouteImport.update({
   path: '/account/password',
   getParentRoute: () => AuthedRoute,
 } as any)
+const AuthedAccountStageProbabilitiesRoute =
+  AuthedAccountStageProbabilitiesRouteImport.update({
+    id: '/account/stage-probabilities',
+    path: '/account/stage-probabilities',
+    getParentRoute: () => AuthedRoute,
+  } as any)
 const AuthedApprovalsIndexRoute = AuthedApprovalsIndexRouteImport.update({
   id: '/approvals/',
   path: '/approvals/',
@@ -406,6 +413,7 @@ export interface FileRoutesByFullPath {
   '/account/api-tokens': typeof AuthedAccountApiTokensRoute
   '/account/mfa': typeof AuthedAccountMfaRoute
   '/account/password': typeof AuthedAccountPasswordRoute
+  '/account/stage-probabilities': typeof AuthedAccountStageProbabilitiesRoute
   '/contacts/new': typeof AuthedContactsNewRoute
   '/contacts/scan': typeof AuthedContactsScanRoute
   '/deals/new': typeof AuthedDealsNewRoute
@@ -457,6 +465,7 @@ export interface FileRoutesByTo {
   '/account/api-tokens': typeof AuthedAccountApiTokensRoute
   '/account/mfa': typeof AuthedAccountMfaRoute
   '/account/password': typeof AuthedAccountPasswordRoute
+  '/account/stage-probabilities': typeof AuthedAccountStageProbabilitiesRoute
   '/contacts/new': typeof AuthedContactsNewRoute
   '/contacts/scan': typeof AuthedContactsScanRoute
   '/deals/new': typeof AuthedDealsNewRoute
@@ -520,6 +529,7 @@ export interface FileRoutesById {
   '/_authed/account/api-tokens': typeof AuthedAccountApiTokensRoute
   '/_authed/account/mfa': typeof AuthedAccountMfaRoute
   '/_authed/account/password': typeof AuthedAccountPasswordRoute
+  '/_authed/account/stage-probabilities': typeof AuthedAccountStageProbabilitiesRoute
   '/_authed/contacts/new': typeof AuthedContactsNewRoute
   '/_authed/contacts/scan': typeof AuthedContactsScanRoute
   '/_authed/deals/new': typeof AuthedDealsNewRoute
@@ -583,6 +593,7 @@ export interface FileRouteTypes {
     | '/account/api-tokens'
     | '/account/mfa'
     | '/account/password'
+    | '/account/stage-probabilities'
     | '/contacts/new'
     | '/contacts/scan'
     | '/deals/new'
@@ -634,6 +645,7 @@ export interface FileRouteTypes {
     | '/account/api-tokens'
     | '/account/mfa'
     | '/account/password'
+    | '/account/stage-probabilities'
     | '/contacts/new'
     | '/contacts/scan'
     | '/deals/new'
@@ -696,6 +708,7 @@ export interface FileRouteTypes {
     | '/_authed/account/api-tokens'
     | '/_authed/account/mfa'
     | '/_authed/account/password'
+    | '/_authed/account/stage-probabilities'
     | '/_authed/contacts/new'
     | '/_authed/contacts/scan'
     | '/_authed/deals/new'
@@ -904,6 +917,13 @@ declare module '@tanstack/react-router' {
       path: '/account/password'
       fullPath: '/account/password'
       preLoaderRoute: typeof AuthedAccountPasswordRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/account/stage-probabilities': {
+      id: '/_authed/account/stage-probabilities'
+      path: '/account/stage-probabilities'
+      fullPath: '/account/stage-probabilities'
+      preLoaderRoute: typeof AuthedAccountStageProbabilitiesRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/approvals/': {
@@ -1357,6 +1377,7 @@ interface AuthedRouteChildren {
   AuthedAccountApiTokensRoute: typeof AuthedAccountApiTokensRoute
   AuthedAccountMfaRoute: typeof AuthedAccountMfaRoute
   AuthedAccountPasswordRoute: typeof AuthedAccountPasswordRoute
+  AuthedAccountStageProbabilitiesRoute: typeof AuthedAccountStageProbabilitiesRoute
   AuthedAccountIndexRoute: typeof AuthedAccountIndexRoute
   AuthedApprovalsIndexRoute: typeof AuthedApprovalsIndexRoute
 }
@@ -1380,6 +1401,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedAccountApiTokensRoute: AuthedAccountApiTokensRoute,
   AuthedAccountMfaRoute: AuthedAccountMfaRoute,
   AuthedAccountPasswordRoute: AuthedAccountPasswordRoute,
+  AuthedAccountStageProbabilitiesRoute: AuthedAccountStageProbabilitiesRoute,
   AuthedAccountIndexRoute: AuthedAccountIndexRoute,
   AuthedApprovalsIndexRoute: AuthedApprovalsIndexRoute,
 }
