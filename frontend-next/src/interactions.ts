@@ -23,13 +23,25 @@ export const isPlanned = (i: Pick<InteractionRead, 'occurred_at'>, now: number) 
 export const isOverdueInteraction = (i: Pick<InteractionRead, 'occurred_at' | 'done'>, now: number) =>
   !i.done && Date.parse(i.occurred_at) <= now
 
-export type InteractionFilters = { q?: string; kind?: Kind; archived?: boolean; unlinked?: boolean; page?: number }
+export type InteractionFilters = {
+  q?: string
+  kind?: Kind
+  // Only interactions carrying every one of these, picked from GET /tags (#15).
+  tags?: string[]
+  archived?: boolean
+  unlinked?: boolean
+  page?: number
+}
 
 // The two halves of the activity screen. Planned is soonest first, the log
 // newest first — the API orders each that way when `upcoming` is set.
-export const interactionsQuery = (api: Api, upcoming: boolean, { q, kind, archived, unlinked, page = 1 }: InteractionFilters) =>
+export const interactionsQuery = (
+  api: Api,
+  upcoming: boolean,
+  { q, kind, tags, archived, unlinked, page = 1 }: InteractionFilters,
+) =>
   queryOptions({
-    queryKey: ['interactions', 'list', upcoming, { q, kind, archived, unlinked, page }],
+    queryKey: ['interactions', 'list', upcoming, { q, kind, tags, archived, unlinked, page }],
     queryFn: () =>
       unwrap(
         api.GET('/interactions/', {
@@ -37,6 +49,7 @@ export const interactionsQuery = (api: Api, upcoming: boolean, { q, kind, archiv
             query: {
               search: q || undefined,
               kind,
+              tag: tags?.length ? tags : undefined,
               upcoming,
               archived: archived || undefined,
               unlinked: unlinked || undefined,

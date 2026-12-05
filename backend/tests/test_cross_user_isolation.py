@@ -192,6 +192,18 @@ async def test_another_users_rows_are_not_listed(
     assert response.json()["items"] == []
 
 
+async def test_another_users_tag_does_not_list_their_rows(
+    client: AsyncClient, alice: Account, bob: Account
+) -> None:
+    await create_resource(client, alice, "/contacts/", {"name": "Ada", "tags": ["vip"]})
+
+    response = await client.get("/contacts/?tag=vip", headers=bob.headers)
+
+    assert response.status_code == 200
+    assert response.json()["total"] == 0
+    assert response.json()["items"] == []
+
+
 @pytest.mark.parametrize("resource", RESOURCES, ids=RESOURCE_IDS)
 async def test_every_route_requires_a_token(
     resource: Resource, client: AsyncClient, alice: Account

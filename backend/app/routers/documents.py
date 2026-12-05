@@ -37,6 +37,7 @@ from app.storage import (
     put_object,
     put_object_stream,
 )
+from app.tag_filter import has_tags
 from app.uploads import checked_size
 
 logger = logging.getLogger(__name__)
@@ -135,6 +136,8 @@ async def list_documents(
     organization_id: UUID | None = Query(default=None),
     deal_id: UUID | None = Query(default=None),
     project_id: UUID | None = Query(default=None),
+    # Every given tag, exactly as GET /tags returns it: see app/tag_filter.py.
+    tag: list[str] | None = Query(default=None),
     archived: bool = Query(default=False),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
@@ -142,6 +145,8 @@ async def list_documents(
     q = select(Document).where(Document.user_id == user.id, archived_is(Document, archived))
     if search:
         q = q.where(contains(Document.title, search))
+    if (tagged := has_tags(Document.tags, tag)) is not None:
+        q = q.where(tagged)
     for target_id, (_field, _attr, _model, table, column) in zip(
         (contact_id, organization_id, deal_id, project_id), LINKS, strict=True
     ):
