@@ -82,6 +82,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/contacts/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find Duplicates
+         * @description The caller's live contacts that may be the person about to be filed.
+         *
+         *     Same email (either address, ignoring case and surrounding spaces) or a
+         *     similar name. Email matches come first: an address is close to proof, a
+         *     name only a hint. Nothing here stops a create — the forms call this to warn,
+         *     and the human decides (#141).
+         */
+        get: operations["find_duplicates_contacts_duplicates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/contacts/{contact_id}": {
         parameters: {
             query?: never;
@@ -124,6 +149,26 @@ export interface paths {
         get: operations["get_contact_timeline_contacts__contact_id__timeline_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/contacts/{contact_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge Contact
+         * @description Merge a duplicate into this contact, which is the one kept.
+         */
+        post: operations["merge_contact_contacts__contact_id__merge_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3006,6 +3051,20 @@ export interface components {
             /** Notes */
             notes?: string | null;
         };
+        /**
+         * ContactMerge
+         * @description Which contact to fold into the one named in the path (#141).
+         *
+         *     The path names the survivor, the body the duplicate: the contact page a
+         *     merge is started from is the one being kept.
+         */
+        ContactMerge: {
+            /**
+             * Duplicate Id
+             * Format: uuid
+             */
+            duplicate_id: string;
+        };
         /** ContactRead */
         ContactRead: {
             /** Name */
@@ -5221,6 +5280,39 @@ export interface operations {
             };
         };
     };
+    find_duplicates_contacts_duplicates_get: {
+        parameters: {
+            query?: {
+                name?: string | null;
+                email?: string | null;
+                exclude_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_contact_contacts__contact_id__get: {
         parameters: {
             query?: never;
@@ -5339,6 +5431,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_TimelineItemRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    merge_contact_contacts__contact_id__merge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactMerge"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactRead"];
                 };
             };
             /** @description Validation Error */

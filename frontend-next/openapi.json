@@ -445,6 +445,98 @@
         }
       }
     },
+    "/contacts/duplicates": {
+      "get": {
+        "tags": [
+          "contacts"
+        ],
+        "summary": "Find Duplicates",
+        "description": "The caller's live contacts that may be the person about to be filed.\n\nSame email (either address, ignoring case and surrounding spaces) or a\nsimilar name. Email matches come first: an address is close to proof, a\nname only a hint. Nothing here stops a create — the forms call this to warn,\nand the human decides (#141).",
+        "operationId": "find_duplicates_contacts_duplicates_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            }
+          },
+          {
+            "name": "email",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Email"
+            }
+          },
+          {
+            "name": "exclude_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Exclude Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ContactRead"
+                  },
+                  "title": "Response Find Duplicates Contacts Duplicates Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/contacts/{contact_id}": {
       "get": {
         "tags": [
@@ -680,6 +772,65 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Page_TimelineItemRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/contacts/{contact_id}/merge": {
+      "post": {
+        "tags": [
+          "contacts"
+        ],
+        "summary": "Merge Contact",
+        "description": "Merge a duplicate into this contact, which is the one kept.",
+        "operationId": "merge_contact_contacts__contact_id__merge_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "contact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contact Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactMerge"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactRead"
                 }
               }
             }
@@ -10294,6 +10445,21 @@
           "name"
         ],
         "title": "ContactCreate"
+      },
+      "ContactMerge": {
+        "properties": {
+          "duplicate_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Duplicate Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "duplicate_id"
+        ],
+        "title": "ContactMerge",
+        "description": "Which contact to fold into the one named in the path (#141).\n\nThe path names the survivor, the body the duplicate: the contact page a\nmerge is started from is the one being kept."
       },
       "ContactRead": {
         "properties": {

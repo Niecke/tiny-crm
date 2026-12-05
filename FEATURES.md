@@ -65,6 +65,31 @@ An unknown filter value is a 422, never silently ignored.
 non-archived interaction linked to the contact first; never-contacted contacts
 last, then by name. The **Sort** selector on `/contacts` sets it.
 
+**Duplicates and merge (#141).** Warn, never block: there is no unique
+constraint, and nothing refuses a second copy of a person.
+`GET /contacts/duplicates?name=…&email=…[&exclude_id=…]` returns up to ten of
+the caller's live contacts that may be the same person — the same email (either
+address, ignoring case and surrounding spaces) or a similar name (pg_trgm
+`similarity() ≥ 0.5`, `NAME_SIMILARITY` in `routers/contacts.py`) — email
+matches first. Neither parameter is a 422. The inbox triage panel and the new
+contact form ask it as you type (the second email when the first is empty) and show "Possibly already a contact"; triage
+offers **Use this contact**, which switches to "Already a contact" with it
+picked, the new-contact form a link to each match. `POST /contacts/{id}/merge`
+with `{"duplicate_id": …}` folds the duplicate into `{id}`, the contact kept,
+in one transaction: its deals, tasks and captures and its interaction, document
+and project links move over (a record linked to both ends up linked once), the
+kept contact's empty fields are filled from the duplicate (the rate only as a
+pair; the two email and the two phone slots as a set, so an address is neither
+doubled nor lost while a slot is free), tags are unioned (except Google sync's
+`google-deleted` marker), and the duplicate is archived. Each moved record gets
+a new version, so a form opened on it before the merge is refused (409), and an
+`update` entry in its own history. History records an `update` on the kept
+contact and an `archive` on the duplicate; neither's past history moves. Same id twice is a 422, an archived contact on either side a
+409. Restoring the duplicate later brings the contact back, not its records.
+Its Google link stays with it: an archived contact is not synced, and erasing it
+queues the Google delete as usual. The contact page's **Merge duplicate…**
+picks the duplicate and says what will happen before it does.
+
 ---
 
 ## Organizations
@@ -419,7 +444,7 @@ the list to what has already been worked; `?search=` matches `raw` as well as
 
 **No unique constraint on anything.** The same person may well be captured twice
 from two places, and refusing the second at the moment of capture is the opposite
-of frictionless. De-duplication belongs at triage (#141).
+of frictionless. Triage warns instead: see "Duplicates and merge" under Contacts.
 
 ---
 
@@ -691,7 +716,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/` | Dashboard: four headline numbers from `GET /metrics/dashboard` (open pipeline and committed work per currency with their open-ended counts, deals won this quarter, stalled and overdue deals), each linking to the page that explains it, above today's tasks and plans from `GET /briefing` and the waiting queues, with a month calendar under the queues (Monday first, previous / next / Today; a solid dot on days with logged interactions, a ring on days with planned ones, the neighbouring months' days in the grid shown muted with their dots, and a day opens a popover listing its interactions with time (in the briefing's timezone, like today's list), kind, subject and links to the contacts and organizations); new deals per week for the last ten weeks run across the full width between the two. Task titles and interaction subjects link to their pages. The numbers fail on their own: today's list never waits for them. |
 | `/numbers` | The dashboard's aggregates from `GET /metrics/dashboard`, with a Week / Month / Quarter / Year switch (`?period=`). One panel per question in DASHBOARD.md, each marked "Now" or the period. Attention counts link to the list behind them (`/deals` scoped "No next step" or "Past expected close", the inbox, today's briefing). Anything not measurable yet is a dashed skeleton naming the issue it waits on, never a zero. |
 | `/search` | Every type's hits for `?q=`, ten each, with "Show all" paging through one type. |
-| `/inbox` | The inbox: captures oldest-first beside a triage panel. **Open link** opens the profile in a new tab; one form files the person, opens a deal at stage Lead and logs that you wrote to them, then advances to the next capture. Nav badge counts what is waiting. |
+| `/inbox` | The inbox: captures oldest-first beside a triage panel. **Open link** opens the profile in a new tab; one form files the person, opens a deal at stage Lead and logs that you wrote to them, then advances to the next capture. Filing a new person warns about contacts with the same email or a similar name, with **Use this contact** to file under one of them instead. Nav badge counts what is waiting. |
 | `/capture` | Where Android's share sheet lands. Saves what was shared, then offers "Add another" or the inbox. Outside the app shell — arrived at from outside, not navigated to. |
 | `/watches` | Sources: "Due now" / "All active" / "Everything", filter by kind. **Open & sweep** opens the source in a new tab, then offers the check dialog. Nav badge counts what is due. |
 | `/deals` | List beside detail, scoped "On my plate" / "Still competing" / "No next step" / "Past expected close" / "Won" / "Finished" / one stage. Detail moves the deal with stage chips. |

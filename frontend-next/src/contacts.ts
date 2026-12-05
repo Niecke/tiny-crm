@@ -1,7 +1,8 @@
-import { keepPreviousData, type QueryClient, queryOptions } from '@tanstack/react-query'
+import { keepPreviousData, type QueryClient, queryOptions, useQuery } from '@tanstack/react-query'
 import { type Api, unwrap } from './api/client'
-import type { ContactCreate, TimelineItemType, VCardImportSummary } from './api/types'
+import type { ContactCreate, ContactRead, TimelineItemType, VCardImportSummary } from './api/types'
 import { saveBlob } from './download'
+import { useDebounced } from './useDebounced'
 
 // Rows per page on every paged list (FRONTEND.md, "Paging").
 export const PAGE_SIZE = 25
@@ -143,6 +144,46 @@ export const contactOptionsQuery = (api: Api, search: string) =>
     queryFn: () => unwrap(api.GET('/contacts/', { params: { query: { search: search || undefined, limit: PICKER_LIMIT } } })),
     placeholderData: keepPreviousData,
   })
+
+// Who may already be the person being filed: same email, or a similar name
+// (#141). A warning only — nothing refuses the save.
+export type DuplicateQuestion = { name?: string; email?: string; excludeId?: string }
+
+export const findDuplicateContacts = (api: Api, { name, email, excludeId }: DuplicateQuestion) =>
+  unwrap(
+    api.GET('/contacts/duplicates', {
+      params: { query: { name: name || undefined, email: email || undefined, exclude_id: excludeId } },
+    }),
+  )
+
+// Worth asking about: two letters match half the address book, and a half-typed
+// email matches nobody.
+export const worthCheckingForDuplicates = (name: string, email: string) =>
+  name.trim().length >= 3 || email.includes('@')
+
+// The matches for what is being typed, asked once the typing pauses. Empty
+// while there is too little to go on.
+export function useDuplicateContacts(api: Api, name: string, email: string, excludeId?: string): ContactRead[] {
+  const debouncedName = useDebounced(name.trim())
+  const debouncedEmail = useDebounced(email.trim())
+  const enabled = worthCheckingForDuplicates(debouncedName, debouncedEmail)
+  const { data } = useQuery({
+    queryKey: ['contacts', 'duplicates', { name: debouncedName, email: debouncedEmail, excludeId }],
+    queryFn: () => findDuplicateContacts(api, { name: debouncedName, email: debouncedEmail, excludeId }),
+    enabled,
+  })
+  return enabled ? (data ?? []) : []
+}
+
+// Fold the duplicate into the survivor; the duplicate is archived. Returns the
+// survivor as it is now.
+export const mergeContact = (api: Api, survivorId: string, duplicateId: string) =>
+  unwrap(
+    api.POST('/contacts/{contact_id}/merge', {
+      params: { path: { contact_id: survivorId } },
+      body: { duplicate_id: duplicateId },
+    }),
+  )
 
 export const createContact = (api: Api, body: ContactCreate) => unwrap(api.POST('/contacts/', { body }))
 
