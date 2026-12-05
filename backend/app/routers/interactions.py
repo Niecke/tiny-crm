@@ -70,7 +70,8 @@ async def _apply_links(
     for field, attribute, model, _table, _column in LINKS:
         if field not in values:
             continue
-        ids = cast(list[UUID], values[field])
+        # An explicit null clears the links, as an empty list does.
+        ids = cast(list[UUID] | None, values[field]) or []
         rows = await load_scoped(session, model, ids, user_id)
         # The query returns rows in no particular order; keep the caller's, so
         # "the first contact" of a follow-up task is the one they picked first.

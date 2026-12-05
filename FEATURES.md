@@ -321,7 +321,9 @@ PATCH). It files one open task in the same transaction: due on the local day of
 to the interaction, its first contact and its first deal; titled `Follow up on
 outreach letter to Maria Muster (ACME)` — the organization is the first linked
 one, else the contact's, and whatever is unknown is left out. It then shows on
-`/tasks`, the record pages, the dashboard and the briefing of its day. Agent
+`/tasks`, the record pages, the dashboard and the briefing of its day. A
+planned letter gets its task too, dated from the planned day; rescheduling the
+letter later does not move the task. Agent
 proposals approved with it do the same. The form offers **Schedule follow-up**
 (ticked) and **Follow up in (days)** (10) for a new Letter or Mail. Sending one
 also moves linked draft deals to lead (see Deals).

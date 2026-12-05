@@ -5,7 +5,9 @@ import { z } from 'zod'
 import type { InteractionCreate } from '../../../api/types'
 import { InteractionForm } from '../../../components/InteractionForm'
 import { Button } from '../../../components/ui/Button'
+import { invalidateDeals } from '../../../deals'
 import { createInteraction, interactionQuery, invalidateInteractions } from '../../../interactions'
+import { invalidateTasks } from '../../../tasks'
 
 // Logged from a record page, the entry starts linked to that record, and
 // saving goes back there.
@@ -35,8 +37,8 @@ function NewInteraction() {
       // deal to lead (#254).
       await Promise.all([
         invalidateInteractions(queryClient),
-        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
-        queryClient.invalidateQueries({ queryKey: ['deals'] }),
+        invalidateTasks(queryClient),
+        invalidateDeals(queryClient),
       ])
       await leave()
     },

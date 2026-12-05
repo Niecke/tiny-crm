@@ -47,6 +47,25 @@ async def test_an_interaction_survives_a_full_round_trip(
     assert (await erase(client, alice, f"/interactions/{created['id']}")).status_code == 204
 
 
+async def test_a_null_link_list_clears_the_links(client: AsyncClient, alice: Account) -> None:
+    contact = await create_resource(client, alice, "/contacts/", {"name": "Ada Lovelace"})
+    created = await create_resource(
+        client,
+        alice,
+        "/interactions/",
+        {"subject": "Call", "occurred_at": PAST, "contact_ids": [contact["id"]]},
+    )
+
+    patched = await client.patch(
+        f"/interactions/{created['id']}",
+        json={"contact_ids": None, "version": created["version"]},
+        headers=alice.headers,
+    )
+
+    assert patched.status_code == 200
+    assert patched.json()["contact_ids"] == []
+
+
 async def test_upcoming_and_past_are_separate_views(client: AsyncClient, alice: Account) -> None:
     await create_resource(
         client, alice, "/interactions/", {"subject": "Logged", "occurred_at": PAST}
