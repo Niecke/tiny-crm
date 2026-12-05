@@ -923,8 +923,14 @@ export interface paths {
          * Delete Document
          * @description Erase the document and its file for good. Only once it has been archived.
          *
-         *     On a versioned bucket the delete below leaves earlier versions behind, so
-         *     this is not yet a complete erasure of the file — see #143.
+         *     Every stored version of the file goes, delete markers included: the ones
+         *     PUT /content kept on purpose as well as the current one. The same for its
+         *     preview image, under `<storage_key>_preview` whether or not the document
+         *     still has one — a replacement without a preview leaves the old preview's
+         *     versions behind under that key. Then the row and its change history.
+         *
+         *     Storage first: if the store refuses, the request fails with 502 and the
+         *     row stays, so the erase can simply be tried again (#143).
          */
         delete: operations["delete_document_documents__document_id__delete"];
         options?: never;
@@ -1564,6 +1570,30 @@ export interface paths {
         };
         /** Read Me */
         get: operations["read_me_users_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/me/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export My Data
+         * @description Download all of your data: every record, archived ones included, its
+         *     change history, and the current file of every document (#143).
+         *
+         *     No credentials or sessions are included; app/export.py lists what is left
+         *     out and why.
+         */
+        get: operations["export_my_data_users_me_export_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8316,6 +8346,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserRead"];
+                };
+            };
+        };
+    };
+    export_my_data_users_me_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Everything the account has stored, as a ZIP. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
                 };
             };
         };

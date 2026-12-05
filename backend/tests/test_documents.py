@@ -12,30 +12,51 @@ import pytest
 from httpx2 import AsyncClient
 
 from app.routers import documents
+from app.storage import StorageEraseError
 from tests.conftest import Account, erase
 
 
+class FakeStore(dict[str, bytes]):
+    """The bucket: the current bytes per key, plus every version ever written.
+
+    The dict itself is what a reader sees. `versions` is what a versioned
+    bucket keeps behind it — what a plain delete would have left behind.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.versions: dict[str, list[bytes]] = {}
+        self.fail_erase = False
+
+    def put(self, key: str, data: bytes) -> None:
+        self[key] = data
+        self.versions.setdefault(key, []).append(data)
+
+
 @pytest.fixture
-def object_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, bytes]]:
-    store: dict[str, bytes] = {}
+def object_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeStore]:
+    store = FakeStore()
 
     async def put_object(key: str, data: bytes, content_type: str) -> None:
-        store[key] = bytes(data)
+        store.put(key, bytes(data))
 
     async def put_object_stream(key: str, fileobj: BinaryIO, content_type: str) -> None:
         fileobj.seek(0)
-        store[key] = fileobj.read()
+        store.put(key, fileobj.read())
 
     async def get_object_stream(key: str) -> AsyncIterator[bytes]:
         yield store[key]
 
-    async def delete_object(key: str) -> None:
+    async def delete_object_all_versions(key: str) -> None:
+        if store.fail_erase:
+            raise StorageEraseError(f"Could not erase 1 version(s) of '{key}': AccessDenied")
         store.pop(key, None)
+        store.versions.pop(key, None)
 
     monkeypatch.setattr(documents, "put_object", put_object)
     monkeypatch.setattr(documents, "put_object_stream", put_object_stream)
     monkeypatch.setattr(documents, "get_object_stream", get_object_stream)
-    monkeypatch.setattr(documents, "delete_object", delete_object)
+    monkeypatch.setattr(documents, "delete_object_all_versions", delete_object_all_versions)
     yield store
 
 
@@ -159,6 +180,80 @@ async def test_deleting_a_document_removes_the_object(
     assert (
         await client.get(f"/documents/{document['id']}", headers=alice.headers)
     ).status_code == 404
+
+
+async def test_deleting_erases_every_version_of_the_file_and_its_preview(
+    client: AsyncClient,
+    alice: Account,
+    object_store: FakeStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def render_preview(file: object, fmt: str) -> bytes:
+        return b"jpeg bytes"
+
+    monkeypatch.setattr(documents, "_render_preview", render_preview)
+    document = await _upload(client, alice, content=b"first draft\n")
+    replaced = await client.put(
+        f"/documents/{document['id']}/content",
+        files={"file": ("notes.txt", b"second draft\n", "text/plain")},
+        headers=alice.headers,
+    )
+    assert replaced.status_code == 200
+    key = str(document["storage_key"])
+    # What a plain delete would have left readable by version id.
+    assert object_store.versions[key] == [b"first draft\n", b"second draft\n"]
+    assert len(object_store.versions[f"{key}_preview"]) == 2
+
+    response = await erase(client, alice, f"/documents/{document['id']}")
+
+    assert response.status_code == 204
+    assert object_store == {}
+    assert object_store.versions == {}
+
+
+async def test_a_preview_left_by_a_replacement_without_one_is_erased_too(
+    client: AsyncClient,
+    alice: Account,
+    object_store: FakeStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    previews: list[bytes | None] = [b"jpeg bytes", None]
+
+    async def render_preview(file: object, fmt: str) -> bytes | None:
+        return previews.pop(0)
+
+    monkeypatch.setattr(documents, "_render_preview", render_preview)
+    document = await _upload(client, alice)
+    replaced = await client.put(
+        f"/documents/{document['id']}/content",
+        files={"file": ("notes.txt", b"no preview this time\n", "text/plain")},
+        headers=alice.headers,
+    )
+    assert replaced.json()["has_preview"] is False
+
+    response = await erase(client, alice, f"/documents/{document['id']}")
+
+    assert response.status_code == 204
+    assert object_store.versions == {}
+
+
+async def test_a_failed_erase_keeps_the_row_so_it_can_be_retried(
+    client: AsyncClient, alice: Account, object_store: FakeStore
+) -> None:
+    document = await _upload(client, alice)
+    object_store.fail_erase = True
+
+    response = await erase(client, alice, f"/documents/{document['id']}")
+
+    assert response.status_code == 502
+    still_there = await client.get(f"/documents/{document['id']}", headers=alice.headers)
+    assert still_there.status_code == 200
+    assert len(object_store) == 1
+
+    object_store.fail_erase = False
+    retried = await client.delete(f"/documents/{document['id']}", headers=alice.headers)
+    assert retried.status_code == 204
+    assert object_store.versions == {}
 
 
 async def test_an_unsupported_file_type_is_refused(

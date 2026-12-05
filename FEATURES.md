@@ -524,10 +524,11 @@ deal can show up as stalled.
 
 **Archiving is not erasing.** `DELETE` still removes the row for good, exactly
 as before — links become `SET NULL` or lose their join row — and it is the
-erase path for #143. It answers **409 unless the record was archived first**:
-two steps, because it is the one that cannot be undone. The exception is a
-capture nobody has worked yet (Captures, above). There is no automatic purge of
-the archive; a retention period is #143's to decide.
+erase path (Personal data, below). It answers **409 unless the record was
+archived first**: two steps, because it is the one that cannot be undone. The
+exception is a capture nobody has worked yet (Captures, above). There is no
+automatic purge of the archive; how long data is kept is written down under
+Personal data (GDPR).
 
 In the app, a record page offers **Archive** where Delete used to be. An
 archived record shows a notice with **Restore** and **Delete permanently** in
@@ -570,6 +571,59 @@ and answer a 409 with **Load latest version**, which discards the edits.
 a log that kept every old address of a contact who asked to be forgotten would
 be the copy that was not erased (#143). Nothing was backfilled — the past was
 never recorded.
+
+---
+
+## Personal data (GDPR)
+
+The CRM holds data on named people, so the operator has to be able to hand all
+of it over and to erase it (#143). Both are built from what is already there:
+the export reads every table, and the erase is archive-then-`DELETE`.
+
+**Export.** `GET /users/me/export`, or **Export all data** on the Account page,
+downloads `tinycrm-export-<date>.zip`. It holds one JSON file per record type —
+`contacts`, `organizations`, `deals`, `deal_stage_events`, `tasks`,
+`interactions`, `projects`, `documents`, `watches`, `watch_checks`, `captures`,
+`proposals`, `history` (the change log) — each a list of rows in the shape the
+API returns them in, links as id lists. **Archived records are included.**
+`profile.json` has the account's id, email and name; `manifest.json` the export
+time, the app version and a count per file. Every document's current file is
+under `documents/<id>/<title>.<ext>`. A document whose file cannot be read from
+the bucket is still in `documents.json` and is named in the manifest's
+`documents_missing_file`, so a gap is visible rather than silent.
+
+Left out on purpose: the password hash, the MFA secret and recovery codes, API
+token hashes, refresh sessions, and the Google connection (OAuth tokens and the
+sync's bookkeeping). They are credentials, not data about anyone, and a copy in
+a downloaded file is a copy that can leak. Earlier versions of a replaced
+document file are not exported either: the export is the current state plus
+the change history.
+
+**Erase.** Archive the record, then **Delete permanently** (`DELETE`). That
+removes the row and its change history (Change history, above). For a document
+it also removes **every stored version of its file and of its preview image** —
+the versions `PUT /documents/{id}/content` keeps on purpose included — by
+listing them and deleting each by version id, delete markers too. If the
+object store refuses, the `DELETE` answers **502** and the row stays, so the
+erase can be run again; it is never half-reported as done.
+
+Erasing is per record. Deleting a contact does not delete the documents filed
+under them (the links are `SET NULL`); a person's documents have to be deleted
+one by one, and so do the interactions and tasks that name them in free text.
+
+**Retention.** Nothing is purged automatically. A record stays until it is
+deleted by hand, archived or not: archiving takes it out of the lists, it does
+not start a clock. Once erased, it is gone from the database and the bucket at
+once, but copies remain in backups until those expire:
+
+- **Off-site backup** (`backup` in `charts/tinycrm/values.yaml`): a daily
+  database dump plus the documents, in a GCS bucket whose lifecycle rule keeps
+  **14 days**. That rule is set on the bucket by hand, outside this repository.
+- **Hetzner server snapshots** hold the database as well. Their retention is
+  set in Hetzner, not here, and is not recorded in this repository.
+
+So erased data is fully gone at most 14 days later from the off-site backup,
+and when the last server snapshot taken before the erase is rotated out.
 
 ---
 
@@ -848,7 +902,7 @@ proposals they stage for approval, #321.
 - **JWT bearer** via fastapi-users. No register router; accounts come from
   `python -m app.cli create-user` (`app/cli.py`), which mails an invite.
   `/auth/jwt/login`, `/auth/jwt/mfa`, `/auth/jwt/refresh`, `/auth/jwt/logout`,
-  `/users/me`, `/users/me/password`, `/users/me/mfa/*`.
+  `/users/me`, `/users/me/password`, `/users/me/mfa/*`, `/users/me/export`.
 - **Sessions** (#133, `app/auth/sessions.py`): a login opens a row in
   `auth_sessions` and returns a 15-minute access token plus a refresh token.
   The access token names its session (`sid`), and every request checks that
