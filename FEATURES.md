@@ -212,6 +212,13 @@ pipeline: `?stalled`, `?overdue`, the briefing's stalled and overdue deals, and
 the dashboard's pipeline, velocity and attention figures. A new deal still
 starts at `lead` unless `draft` is asked for.
 
+**Sending the outreach moves the draft** (#254). An interaction of kind
+`letter` or `email` with `done=true` moves every linked deal in `draft` to
+`lead`, through the same path as the stage endpoint (stage event,
+`stage_changed_at`). That happens when it is logged as done, and when a planned
+one is marked done or becomes a letter or email while done. Deals in any other
+stage are left alone; a planned letter moves nothing.
+
 **`?status=` is the coarse question** the UI actually asks — `open` (not
 decided yet: drafts and what is still being competed for), `active` (on my
 plate, the default, includes won and running), `won`, `finished`. `?stage=`
@@ -297,8 +304,8 @@ Ordering is due date ascending NULLs last, so overdue floats to the top.
 
 `GET|POST /interactions/` · `GET|PATCH|DELETE /interactions/{id}`
 
-kind (`call` / `meeting` / `email` / `note` / `other`), subject, notes,
-`occurred_at`, `duration_minutes`, `done`, tags.
+kind (`call` / `meeting` / `event` / `email` / `letter` / `note` / `other`),
+subject, notes, `occurred_at`, `duration_minutes`, `done`, tags.
 
 **`occurred_at` does double duty**: past = activity log, future = planned mail
 or meeting, `done` closes the loop. One table serves both history and calendar.
@@ -306,6 +313,18 @@ or meeting, `done` closes the loop. One table serves both history and calendar.
 top); `?upcoming=false` the past log newest-first.
 
 Attaches many-to-many to **contacts, organizations, deals and projects**.
+
+**Follow-up for outreach** (#254). `POST` takes an optional `follow_up_days`
+(1–365) for a `letter` or `email` (422 for any other kind; not stored, not on
+PATCH). It files one open task in the same transaction: due on the local day of
+`occurred_at` in `BRIEFING_TIMEZONE` plus that many days, at 23:59 local; linked
+to the interaction, its first contact and its first deal; titled `Follow up on
+outreach letter to Maria Muster (ACME)` — the organization is the first linked
+one, else the contact's, and whatever is unknown is left out. It then shows on
+`/tasks`, the record pages, the dashboard and the briefing of its day. Agent
+proposals approved with it do the same. The form offers **Schedule follow-up**
+(ticked) and **Follow up in (days)** (10) for a new Letter or Mail. Sending one
+also moves linked draft deals to lead (see Deals).
 
 **Filters.** `?search` (subject) · `?kind` · `?upcoming` · `?contact_id` ·
 `?organization_id` · `?deal_id` · `?project_id` · `?occurred_after` ·
