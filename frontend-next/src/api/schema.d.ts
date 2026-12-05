@@ -1394,6 +1394,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/profiles/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Profiles */
+        get: operations["list_profiles_profiles__get"];
+        put?: never;
+        /**
+         * Create Profile
+         * @description File a profile, and start its review series in the same commit.
+         *
+         *     The review is an ordinary recurring task, so it shows up wherever tasks do
+         *     — the list, the briefing, the nav's due count — with no second schedule to
+         *     keep in sync. Completing it stamps `last_reviewed_on` (see tasks.py).
+         */
+        post: operations["create_profile_profiles__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/profiles/{profile_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Profile */
+        get: operations["get_profile_profiles__profile_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Profile
+         * @description Erase a profile for good. Only once it has been archived.
+         *
+         *     Its review tasks stay, unlinked (SET NULL): they record that the reviews
+         *     happened.
+         */
+        delete: operations["delete_profile_profiles__profile_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Profile */
+        patch: operations["update_profile_profiles__profile_id__patch"];
+        trace?: never;
+    };
+    "/profiles/{profile_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive Profile
+         * @description Put the profile away. Its open review task is left as it is: nothing
+         *     cascades (app/archive.py), and completing it no longer touches the profile.
+         */
+        post: operations["archive_profile_profiles__profile_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/profiles/{profile_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Profile */
+        post: operations["restore_profile_profiles__profile_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/history/{entity_type}/{entity_id}": {
         parameters: {
             query?: never;
@@ -2433,7 +2521,7 @@ export interface components {
              * Entity Type
              * @enum {string}
              */
-            entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "project" | "document" | "watch" | "capture";
+            entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "project" | "document" | "watch" | "profile" | "capture";
             /**
              * Entity Id
              * Format: uuid
@@ -4055,6 +4143,17 @@ export interface components {
             /** Limit */
             limit: number;
         };
+        /** Page[ProfileRead] */
+        Page_ProfileRead_: {
+            /** Items */
+            items: components["schemas"]["ProfileRead"][];
+            /** Total */
+            total: number;
+            /** Skip */
+            skip: number;
+            /** Limit */
+            limit: number;
+        };
         /** Page[ProjectRead] */
         Page_ProjectRead_: {
             /** Items */
@@ -4154,6 +4253,164 @@ export interface components {
             committed: components["schemas"]["MoneyByCurrency"][];
             /** Weighted */
             weighted: components["schemas"]["WeightedMoney"][];
+        };
+        /** ProfileCreate */
+        ProfileCreate: {
+            /** Name */
+            name: string;
+            /**
+             * Type
+             * @default agency
+             * @enum {string}
+             */
+            type: "agency" | "job_board" | "directory" | "social" | "partner_program";
+            /**
+             * Status
+             * @default registered
+             * @enum {string}
+             */
+            status: "registered" | "cv_submitted" | "framework_contract" | "active_in_project" | "paused" | "outdated" | "deleted";
+            /** Organization Id */
+            organization_id?: string | null;
+            /** Contact Id */
+            contact_id?: string | null;
+            /** Profile Url */
+            profile_url?: string | null;
+            /** Login */
+            login?: string | null;
+            /** Day Rate */
+            day_rate?: number | string | null;
+            /**
+             * Currency
+             * @default EUR
+             */
+            currency: string;
+            /** Availability */
+            availability?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /** Last Reviewed On */
+            last_reviewed_on?: string | null;
+            /** Last Contact On */
+            last_contact_on?: string | null;
+            /**
+             * Recurrence Rule
+             * @default monthly
+             * @enum {string}
+             */
+            recurrence_rule: "daily" | "weekly" | "monthly" | "yearly";
+            /**
+             * Recurrence Interval
+             * @default 3
+             */
+            recurrence_interval: number;
+        };
+        /** ProfileRead */
+        ProfileRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "agency" | "job_board" | "directory" | "social" | "partner_program";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "registered" | "cv_submitted" | "framework_contract" | "active_in_project" | "paused" | "outdated" | "deleted";
+            /** Organization Id */
+            organization_id: string | null;
+            /** Organization Name */
+            organization_name: string | null;
+            /** Contact Id */
+            contact_id: string | null;
+            /** Contact Name */
+            contact_name: string | null;
+            /** Profile Url */
+            profile_url: string | null;
+            /** Login */
+            login: string | null;
+            /** Day Rate */
+            day_rate: string | null;
+            /** Currency */
+            currency: string;
+            /** Availability */
+            availability: string | null;
+            /** Notes */
+            notes: string | null;
+            /** Last Reviewed On */
+            last_reviewed_on: string | null;
+            /** Last Contact On */
+            last_contact_on: string | null;
+            /**
+             * Recurrence Rule
+             * @enum {string}
+             */
+            recurrence_rule: "daily" | "weekly" | "monthly" | "yearly";
+            /** Recurrence Interval */
+            recurrence_interval: number;
+            /**
+             * Review Due On
+             * Format: date
+             */
+            review_due_on: string;
+            /** Overdue */
+            overdue: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Archived At */
+            archived_at?: string | null;
+            /** Version */
+            version: number;
+        };
+        /** ProfileUpdate */
+        ProfileUpdate: {
+            /** Version */
+            version?: number | null;
+            /** Name */
+            name?: string | null;
+            /** Type */
+            type?: ("agency" | "job_board" | "directory" | "social" | "partner_program") | null;
+            /** Status */
+            status?: ("registered" | "cv_submitted" | "framework_contract" | "active_in_project" | "paused" | "outdated" | "deleted") | null;
+            /** Organization Id */
+            organization_id?: string | null;
+            /** Contact Id */
+            contact_id?: string | null;
+            /** Profile Url */
+            profile_url?: string | null;
+            /** Login */
+            login?: string | null;
+            /** Day Rate */
+            day_rate?: number | string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Availability */
+            availability?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /** Last Reviewed On */
+            last_reviewed_on?: string | null;
+            /** Last Contact On */
+            last_contact_on?: string | null;
+            /** Recurrence Rule */
+            recurrence_rule?: ("daily" | "weekly" | "monthly" | "yearly") | null;
+            /** Recurrence Interval */
+            recurrence_interval?: number | null;
         };
         /** ProjectCreate */
         ProjectCreate: {
@@ -4419,7 +4676,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "contacts" | "organizations" | "deals" | "tasks" | "interactions" | "projects" | "documents" | "watches" | "captures";
+            type: "contacts" | "organizations" | "deals" | "tasks" | "interactions" | "projects" | "documents" | "watches" | "profiles" | "captures";
             /** Total */
             total: number;
             /** Items */
@@ -4436,7 +4693,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "contacts" | "organizations" | "deals" | "tasks" | "interactions" | "projects" | "documents" | "watches" | "captures";
+            type: "contacts" | "organizations" | "deals" | "tasks" | "interactions" | "projects" | "documents" | "watches" | "profiles" | "captures";
             /** Title */
             title: string;
             /** Subtitle */
@@ -4706,6 +4963,10 @@ export interface components {
             deal_title?: string | null;
             /** Interaction Subject */
             interaction_subject?: string | null;
+            /** Profile Id */
+            profile_id?: string | null;
+            /** Profile Name */
+            profile_name?: string | null;
             /**
              * Created
              * Format: date-time
@@ -4814,6 +5075,10 @@ export interface components {
             deal_title?: string | null;
             /** Interaction Subject */
             interaction_subject?: string | null;
+            /** Profile Id */
+            profile_id?: string | null;
+            /** Profile Name */
+            profile_name?: string | null;
             /**
              * Created
              * Format: date-time
@@ -6876,6 +7141,7 @@ export interface operations {
                 contact_id?: string | null;
                 deal_id?: string | null;
                 interaction_id?: string | null;
+                profile_id?: string | null;
                 due_before?: string | null;
                 due_after?: string | null;
                 tag?: string[] | null;
@@ -8179,6 +8445,235 @@ export interface operations {
             };
         };
     };
+    list_profiles_profiles__get: {
+        parameters: {
+            query?: {
+                skip?: number;
+                limit?: number;
+                search?: string | null;
+                type?: ("agency" | "job_board" | "directory" | "social" | "partner_program") | null;
+                status?: ("registered" | "cv_submitted" | "framework_contract" | "active_in_project" | "paused" | "outdated" | "deleted") | null;
+                organization_id?: string | null;
+                contact_id?: string | null;
+                sort?: "last_reviewed" | "-last_reviewed";
+                archived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ProfileRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_profile_profiles__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_profile_profiles__profile_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_profile_profiles__profile_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_profile_profiles__profile_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_profile_profiles__profile_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_profile_profiles__profile_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_history_history__entity_type___entity_id__get: {
         parameters: {
             query?: {
@@ -8187,7 +8682,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "project" | "document" | "watch" | "capture";
+                entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "project" | "document" | "watch" | "profile" | "capture";
                 entity_id: string;
             };
             cookie?: never;
@@ -8218,7 +8713,7 @@ export interface operations {
         parameters: {
             query: {
                 q: string;
-                type?: ("contacts" | "organizations" | "deals" | "tasks" | "interactions" | "projects" | "documents" | "watches" | "captures") | null;
+                type?: ("contacts" | "organizations" | "deals" | "tasks" | "interactions" | "projects" | "documents" | "watches" | "profiles" | "captures") | null;
                 skip?: number;
                 limit?: number;
             };

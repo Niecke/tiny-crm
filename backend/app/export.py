@@ -39,6 +39,7 @@ from app.models.deal import Deal, DealStageEvent
 from app.models.document import Document
 from app.models.interaction import Interaction
 from app.models.organization import Organization
+from app.models.profile import Profile
 from app.models.project import Project
 from app.models.proposal import AgentProposal
 from app.models.task import Task
@@ -51,6 +52,7 @@ from app.schemas.contact import ContactRead
 from app.schemas.deal import DealRead
 from app.schemas.document import DocumentRead
 from app.schemas.interaction import InteractionRead
+from app.schemas.profile import ProfileRead
 from app.schemas.task import TaskRead
 from app.schemas.watch import WatchCheckRead
 from app.storage import get_object_stream
@@ -131,6 +133,7 @@ async def _records(session: AsyncSession, user: User) -> dict[str, list[Row]]:
         "tasks": _dump([TaskRead.model_validate(r) for r in await rows(Task)]),
         "interactions": _dump([InteractionRead.model_validate(r) for r in await rows(Interaction)]),
         "projects": _dump([projects._to_read(r) for r in await rows(Project)]),
+        "profiles": _dump([ProfileRead.model_validate(r) for r in await rows(Profile)]),
         "documents": _dump([DocumentRead.model_validate(r) for r in await rows(Document)]),
         "watches": _dump(
             [watches._to_read(w, found, checks) for w, found, checks in watch_rows.all()]
