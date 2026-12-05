@@ -12,7 +12,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from app.schemas.deal import DealStage
+from app.schemas.deal import DealStage, LostCategory
 from app.schemas.interaction import InteractionKind
 
 
@@ -87,6 +87,17 @@ class BriefingOverdueDeal(BaseModel):
     days_overdue: int
 
 
+class BriefingRevisitDeal(BaseModel):
+    id: UUID
+    title: str
+    contact_name: str | None
+    organization_name: str | None
+    lost_category: LostCategory | None
+    revisit_at: date
+    # Calendar days since the revisit date; 0 when it is today.
+    days_since_revisit: int
+
+
 class BriefingRead(BaseModel):
     # The day this is for, and whose day: echoed so a client can say "today"
     # and mean the same day the briefing meant.
@@ -103,3 +114,5 @@ class BriefingRead(BaseModel):
     # In play, expected close before today, furthest past first — the same
     # rows as GET /deals/?overdue=true.
     overdue_deals: list[BriefingOverdueDeal]
+    # Lost, with a revisit date today or earlier, oldest date first.
+    revisit_deals: list[BriefingRevisitDeal]

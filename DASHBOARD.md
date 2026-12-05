@@ -210,8 +210,9 @@ weighted pipeline included, since the stage defaults of #120 exist — all of B,
 and D's stalled and overdue deals alongside the briefing's rows — #117's
 `?overdue=true` filter came with it. From group C, the part the stage log
 already answers: won and lost in the period with their value, and the win rate
-by count and by value. Lost reasons and the split by source still wait for
-#118. Tasks completed per period came with `Task.completed_at`; tasks finished
+by count and by value. #118 added `deals.lost_category`, `revisit_at` and
+`source` and the briefing's revisit section (`revisit_due_on`); the lost-reason,
+by-source and revisit figures on this page are not built yet. Tasks completed per period came with `Task.completed_at`; tasks finished
 before that column existed carry their last write as the completion time.
 Still open from phase 1, because it needs a decision first: contacts untouched
 for 90 days (which contacts are worth touching).

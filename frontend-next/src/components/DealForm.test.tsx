@@ -9,10 +9,9 @@ vi.mock('@tanstack/react-router', () => ({ useRouteContext: () => ({ api: testAp
 
 const renderForm = (initial: ReturnType<typeof deal>) => {
   const { wrapper } = withQueryClient()
-  render(
-    <DealForm initial={initial} onSubmit={() => {}} submitLabel="Save" pending={false} error={null} cancel={null} />,
-    { wrapper },
-  )
+  render(<DealForm initial={initial} onSubmit={() => {}} submitLabel="Save" pending={false} error={null} cancel={null} />, {
+    wrapper,
+  })
   return screen.getByRole('textbox', { name: 'Probability (%)' })
 }
 
@@ -29,5 +28,22 @@ describe('DealForm probability', () => {
   test('a draft has no stage default, so the form does not promise one', () => {
     renderForm(deal({ stage: 'draft' }))
     expect(screen.queryByText('Leave empty to use the stage default.')).toBeNull()
+  })
+})
+
+describe('DealForm source', () => {
+  const renderNew = () => {
+    const { wrapper } = withQueryClient()
+    render(<DealForm onSubmit={() => {}} submitLabel="Create" pending={false} error={null} cancel={null} />, { wrapper })
+  }
+
+  test('a new deal says an empty source comes from the contact', () => {
+    renderNew()
+    expect(screen.getAllByText('From contact').length).toBeGreaterThan(0)
+  })
+
+  test('an existing deal with no source says so plainly', () => {
+    renderForm(deal({ source: null }))
+    expect(screen.queryByText('From contact')).not.toBeInTheDocument()
   })
 })

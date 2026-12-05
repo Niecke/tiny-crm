@@ -28,6 +28,18 @@ export const stageOptions: { value: Stage; label: string }[] = [
   { value: 'lost', label: 'Lost' },
 ]
 
+// Why a deal was lost, as the closed set the API accepts (#118). Next to the
+// free-text reason, not instead of it: the category is what gets counted.
+export type LostCategory = NonNullable<DealRead['lost_category']>
+export const lostCategoryOptions: { value: LostCategory; label: string }[] = [
+  { value: 'price', label: 'Price' },
+  { value: 'timing', label: 'Timing' },
+  { value: 'scope', label: 'Scope' },
+  { value: 'competitor', label: 'Competitor' },
+  { value: 'no_response', label: 'No response' },
+  { value: 'other', label: 'Other' },
+]
+
 export const stageLabel = (stage: string) => stageOptions.find((o) => o.value === stage)?.label ?? stage
 
 // Groupings from models/deal.py. A draft is open but not in play: the numbers
@@ -58,14 +70,43 @@ type Scope = {
 }
 
 export const scopeOptions: Scope[] = [
-  { value: 'plate', label: 'On my plate', status: 'active', columns: [...OPEN, 'won', 'running'] },
-  { value: 'competing', label: 'Still competing', status: 'open', columns: OPEN },
+  {
+    value: 'plate',
+    label: 'On my plate',
+    status: 'active',
+    columns: [...OPEN, 'won', 'running'],
+  },
+  {
+    value: 'competing',
+    label: 'Still competing',
+    status: 'open',
+    columns: OPEN,
+  },
   { value: 'won', label: 'Won (any state)', status: 'won', columns: WON },
-  { value: 'finished', label: 'Finished', status: 'finished', columns: ['completed', 'lost'] },
+  {
+    value: 'finished',
+    label: 'Finished',
+    status: 'finished',
+    columns: ['completed', 'lost'],
+  },
   { value: 'stalled', label: 'No next step', stalled: true, columns: IN_PLAY },
-  { value: 'overdue', label: 'Past expected close', overdue: true, columns: IN_PLAY },
-  { value: 'all', label: 'All deals', columns: stageOptions.map((o) => o.value) },
-  ...stageOptions.map((o) => ({ value: `stage-${o.value}`, label: `· ${o.label}`, stage: o.value, columns: [o.value] })),
+  {
+    value: 'overdue',
+    label: 'Past expected close',
+    overdue: true,
+    columns: IN_PLAY,
+  },
+  {
+    value: 'all',
+    label: 'All deals',
+    columns: stageOptions.map((o) => o.value),
+  },
+  ...stageOptions.map((o) => ({
+    value: `stage-${o.value}`,
+    label: `· ${o.label}`,
+    stage: o.value,
+    columns: [o.value],
+  })),
 ]
 
 export const scopeOf = (value: string | undefined) => scopeOptions.find((o) => o.value === value) ?? scopeOptions[0]
@@ -95,7 +136,10 @@ export function formatMoney(amount: string, currency: string): string {
 // What a deal is worth, in the shape it is priced in: the total when one can
 // be derived, else the rate. An open-ended engagement shows its rate and says
 // so, rather than reading as unpriced.
-export function dealValue(d: DealRead): { headline: string | null; detail: string | null } {
+export function dealValue(d: DealRead): {
+  headline: string | null
+  detail: string | null
+} {
   const unit = unitOptions.find((u) => u.value === d.rate_unit)
   const volumeUnit = unitOptions.find((u) => u.value === d.volume_unit)
   const total = d.expected_value ? formatMoney(d.expected_value, d.currency) : null
@@ -126,7 +170,12 @@ export type DealFilters = { q?: string; scope?: string; archived?: boolean; page
 
 const scopeQuery = (scope: string | undefined) => {
   const s = scopeOf(scope)
-  return { status: s.status, stage: s.stage, stalled: s.stalled, overdue: s.overdue }
+  return {
+    status: s.status,
+    stage: s.stage,
+    stalled: s.stalled,
+    overdue: s.overdue,
+  }
 }
 
 // Soonest expected close first — the API's order.
@@ -158,7 +207,17 @@ export const boardQuery = (api: Api, { q, scope }: DealFilters) =>
   queryOptions({
     queryKey: ['deals', 'board', { q, scope }],
     queryFn: () =>
-      unwrap(api.GET('/deals/', { params: { query: { search: q || undefined, ...scopeQuery(scope), limit: BOARD_LIMIT } } })),
+      unwrap(
+        api.GET('/deals/', {
+          params: {
+            query: {
+              search: q || undefined,
+              ...scopeQuery(scope),
+              limit: BOARD_LIMIT,
+            },
+          },
+        }),
+      ),
     placeholderData: keepPreviousData,
   })
 
@@ -172,14 +231,27 @@ export const linkedDealsQuery = (api: Api, link: { contact_id?: string; organiza
   queryOptions({
     queryKey: ['deals', 'linked', link, page],
     queryFn: () =>
-      unwrap(api.GET('/deals/', { params: { query: { ...link, skip: (page - 1) * PAGE_SIZE, limit: PAGE_SIZE } } })),
+      unwrap(
+        api.GET('/deals/', {
+          params: {
+            query: { ...link, skip: (page - 1) * PAGE_SIZE, limit: PAGE_SIZE },
+          },
+        }),
+      ),
   })
 
 // Suggestions for a deal picker, by title. Ten is plenty for a dropdown.
 export const dealOptionsQuery = (api: Api, search: string) =>
   queryOptions({
     queryKey: ['deals', 'options', search],
-    queryFn: () => unwrap(api.GET('/deals/', { params: { query: { search: search || undefined, limit: PICKER_LIMIT } } })),
+    queryFn: () =>
+      unwrap(
+        api.GET('/deals/', {
+          params: {
+            query: { search: search || undefined, limit: PICKER_LIMIT },
+          },
+        }),
+      ),
     placeholderData: keepPreviousData,
   })
 
@@ -187,10 +259,14 @@ export const createDeal = (api: Api, body: DealCreate) => unwrap(api.POST('/deal
 
 // `version` makes the save conditional — see useEditVersion (#142).
 export const updateDeal = (api: Api, id: string, body: DealUpdate, version?: number) =>
-  unwrap(api.PATCH('/deals/{deal_id}', { params: { path: { deal_id: id } }, body: { ...body, version } }))
+  unwrap(
+    api.PATCH('/deals/{deal_id}', {
+      params: { path: { deal_id: id } },
+      body: { ...body, version },
+    }),
+  )
 
-export const deleteDeal = (api: Api, id: string) =>
-  unwrap(api.DELETE('/deals/{deal_id}', { params: { path: { deal_id: id } } }))
+export const deleteDeal = (api: Api, id: string) => unwrap(api.DELETE('/deals/{deal_id}', { params: { path: { deal_id: id } } }))
 
 export const archiveDeal = (api: Api, id: string) =>
   unwrap(api.POST('/deals/{deal_id}/archive', { params: { path: { deal_id: id } } }))
@@ -201,11 +277,28 @@ export const restoreDeal = (api: Api, id: string) =>
 // The one move the pipeline is made of. The server stamps or clears the close
 // date, pins probability to 100 or 0 once decided, and keeps a lost reason
 // only on a lost deal.
-export const moveDeal = (api: Api, id: string, stage: Stage, lostReason?: string | null) =>
+// What a loss is filed with. Everything optional: a kanban drag is never held
+// up by a dialog.
+export type LostDetails = {
+  reason?: string | null
+  category?: LostCategory | null
+  revisitAt?: string | null
+}
+
+// The lost fields go only with a move to Lost; the API refuses them otherwise.
+export const moveDeal = (api: Api, id: string, stage: Stage, lost: LostDetails = {}) =>
   unwrap(
     api.POST('/deals/{deal_id}/stage', {
       params: { path: { deal_id: id } },
-      body: { stage, lost_reason: stage === 'lost' ? lostReason || null : null },
+      body:
+        stage === 'lost'
+          ? {
+              stage,
+              lost_reason: lost.reason || null,
+              lost_category: lost.category || null,
+              revisit_at: lost.revisitAt || null,
+            }
+          : { stage, lost_reason: null },
     }),
   )
 

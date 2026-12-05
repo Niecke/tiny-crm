@@ -292,6 +292,25 @@ every deal relying on it. `DealRead` carries `effective_probability` and
 decided deal with none); the deal page shows "25% (stage default)". Arithmetic
 on numbers the operator chose, not a scoring model.
 
+**Why it was lost, and when to look again** (#118). Next to the free-text
+`lost_reason`, a lost deal can carry a `lost_category` — `price` · `timing` ·
+`scope` · `competitor` · `no_response` · `other`, any other value a 422 — and a
+`revisit_at` date. Both follow `lost_reason`'s rules exactly: sent with any
+stage but `lost` (POST, PATCH or the stage endpoint) is a 422, both are cleared
+when the deal leaves `lost`, and both are kept when a lost deal is edited
+without a stage change. From `revisit_at` on, the deal is in the morning
+briefing. "Why do we lose?" is `GROUP BY lost_category`; deals lost before this
+have NULL there rather than a category guessed from their free text.
+
+**Where it came from.** `source` is the same closed set as `Contact.source`
+(`referral` · `inbound` · `outbound` · `event` · `job_board` · `tender_portal`
+· `other`). A deal converted from a capture takes the capture's source, or the
+contact's when the capture has none; `POST /deals` with a `contact_id` and no
+`source` takes the contact's (a `source` in the body, `null` included, wins).
+Watch sweeps and the CSV import leave it empty. "Where did the wins come from?"
+is `GROUP BY source`. The deal form, the Lost dialog and the deal page carry
+all three fields.
+
 **Stage history.** `stage_changed_at` is when the deal entered its current
 stage, stamped **only when the stage actually changes** — a PATCH of the title
 does not reset the clock. Every move, including creation (`from_stage` NULL),
@@ -787,7 +806,8 @@ Shared components worth knowing (`frontend-next/src/components/`):
 Weekday mornings, 07:00, one Slack message: overdue tasks, what is due today,
 today's planned interactions, planned interactions never confirmed, the sources
 due to be swept, the people still waiting to be written to, the deals with no
-next step, and the deals past their expected close date.
+next step, the deals past their expected close date, and the lost deals due
+to be revisited.
 
 `app/briefing.py` gathers and renders, `scripts/send_briefing.py` runs it,
 `charts/tinycrm/templates/briefing-cronjob.yaml` schedules it on the backend
@@ -820,6 +840,12 @@ and a broken habit if the oldest is from March.
 dashboard's count. A deal can be listed here and under "no next step" at once —
 one asks whether anybody is working it, the other whether its forecast still
 holds.
+
+**Lost deals to revisit** (#118): lost, not archived, with a `revisit_at` on or
+before today (the operator's day, like everything else here), oldest date
+first. Each line has who it was with, the lost category when there is one, and
+since when it has been due. `revisit_due_on` is the one predicate, so the
+dashboard can count the same rows; reopening a deal clears its revisit date.
 
 ```bash
 cd backend

@@ -20,6 +20,7 @@ import {
   dealValue,
   deleteDeal,
   isDecided,
+  lostCategoryOptions,
   probabilityFact,
   restoreDeal,
   type Stage,
@@ -27,6 +28,7 @@ import {
   stageOptions,
   stageTone,
 } from '../../../../deals'
+import { labelOf, sourceOptions } from '../../../../contacts'
 import { linkedDocumentsQuery } from '../../../../documents'
 import { formatDateTime, formatDay, localDay } from '../../../../format'
 import { linkedInteractionsQuery, useToggleHappened } from '../../../../interactions'
@@ -152,7 +154,11 @@ function DealDetail() {
           selectedKey={tab}
           onSelectionChange={(key) => {
             const next = tabs.find((t) => t === key) ?? 'tasks'
-            void navigate({ to: '.', search: { ...filters, tab: next === 'tasks' ? undefined : next }, replace: true })
+            void navigate({
+              to: '.',
+              search: { ...filters, tab: next === 'tasks' ? undefined : next },
+              replace: true,
+            })
           }}
         >
           <TabList className="tabs" aria-label="Linked records" ref={tabsRef}>
@@ -175,8 +181,7 @@ function DealDetail() {
             </div>
             {taskToggle.repeated && (
               <p className="notice" role="status">
-                Repeated: “{taskToggle.repeated.title}” is due again{' '}
-                {formatDay(localDay(taskToggle.repeated.due))}.
+                Repeated: “{taskToggle.repeated.title}” is due again {formatDay(localDay(taskToggle.repeated.due))}.
               </p>
             )}
             {tasks.isPending ? (
@@ -285,7 +290,10 @@ function DealFacts({ deal: d, onMove, moving }: { deal: DealRead; onMove: (stage
           {probability.stageDefault && <span className="muted"> (stage default)</span>}
         </Fact>
       )}
+      {d.lost_category && <Fact label="Lost category">{labelOf(lostCategoryOptions, d.lost_category)}</Fact>}
       {d.lost_reason && <Fact label="Lost because">{d.lost_reason}</Fact>}
+      {d.revisit_at && <Fact label="Revisit on">{formatDay(d.revisit_at)}</Fact>}
+      {d.source && <Fact label="Source">{labelOf(sourceOptions, d.source)}</Fact>}
     </Facts>
   )
 }

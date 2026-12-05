@@ -3,7 +3,17 @@ import type { ReactNode } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import type { DealCreate, DealRead } from '../api/types'
-import { formatMoney, IN_PLAY, isDecided, type Stage, stageOptions, unitOptions, valueTypeOptions } from '../deals'
+import { sourceOptions } from '../contacts'
+import {
+  formatMoney,
+  IN_PLAY,
+  isDecided,
+  lostCategoryOptions,
+  type Stage,
+  stageOptions,
+  unitOptions,
+  valueTypeOptions,
+} from '../deals'
 import { ContactPicker, OrganizationPicker } from './RecordPickers'
 import { Button } from './ui/Button'
 import { DatePicker } from './ui/DatePicker'
@@ -32,6 +42,9 @@ const formSchema = z
     currency: optional.refine((v) => /^[A-Za-z]{3}$/.test(v), 'Three letters, like EUR.'),
     stage: z.enum(stageOptions.map((o) => o.value) as [string, ...string[]]),
     lost_reason: optional,
+    lost_category: z.enum(['', ...lostCategoryOptions.map((o) => o.value)]),
+    revisit_at: z.string(),
+    source: z.enum(['', ...sourceOptions.map((o) => o.value)]),
     expected_close_date: z.string(),
     probability: optional.refine(
       (v) => v === '' || (/^\d{1,3}$/.test(v) && Number(v) <= 100),
@@ -56,9 +69,9 @@ type FormOutput = z.output<typeof formSchema>
 
 // Every field is sent. The ones that do not belong to the chosen pricing are
 // sent as null, so switching a deal from fixed to a day rate clears the old
-// contract sum rather than leaving it behind; a lost reason goes only with a
-// lost deal.
-const toBody = (v: FormOutput): DealCreate => {
+// contract sum rather than leaving it behind; a lost reason, category and
+// revisit date go only with a lost deal.
+const toBody = (v: FormOutput, isNew: boolean): DealCreate => {
   const rated = v.value_type !== 'fixed'
   return {
     title: v.title,
@@ -71,6 +84,11 @@ const toBody = (v: FormOutput): DealCreate => {
     currency: v.currency.toUpperCase(),
     stage: v.stage as DealCreate['stage'],
     lost_reason: v.stage === 'lost' ? v.lost_reason || null : null,
+    lost_category: v.stage === 'lost' ? v.lost_category || null : null,
+    revisit_at: v.stage === 'lost' ? v.revisit_at || null : null,
+    // Left out of a new deal when not chosen, so the API takes it from the
+    // contact (#118); sent as null on an edit, so it can be cleared.
+    ...(v.source || !isNew ? { source: v.source || null } : {}),
     expected_close_date: v.expected_close_date || null,
     probability: v.probability === '' ? null : Number(v.probability),
     contact_id: v.contact_id,
@@ -90,6 +108,9 @@ const toDefaults = (d: DealRead | undefined, preset: DealPreset): FormInput => (
   currency: d?.currency ?? 'EUR',
   stage: d?.stage ?? 'lead',
   lost_reason: d?.lost_reason ?? '',
+  lost_category: d?.lost_category ?? '',
+  revisit_at: d?.revisit_at ?? '',
+  source: d?.source ?? '',
   expected_close_date: d?.expected_close_date ?? '',
   // A decided deal's 100/0 is pinned by the server, not typed: prefilling it
   // would send it back as a typed estimate when the deal is reopened here.
@@ -149,7 +170,7 @@ export function DealForm({
   }
 
   return (
-    <form className="panel form" onSubmit={handleSubmit((values) => onSubmit(toBody(values)))} noValidate>
+    <form className="panel form" onSubmit={handleSubmit((values) => onSubmit(toBody(values, !initial)))} noValidate>
       <FormTextField control={control} name="title" label="Title" autoFocus />
 
       <fieldset className="form-section">
@@ -176,7 +197,10 @@ export function DealForm({
                       if (!getValues('volume_unit')) setValue('volume_unit', unit)
                     }
                   }}
-                  options={valueTypeOptions.map((o) => ({ value: o.value, label: o.label }))}
+                  options={valueTypeOptions.map((o) => ({
+                    value: o.value,
+                    label: o.label,
+                  }))}
                 />
               </div>
             )}
@@ -260,7 +284,38 @@ export function DealForm({
             }
           />
         </div>
-        {stage === 'lost' && <FormTextField control={control} name="lost_reason" label="Lost because" rows={2} />}
+        {stage === 'lost' && (
+          <>
+            <div className="form-row">
+              <Controller
+                control={control}
+                name="lost_category"
+                render={({ field }) => (
+                  <Select
+                    label="Lost category"
+                    options={lostCategoryOptions}
+                    value={field.value}
+                    onChange={field.onChange}
+                    emptyLabel="Not filed"
+                  />
+                )}
+              />
+              <Controller
+                control={control}
+                name="revisit_at"
+                render={({ field }) => (
+                  <DatePicker
+                    label="Revisit on"
+                    value={field.value}
+                    onChange={field.onChange}
+                    description="Optional. The briefing brings it back on that day."
+                  />
+                )}
+              />
+            </div>
+            <FormTextField control={control} name="lost_reason" label="Lost because" rows={2} />
+          </>
+        )}
         <Controller
           control={control}
           name="expected_close_date"
@@ -301,6 +356,20 @@ export function DealForm({
             )}
           />
         </div>
+        <Controller
+          control={control}
+          name="source"
+          render={({ field }) => (
+            <Select
+              label="Source"
+              options={sourceOptions}
+              value={field.value}
+              onChange={field.onChange}
+              // Left empty, a new deal takes its contact's source on the server.
+              emptyLabel={initial ? 'Unknown' : 'From contact'}
+            />
+          )}
+        />
         <FormTextField control={control} name="notes" label="Notes" rows={10} />
       </fieldset>
 
