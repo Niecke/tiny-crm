@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.7.0](https://github.com/Niecke/tiny-crm/compare/v0.6.0...v0.7.0) (2026-12-05)
+
+
+### Features
+
+* auto-schedule follow-up tasks for outbound letters and emails ([#480](https://github.com/Niecke/tiny-crm/issues/480)) ([59e262e](https://github.com/Niecke/tiny-crm/commit/59e262e457b0d367744b370fdafaa1e5899ac11f))
+* **deploy:** add Talos entry points for staging and production ([#459](https://github.com/Niecke/tiny-crm/issues/459)) ([90d9dbe](https://github.com/Niecke/tiny-crm/commit/90d9dbe507093ae6b33fca172e9bcd25021e3408))
+* filter lists by tag and sort tasks and contacts ([#473](https://github.com/Niecke/tiny-crm/issues/473)) ([3fd89b7](https://github.com/Niecke/tiny-crm/commit/3fd89b7cf08e9d274f026e7f45909228b72f4f7b))
+* GDPR export, full document erasure and documented retention ([#479](https://github.com/Niecke/tiny-crm/issues/479)) ([afe70c8](https://github.com/Niecke/tiny-crm/commit/afe70c82f5adc7ad827be0083c63ecf8052a8ba9))
+* index the contact filter columns and tasks by contact ([#476](https://github.com/Niecke/tiny-crm/issues/476)) ([09929e8](https://github.com/Niecke/tiny-crm/commit/09929e871f4fa70b9e27885c4d3e0e1420db9725))
+* lost categories, revisit dates and source on deals ([#465](https://github.com/Niecke/tiny-crm/issues/465)) ([3950613](https://github.com/Niecke/tiny-crm/commit/39506138a5841d789249cad1d2638271b88e4e71))
+* per-stage probability defaults and weighted pipeline ([#466](https://github.com/Niecke/tiny-crm/issues/466)) ([f042667](https://github.com/Niecke/tiny-crm/commit/f042667575cdd14fdd6a7895083cc276ee43bef6))
+* warn about duplicate contacts and merge them ([#141](https://github.com/Niecke/tiny-crm/issues/141)) ([#477](https://github.com/Niecke/tiny-crm/issues/477)) ([dd76147](https://github.com/Niecke/tiny-crm/commit/dd761478ede2c918cb6b8093c9d86a28a9a3e2f3))
+
+
+### Bug Fixes
+
+* **ci:** validate and pass promote source_tag input via env ([#478](https://github.com/Niecke/tiny-crm/issues/478)) ([16bd8bd](https://github.com/Niecke/tiny-crm/commit/16bd8bd7bfa7073ff54bf9a6459ef2b10d1e7efc))
+* **deps:** update node.js to c20202e ([#468](https://github.com/Niecke/tiny-crm/issues/468)) ([e4c9e24](https://github.com/Niecke/tiny-crm/commit/e4c9e2426be5bea0cc03d7cab371ccce808d0acb))
+
 ## [0.6.0](https://github.com/Niecke/tiny-crm/compare/v0.5.1...v0.6.0) (2026-12-03)
 
 
