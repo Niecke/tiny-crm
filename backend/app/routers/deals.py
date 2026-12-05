@@ -576,8 +576,14 @@ async def change_stage(
     require_live(deal, "Deal")
 
     _reject_orphan_lost_fields(body.stage, body.model_dump(include=set(LOST_FIELDS)))
+    # A deal that is already lost and stays lost keeps whatever the body does
+    # not mention, as PATCH does: re-sending only a reason must not silently
+    # drop the category and the revisit date. Any other move takes the body.
+    stays_lost = deal.stage == "lost" and body.stage == "lost"
+    kept = {field for field in LOST_FIELDS if stays_lost and field not in body.model_fields_set}
+    lost = {field: getattr(deal if field in kept else body, field) for field in LOST_FIELDS}
     before = snapshot(deal)
-    apply_stage(deal, body.stage, body.lost_reason, body.lost_category, body.revisit_at)
+    apply_stage(deal, body.stage, lost["lost_reason"], lost["lost_category"], lost["revisit_at"])
     record_update(session, user, deal, before)
 
     await session.commit()

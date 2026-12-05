@@ -360,7 +360,14 @@ export function DealForm({
           control={control}
           name="source"
           render={({ field }) => (
-            <Select label="Source" options={sourceOptions} value={field.value} onChange={field.onChange} emptyLabel="Unknown" />
+            <Select
+              label="Source"
+              options={sourceOptions}
+              value={field.value}
+              onChange={field.onChange}
+              // Left empty, a new deal takes its contact's source on the server.
+              emptyLabel={initial ? 'Unknown' : 'From contact'}
+            />
           )}
         />
         <FormTextField control={control} name="notes" label="Notes" rows={10} />

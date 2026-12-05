@@ -347,11 +347,29 @@ async def test_the_deal_takes_the_captures_source(client: AsyncClient, alice: Ac
     )
     response = await client.post(
         f"/captures/{capture['id']}/convert",
-        json={"contact": {"name": "Jane Doe", "source": "referral"}, "deal": {"title": "Lead"}},
+        json={"contact": {"name": "Jane Doe"}, "deal": {"title": "Lead"}},
         headers=alice.headers,
     )
     assert response.status_code == 201, response.text
     assert response.json()["deal"]["source"] == "event"
+
+
+async def test_a_source_the_body_corrects_applies_to_the_deal_too(
+    client: AsyncClient, alice: Account
+) -> None:
+    # The contact and the deal born together must not disagree on where they
+    # came from, or win rate by source counts the deal under the wrong one.
+    capture = await create_resource(
+        client, alice, "/captures/", {"raw": "Jane Doe", "source": "inbound"}
+    )
+    response = await client.post(
+        f"/captures/{capture['id']}/convert",
+        json={"contact": {"name": "Jane Doe", "source": "referral"}, "deal": {"title": "Lead"}},
+        headers=alice.headers,
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["contact"]["source"] == "referral"
+    assert response.json()["deal"]["source"] == "referral"
 
 
 async def test_without_a_captured_source_the_deal_takes_the_contacts(

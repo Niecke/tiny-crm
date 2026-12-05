@@ -561,7 +561,7 @@ async def test_a_lost_deal_to_revisit_says_who_why_and_since_when(
     assert "*Lost deals to revisit* (2)" in text
     assert (
         "• *Website &lt;relaunch&gt;* · Maria · ACME &amp; Sons · lost on no response"
-        " · _due for a second look since 12 days_" in text
+        " · _due for a second look for 12 days_" in text
     )
     # No category, and due today.
     assert "• *Tender* · _due for a second look today_" in text

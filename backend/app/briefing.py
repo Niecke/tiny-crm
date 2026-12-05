@@ -413,7 +413,7 @@ def _revisit_deal_line(deal: Deal, window: DayWindow) -> str:
         if days == 0:
             parts.append("_due for a second look today_")
         else:
-            parts.append(f"_due for a second look since {_count(days, 'day')}_")
+            parts.append(f"_due for a second look for {_count(days, 'day')}_")
     return "• " + " · ".join(parts)
 
 

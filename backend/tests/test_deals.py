@@ -872,6 +872,34 @@ async def test_reopening_a_lost_deal_clears_its_category_and_revisit_date(
     assert reopened.json()["revisit_at"] is None
 
 
+async def test_marking_a_lost_deal_lost_again_keeps_what_the_body_leaves_out(
+    client: AsyncClient, alice: Account
+) -> None:
+    deal = await _deal(client, alice, stage="lost", lost_category="timing", revisit_at="2027-03-01")
+
+    moved = await client.post(
+        f"/deals/{deal['id']}/stage",
+        json={"stage": "lost", "lost_reason": "Budget"},
+        headers=alice.headers,
+    )
+
+    assert moved.status_code == 200
+    # Re-sending only a reason must not drop the reminder on the floor.
+    assert moved.json()["lost_reason"] == "Budget"
+    assert moved.json()["lost_category"] == "timing"
+    assert moved.json()["revisit_at"] == "2027-03-01"
+
+    cleared = await client.post(
+        f"/deals/{deal['id']}/stage",
+        json={"stage": "lost", "revisit_at": None},
+        headers=alice.headers,
+    )
+
+    # An explicit null still clears.
+    assert cleared.json()["revisit_at"] is None
+    assert cleared.json()["lost_category"] == "timing"
+
+
 async def test_editing_a_lost_deal_keeps_its_category_and_revisit_date(
     client: AsyncClient, alice: Account
 ) -> None:
