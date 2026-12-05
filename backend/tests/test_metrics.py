@@ -640,6 +640,7 @@ async def test_activity_counts_what_happened_in_the_period(
             {"kind": "meeting", "count": 0},
             {"kind": "event", "count": 0},
             {"kind": "email", "count": 1},
+            {"kind": "letter", "count": 0},
             {"kind": "note", "count": 0},
             {"kind": "other", "count": 0},
         ],

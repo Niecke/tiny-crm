@@ -4592,6 +4592,7 @@
                     "meeting",
                     "event",
                     "email",
+                    "letter",
                     "note",
                     "other"
                   ],
@@ -8881,6 +8882,7 @@
               "meeting",
               "event",
               "email",
+              "letter",
               "note",
               "other"
             ],
@@ -9659,6 +9661,7 @@
               "meeting",
               "event",
               "email",
+              "letter",
               "note",
               "other"
             ],
@@ -12339,6 +12342,7 @@
               "meeting",
               "event",
               "email",
+              "letter",
               "note",
               "other"
             ],
@@ -12388,6 +12392,19 @@
             "type": "array",
             "title": "Tags",
             "default": []
+          },
+          "follow_up_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 365.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Follow Up Days"
           }
         },
         "type": "object",
@@ -12406,6 +12423,7 @@
               "meeting",
               "event",
               "email",
+              "letter",
               "note",
               "other"
             ],
@@ -12473,6 +12491,7 @@
               "meeting",
               "event",
               "email",
+              "letter",
               "note",
               "other"
             ],
@@ -12585,6 +12604,7 @@
                   "meeting",
                   "event",
                   "email",
+                  "letter",
                   "note",
                   "other"
                 ]

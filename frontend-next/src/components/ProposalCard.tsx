@@ -344,6 +344,12 @@ function EditForm({
     case 'task':
       return <TaskForm {...common} initial={initial as unknown as TaskRead} />
     case 'interaction':
-      return <InteractionForm {...common} initial={initial as unknown as InteractionRead} />
+      return (
+        <InteractionForm
+          {...common}
+          initial={initial as unknown as InteractionRead}
+          creating={proposal.action === 'create'}
+        />
+      )
   }
 }

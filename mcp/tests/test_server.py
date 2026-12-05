@@ -226,6 +226,28 @@ async def test_a_contact_creation_leaves_out_what_was_not_given(mock: Mock) -> N
                 "reason": "From the calendar",
             },
         ),
+        (
+            lambda: server.tinycrm_propose_interaction_log(
+                "Outreach",
+                "2026-11-10T10:00:00Z",
+                "Sent the letter",
+                kind="letter",
+                contact_ids=["c1"],
+                follow_up_days=10,
+            ),
+            {
+                "entity_type": "interaction",
+                "action": "create",
+                "payload": {
+                    "subject": "Outreach",
+                    "occurred_at": "2026-11-10T10:00:00Z",
+                    "kind": "letter",
+                    "contact_ids": ["c1"],
+                    "follow_up_days": 10,
+                },
+                "reason": "Sent the letter",
+            },
+        ),
     ],
 )
 async def test_each_propose_tool_posts_its_body(mock: Mock, call: Any, expected: Any) -> None:
