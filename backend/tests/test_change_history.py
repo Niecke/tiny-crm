@@ -203,6 +203,24 @@ async def test_a_save_that_changes_nothing_leaves_no_trace(
     assert await _history(client, alice, "contact", contact["id"]) == []
 
 
+async def test_the_first_contact_basis_is_on_record(client: AsyncClient, alice: Account) -> None:
+    """Who decided we may write to them, and when, is the question a fine asks."""
+    contact = await create_resource(client, alice, "/contacts/", {"name": "Ada"})
+
+    await _patch(
+        client,
+        alice,
+        f"/contacts/{contact['id']}",
+        {"first_contact_basis": "consent_given", "consent_since": "2026-11-02"},
+    )
+
+    [entry] = await _history(client, alice, "contact", contact["id"])
+    assert entry["changes"] == {
+        "first_contact_basis": {"old": "postal_or_in_person_only", "new": "consent_given"},
+        "consent_since": {"old": None, "new": "2026-11-02"},
+    }
+
+
 async def test_what_the_server_changes_alongside_is_recorded_too(
     client: AsyncClient, alice: Account
 ) -> None:

@@ -3360,3 +3360,32 @@ textarea.input {
   background: var(--color-danger-soft);
   color: var(--color-danger);
 }
+
+/* ---------- Email without a basis for an unsolicited approach (#125) ---------- */
+
+/* The address stays readable — it may still go on a letter — but it is not a
+   link, and the reason sits right next to it. */
+.email-blocked {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.email-blocked-address {
+  color: var(--color-text-muted);
+  text-decoration: line-through;
+  cursor: not-allowed;
+}
+
+.email-blocked-reason {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+.email-blocked-reason[data-tone='warning'] {
+  color: var(--color-warning);
+}
+
+.email-blocked-reason[data-tone='danger'] {
+  color: var(--color-danger);
+}
