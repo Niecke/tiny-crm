@@ -170,6 +170,14 @@
   }
 }
 
+/* The ring's gap is the colour behind the control. --focus-ring is resolved on
+ * :root, where the gap is the panel surface, so the sidebar and the menu
+ * drawer restate it with their own tone. */
+:root[data-theme='new'] .sidebar,
+:root[data-theme='new'] .drawer {
+  --focus-ring: 0 0 0 2px var(--color-sidebar), 0 0 0 4px var(--color-accent);
+}
+
 *,
 *::before,
 *::after {

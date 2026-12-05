@@ -71,7 +71,11 @@ export function useSetTheme(api: Api) {
       if (previous) queryClient.setQueryData<Me>(key, { ...previous, ui_theme })
     },
     onError: () => {
-      if (isLast() && saved.current) queryClient.setQueryData<Me>(key, saved.current)
+      if (!isLast()) return
+      if (saved.current) queryClient.setQueryData<Me>(key, saved.current)
+      // Ask the server too: if no confirmed value was at hand, this still puts
+      // the stored look back instead of leaving one the server never saved.
+      void queryClient.invalidateQueries({ queryKey: key })
     },
     onSuccess: (me) => {
       saved.current = me

@@ -9,11 +9,14 @@ try {
     root.dataset.theme = 'new'
     // The phone's browser bar follows the sidebar colour, as applyTheme does
     // in the signed-in app; signed-out pages never run that. The app's
-    // stylesheet loads after this script, so read the token once it is in.
-    window.addEventListener('load', () => {
+    // stylesheet loads after this script, so read the token once it is in,
+    // and again when the system switches between light and dark.
+    const syncThemeColor = () => {
       const sidebar = getComputedStyle(root).getPropertyValue('--color-sidebar').trim()
       if (sidebar) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', sidebar)
-    })
+    }
+    window.addEventListener('load', syncThemeColor)
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncThemeColor)
   }
 } catch {
   // Storage blocked: start classic; the app applies the account's theme.
