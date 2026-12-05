@@ -2,11 +2,15 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.schemas.common import VersionedUpdate
 
-InteractionKind = Literal["call", "meeting", "event", "email", "note", "other"]
+InteractionKind = Literal["call", "meeting", "event", "email", "letter", "note", "other"]
+
+# Outreach that goes out and waits for an answer (#254): logging one can
+# schedule its follow-up, and sending one moves a draft deal to lead.
+OUTBOUND_KINDS = frozenset({"letter", "email"})
 
 
 class InteractionLinks(BaseModel):
@@ -32,6 +36,9 @@ class InteractionCreate(InteractionLinks):
     duration_minutes: int | None = None
     done: bool = False
     tags: list[str] = []
+    # An instruction, not a stored field: for a letter or email, also create a
+    # follow-up task due this many days after `occurred_at` (#254).
+    follow_up_days: int | None = Field(default=None, ge=1, le=365)
 
 
 class InteractionUpdate(VersionedUpdate):

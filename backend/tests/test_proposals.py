@@ -456,6 +456,32 @@ async def test_approving_an_interaction_links_its_contacts(
     assert interaction["contact_ids"] == [contact["id"]]
 
 
+async def test_approving_an_outreach_letter_schedules_its_follow_up(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    contact = await create_resource(client, alice, "/contacts/", {"name": "Maria"})
+    proposal_id = await staged(
+        client,
+        agent,
+        "interaction",
+        "create",
+        {
+            "kind": "letter",
+            "subject": "Intro letter",
+            "occurred_at": "2026-11-10T10:00:00Z",
+            "contact_ids": [contact["id"]],
+            "follow_up_days": 10,
+        },
+    )
+    body = (await client.post(f"{INBOX}{proposal_id}/approve", headers=alice.headers)).json()
+
+    tasks = (
+        await client.get(f"/tasks/?interaction_id={body['target_id']}", headers=alice.headers)
+    ).json()["items"]
+    assert [t["title"] for t in tasks] == ["Follow up on outreach letter to Maria"]
+    assert tasks[0]["contact_id"] == contact["id"]
+
+
 async def test_approving_an_archive_archives_the_record(
     client: AsyncClient, alice: Account, agent: dict[str, str]
 ) -> None:
