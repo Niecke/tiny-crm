@@ -1,3 +1,4 @@
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 from urllib.parse import quote
@@ -42,10 +43,12 @@ from app.models.interaction import Interaction, interaction_contacts
 from app.models.organization import Organization
 from app.models.project import Project
 from app.models.task import Task
+from app.routers.briefing import current_time
 from app.schemas.contact import (
     ContactCreate,
     ContactMerge,
     ContactRead,
+    ContactSort,
     ContactSource,
     ContactUpdate,
     FreelancerAnswer,
@@ -55,6 +58,7 @@ from app.schemas.contact import (
 from app.schemas.import_export import VCardImportSummary
 from app.schemas.page import Page
 from app.schemas.timeline import TimelineItemRead, TimelineItemType
+from app.tag_filter import has_tags
 from app.uploads import checked_size
 
 router = APIRouter(prefix="/contacts", tags=["contacts"])
@@ -138,8 +142,12 @@ async def list_contacts(
     # Tri-state, because a bool could not ask for the never-asked ones — and
     # those are the list that produces the next approach.
     works_with_freelancers: FreelancerAnswer | None = Query(default=None),
+    # Every given tag, exactly as GET /tags returns it: see app/tag_filter.py.
+    tag: list[str] | None = Query(default=None),
+    sort: ContactSort | None = Query(default=None),
     # The archive instead of the list, never the two mixed: see app/archive.py.
     archived: bool = Query(default=False),
+    now: datetime = Depends(current_time),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
 ) -> Page[ContactRead]:
@@ -171,13 +179,32 @@ async def list_contacts(
             q = q.where(Contact.works_with_freelancers.is_(None))
         else:
             q = q.where(Contact.works_with_freelancers.is_(works_with_freelancers == "yes"))
+    if (tagged := has_tags(Contact.tags, tag)) is not None:
+        q = q.where(tagged)
 
     total = await count_rows(session, q)
     # Paging without a total order lets rows repeat or vanish between pages,
     # so every list sorts by something unique-enough plus id as a tiebreaker.
-    result = await session.execute(
-        q.order_by(Contact.name.asc(), Contact.id.asc()).offset(skip).limit(limit)
-    )
+    order: list[Any] = [Contact.name.asc(), Contact.id.asc()]
+    if sort == "last_contact":
+        # The last time we spoke: a past interaction with them on it. A planned
+        # one has not happened yet and an archived one was put away, so neither
+        # counts. `done` is not checked: agent and API logs leave it false.
+        # Never contacted sorts last, then by name.
+        last_contact = (
+            select(func.max(Interaction.occurred_at))
+            .join(interaction_contacts, interaction_contacts.c.interaction_id == Interaction.id)
+            .where(
+                interaction_contacts.c.contact_id == Contact.id,
+                Interaction.user_id == user.id,
+                Interaction.occurred_at < now,
+                Interaction.archived_at.is_(None),
+            )
+            .correlate(Contact)
+            .scalar_subquery()
+        )
+        order.insert(0, last_contact.desc().nulls_last())
+    result = await session.execute(q.order_by(*order).offset(skip).limit(limit))
     return Page[ContactRead](
         items=[ContactRead.model_validate(c) for c in result.scalars().all()],
         total=total,

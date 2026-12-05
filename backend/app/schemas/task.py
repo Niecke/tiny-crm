@@ -1,11 +1,15 @@
 from datetime import datetime
-from typing import Self
+from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
 from app.recurrence import MAX_RECURRENCE_INTERVAL, RecurrenceRule
 from app.schemas.common import VersionedUpdate
+
+# How the list is ordered. Due date is the working order; priority puts the
+# most important first and the soonest due among equals (#15).
+TaskSort = Literal["due_date", "priority"]
 
 
 def validate_recurrence(
