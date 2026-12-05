@@ -8,6 +8,7 @@ import pytest
 from httpx2 import AsyncClient
 
 from app.config import settings
+from app.routers.interactions import follow_up_due
 from tests.conftest import Account, create_resource, erase
 
 PAST = (datetime.now(UTC) - timedelta(days=2)).isoformat()
@@ -384,9 +385,51 @@ async def test_a_follow_up_outside_outreach_or_range_is_422_and_creates_nothing(
 
     assert response.status_code == 422
     if detail is not None:
-        assert detail in response.json()["detail"]
+        assert detail in response.json()["detail"][0]["msg"]
     assert (await client.get("/interactions/", headers=alice.headers)).json()["total"] == 0
     assert await _all_tasks(client, alice) == []
+
+
+async def test_the_follow_up_goes_to_the_contact_and_deal_picked_first(
+    client: AsyncClient, alice: Account
+) -> None:
+    contacts = [
+        await create_resource(client, alice, "/contacts/", {"name": f"Contact {n}"})
+        for n in range(5)
+    ]
+    deals = [
+        await create_resource(client, alice, "/deals/", {"title": f"Deal {n}"}) for n in range(5)
+    ]
+    # Picked in the reverse of their creation order, which is the order a
+    # plain `WHERE id IN (...)` tends to return them in.
+    for first in (4, 0, 2):
+        contact_ids = [contacts[first]["id"]] + [
+            c["id"] for i, c in enumerate(contacts) if i != first
+        ]
+        deal_ids = [deals[first]["id"]] + [d["id"] for i, d in enumerate(deals) if i != first]
+        letter = await create_resource(
+            client,
+            alice,
+            "/interactions/",
+            {
+                "kind": "letter",
+                "subject": "Hi",
+                "occurred_at": PAST,
+                "contact_ids": contact_ids,
+                "deal_ids": deal_ids,
+                "follow_up_days": 10,
+            },
+        )
+        [task] = await _tasks_of(client, alice, letter["id"])
+        assert task["contact_id"] == contacts[first]["id"]
+        assert task["deal_id"] == deals[first]["id"]
+        assert task["title"] == f"Follow up on outreach letter to Contact {first}"
+
+
+def test_a_naive_occurred_at_counts_as_utc(berlin: None) -> None:
+    # 23:30 UTC is already the 11th in Berlin, whatever zone the server runs in.
+    due = follow_up_due(datetime(2026, 11, 10, 23, 30), 10)
+    assert due == datetime(2026, 11, 21, 23, 59, tzinfo=BERLIN)
 
 
 async def test_without_follow_up_days_no_task_is_created(

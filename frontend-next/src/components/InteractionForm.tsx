@@ -69,7 +69,11 @@ export type InteractionPreset = Partial<Record<`${LinkKind}_id`, string>>
 
 const nowLocal = () => toLocalDateTime(new Date().toISOString())
 
-const toDefaults = (i: InteractionRead | undefined, preset: InteractionPreset): FormInput => ({
+// A create proposal's payload may carry the follow-up it asks for; a stored
+// record never does.
+type FormInitial = InteractionRead & { follow_up_days?: number | null }
+
+const toDefaults = (i: FormInitial | undefined, preset: InteractionPreset, creating: boolean): FormInput => ({
   kind: i?.kind ?? 'note',
   subject: i?.subject ?? '',
   notes: i?.notes ?? '',
@@ -82,12 +86,14 @@ const toDefaults = (i: InteractionRead | undefined, preset: InteractionPreset): 
   organization_ids: i?.organization_ids ?? (preset.organization_id ? [preset.organization_id] : []),
   deal_ids: i?.deal_ids ?? (preset.deal_id ? [preset.deal_id] : []),
   project_ids: i?.project_ids ?? (preset.project_id ? [preset.project_id] : []),
-  follow_up: i === undefined,
-  follow_up_days: '10',
+  // Ticked for a blank new entry; a proposal keeps what the agent asked for.
+  follow_up: creating && (i === undefined || i.follow_up_days != null),
+  follow_up_days: i?.follow_up_days != null ? String(i.follow_up_days) : '10',
 })
 
 export function InteractionForm({
   initial,
+  creating = initial === undefined,
   preset = {},
   onSubmit,
   submitLabel,
@@ -96,7 +102,10 @@ export function InteractionForm({
   cancel,
   extraActions,
 }: {
-  initial?: InteractionRead
+  initial?: FormInitial
+  // A new entry, even when prefilled: an agent's create proposal opened for
+  // "Save and approve" offers the follow-up like a blank form does.
+  creating?: boolean
   // A new entry opened from a record page starts linked to that record.
   preset?: InteractionPreset
   onSubmit: (body: InteractionCreate) => void
@@ -106,10 +115,9 @@ export function InteractionForm({
   cancel: ReactNode
   extraActions?: ReactNode
 }) {
-  const creating = initial === undefined
   const { control, handleSubmit, setValue, getFieldState } = useForm<FormInput, unknown, FormOutput>({
     resolver: zodResolver(withFollowUpCheck(creating)),
-    defaultValues: toDefaults(initial, preset),
+    defaultValues: toDefaults(initial, preset, creating),
   })
   const when = useWatch({ control, name: 'when' })
   const kind = useWatch({ control, name: 'kind' })

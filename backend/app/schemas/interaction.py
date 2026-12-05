@@ -1,8 +1,8 @@
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.schemas.common import VersionedUpdate
 
@@ -39,6 +39,14 @@ class InteractionCreate(InteractionLinks):
     # An instruction, not a stored field: for a letter or email, also create a
     # follow-up task due this many days after `occurred_at` (#254).
     follow_up_days: int | None = Field(default=None, ge=1, le=365)
+
+    @model_validator(mode="after")
+    def _follow_up_only_for_outreach(self) -> Self:
+        # Here rather than in the route, so a staged agent proposal is refused
+        # when it is made, not when the operator approves it.
+        if self.follow_up_days is not None and self.kind not in OUTBOUND_KINDS:
+            raise ValueError("follow_up_days is only for outreach: kind letter or email.")
+        return self
 
 
 class InteractionUpdate(VersionedUpdate):

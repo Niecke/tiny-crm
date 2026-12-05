@@ -292,6 +292,23 @@ async def test_a_sent_email_moves_a_draft_deal_but_not_one_further_along(
     assert len(await _events(session_factory, qualified["id"])) == 1
 
 
+async def test_an_archived_draft_deal_is_not_moved(
+    client: AsyncClient, alice: Account, session_factory: Sessions
+) -> None:
+    deal = await _deal(client, alice, stage="draft")
+    planned = await _log(client, alice, deal["id"], done=False)
+    archived = await client.post(f"/deals/{deal['id']}/archive", headers=alice.headers)
+    assert archived.status_code == 200, archived.text
+
+    sent = await client.patch(
+        f"/interactions/{planned['id']}", json={"done": True}, headers=alice.headers
+    )
+
+    assert sent.status_code == 200, sent.text
+    assert await _stage(client, alice, deal["id"]) == "draft"
+    assert len(await _events(session_factory, deal["id"])) == 1
+
+
 async def test_a_note_moves_nothing(
     client: AsyncClient, alice: Account, session_factory: Sessions
 ) -> None:

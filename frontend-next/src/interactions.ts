@@ -2,6 +2,7 @@ import { keepPreviousData, type QueryClient, queryOptions, useMutation, useQuery
 import { type Api, unwrap } from './api/client'
 import type { InteractionCreate, InteractionRead } from './api/types'
 import { PAGE_SIZE } from './contacts'
+import { invalidateDeals } from './deals'
 
 type Kind = NonNullable<InteractionCreate['kind']>
 
@@ -131,7 +132,8 @@ export function useToggleHappened(api: Api) {
           body: { done: !i.done },
         }),
       ),
-    onSuccess: () => invalidateInteractions(queryClient),
+    // Marking a letter or email sent moves its draft deals to lead.
+    onSuccess: () => Promise.all([invalidateInteractions(queryClient), invalidateDeals(queryClient)]),
   })
   return { toggle: mutation.mutate, pendingId: mutation.isPending ? mutation.variables?.id : undefined, error: mutation.error }
 }

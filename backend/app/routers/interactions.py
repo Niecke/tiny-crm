@@ -71,7 +71,12 @@ async def _apply_links(
         if field not in values:
             continue
         ids = cast(list[UUID], values[field])
-        setattr(interaction, attribute, await load_scoped(session, model, ids, user_id))
+        rows = await load_scoped(session, model, ids, user_id)
+        # The query returns rows in no particular order; keep the caller's, so
+        # "the first contact" of a follow-up task is the one they picked first.
+        position = {row_id: index for index, row_id in reversed(list(enumerate(ids)))}
+        rows.sort(key=lambda row: position[row.id])
+        setattr(interaction, attribute, rows)
 
 
 @router.get("/", response_model=Page[InteractionRead])
@@ -183,6 +188,10 @@ def follow_up_due(occurred_at: datetime, days: int) -> datetime:
     exactly that day — DST changes in between included.
     """
     zone = ZoneInfo(settings.briefing_timezone)
+    if occurred_at.tzinfo is None:
+        # A naive timestamp is read as UTC, as the database stores it, not in
+        # whatever zone the server process happens to run in.
+        occurred_at = occurred_at.replace(tzinfo=UTC)
     day = occurred_at.astimezone(zone).date() + timedelta(days=days)
     return datetime.combine(day, time(23, 59), tzinfo=zone)
 
@@ -212,10 +221,11 @@ def _advance_draft_deals(session: AsyncSession, user: User, interaction: Interac
     """Sending the outreach is what takes a drafted deal into the pipeline.
 
     Through `apply_stage` like the stage endpoint, so the move is on record.
-    Deals already past `draft` are left where they are.
+    Deals already past `draft` are left where they are, and so are archived
+    ones, which the stage endpoint refuses to move as well.
     """
     for deal in interaction.deals:
-        if deal.stage != "draft":
+        if deal.stage != "draft" or deal.archived_at is not None:
             continue
         before = snapshot(deal)
         apply_stage(deal, "lead", None)
@@ -228,11 +238,7 @@ async def apply_create(session: AsyncSession, body: InteractionCreate, user: Use
     Split from the route so that approving an agent proposal (#321) runs exactly
     this, in the same transaction that marks the proposal approved.
     """
-    if body.follow_up_days is not None and body.kind not in OUTBOUND_KINDS:
-        raise HTTPException(
-            status_code=422,
-            detail="follow_up_days is only for outreach: kind letter or email.",
-        )
+    # InteractionCreate itself refuses follow_up_days on any other kind.
     link_fields = {field for field, *_ in LINKS}
     interaction = Interaction(
         **body.model_dump(exclude=link_fields | {"follow_up_days"}), user_id=user.id

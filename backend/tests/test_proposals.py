@@ -482,6 +482,28 @@ async def test_approving_an_outreach_letter_schedules_its_follow_up(
     assert tasks[0]["contact_id"] == contact["id"]
 
 
+async def test_a_follow_up_on_a_call_is_refused_when_it_is_proposed(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    contact_id = await contact(client, alice)
+    response = await submit(
+        client,
+        agent,
+        "interaction",
+        "create",
+        {
+            "kind": "call",
+            "subject": "Call",
+            "occurred_at": "2026-11-10T10:00:00Z",
+            "contact_ids": [contact_id],
+            "follow_up_days": 5,
+        },
+    )
+
+    assert response.status_code == 422
+    assert "follow_up_days" in response.json()["detail"][0]["msg"]
+
+
 async def test_approving_an_archive_archives_the_record(
     client: AsyncClient, alice: Account, agent: dict[str, str]
 ) -> None:
