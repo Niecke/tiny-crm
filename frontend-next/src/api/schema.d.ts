@@ -2520,7 +2520,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "call" | "meeting" | "event" | "email" | "note" | "other";
+            kind: "call" | "meeting" | "event" | "email" | "letter" | "note" | "other";
             /** Subject */
             subject: string;
             /**
@@ -2787,7 +2787,7 @@ export interface components {
              * @default email
              * @enum {string}
              */
-            kind: "call" | "meeting" | "event" | "email" | "note" | "other";
+            kind: "call" | "meeting" | "event" | "email" | "letter" | "note" | "other";
             /** Subject */
             subject: string;
             /** Notes */
@@ -3464,7 +3464,7 @@ export interface components {
              * @default note
              * @enum {string}
              */
-            kind: "call" | "meeting" | "event" | "email" | "note" | "other";
+            kind: "call" | "meeting" | "event" | "email" | "letter" | "note" | "other";
             /** Subject */
             subject: string;
             /** Notes */
@@ -3486,6 +3486,8 @@ export interface components {
              * @default []
              */
             tags: string[];
+            /** Follow Up Days */
+            follow_up_days?: number | null;
         };
         /** InteractionKindCount */
         InteractionKindCount: {
@@ -3493,7 +3495,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "call" | "meeting" | "event" | "email" | "note" | "other";
+            kind: "call" | "meeting" | "event" | "email" | "letter" | "note" | "other";
             /** Count */
             count: number;
         };
@@ -3528,7 +3530,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "call" | "meeting" | "event" | "email" | "note" | "other";
+            kind: "call" | "meeting" | "event" | "email" | "letter" | "note" | "other";
             /** Subject */
             subject: string;
             /** Notes */
@@ -3564,7 +3566,7 @@ export interface components {
             /** Version */
             version?: number | null;
             /** Kind */
-            kind?: ("call" | "meeting" | "event" | "email" | "note" | "other") | null;
+            kind?: ("call" | "meeting" | "event" | "email" | "letter" | "note" | "other") | null;
             /** Subject */
             subject?: string | null;
             /** Notes */
@@ -7306,7 +7308,7 @@ export interface operations {
                 organization_id?: string | null;
                 deal_id?: string | null;
                 project_id?: string | null;
-                kind?: ("call" | "meeting" | "event" | "email" | "note" | "other") | null;
+                kind?: ("call" | "meeting" | "event" | "email" | "letter" | "note" | "other") | null;
                 upcoming?: boolean | null;
                 occurred_after?: string | null;
                 occurred_before?: string | null;
