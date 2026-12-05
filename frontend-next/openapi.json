@@ -2670,6 +2670,90 @@
         }
       }
     },
+    "/deals/stage-probabilities": {
+      "get": {
+        "tags": [
+          "deals"
+        ],
+        "summary": "Get Stage Probabilities",
+        "description": "The default win probability of each stage in play, in pipeline order.\n\nApplied to a deal with no probability of its own when a weighted figure is\ncomputed; never written into the deal. `is_default` is true while the\nstage still has the value recorded in the repo.",
+        "operationId": "get_stage_probabilities_deals_stage_probabilities_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StageProbabilityRead"
+                  },
+                  "type": "array",
+                  "title": "Response Get Stage Probabilities Deals Stage Probabilities Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "deals"
+        ],
+        "summary": "Put Stage Probabilities",
+        "description": "Set the default probability of one or more stages in play.\n\nStages left out keep theirs. A stage set to its repo value is stored as no\nrow at all, so it reads as unchanged and follows the repo again. Changes no\ndeal: one without a probability of its own picks the new default up the\nnext time it is read.",
+        "operationId": "put_stage_probabilities_deals_stage_probabilities_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/StageProbabilityUpdate"
+                },
+                "type": "array",
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StageProbabilityRead"
+                  },
+                  "type": "array",
+                  "title": "Response Put Stage Probabilities Deals Stage Probabilities Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/deals/{deal_id}": {
       "get": {
         "tags": [
@@ -11495,6 +11579,32 @@
             ],
             "title": "Probability"
           },
+          "effective_probability": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Probability"
+          },
+          "probability_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "typed",
+                  "stage_default"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probability Source"
+          },
           "lost_reason": {
             "anyOf": [
               {
@@ -13779,15 +13889,23 @@
             },
             "type": "array",
             "title": "Committed"
+          },
+          "weighted": {
+            "items": {
+              "$ref": "#/components/schemas/WeightedMoney"
+            },
+            "type": "array",
+            "title": "Weighted"
           }
         },
         "type": "object",
         "required": [
           "by_stage",
-          "committed"
+          "committed",
+          "weighted"
         ],
         "title": "PipelineMetrics",
-        "description": "Now. Weighted pipeline is left out until stage-default probabilities\nexist (#120); today it would be a sum over an arbitrary subset."
+        "description": "Now."
       },
       "ProjectCreate": {
         "properties": {
@@ -14730,6 +14848,68 @@
           "stage"
         ],
         "title": "StageMoney"
+      },
+      "StageProbabilityRead": {
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "lead",
+              "qualified",
+              "proposal",
+              "negotiation"
+            ],
+            "title": "Stage"
+          },
+          "probability": {
+            "type": "integer",
+            "title": "Probability"
+          },
+          "is_default": {
+            "type": "boolean",
+            "title": "Is Default"
+          },
+          "repo_default": {
+            "type": "integer",
+            "title": "Repo Default"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stage",
+          "probability",
+          "is_default",
+          "repo_default"
+        ],
+        "title": "StageProbabilityRead",
+        "description": "The default probability for one stage in play."
+      },
+      "StageProbabilityUpdate": {
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "lead",
+              "qualified",
+              "proposal",
+              "negotiation"
+            ],
+            "title": "Stage"
+          },
+          "probability": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Probability"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stage",
+          "probability"
+        ],
+        "title": "StageProbabilityUpdate",
+        "description": "One entry of PUT /deals/stage-probabilities. Stages left out keep theirs."
       },
       "StageVelocity": {
         "properties": {
@@ -16616,6 +16796,46 @@
           "complete"
         ],
         "title": "WeekCount"
+      },
+      "WeightedMoney": {
+        "properties": {
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "value": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Value"
+          },
+          "open_ended": {
+            "type": "integer",
+            "title": "Open Ended"
+          },
+          "typed": {
+            "type": "integer",
+            "title": "Typed"
+          },
+          "defaulted": {
+            "type": "integer",
+            "title": "Defaulted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "currency",
+          "count",
+          "value",
+          "open_ended",
+          "typed",
+          "defaulted"
+        ],
+        "title": "WeightedMoney",
+        "description": "`value` is each deal's expected value times its effective probability:\ntyped on the deal, else its stage's default (#120)."
       },
       "WinRateByValue": {
         "properties": {

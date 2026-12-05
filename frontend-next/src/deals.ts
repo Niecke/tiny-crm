@@ -1,6 +1,13 @@
 import { keepPreviousData, type QueryClient, queryOptions } from '@tanstack/react-query'
 import { type Api, unwrap } from './api/client'
-import type { DealCreate, DealImportSummary, DealRead, DealUpdate } from './api/types'
+import type {
+  DealCreate,
+  DealImportSummary,
+  DealRead,
+  DealUpdate,
+  StageProbabilityRead,
+  StageProbabilityUpdate,
+} from './api/types'
 import { PAGE_SIZE, PICKER_LIMIT } from './contacts'
 
 export type Stage = DealRead['stage']
@@ -105,6 +112,14 @@ export function dealValue(d: DealRead): { headline: string | null; detail: strin
 export function valueSummary(d: DealRead): string | null {
   const { headline } = dealValue(d)
   return d.is_open_ended && headline ? `${headline} · open-ended` : headline
+}
+
+// The probability a weighted figure uses for this deal (#120): the typed one,
+// else its stage's default, marked as such so the two are never confused.
+// Null where there is neither — a draft, or an old decided deal.
+export function probabilityFact(d: DealRead): { value: string; stageDefault: boolean } | null {
+  if (d.effective_probability == null) return null
+  return { value: `${d.effective_probability}%`, stageDefault: d.probability_source === 'stage_default' }
 }
 
 export type DealFilters = { q?: string; scope?: string; archived?: boolean; page?: number }
@@ -214,3 +229,21 @@ export const invalidateDeals = (queryClient: QueryClient) =>
     queryClient.invalidateQueries({ queryKey: ['tasks'] }),
     queryClient.invalidateQueries({ queryKey: ['contacts', 'timeline'] }),
   ])
+
+// The operator's default probability per stage in play (#120).
+export const stageProbabilitiesQuery = (api: Api) =>
+  queryOptions({
+    queryKey: ['deals', 'stage-probabilities'],
+    queryFn: () => unwrap(api.GET('/deals/stage-probabilities')),
+  })
+
+export const saveStageProbabilities = (api: Api, body: StageProbabilityUpdate[]) =>
+  unwrap(api.PUT('/deals/stage-probabilities', { body }))
+
+// The form's values, one string per stage, as the PUT body. Every stage is
+// sent; the server stores only those that differ from the repo's value.
+export const stageProbabilityBody = (values: Record<string, string>): StageProbabilityUpdate[] =>
+  IN_PLAY.map((stage) => ({ stage: stage as StageProbabilityUpdate['stage'], probability: Number(values[stage]) }))
+
+export const stageProbabilityValues = (rows: StageProbabilityRead[]): Record<string, string> =>
+  Object.fromEntries(rows.map((r) => [r.stage, String(r.probability)]))

@@ -761,6 +761,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/deals/stage-probabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Stage Probabilities
+         * @description The default win probability of each stage in play, in pipeline order.
+         *
+         *     Applied to a deal with no probability of its own when a weighted figure is
+         *     computed; never written into the deal. `is_default` is true while the
+         *     stage still has the value recorded in the repo.
+         */
+        get: operations["get_stage_probabilities_deals_stage_probabilities_get"];
+        /**
+         * Put Stage Probabilities
+         * @description Set the default probability of one or more stages in play.
+         *
+         *     Stages left out keep theirs. A stage set to its repo value is stored as no
+         *     row at all, so it reads as unchanged and follows the repo again. Changes no
+         *     deal: one without a probability of its own picks the new default up the
+         *     next time it is read.
+         */
+        put: operations["put_stage_probabilities_deals_stage_probabilities_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/deals/{deal_id}": {
         parameters: {
             query?: never;
@@ -3299,6 +3332,10 @@ export interface components {
             expected_close_date: string | null;
             /** Probability */
             probability: number | null;
+            /** Effective Probability */
+            effective_probability?: number | null;
+            /** Probability Source */
+            probability_source?: ("typed" | "stage_default") | null;
             /** Lost Reason */
             lost_reason: string | null;
             /** Closed At */
@@ -4061,14 +4098,15 @@ export interface components {
         };
         /**
          * PipelineMetrics
-         * @description Now. Weighted pipeline is left out until stage-default probabilities
-         *     exist (#120); today it would be a sum over an arbitrary subset.
+         * @description Now.
          */
         PipelineMetrics: {
             /** By Stage */
             by_stage: components["schemas"]["StageMoney"][];
             /** Committed */
             committed: components["schemas"]["MoneyByCurrency"][];
+            /** Weighted */
+            weighted: components["schemas"]["WeightedMoney"][];
         };
         /** ProjectCreate */
         ProjectCreate: {
@@ -4423,6 +4461,36 @@ export interface components {
              * @enum {string}
              */
             stage: "draft" | "lead" | "qualified" | "proposal" | "negotiation" | "won" | "running" | "completed" | "lost";
+        };
+        /**
+         * StageProbabilityRead
+         * @description The default probability for one stage in play.
+         */
+        StageProbabilityRead: {
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "lead" | "qualified" | "proposal" | "negotiation";
+            /** Probability */
+            probability: number;
+            /** Is Default */
+            is_default: boolean;
+            /** Repo Default */
+            repo_default: number;
+        };
+        /**
+         * StageProbabilityUpdate
+         * @description One entry of PUT /deals/stage-probabilities. Stages left out keep theirs.
+         */
+        StageProbabilityUpdate: {
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "lead" | "qualified" | "proposal" | "negotiation";
+            /** Probability */
+            probability: number;
         };
         /**
          * StageVelocity
@@ -5095,6 +5163,25 @@ export interface components {
             count: number;
             /** Complete */
             complete: boolean;
+        };
+        /**
+         * WeightedMoney
+         * @description `value` is each deal's expected value times its effective probability:
+         *     typed on the deal, else its stage's default (#120).
+         */
+        WeightedMoney: {
+            /** Currency */
+            currency: string;
+            /** Count */
+            count: number;
+            /** Value */
+            value: string;
+            /** Open Ended */
+            open_ended: number;
+            /** Typed */
+            typed: number;
+            /** Defaulted */
+            defaulted: number;
         };
         /** WinRateByValue */
         WinRateByValue: {
@@ -6474,6 +6561,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DealImportSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_stage_probabilities_deals_stage_probabilities_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StageProbabilityRead"][];
+                };
+            };
+        };
+    };
+    put_stage_probabilities_deals_stage_probabilities_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StageProbabilityUpdate"][];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StageProbabilityRead"][];
                 };
             };
             /** @description Validation Error */

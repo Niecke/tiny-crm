@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 import { type Api, unwrap } from './api/client'
-import type { MoneyByCurrency, StageMoney } from './api/types'
+import type { MoneyByCurrency, StageMoney, WeightedMoney } from './api/types'
 import { formatMoney } from './deals'
 
 // The Numbers page (#138): GET /metrics/dashboard, the dashboard's aggregates
@@ -57,6 +57,11 @@ export function moneyPair(m: Pick<MoneyByCurrency, 'value' | 'currency' | 'open_
     openEnded: m.open_ended > 0 ? `${m.open_ended} open-ended` : null,
   }
 }
+
+// Which probability each deal in the weighted pipeline was weighted with: its
+// own typed estimate, or its stage's default (#120).
+export const probabilitySources = (m: Pick<WeightedMoney, 'typed' | 'defaulted'>) =>
+  `${m.typed} typed · ${m.defaulted} stage default`
 
 export type CurrencyBlock = {
   currency: string

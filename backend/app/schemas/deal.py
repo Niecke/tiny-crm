@@ -45,6 +45,15 @@ Volume = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
 
 Probability = Annotated[int, Field(ge=0, le=100)]
 
+# The stages a default probability can be set for: the ones in play
+# (IN_PLAY_STAGES). A draft has not been sent, so nobody can win it yet, and a
+# decided deal is pinned to 100 or 0.
+InPlayStage = Literal["lead", "qualified", "proposal", "negotiation"]
+
+# Where a deal's effective probability came from: typed on the deal itself,
+# or the default for its stage.
+ProbabilitySource = Literal["typed", "stage_default"]
+
 
 class DealValueFields(BaseModel):
     """The pricing half of a deal, shared by create and update.
@@ -110,6 +119,24 @@ class DealStageChange(BaseModel):
     lost_reason: str | None = None
 
 
+class StageProbabilityRead(BaseModel):
+    """The default probability for one stage in play."""
+
+    stage: InPlayStage
+    probability: int
+    # True while the operator has not set one: the value recorded in the repo.
+    is_default: bool
+    # The value recorded in the repo, so a form can show what it started from.
+    repo_default: int
+
+
+class StageProbabilityUpdate(BaseModel):
+    """One entry of PUT /deals/stage-probabilities. Stages left out keep theirs."""
+
+    stage: InPlayStage
+    probability: Probability
+
+
 class DealRead(BaseModel):
     id: UUID
     title: str
@@ -130,7 +157,13 @@ class DealRead(BaseModel):
 
     stage: DealStage
     expected_close_date: date | None
+    # What was typed on the deal; null when nobody did.
     probability: int | None
+    # What a weighted figure uses: the typed value, else the stage's default
+    # (#120). Null for a stage without a default — a draft, or an old decided
+    # deal from before won and lost were pinned to 100 and 0.
+    effective_probability: int | None = None
+    probability_source: ProbabilitySource | None = None
     lost_reason: str | None
     closed_at: datetime | None
     # When the deal entered its current stage. Deals that existed before this

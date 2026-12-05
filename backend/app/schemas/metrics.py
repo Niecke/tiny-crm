@@ -50,15 +50,28 @@ class StageMoney(MoneyByCurrency):
     stage: DealStage
 
 
+class WeightedMoney(MoneyByCurrency):
+    """`value` is each deal's expected value times its effective probability:
+    typed on the deal, else its stage's default (#120)."""
+
+    # Deals weighted with a probability typed on the deal.
+    typed: int
+    # Deals weighted with their stage's default. typed + defaulted == count.
+    defaulted: int
+
+
 class PipelineMetrics(BaseModel):
-    """Now. Weighted pipeline is left out until stage-default probabilities
-    exist (#120); today it would be a sum over an arbitrary subset."""
+    """Now."""
 
     # Stages in play — `lead` onwards, never `draft` — in pipeline order, one
     # row per stage and currency. A stage with no deals has no row.
     by_stage: list[StageMoney]
     # Won and running: agreed and not yet delivered. One row per currency.
     committed: list[MoneyByCurrency]
+    # Stages in play, every deal weighted by its probability — the typed one,
+    # else the stage default, so the sum covers every open deal. One row per
+    # currency.
+    weighted: list[WeightedMoney]
 
 
 # --- B · Is it moving --------------------------------------------------------
