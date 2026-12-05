@@ -1,14 +1,7 @@
 import { useState } from 'react'
-import { type Api, unwrap } from '../api/client'
-import { saveBlob } from '../download'
+import type { Api } from '../api/client'
+import { exportAllData } from '../dataExport'
 import { Button } from './ui/Button'
-
-// The archive is behind the login, so it is fetched with the token as a blob
-// and saved from there, like the vCard export.
-export async function exportAllData(api: Api, today = new Date()) {
-  const blob = (await unwrap(api.GET('/users/me/export', { parseAs: 'blob' }))) as unknown as Blob
-  saveBlob(blob, `tinycrm-export-${today.toISOString().slice(0, 10)}.zip`)
-}
 
 // The account page's "Your data" panel: one download of everything stored
 // (backend/app/export.py, FEATURES.md "Personal data (GDPR)").
