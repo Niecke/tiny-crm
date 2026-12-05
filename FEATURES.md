@@ -885,7 +885,7 @@ proposals they stage for approval, #321.
 - **JWT bearer** via fastapi-users. No register router; accounts come from
   `python -m app.cli create-user` (`app/cli.py`), which mails an invite.
   `/auth/jwt/login`, `/auth/jwt/mfa`, `/auth/jwt/refresh`, `/auth/jwt/logout`,
-  `/users/me`, `/users/me/password`, `/users/me/mfa/*`.
+  `/users/me`, `/users/me/password`, `/users/me/mfa/*`, `/users/me/export`.
 - **Sessions** (#133, `app/auth/sessions.py`): a login opens a row in
   `auth_sessions` and returns a 15-minute access token plus a refresh token.
   The access token names its session (`sid`), and every request checks that
