@@ -9,9 +9,9 @@ never reads or writes them, so it keeps running while this one rolls out.
 Existing lost deals keep a NULL category — guessing one from the free text
 would invent data.
 
-Revision ID: a8b9c0d1e2f3
-Revises: b8c9d0e1f2a3
-Create Date: 2026-12-04 10:00:00.000000
+Revision ID: 3579289124ab
+Revises: 31672fe33d0e
+Create Date: 2026-12-05 21:30:00.000000
 
 """
 
@@ -22,8 +22,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "a8b9c0d1e2f3"
-down_revision: str | Sequence[str] | None = "b8c9d0e1f2a3"
+revision: str = "3579289124ab"
+down_revision: str | Sequence[str] | None = "31672fe33d0e"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
