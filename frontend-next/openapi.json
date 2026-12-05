@@ -3539,7 +3539,7 @@
           "documents"
         ],
         "summary": "Delete Document",
-        "description": "Erase the document and its file for good. Only once it has been archived.\n\nOn a versioned bucket the delete below leaves earlier versions behind, so\nthis is not yet a complete erasure of the file — see #143.",
+        "description": "Erase the document and its file for good. Only once it has been archived.\n\nEvery stored version of the file goes, delete markers included: the ones\nPUT /content kept on purpose as well as the current one. The same for its\npreview image, under `<storage_key>_preview` whether or not the document\nstill has one — a replacement without a preview leaves the old preview's\nversions behind under that key. Then the row and its change history.\n\nStorage first: if the store refuses, the request fails with 502 and the\nrow stays, so the erase can simply be tried again (#143).",
         "operationId": "delete_document_documents__document_id__delete",
         "security": [
           {
@@ -6027,6 +6027,34 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UserRead"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/users/me/export": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Export My Data",
+        "description": "Download all of your data: every record, archived ones included, its\nchange history, and the current file of every document (#143).\n\nNo credentials or sessions are included; app/export.py lists what is left\nout and why.",
+        "operationId": "export_my_data_users_me_export_get",
+        "responses": {
+          "200": {
+            "description": "Everything the account has stored, as a ZIP.",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
