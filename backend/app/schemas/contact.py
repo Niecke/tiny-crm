@@ -125,3 +125,13 @@ class ContactRead(ContactCreate):
     version: int
 
     model_config = {"from_attributes": True}  # lets Pydantic read SQLAlchemy model instances
+
+
+class ContactMerge(BaseModel):
+    """Which contact to fold into the one named in the path (#141).
+
+    The path names the survivor, the body the duplicate: the contact page a
+    merge is started from is the one being kept.
+    """
+
+    duplicate_id: UUID

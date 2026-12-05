@@ -4,24 +4,50 @@ from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
-from sqlalchemy import DateTime, String, case, cast, func, literal, or_, select, union_all
+from sqlalchemy import (
+    ColumnElement,
+    DateTime,
+    String,
+    Table,
+    case,
+    cast,
+    delete,
+    false,
+    func,
+    literal,
+    or_,
+    select,
+    union_all,
+    update,
+)
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.archive import archived_is, require_archived, require_live, set_archived
+from app.archive import (
+    archived_is,
+    live,
+    mark_archived,
+    require_archived,
+    require_live,
+    set_archived,
+)
 from app.audit import AuditEvent, check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
 from app.auth.users import User
 from app.db import contains, count_rows, get_session
 from app.importers.vcard import contact_to_vcard, contacts_to_vcards, import_vcards
+from app.models.capture import Capture
 from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.document import Document, document_contacts
 from app.models.google import GoogleContactLink, GooglePendingDelete
 from app.models.interaction import Interaction, interaction_contacts
 from app.models.organization import Organization
+from app.models.project import project_contacts
 from app.models.task import Task
 from app.schemas.contact import (
     ContactCreate,
+    ContactMerge,
     ContactRead,
     ContactSource,
     ContactUpdate,
@@ -251,6 +277,68 @@ async def export_contact_vcard(
             )
         },
     )
+
+
+# How alike two names must be, as pg_trgm's similarity() (0–1), to warn that
+# a contact may already exist. 0.5 catches a typo, a dropped letter, a doubled
+# space or a change of case ("Ada Lovelac", "ada  lovelace") without flagging
+# two people who merely share a first name. A warning, never a refusal (#141),
+# so erring towards a false positive costs one glance; tests/
+# test_contact_duplicates.py pins where the line falls.
+NAME_SIMILARITY = 0.5
+# A warning lists a handful, not a page: more than this and the name is too
+# common for a list to help.
+MAX_DUPLICATES = 10
+
+
+def _same_email(column: Any, email: str) -> ColumnElement[bool]:
+    return func.lower(func.trim(column)) == email
+
+
+@router.get("/duplicates", response_model=list[ContactRead])
+async def find_duplicates(
+    name: str | None = Query(default=None),
+    email: str | None = Query(default=None),
+    # The contact being edited or merged into, so it does not warn about itself.
+    exclude_id: UUID | None = Query(default=None),
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> list[Contact]:
+    """The caller's live contacts that may be the person about to be filed.
+
+    Same email (either address, ignoring case and surrounding spaces) or a
+    similar name. Email matches come first: an address is close to proof, a
+    name only a hint. Nothing here stops a create — the forms call this to warn,
+    and the human decides (#141).
+    """
+    clean_name = (name or "").strip().lower()
+    clean_email = (email or "").strip().lower()
+    if not clean_name and not clean_email:
+        raise HTTPException(status_code=422, detail="Send a name, an email or both")
+
+    email_match: ColumnElement[bool] = false()
+    if clean_email:
+        email_match = or_(
+            _same_email(Contact.email, clean_email),
+            _same_email(Contact.email_secondary, clean_email),
+        )
+    similarity = (
+        func.similarity(func.lower(Contact.name), clean_name) if clean_name else literal(0.0)
+    )
+    name_match: ColumnElement[bool] = similarity >= NAME_SIMILARITY if clean_name else false()
+
+    q = select(Contact).where(
+        Contact.user_id == user.id, live(Contact), or_(email_match, name_match)
+    )
+    if exclude_id is not None:
+        q = q.where(Contact.id != exclude_id)
+    q = q.order_by(
+        case((email_match, 0), else_=1),
+        similarity.desc(),
+        func.lower(Contact.name),
+        Contact.id,
+    ).limit(MAX_DUPLICATES)
+    return list((await session.execute(q)).scalars().all())
 
 
 @router.get("/{contact_id}", response_model=ContactRead)
@@ -496,6 +584,90 @@ async def update_contact(
     user: User = Depends(current_active_user),
 ) -> Contact:
     contact = await apply_update(session, contact_id, body, user)
+    await session.commit()
+    await session.refresh(contact)
+    return contact
+
+
+# The links a contact shares with others, as (table, the other side's column).
+# Moved by copying and deleting rather than UPDATE: when an interaction already
+# names both contacts, an UPDATE would collide with the survivor's own row.
+_MERGED_LINKS: tuple[tuple[Table, str], ...] = (
+    (interaction_contacts, "interaction_id"),
+    (document_contacts, "document_id"),
+    (project_contacts, "project_id"),
+)
+# Kept or filled together: half a rate is refused everywhere else.
+_RATE_PAIR = ("known_day_rate", "rate_currency")
+# Bookkeeping and identity, never copied from the duplicate.
+_NOT_MERGED = frozenset(
+    {"id", "user_id", "version", "created_at", "updated_at", "archived_at", "tags", "name"}
+)
+
+
+async def apply_merge(
+    session: AsyncSession, survivor_id: UUID, duplicate_id: UUID, user: User
+) -> Contact:
+    """Fold `duplicate_id` into `survivor_id` without committing (#141).
+
+    Everything that pointed at the duplicate points at the survivor, the
+    survivor's blanks are filled from the duplicate, and the duplicate is
+    archived — not erased, so it can be looked at again. Its history and its
+    Google link stay with it: history describes the record it was written
+    about, and a contact can only have one Google link.
+    """
+    if survivor_id == duplicate_id:
+        raise HTTPException(status_code=422, detail="A contact cannot be merged into itself")
+    survivor = await _get_owned(session, survivor_id, user)
+    duplicate = await _get_owned(session, duplicate_id, user)
+    require_live(survivor, "Contact")
+    require_live(duplicate, "Contact")
+
+    for model in (Deal, Task, Capture):
+        await session.execute(
+            update(model)
+            .where(model.contact_id == duplicate.id, model.user_id == user.id)
+            .values(contact_id=survivor.id)
+        )
+    for table, other in _MERGED_LINKS:
+        await session.execute(
+            insert(table)
+            .from_select(
+                [other, "contact_id"],
+                select(table.c[other], literal(survivor.id)).where(
+                    table.c.contact_id == duplicate.id
+                ),
+            )
+            .on_conflict_do_nothing()
+        )
+        await session.execute(delete(table).where(table.c.contact_id == duplicate.id))
+
+    before = snapshot(survivor)
+    for field in before:
+        if field in _NOT_MERGED or field in _RATE_PAIR:
+            continue
+        if getattr(survivor, field) is None:
+            setattr(survivor, field, getattr(duplicate, field))
+    if survivor.known_day_rate is None and survivor.rate_currency is None:
+        survivor.known_day_rate = duplicate.known_day_rate
+        survivor.rate_currency = duplicate.rate_currency
+    survivor.tags = list(dict.fromkeys([*survivor.tags, *duplicate.tags]))
+    record_update(session, user, survivor, before)
+
+    mark_archived(session, duplicate, True, user)
+    await session.flush()
+    return survivor
+
+
+@router.post("/{contact_id}/merge", response_model=ContactRead)
+async def merge_contact(
+    contact_id: UUID,
+    body: ContactMerge,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> Contact:
+    """Merge a duplicate into this contact, which is the one kept."""
+    contact = await apply_merge(session, contact_id, body.duplicate_id, user)
     await session.commit()
     await session.refresh(contact)
     return contact

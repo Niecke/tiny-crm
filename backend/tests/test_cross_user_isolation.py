@@ -349,3 +349,48 @@ async def test_alices_consent_cannot_be_completed_into_bobs_account(
     assert callback.status_code == 303
     bobs = await client.get("/google/status", headers=bob.headers)
     assert bobs.json()["connected"] is False
+
+
+# --- Duplicates and merge (#141) -----------------------------------------------------
+
+
+async def test_another_users_contacts_are_never_offered_as_duplicates(
+    client: AsyncClient, alice: Account, bob: Account
+) -> None:
+    await create_resource(
+        client, alice, "/contacts/", {"name": "Ada Lovelace", "email": "ada@example.com"}
+    )
+    params = {"name": "Ada Lovelace", "email": "ada@example.com"}
+
+    mine = await client.get("/contacts/duplicates", params=params, headers=alice.headers)
+    assert len(mine.json()) == 1
+    theirs = await client.get("/contacts/duplicates", params=params, headers=bob.headers)
+    assert theirs.status_code == 200
+    assert theirs.json() == []
+
+
+async def test_another_users_contact_cannot_be_merged_either_way(
+    client: AsyncClient, alice: Account, bob: Account
+) -> None:
+    alices = await create_resource(client, alice, "/contacts/", {"name": "Ada Lovelace"})
+    bobs = await create_resource(client, bob, "/contacts/", {"name": "Ada Lovelace"})
+
+    for survivor, duplicate in ((bobs, alices), (alices, bobs)):
+        response = await client.post(
+            f"/contacts/{survivor['id']}/merge",
+            json={"duplicate_id": duplicate["id"]},
+            headers=bob.headers,
+        )
+        assert response.status_code == 404
+
+    still = await client.get(f"/contacts/{alices['id']}", headers=alice.headers)
+    assert still.json()["archived_at"] is None
+
+
+async def test_duplicates_and_merge_require_a_token(client: AsyncClient, alice: Account) -> None:
+    contact = await create_resource(client, alice, "/contacts/", {"name": "Ada Lovelace"})
+
+    assert (await client.get("/contacts/duplicates", params={"name": "Ada"})).status_code == 401
+    assert (
+        await client.post(f"/contacts/{contact['id']}/merge", json={"duplicate_id": contact["id"]})
+    ).status_code == 401
