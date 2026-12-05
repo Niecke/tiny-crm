@@ -40,6 +40,10 @@ LanguageCode = Annotated[str, StringConstraints(to_lower=True, pattern=r"^[A-Za-
 # one that produces the next approach.
 FreelancerAnswer = Literal["yes", "no", "unknown"]
 
+# How the list is ordered. Name is the address book; last contact puts the
+# people most recently spoken to first and the never-contacted last (#15).
+ContactSort = Literal["name", "last_contact"]
+
 
 class ContactCreate(BaseModel):
     name: str
