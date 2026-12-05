@@ -294,6 +294,29 @@ async def test_unlinked_with_a_link_filter_is_an_empty_page(
     assert response.json()["total"] == 0
 
 
+async def test_the_tag_filter_keeps_interactions_carrying_every_given_tag(
+    client: AsyncClient, alice: Account
+) -> None:
+    for subject, tags in [("A", ["call", "q3"]), ("B", ["call"]), ("C", [])]:
+        await create_resource(
+            client,
+            alice,
+            "/interactions/",
+            {"subject": subject, "occurred_at": PAST, "tags": tags},
+        )
+
+    one = await client.get("/interactions/?tag=call", headers=alice.headers)
+    both = await client.get("/interactions/?tag=call&tag=q3", headers=alice.headers)
+    unknown = await client.get("/interactions/?tag=nope", headers=alice.headers)
+
+    assert sorted(i["subject"] for i in one.json()["items"]) == ["A", "B"]
+    assert one.json()["total"] == 2
+    assert [i["subject"] for i in both.json()["items"]] == ["A"]
+    assert both.json()["total"] == 1
+    assert unknown.status_code == 200
+    assert unknown.json()["total"] == 0
+
+
 # --- Follow-up automation for outbound outreach (#254) ------------------------
 
 BERLIN = ZoneInfo("Europe/Berlin")

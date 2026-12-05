@@ -1408,7 +1408,7 @@ export interface paths {
         };
         /**
          * List Tags
-         * @description All distinct tags currently in use across non-archived records.
+         * @description All distinct tags in use across non-archived records, or archived ones.
          */
         get: operations["list_tags_tags_get"];
         put?: never;
@@ -5035,6 +5035,8 @@ export interface operations {
                 source?: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
                 country?: string | null;
                 works_with_freelancers?: ("yes" | "no" | "unknown") | null;
+                tag?: string[] | null;
+                sort?: ("name" | "last_contact") | null;
                 archived?: boolean;
             };
             header?: never;
@@ -6531,6 +6533,9 @@ export interface operations {
                 deal_id?: string | null;
                 interaction_id?: string | null;
                 due_before?: string | null;
+                due_after?: string | null;
+                tag?: string[] | null;
+                sort?: ("due_date" | "priority") | null;
                 archived?: boolean;
             };
             header?: never;
@@ -6759,6 +6764,7 @@ export interface operations {
                 organization_id?: string | null;
                 deal_id?: string | null;
                 project_id?: string | null;
+                tag?: string[] | null;
                 archived?: boolean;
             };
             header?: never;
@@ -7312,6 +7318,7 @@ export interface operations {
                 upcoming?: boolean | null;
                 occurred_after?: string | null;
                 occurred_before?: string | null;
+                tag?: string[] | null;
                 archived?: boolean;
                 unlinked?: boolean;
             };
@@ -7950,7 +7957,9 @@ export interface operations {
     };
     list_tags_tags_get: {
         parameters: {
-            query?: never;
+            query?: {
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -7964,6 +7973,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

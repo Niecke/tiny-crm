@@ -4,6 +4,7 @@ Only the S3 calls are replaced — routing, ownership, the size cap and the
 database row all run for real. The genuine S3 round-trip is ci/smoke.sh.
 """
 
+import json
 from collections.abc import AsyncIterator, Iterator
 from typing import BinaryIO
 
@@ -46,10 +47,11 @@ async def _upload(
     filename: str = "notes.txt",
     content: bytes = b"hello from the test suite\n",
     content_type: str = "text/plain",
+    tags: list[str] | None = None,
 ) -> dict[str, object]:
     response = await client.post(
         "/documents/",
-        data={"title": title, "tags": "[]"},
+        data={"title": title, "tags": json.dumps(tags or [])},
         files={"file": (filename, content, content_type)},
         headers=account.headers,
     )
@@ -181,3 +183,22 @@ async def test_a_missing_preview_is_a_404(
     response = await client.get(f"/documents/{document['id']}/preview", headers=alice.headers)
 
     assert response.status_code == 404
+
+
+async def test_the_tag_filter_keeps_documents_carrying_every_given_tag(
+    client: AsyncClient, alice: Account, object_store: dict[str, bytes]
+) -> None:
+    await _upload(client, alice, title="A", tags=["contract", "acme"])
+    await _upload(client, alice, title="B", tags=["contract"])
+    await _upload(client, alice, title="C")
+
+    one = await client.get("/documents/?tag=contract", headers=alice.headers)
+    both = await client.get("/documents/?tag=contract&tag=acme", headers=alice.headers)
+    unknown = await client.get("/documents/?tag=nope", headers=alice.headers)
+
+    assert sorted(d["title"] for d in one.json()["items"]) == ["A", "B"]
+    assert one.json()["total"] == 2
+    assert [d["title"] for d in both.json()["items"]] == ["A"]
+    assert both.json()["total"] == 1
+    assert unknown.status_code == 200
+    assert unknown.json()["total"] == 0

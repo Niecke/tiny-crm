@@ -36,6 +36,7 @@ from app.schemas.interaction import (
     InteractionUpdate,
 )
 from app.schemas.page import Page
+from app.tag_filter import has_tags
 
 router = APIRouter(prefix="/interactions", tags=["interactions"])
 
@@ -96,6 +97,8 @@ async def list_interactions(
     # Inclusive bounds, so a client can fetch exactly one calendar window.
     occurred_after: AwareDatetime | None = None,
     occurred_before: AwareDatetime | None = None,
+    # Every given tag, exactly as GET /tags returns it: see app/tag_filter.py.
+    tag: list[str] | None = Query(default=None),
     archived: bool = False,
     # Only interactions linked to nothing: no contact, organization, deal or
     # project. They show up on no detail page, so this is how to find them.
@@ -115,6 +118,8 @@ async def list_interactions(
     )
     if search:
         query = query.where(contains(Interaction.subject, search))
+    if (tagged := has_tags(Interaction.tags, tag)) is not None:
+        query = query.where(tagged)
     if kind:
         query = query.where(Interaction.kind == kind)
     for target_id, (_field, _attr, _model, table, column) in zip(
