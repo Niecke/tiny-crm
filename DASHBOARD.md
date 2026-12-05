@@ -124,7 +124,7 @@ the cause was three months ago.
 | Running engagements, count and value | |
 | Completed this period | |
 | Projects with no activity in 30 days | |
-| **Needs** | **#119** — until a project links to the deal that paid for it, none of this can be computed |
+| **Needs** | **#119** is in place: `projects.deal_id` links a project to the deal that paid for it. The metrics themselves follow in phase 3 |
 
 ---
 

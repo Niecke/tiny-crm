@@ -19,6 +19,7 @@ import { DatePicker } from '../../../../components/ui/DatePicker'
 import { Modal } from '../../../../components/ui/Modal'
 import { TextField } from '../../../../components/ui/TextField'
 import { contactQuery } from '../../../../contacts'
+import { dealQuery } from '../../../../deals'
 import { linkedDocumentsQuery } from '../../../../documents'
 import { endOfLocalDay, formatDay, localDay } from '../../../../format'
 import { linkedInteractionsQuery, useToggleHappened } from '../../../../interactions'
@@ -65,6 +66,8 @@ function ProjectDetail() {
   // loaded by id (and shared with the rest of the app through the cache).
   const taskResults = useQueries({ queries: (p?.task_ids ?? []).map((id) => taskQuery(api, id)) })
   const contactResults = useQueries({ queries: (p?.contact_ids ?? []).map((id) => contactQuery(api, id)) })
+  // The deal that paid for it (#119), for its title.
+  const deal = useQuery({ ...dealQuery(api, p?.deal_id ?? ''), enabled: p?.deal_id != null })
   const documents = useQuery(linkedDocumentsQuery(api, { project_id: projectId }))
   const interactions = useQuery(linkedInteractionsQuery(api, { project_id: projectId }))
   const [showDone, setShowDone] = useState(false)
@@ -143,6 +146,14 @@ function ProjectDetail() {
               {statusLabels[statusOf(p)]}
             </span>{' '}
             {p.end_date ? `${formatDay(p.start_date)} – ${formatDay(p.end_date)}` : `From ${formatDay(p.start_date)}`}
+            {p.deal_id && (
+              <>
+                {' · Deal: '}
+                <Link to="/deals/$dealId" params={{ dealId: p.deal_id }}>
+                  {deal.data?.title ?? 'Loading…'}
+                </Link>
+              </>
+            )}
           </p>
         </div>
         {!p.archived_at && (

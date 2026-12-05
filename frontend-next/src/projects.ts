@@ -46,6 +46,13 @@ export const projectsQuery = (
     placeholderData: keepPreviousData,
   })
 
+// The projects a deal paid for (#119), live ones only, like every list.
+export const dealProjectsQuery = (api: Api, dealId: string) =>
+  queryOptions({
+    queryKey: ['projects', 'linked', { deal_id: dealId }],
+    queryFn: () => unwrap(api.GET('/projects/', { params: { query: { deal_id: dealId, limit: PAGE_SIZE } } })),
+  })
+
 export const projectQuery = (api: Api, id: string) =>
   queryOptions({
     queryKey: ['projects', 'detail', id],
@@ -77,9 +84,11 @@ export const archiveProject = (api: Api, id: string) =>
 export const restoreProject = (api: Api, id: string) =>
   unwrap(api.POST('/projects/{project_id}/restore', { params: { path: { project_id: id } } }))
 
-// Documents list their projects too (project_ids), from the same link table.
+// Documents list their projects too (project_ids), from the same link table,
+// and deals list the projects they paid for.
 export const invalidateProjects = (queryClient: QueryClient) =>
   Promise.all([
     queryClient.invalidateQueries({ queryKey: ['projects'] }),
+    queryClient.invalidateQueries({ queryKey: ['deals'] }),
     queryClient.invalidateQueries({ queryKey: ['documents'], predicate: (q) => q.queryKey[1] !== 'content' && q.queryKey[1] !== 'preview' }),
   ])
