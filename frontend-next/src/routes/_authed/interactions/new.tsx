@@ -31,7 +31,13 @@ function NewInteraction() {
     mutationFn: (body: InteractionCreate) => createInteraction(api, body),
     onSuccess: async (saved) => {
       queryClient.setQueryData(interactionQuery(api, saved.id).queryKey, saved)
-      await invalidateInteractions(queryClient)
+      // A letter or email can have filed a follow-up task and moved a draft
+      // deal to lead (#254).
+      await Promise.all([
+        invalidateInteractions(queryClient),
+        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+        queryClient.invalidateQueries({ queryKey: ['deals'] }),
+      ])
       await leave()
     },
   })

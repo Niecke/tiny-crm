@@ -11,9 +11,14 @@ export const kindOptions: { value: Kind; label: string }[] = [
   { value: 'meeting', label: 'Meeting' },
   { value: 'event', label: 'Event' },
   { value: 'email', label: 'Mail' },
+  { value: 'letter', label: 'Letter' },
   { value: 'note', label: 'Note' },
   { value: 'other', label: 'Other' },
 ]
+
+// Outreach that waits for an answer: logging one can schedule its follow-up
+// task (#254), and sending one moves a linked draft deal to lead.
+export const outboundKinds: readonly string[] = ['letter', 'email']
 
 export const kindLabel = (kind: string) => kindOptions.find((o) => o.value === kind)?.label ?? kind
 
