@@ -61,15 +61,25 @@ export type ContactFilters = {
   q?: string
   status?: Lifecycle
   relation?: Relation
+  // Only contacts carrying every one of these, picked from GET /tags (#15).
+  tags?: string[]
+  sort?: ContactSort
   // The archive instead of the list (#140).
   archived?: boolean
   page?: number
 }
 
-// Sorted by name on the server.
-export const contactsQuery = (api: Api, { q, status, relation, archived, page = 1 }: ContactFilters) =>
+export type ContactSort = 'name' | 'last_contact'
+
+export const contactSortOptions: { value: ContactSort; label: string }[] = [
+  { value: 'name', label: 'Name' },
+  { value: 'last_contact', label: 'Last contact' },
+]
+
+// Sorted by name on the server unless `sort` says otherwise.
+export const contactsQuery = (api: Api, { q, status, relation, tags, sort, archived, page = 1 }: ContactFilters) =>
   queryOptions({
-    queryKey: ['contacts', 'list', { q, status, relation, archived, page }],
+    queryKey: ['contacts', 'list', { q, status, relation, tags, sort, archived, page }],
     queryFn: () =>
       unwrap(
         api.GET('/contacts/', {
@@ -78,6 +88,8 @@ export const contactsQuery = (api: Api, { q, status, relation, archived, page = 
               search: q || undefined,
               lifecycle_status: status,
               relation_type: relation,
+              tag: tags?.length ? tags : undefined,
+              sort,
               archived: archived || undefined,
               skip: (page - 1) * PAGE_SIZE,
               limit: PAGE_SIZE,

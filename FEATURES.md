@@ -59,8 +59,11 @@ in either direction, checked against the *merged* row on PATCH. Money is
 "at" and "Austria" into three countries.
 
 **Filters.** `?search` (name, job title, organization name — #269) · `?organization_id` · `?lifecycle_status` ·
-`?relation_type` · `?source` · `?country` · `?works_with_freelancers=yes|no|unknown`.
+`?relation_type` · `?source` · `?country` · `?works_with_freelancers=yes|no|unknown` · `?tag` (see Tags).
 An unknown filter value is a 422, never silently ignored.
+`?sort=name` (default) or `?sort=last_contact` (#15): most recent *past*,
+non-archived interaction linked to the contact first; never-contacted contacts
+last, then by name. The **Sort** selector on `/contacts` sets it.
 
 ---
 
@@ -305,8 +308,11 @@ inherits description, priority, tags, project links and all three record links.
 The PATCH response is `TaskCompletionRead` — it carries `next_occurrence` only
 when the server actually created one, so the UI never guesses.
 
-**Filters.** `?search` (title, contact name — #269) · `?include_done` · the three link filters.
+**Filters.** `?search` (title, contact name — #269) · `?include_done` · the three link filters ·
+`?due_before` (exclusive) · `?due_after` (inclusive; after `due_before` is a 422) — both with a UTC offset, a naive time is a 422 · `?tag` (see Tags).
 Ordering is due date ascending NULLs last, so overdue floats to the top.
+`?sort=priority` (#15) orders by priority descending, then due date ascending
+NULLs last; the **Sort** selector on `/tasks` sets it.
 
 ---
 
@@ -326,7 +332,7 @@ Attaches many-to-many to **contacts, organizations, deals and projects**.
 
 **Filters.** `?search` (subject) · `?kind` · `?upcoming` · `?contact_id` ·
 `?organization_id` · `?deal_id` · `?project_id` · `?occurred_after` ·
-`?occurred_before`. The last two bound `occurred_at` inclusively (ISO datetimes),
+`?occurred_before` · `?tag` (see Tags). `?occurred_after` and `?occurred_before` bound `occurred_at` inclusively (ISO datetimes),
 for fetching one window such as a calendar month. `?unlinked=true` (#417) lists
 only interactions linked to no contact, organization, deal or project — they
 show up on no record page; the **Unlinked** checkbox on `/interactions` sets it
@@ -366,7 +372,7 @@ framework agreement covers two deals, and the same NDA is filed against both
 the person and their company without being uploaded twice.
 
 **Filters.** `?search` (title) · `?contact_id` · `?organization_id` ·
-`?deal_id` · `?project_id`. Two at once narrow rather than widen.
+`?deal_id` · `?project_id` · `?tag` (see Tags). Two at once narrow rather than widen.
 
 ---
 
@@ -605,12 +611,23 @@ silent bug in a smaller box. A picker finds a record by anything its row shows
 contact, a task by contact.
 
 **Tags.** `GET /tags` returns the caller's distinct tags, sorted, across their
-non-archived contacts, tasks, interactions and documents. The Contact, Task,
+non-archived contacts, tasks, interactions and documents; `?archived=true`
+returns those of the archived ones instead (#15). The Contact, Task,
 Interaction and Document forms edit tags with `components/TagPicker`: existing
 tags drop down on focus and while typing, a typed one is added with Enter,
 comma, the "Add" row or on leaving the field, and Backspace in an empty field
 removes the last chip. Tags stay a plain list on each record; the picker only
 suggests.
+
+**Filter by tag** (#15). The contacts, tasks, interactions and documents lists
+take a repeatable `?tag=a&tag=b`: only records carrying **every** given tag,
+matched exactly (case included) as `GET /tags` returns them; an unknown tag is an
+empty page, not an error. Each of those list pages has a tag filter
+(`components/TagFilter`) that offers only existing tags — in the archive view,
+those of archived records, and switching to or from the archive clears the
+picked ones; nothing typed becomes a filter — shows the picked ones
+as removable chips, keeps them in the URL (a single `?tag=vip` in a hand-written
+link works too) and starts again at page one.
 
 **Deletes preserve history — detached.** Every link between records is
 `SET NULL` or drops only the join row. Deleting a company keeps its people;
