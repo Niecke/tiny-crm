@@ -628,7 +628,18 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/projects` | Project list and detail with its contacts, tasks, documents and interactions. |
 | `/documents` | Upload, pdf.js viewer, markdown render, replace content, attach anywhere. |
 | `/interactions` | "Planned" vs. "Activity log". "Follow up" on a tile creates a task carrying the interaction and the person. |
-| `/account`, `/account/password`, `/health`, `/login` | Profile, password change, health, sign-in. |
+| `/account`, `/account/password`, `/health`, `/login` | Profile with the Appearance switch (Classic / New, see below), password change, health, sign-in. |
+
+**Two looks** (#462). *Classic*, the warm beige design, is every account's
+default; *New* has cool neutral surfaces, an indigo accent and the Inter
+typeface, and follows the system's light or dark mode (classic stays light).
+The switch on `/account` applies at once, without a reload, and is saved to
+the account (`ui_theme` on `user`, `PUT /users/me/preferences`), so every
+device that signs in gets it — a device already open picks it up on its next
+load. A failed save puts the old look back. The browser remembers the last
+look it showed, so a reload does not flash the other one and the signed-out
+pages (`/login`, password reset) use it too. Both looks share every component:
+only the design tokens differ (FRONTEND.md, "Styling").
 
 Contact detail is a pushed page: fields, chips for status / type / freelancer,
 the address as an envelope, that contact's interactions, documents and open
@@ -831,7 +842,9 @@ proposals they stage for approval, #321.
 - **JWT bearer** via fastapi-users. No register router; accounts come from
   `python -m app.cli create-user` (`app/cli.py`), which mails an invite.
   `/auth/jwt/login`, `/auth/jwt/mfa`, `/auth/jwt/refresh`, `/auth/jwt/logout`,
-  `/users/me`, `/users/me/password`, `/users/me/mfa/*`.
+  `/users/me`, `/users/me/password`, `/users/me/mfa/*`, and
+  `/users/me/preferences` (the look, #462; no credentials, so no password and
+  no session ends). There is still no `PATCH /users/me` (#150).
 - **Sessions** (#133, `app/auth/sessions.py`): a login opens a row in
   `auth_sessions` and returns a 15-minute access token plus a refresh token.
   The access token names its session (`sid`), and every request checks that
