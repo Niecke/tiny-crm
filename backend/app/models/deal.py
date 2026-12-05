@@ -36,6 +36,21 @@ from app.models.organization import Organization
 # or chases the pipeline starts at `lead` — IN_PLAY_STAGES, not OPEN_STAGES.
 IN_PLAY_STAGES = ("lead", "qualified", "proposal", "negotiation")
 OPEN_STAGES = ("draft",) + IN_PLAY_STAGES
+
+# The win probability a deal in play is weighted with while nobody has typed
+# one for it (#120). Starting values recorded here rather than invented per
+# environment; the operator overrides them per stage (StageProbability), and a
+# default is applied when a figure is computed, never written into the deal.
+#
+# Plain arithmetic on a number someone chose, not a scoring model: a deal does
+# not get likelier because the CRM guessed so.
+DEFAULT_STAGE_PROBABILITIES: dict[str, int] = {
+    "lead": 10,
+    "qualified": 25,
+    "proposal": 50,
+    "negotiation": 75,
+}
+assert tuple(DEFAULT_STAGE_PROBABILITIES) == IN_PLAY_STAGES
 WON_STAGES = ("won", "running", "completed")
 DEAL_STAGES = OPEN_STAGES + WON_STAGES + ("lost",)
 

@@ -62,7 +62,7 @@ the schema as it stands today.
 |---|---|
 | Open pipeline value, per stage | `SUM(expected_value)` over `IN_PLAY_STAGES`, grouped by `stage` and `currency`, with the open-ended count per group. `draft` is open but not in play (#255): a letter that has not been sent is not pipeline, so groups A, B and D all start at `lead` |
 | Open deal count, per stage | `COUNT(*)` over the same — the shape of the funnel, which the value alone hides when one big deal dominates |
-| Weighted pipeline | `SUM(expected_value * probability / 100)`. **Needs #120** — `probability` is manual today and therefore mostly `NULL`, so this number is currently a sum over an arbitrary subset. Do not ship it before the per-stage defaults exist |
+| Weighted pipeline | `SUM(expected_value * effective_probability / 100)` over `IN_PLAY_STAGES`, per currency. `effective_probability` is the deal's typed `probability`, else its stage's default (#120: per user, starting from values recorded in the repo, applied when computed and never written into the deal), so the figure covers every deal in play. Each row says how many deals were `typed` and how many `defaulted` |
 | Committed but not delivered | `SUM(expected_value)` over `won` and `running` — work agreed and not yet finished. The figure that answers "can I take on another project" |
 
 ### B · Is it moving
@@ -190,7 +190,7 @@ Notes on the shape:
 
 ## Order of work
 
-**Phase 0 — nothing new required.** Groups A (minus weighted) and E (minus
+**Phase 0 — nothing new required.** Groups A (the weighted pipeline followed with #120) and E (minus
 direction), plus the four rows of D that the briefing already computes. This is
 the "one afternoon" version #138 was scoped as, and it is worth shipping on its
 own: it proves the endpoint, the period machinery, the currency grouping and the
@@ -205,7 +205,8 @@ Win rate by source is the number to build the page around once it exists.
 **Phase 3 — after #119.** Group F.
 
 **Status.** Phase 0 and the schema-free part of phase 1 are built
-(`app/metrics.py`, `GET /metrics/dashboard`): groups A and E as above, all of B,
+(`app/metrics.py`, `GET /metrics/dashboard`): groups A and E as above — the
+weighted pipeline included, since the stage defaults of #120 exist — all of B,
 and D's stalled and overdue deals alongside the briefing's rows — #117's
 `?overdue=true` filter came with it. From group C, the part the stage log
 already answers: won and lost in the period with their value, and the win rate

@@ -82,6 +82,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/contacts/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find Duplicates
+         * @description The caller's live contacts that may be the person about to be filed.
+         *
+         *     Same email (either address, ignoring case and surrounding spaces) or a
+         *     similar name. Email matches come first: an address is close to proof, a
+         *     name only a hint. Nothing here stops a create — the forms call this to warn,
+         *     and the human decides (#141).
+         */
+        get: operations["find_duplicates_contacts_duplicates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/contacts/{contact_id}": {
         parameters: {
             query?: never;
@@ -124,6 +149,26 @@ export interface paths {
         get: operations["get_contact_timeline_contacts__contact_id__timeline_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/contacts/{contact_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge Contact
+         * @description Merge a duplicate into this contact, which is the one kept.
+         */
+        post: operations["merge_contact_contacts__contact_id__merge_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -716,6 +761,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/deals/stage-probabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Stage Probabilities
+         * @description The default win probability of each stage in play, in pipeline order.
+         *
+         *     Applied to a deal with no probability of its own when a weighted figure is
+         *     computed; never written into the deal. `is_default` is true while the
+         *     stage still has the value recorded in the repo.
+         */
+        get: operations["get_stage_probabilities_deals_stage_probabilities_get"];
+        /**
+         * Put Stage Probabilities
+         * @description Set the default probability of one or more stages in play.
+         *
+         *     Stages left out keep theirs. A stage set to its repo value is stored as no
+         *     row at all, so it reads as unchanged and follows the repo again. Changes no
+         *     deal: one without a probability of its own picks the new default up the
+         *     next time it is read.
+         */
+        put: operations["put_stage_probabilities_deals_stage_probabilities_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/deals/{deal_id}": {
         parameters: {
             query?: never;
@@ -923,8 +1001,14 @@ export interface paths {
          * Delete Document
          * @description Erase the document and its file for good. Only once it has been archived.
          *
-         *     On a versioned bucket the delete below leaves earlier versions behind, so
-         *     this is not yet a complete erasure of the file — see #143.
+         *     Every stored version of the file goes, delete markers included: the ones
+         *     PUT /content kept on purpose as well as the current one. The same for its
+         *     preview image, under `<storage_key>_preview` whether or not the document
+         *     still has one — a replacement without a preview leaves the old preview's
+         *     versions behind under that key. Then the row and its change history.
+         *
+         *     Storage first: if the store refuses, the request fails with 502 and the
+         *     row stays, so the erase can simply be tried again (#143).
          */
         delete: operations["delete_document_documents__document_id__delete"];
         options?: never;
@@ -1408,7 +1492,7 @@ export interface paths {
         };
         /**
          * List Tags
-         * @description All distinct tags currently in use across non-archived records.
+         * @description All distinct tags in use across non-archived records, or archived ones.
          */
         get: operations["list_tags_tags_get"];
         put?: never;
@@ -1564,6 +1648,30 @@ export interface paths {
         };
         /** Read Me */
         get: operations["read_me_users_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/me/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export My Data
+         * @description Download all of your data: every record, archived ones included, its
+         *     change history, and the current file of every document (#143).
+         *
+         *     No credentials or sessions are included; app/export.py lists what is left
+         *     out and why.
+         */
+        get: operations["export_my_data_users_me_export_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2520,7 +2628,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "call" | "meeting" | "event" | "email" | "note" | "other";
+            kind: "call" | "meeting" | "event" | "email" | "letter" | "note" | "other";
             /** Subject */
             subject: string;
             /**
@@ -2812,7 +2920,7 @@ export interface components {
              * @default email
              * @enum {string}
              */
-            kind: "call" | "meeting" | "event" | "email" | "note" | "other";
+            kind: "call" | "meeting" | "event" | "email" | "letter" | "note" | "other";
             /** Subject */
             subject: string;
             /** Notes */
@@ -3000,6 +3108,20 @@ export interface components {
             tags: string[];
             /** Notes */
             notes?: string | null;
+        };
+        /**
+         * ContactMerge
+         * @description Which contact to fold into the one named in the path (#141).
+         *
+         *     The path names the survivor, the body the duplicate: the contact page a
+         *     merge is started from is the one being kept.
+         */
+        ContactMerge: {
+            /**
+             * Duplicate Id
+             * Format: uuid
+             */
+            duplicate_id: string;
         };
         /** ContactRead */
         ContactRead: {
@@ -3241,6 +3363,10 @@ export interface components {
             expected_close_date: string | null;
             /** Probability */
             probability: number | null;
+            /** Effective Probability */
+            effective_probability?: number | null;
+            /** Probability Source */
+            probability_source?: ("typed" | "stage_default") | null;
             /** Lost Reason */
             lost_reason: string | null;
             /** Lost Category */
@@ -3511,7 +3637,7 @@ export interface components {
              * @default note
              * @enum {string}
              */
-            kind: "call" | "meeting" | "event" | "email" | "note" | "other";
+            kind: "call" | "meeting" | "event" | "email" | "letter" | "note" | "other";
             /** Subject */
             subject: string;
             /** Notes */
@@ -3533,6 +3659,8 @@ export interface components {
              * @default []
              */
             tags: string[];
+            /** Follow Up Days */
+            follow_up_days?: number | null;
         };
         /** InteractionKindCount */
         InteractionKindCount: {
@@ -3540,7 +3668,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "call" | "meeting" | "event" | "email" | "note" | "other";
+            kind: "call" | "meeting" | "event" | "email" | "letter" | "note" | "other";
             /** Count */
             count: number;
         };
@@ -3575,7 +3703,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "call" | "meeting" | "event" | "email" | "note" | "other";
+            kind: "call" | "meeting" | "event" | "email" | "letter" | "note" | "other";
             /** Subject */
             subject: string;
             /** Notes */
@@ -3611,7 +3739,7 @@ export interface components {
             /** Version */
             version?: number | null;
             /** Kind */
-            kind?: ("call" | "meeting" | "event" | "email" | "note" | "other") | null;
+            kind?: ("call" | "meeting" | "event" | "email" | "letter" | "note" | "other") | null;
             /** Subject */
             subject?: string | null;
             /** Notes */
@@ -4017,14 +4145,15 @@ export interface components {
         };
         /**
          * PipelineMetrics
-         * @description Now. Weighted pipeline is left out until stage-default probabilities
-         *     exist (#120); today it would be a sum over an arbitrary subset.
+         * @description Now.
          */
         PipelineMetrics: {
             /** By Stage */
             by_stage: components["schemas"]["StageMoney"][];
             /** Committed */
             committed: components["schemas"]["MoneyByCurrency"][];
+            /** Weighted */
+            weighted: components["schemas"]["WeightedMoney"][];
         };
         /** ProjectCreate */
         ProjectCreate: {
@@ -4379,6 +4508,36 @@ export interface components {
              * @enum {string}
              */
             stage: "draft" | "lead" | "qualified" | "proposal" | "negotiation" | "won" | "running" | "completed" | "lost";
+        };
+        /**
+         * StageProbabilityRead
+         * @description The default probability for one stage in play.
+         */
+        StageProbabilityRead: {
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "lead" | "qualified" | "proposal" | "negotiation";
+            /** Probability */
+            probability: number;
+            /** Is Default */
+            is_default: boolean;
+            /** Repo Default */
+            repo_default: number;
+        };
+        /**
+         * StageProbabilityUpdate
+         * @description One entry of PUT /deals/stage-probabilities. Stages left out keep theirs.
+         */
+        StageProbabilityUpdate: {
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "lead" | "qualified" | "proposal" | "negotiation";
+            /** Probability */
+            probability: number;
         };
         /**
          * StageVelocity
@@ -5052,6 +5211,25 @@ export interface components {
             /** Complete */
             complete: boolean;
         };
+        /**
+         * WeightedMoney
+         * @description `value` is each deal's expected value times its effective probability:
+         *     typed on the deal, else its stage's default (#120).
+         */
+        WeightedMoney: {
+            /** Currency */
+            currency: string;
+            /** Count */
+            count: number;
+            /** Value */
+            value: string;
+            /** Open Ended */
+            open_ended: number;
+            /** Typed */
+            typed: number;
+            /** Defaulted */
+            defaulted: number;
+        };
         /** WinRateByValue */
         WinRateByValue: {
             /** Currency */
@@ -5080,6 +5258,8 @@ export interface operations {
                 source?: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
                 country?: string | null;
                 works_with_freelancers?: ("yes" | "no" | "unknown") | null;
+                tag?: string[] | null;
+                sort?: ("name" | "last_contact") | null;
                 archived?: boolean;
             };
             header?: never;
@@ -5236,6 +5416,39 @@ export interface operations {
             };
         };
     };
+    find_duplicates_contacts_duplicates_get: {
+        parameters: {
+            query?: {
+                name?: string | null;
+                email?: string | null;
+                exclude_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_contact_contacts__contact_id__get: {
         parameters: {
             query?: never;
@@ -5354,6 +5567,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_TimelineItemRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    merge_contact_contacts__contact_id__merge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactMerge"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactRead"];
                 };
             };
             /** @description Validation Error */
@@ -6373,6 +6621,59 @@ export interface operations {
             };
         };
     };
+    get_stage_probabilities_deals_stage_probabilities_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StageProbabilityRead"][];
+                };
+            };
+        };
+    };
+    put_stage_probabilities_deals_stage_probabilities_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StageProbabilityUpdate"][];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StageProbabilityRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_deal_deals__deal_id__get: {
         parameters: {
             query?: never;
@@ -6576,6 +6877,9 @@ export interface operations {
                 deal_id?: string | null;
                 interaction_id?: string | null;
                 due_before?: string | null;
+                due_after?: string | null;
+                tag?: string[] | null;
+                sort?: ("due_date" | "priority") | null;
                 archived?: boolean;
             };
             header?: never;
@@ -6804,6 +7108,7 @@ export interface operations {
                 organization_id?: string | null;
                 deal_id?: string | null;
                 project_id?: string | null;
+                tag?: string[] | null;
                 archived?: boolean;
             };
             header?: never;
@@ -7353,10 +7658,11 @@ export interface operations {
                 organization_id?: string | null;
                 deal_id?: string | null;
                 project_id?: string | null;
-                kind?: ("call" | "meeting" | "event" | "email" | "note" | "other") | null;
+                kind?: ("call" | "meeting" | "event" | "email" | "letter" | "note" | "other") | null;
                 upcoming?: boolean | null;
                 occurred_after?: string | null;
                 occurred_before?: string | null;
+                tag?: string[] | null;
                 archived?: boolean;
                 unlinked?: boolean;
             };
@@ -7995,7 +8301,9 @@ export interface operations {
     };
     list_tags_tags_get: {
         parameters: {
-            query?: never;
+            query?: {
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -8009,6 +8317,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -8345,6 +8662,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserRead"];
+                };
+            };
+        };
+    };
+    export_my_data_users_me_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Everything the account has stored, as a ZIP. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
                 };
             };
         };

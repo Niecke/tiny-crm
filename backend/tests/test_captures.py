@@ -247,6 +247,9 @@ async def test_converting_produces_a_contact_a_lead_and_a_logged_message(
     assert body["contact"]["name"] == "Jane Doe"
     assert body["contact"]["lifecycle_status"] == "lead"
     assert body["deal"]["stage"] == "lead"
+    # Read like any other deal: the lead default applies (#120).
+    assert body["deal"]["effective_probability"] == 10
+    assert body["deal"]["probability_source"] == "stage_default"
     assert body["deal"]["contact_id"] == body["contact"]["id"]
     assert body["interaction"]["subject"] == "Wrote to Jane Doe"
     # Logged now, so it already happened — otherwise tomorrow's briefing files

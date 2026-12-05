@@ -1,85 +1,78 @@
-import { zodResolver } from "@hookform/resolvers/zod";
-import type { ReactNode } from "react";
-import { Controller, useForm, useWatch } from "react-hook-form";
-import { z } from "zod";
-import type { DealCreate, DealRead } from "../api/types";
-import { sourceOptions } from "../contacts";
+import { zodResolver } from '@hookform/resolvers/zod'
+import type { ReactNode } from 'react'
+import { Controller, useForm, useWatch } from 'react-hook-form'
+import { z } from 'zod'
+import type { DealCreate, DealRead } from '../api/types'
+import { sourceOptions } from '../contacts'
 import {
   formatMoney,
+  IN_PLAY,
   isDecided,
   lostCategoryOptions,
+  type Stage,
   stageOptions,
   unitOptions,
   valueTypeOptions,
-} from "../deals";
-import { ContactPicker, OrganizationPicker } from "./RecordPickers";
-import { Button } from "./ui/Button";
-import { DatePicker } from "./ui/DatePicker";
-import { FormTextField } from "./ui/FormTextField";
-import { Segmented } from "./ui/Segmented";
-import { Select } from "./ui/Select";
+} from '../deals'
+import { ContactPicker, OrganizationPicker } from './RecordPickers'
+import { Button } from './ui/Button'
+import { DatePicker } from './ui/DatePicker'
+import { FormTextField } from './ui/FormTextField'
+import { Segmented } from './ui/Segmented'
+import { Select } from './ui/Select'
 
-const optional = z.string().trim();
+const optional = z.string().trim()
 // Up to 12 digits and 2 decimals (schemas/common.py Money); a comma is what a
 // German keyboard types for the point.
-const money = optional.refine(
-  (v) => v === "" || /^\d{1,12}([.,]\d{1,2})?$/.test(v),
-  "An amount like 12000 or 850.50.",
-);
-const toDecimal = (v: string) => (v ? v.replace(",", ".") : null);
+const money = optional.refine((v) => v === '' || /^\d{1,12}([.,]\d{1,2})?$/.test(v), 'An amount like 12000 or 850.50.')
+const toDecimal = (v: string) => (v ? v.replace(',', '.') : null)
 
-type ValueType = (typeof valueTypeOptions)[number]["value"];
-type Unit = (typeof unitOptions)[number]["value"];
+type ValueType = (typeof valueTypeOptions)[number]['value']
+type Unit = (typeof unitOptions)[number]['value']
 
 const formSchema = z
   .object({
-    title: z.string().trim().min(1, "Title is required."),
-    value_type: z.enum(["fixed", "rate_based", "retainer"]),
+    title: z.string().trim().min(1, 'Title is required.'),
+    value_type: z.enum(['fixed', 'rate_based', 'retainer']),
     fixed_value: money,
     rate: money,
-    rate_unit: z.enum(["", "hour", "day", "week", "month"]),
+    rate_unit: z.enum(['', 'hour', 'day', 'week', 'month']),
     estimated_volume: money,
-    volume_unit: z.enum(["", "hour", "day", "week", "month"]),
-    currency: optional.refine(
-      (v) => /^[A-Za-z]{3}$/.test(v),
-      "Three letters, like EUR.",
-    ),
+    volume_unit: z.enum(['', 'hour', 'day', 'week', 'month']),
+    currency: optional.refine((v) => /^[A-Za-z]{3}$/.test(v), 'Three letters, like EUR.'),
     stage: z.enum(stageOptions.map((o) => o.value) as [string, ...string[]]),
     lost_reason: optional,
-    lost_category: z.enum(["", ...lostCategoryOptions.map((o) => o.value)]),
+    lost_category: z.enum(['', ...lostCategoryOptions.map((o) => o.value)]),
     revisit_at: z.string(),
-    source: z.enum(["", ...sourceOptions.map((o) => o.value)]),
+    source: z.enum(['', ...sourceOptions.map((o) => o.value)]),
     expected_close_date: z.string(),
     probability: optional.refine(
-      (v) => v === "" || (/^\d{1,3}$/.test(v) && Number(v) <= 100),
-      "A whole percentage from 0 to 100.",
+      (v) => v === '' || (/^\d{1,3}$/.test(v) && Number(v) <= 100),
+      'A whole percentage from 0 to 100.',
     ),
     contact_id: z.string().nullable(),
     organization_id: z.string().nullable(),
     notes: optional,
   })
   // The router's pricing rules, reported on the field.
-  .refine((v) => v.value_type === "fixed" || !v.rate || v.rate_unit, {
-    path: ["rate_unit"],
-    message: "Per what?",
+  .refine((v) => v.value_type === 'fixed' || !v.rate || v.rate_unit, {
+    path: ['rate_unit'],
+    message: 'Per what?',
   })
-  .refine(
-    (v) => v.value_type === "fixed" || !v.estimated_volume || v.volume_unit,
-    {
-      path: ["volume_unit"],
-      message: "In what?",
-    },
-  );
+  .refine((v) => v.value_type === 'fixed' || !v.estimated_volume || v.volume_unit, {
+    path: ['volume_unit'],
+    message: 'In what?',
+  })
 
-type FormInput = z.input<typeof formSchema>;
-type FormOutput = z.output<typeof formSchema>;
+type FormInput = z.input<typeof formSchema>
+type FormOutput = z.output<typeof formSchema>
 
 // Every field is sent. The ones that do not belong to the chosen pricing are
 // sent as null, so switching a deal from fixed to a day rate clears the old
 // contract sum rather than leaving it behind; a lost reason, category and
 // revisit date go only with a lost deal.
 const toBody = (v: FormOutput, isNew: boolean): DealCreate => {
-  const rated = v.value_type !== "fixed";
+  const rated = v.value_type !== 'fixed'
   return {
     title: v.title,
     value_type: v.value_type,
@@ -89,53 +82,50 @@ const toBody = (v: FormOutput, isNew: boolean): DealCreate => {
     estimated_volume: rated ? toDecimal(v.estimated_volume) : null,
     volume_unit: rated && v.estimated_volume ? (v.volume_unit as Unit) : null,
     currency: v.currency.toUpperCase(),
-    stage: v.stage as DealCreate["stage"],
-    lost_reason: v.stage === "lost" ? v.lost_reason || null : null,
-    lost_category: v.stage === "lost" ? v.lost_category || null : null,
-    revisit_at: v.stage === "lost" ? v.revisit_at || null : null,
+    stage: v.stage as DealCreate['stage'],
+    lost_reason: v.stage === 'lost' ? v.lost_reason || null : null,
+    lost_category: v.stage === 'lost' ? v.lost_category || null : null,
+    revisit_at: v.stage === 'lost' ? v.revisit_at || null : null,
     // Left out of a new deal when not chosen, so the API takes it from the
     // contact (#118); sent as null on an edit, so it can be cleared.
     ...(v.source || !isNew ? { source: v.source || null } : {}),
     expected_close_date: v.expected_close_date || null,
-    probability: v.probability === "" ? null : Number(v.probability),
+    probability: v.probability === '' ? null : Number(v.probability),
     contact_id: v.contact_id,
     organization_id: v.organization_id,
     notes: v.notes || null,
-  };
-};
+  }
+}
 
-const toDefaults = (
-  d: DealRead | undefined,
-  preset: DealPreset,
-): FormInput => ({
-  title: d?.title ?? "",
-  value_type: d?.value_type ?? "fixed",
-  fixed_value: d?.fixed_value ?? "",
-  rate: d?.rate ?? "",
-  rate_unit: d?.rate_unit ?? "",
-  estimated_volume: d?.estimated_volume ?? "",
-  volume_unit: d?.volume_unit ?? "",
-  currency: d?.currency ?? "EUR",
-  stage: d?.stage ?? "lead",
-  lost_reason: d?.lost_reason ?? "",
-  lost_category: d?.lost_category ?? "",
-  revisit_at: d?.revisit_at ?? "",
-  source: d?.source ?? "",
-  expected_close_date: d?.expected_close_date ?? "",
-  probability: d?.probability != null ? String(d.probability) : "",
+const toDefaults = (d: DealRead | undefined, preset: DealPreset): FormInput => ({
+  title: d?.title ?? '',
+  value_type: d?.value_type ?? 'fixed',
+  fixed_value: d?.fixed_value ?? '',
+  rate: d?.rate ?? '',
+  rate_unit: d?.rate_unit ?? '',
+  estimated_volume: d?.estimated_volume ?? '',
+  volume_unit: d?.volume_unit ?? '',
+  currency: d?.currency ?? 'EUR',
+  stage: d?.stage ?? 'lead',
+  lost_reason: d?.lost_reason ?? '',
+  lost_category: d?.lost_category ?? '',
+  revisit_at: d?.revisit_at ?? '',
+  source: d?.source ?? '',
+  expected_close_date: d?.expected_close_date ?? '',
+  // A decided deal's 100/0 is pinned by the server, not typed: prefilling it
+  // would send it back as a typed estimate when the deal is reopened here.
+  probability: d?.probability != null && !isDecided(d.stage) ? String(d.probability) : '',
   contact_id: d ? (d.contact_id ?? null) : (preset.contact?.id ?? null),
-  organization_id: d
-    ? (d.organization_id ?? null)
-    : (preset.organization?.id ?? null),
-  notes: d?.notes ?? "",
-});
+  organization_id: d ? (d.organization_id ?? null) : (preset.organization?.id ?? null),
+  notes: d?.notes ?? '',
+})
 
 export type DealPreset = {
-  contact?: { id: string; name: string };
-  organization?: { id: string; name: string };
-};
+  contact?: { id: string; name: string }
+  organization?: { id: string; name: string }
+}
 
-const unitSelect = unitOptions.map((u) => ({ value: u.value, label: u.label }));
+const unitSelect = unitOptions.map((u) => ({ value: u.value, label: u.label }))
 
 export function DealForm({
   initial,
@@ -146,62 +136,41 @@ export function DealForm({
   error,
   cancel,
 }: {
-  initial?: DealRead;
-  preset?: DealPreset;
-  onSubmit: (body: DealCreate) => void;
-  submitLabel: string;
-  pending: boolean;
-  error: Error | null;
-  cancel: ReactNode;
+  initial?: DealRead
+  preset?: DealPreset
+  onSubmit: (body: DealCreate) => void
+  submitLabel: string
+  pending: boolean
+  error: Error | null
+  cancel: ReactNode
 }) {
-  const { control, handleSubmit, setValue, getValues } = useForm<
-    FormInput,
-    unknown,
-    FormOutput
-  >({
+  const { control, handleSubmit, setValue, getValues } = useForm<FormInput, unknown, FormOutput>({
     resolver: zodResolver(formSchema),
     defaultValues: toDefaults(initial, preset),
-  });
-  const [valueType, stage, rate, rateUnit, volume, volumeUnit, currency] =
-    useWatch({
-      control,
-      name: [
-        "value_type",
-        "stage",
-        "rate",
-        "rate_unit",
-        "estimated_volume",
-        "volume_unit",
-        "currency",
-      ],
-    });
-  const rated = valueType !== "fixed";
-  const decided = isDecided(stage);
+  })
+  const [valueType, stage, rate, rateUnit, volume, volumeUnit, currency] = useWatch({
+    control,
+    name: ['value_type', 'stage', 'rate', 'rate_unit', 'estimated_volume', 'volume_unit', 'currency'],
+  })
+  const rated = valueType !== 'fixed'
+  const decided = isDecided(stage)
 
   // How the total will come out, as the database computes it: rate × volume
   // when the units agree, nothing when they do not.
-  let hint: string | null = null;
+  let hint: string | null = null
   if (rated && rate && rateUnit) {
-    const unit = unitOptions.find((u) => u.value === rateUnit);
-    if (!volume)
-      hint =
-        "No volume estimate: an open-ended engagement, forecast by its rate.";
+    const unit = unitOptions.find((u) => u.value === rateUnit)
+    if (!volume) hint = 'No volume estimate: an open-ended engagement, forecast by its rate.'
     else if (volumeUnit && volumeUnit !== rateUnit)
-      hint = `Estimated in ${unitOptions.find((u) => u.value === volumeUnit)?.plural} at a ${unit?.label} rate — no total derived.`;
+      hint = `Estimated in ${unitOptions.find((u) => u.value === volumeUnit)?.plural} at a ${unit?.label} rate — no total derived.`
     else if (/^\d+([.,]\d+)?$/.test(rate) && /^\d+([.,]\d+)?$/.test(volume)) {
-      const total = (
-        Number(rate.replace(",", ".")) * Number(volume.replace(",", "."))
-      ).toFixed(2);
-      hint = `Expected value about ${formatMoney(total, currency.toUpperCase() || "EUR")}.`;
+      const total = (Number(rate.replace(',', '.')) * Number(volume.replace(',', '.'))).toFixed(2)
+      hint = `Expected value about ${formatMoney(total, currency.toUpperCase() || 'EUR')}.`
     }
   }
 
   return (
-    <form
-      className="panel form"
-      onSubmit={handleSubmit((values) => onSubmit(toBody(values, !initial)))}
-      noValidate
-    >
+    <form className="panel form" onSubmit={handleSubmit((values) => onSubmit(toBody(values, !initial)))} noValidate>
       <FormTextField control={control} name="title" label="Title" autoFocus />
 
       <fieldset className="form-section">
@@ -219,14 +188,13 @@ export function DealForm({
                   label="Priced as"
                   value={field.value}
                   onChange={(v: ValueType) => {
-                    field.onChange(v);
+                    field.onChange(v)
                     // A rate needs a unit; start from the usual one, and count
                     // the volume in the same unit.
-                    if (v !== "fixed" && !getValues("rate_unit")) {
-                      const unit = v === "retainer" ? "month" : "day";
-                      setValue("rate_unit", unit);
-                      if (!getValues("volume_unit"))
-                        setValue("volume_unit", unit);
+                    if (v !== 'fixed' && !getValues('rate_unit')) {
+                      const unit = v === 'retainer' ? 'month' : 'day'
+                      setValue('rate_unit', unit)
+                      if (!getValues('volume_unit')) setValue('volume_unit', unit)
                     }
                   }}
                   options={valueTypeOptions.map((o) => ({
@@ -237,23 +205,13 @@ export function DealForm({
               </div>
             )}
           />
-          <FormTextField
-            control={control}
-            name="currency"
-            label="Currency"
-            maxLength={3}
-          />
+          <FormTextField control={control} name="currency" label="Currency" maxLength={3} />
         </div>
 
         {rated ? (
           <>
             <div className="form-row">
-              <FormTextField
-                control={control}
-                name="rate"
-                label="Rate"
-                inputMode="decimal"
-              />
+              <FormTextField control={control} name="rate" label="Rate" inputMode="decimal" />
               <Controller
                 control={control}
                 name="rate_unit"
@@ -263,9 +221,9 @@ export function DealForm({
                     options={unitSelect}
                     value={field.value}
                     onChange={(v) => {
-                      field.onChange(v);
+                      field.onChange(v)
                       // The volume is usually counted in the unit billed.
-                      if (!getValues("volume_unit")) setValue("volume_unit", v);
+                      if (!getValues('volume_unit')) setValue('volume_unit', v)
                     }}
                     errorMessage={fieldState.error?.message}
                   />
@@ -297,12 +255,7 @@ export function DealForm({
             {hint && <p className="muted small">{hint}</p>}
           </>
         ) : (
-          <FormTextField
-            control={control}
-            name="fixed_value"
-            label="Contract sum"
-            inputMode="decimal"
-          />
+          <FormTextField control={control} name="fixed_value" label="Contract sum" inputMode="decimal" />
         )}
       </fieldset>
 
@@ -313,12 +266,7 @@ export function DealForm({
             control={control}
             name="stage"
             render={({ field }) => (
-              <Select
-                label="Stage"
-                options={stageOptions}
-                value={field.value as never}
-                onChange={field.onChange}
-              />
+              <Select label="Stage" options={stageOptions} value={field.value as never} onChange={field.onChange} />
             )}
           />
           <FormTextField
@@ -329,12 +277,14 @@ export function DealForm({
             isDisabled={decided}
             description={
               decided
-                ? `Fixed at ${stage === "lost" ? 0 : 100}% once the deal is decided.`
-                : undefined
+                ? `Fixed at ${stage === 'lost' ? 0 : 100}% once the deal is decided.`
+                : IN_PLAY.includes(stage as Stage)
+                  ? 'Leave empty to use the stage default.'
+                  : undefined
             }
           />
         </div>
-        {stage === "lost" && (
+        {stage === 'lost' && (
           <>
             <div className="form-row">
               <Controller
@@ -363,12 +313,7 @@ export function DealForm({
                 )}
               />
             </div>
-            <FormTextField
-              control={control}
-              name="lost_reason"
-              label="Lost because"
-              rows={2}
-            />
+            <FormTextField control={control} name="lost_reason" label="Lost because" rows={2} />
           </>
         )}
         <Controller
@@ -376,10 +321,10 @@ export function DealForm({
           name="expected_close_date"
           render={({ field }) => (
             <DatePicker
-              label={decided ? "Was expected to close" : "Expected close"}
+              label={decided ? 'Was expected to close' : 'Expected close'}
               value={field.value}
               onChange={field.onChange}
-              description={field.value ? undefined : "No forecast."}
+              description={field.value ? undefined : 'No forecast.'}
             />
           )}
         />
@@ -395,9 +340,7 @@ export function DealForm({
               <OrganizationPicker
                 value={field.value}
                 onChange={field.onChange}
-                initialLabel={
-                  initial?.organization_name ?? preset.organization?.name
-                }
+                initialLabel={initial?.organization_name ?? preset.organization?.name}
               />
             )}
           />
@@ -417,13 +360,7 @@ export function DealForm({
           control={control}
           name="source"
           render={({ field }) => (
-            <Select
-              label="Source"
-              options={sourceOptions}
-              value={field.value}
-              onChange={field.onChange}
-              emptyLabel="Unknown"
-            />
+            <Select label="Source" options={sourceOptions} value={field.value} onChange={field.onChange} emptyLabel="Unknown" />
           )}
         />
         <FormTextField control={control} name="notes" label="Notes" rows={10} />
@@ -438,9 +375,9 @@ export function DealForm({
       <div className="form-actions">
         {cancel}
         <Button type="submit" isDisabled={pending}>
-          {pending ? "Saving…" : submitLabel}
+          {pending ? 'Saving…' : submitLabel}
         </Button>
       </div>
     </form>
-  );
+  )
 }

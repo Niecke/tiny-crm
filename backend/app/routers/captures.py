@@ -28,9 +28,9 @@ from app.schemas.capture import (
     CaptureUpdate,
 )
 from app.schemas.contact import ContactRead
-from app.schemas.deal import DealRead
 from app.schemas.interaction import InteractionRead
 from app.schemas.page import Page
+from app.stage_probabilities import read_deal, stage_defaults
 
 router = APIRouter(prefix="/captures", tags=["captures"])
 
@@ -332,7 +332,7 @@ async def convert_capture(
     return CaptureConvertResult(
         capture=CaptureRead.model_validate(capture),
         contact=ContactRead.model_validate(contact),
-        deal=None if deal is None else DealRead.model_validate(deal),
+        deal=None if deal is None else read_deal(deal, await stage_defaults(session, user.id)),
         interaction=(None if interaction is None else InteractionRead.model_validate(interaction)),
     )
 

@@ -1,120 +1,104 @@
-import {
-  keepPreviousData,
-  type QueryClient,
-  queryOptions,
-} from "@tanstack/react-query";
-import { type Api, unwrap } from "./api/client";
+import { keepPreviousData, type QueryClient, queryOptions } from '@tanstack/react-query'
+import { type Api, unwrap } from './api/client'
 import type {
   DealCreate,
   DealImportSummary,
   DealRead,
   DealUpdate,
-} from "./api/types";
-import { PAGE_SIZE, PICKER_LIMIT } from "./contacts";
+  StageProbabilityRead,
+  StageProbabilityUpdate,
+} from './api/types'
+import { PAGE_SIZE, PICKER_LIMIT } from './contacts'
 
-export type Stage = DealRead["stage"];
-type Status = "open" | "active" | "won" | "finished";
+export type Stage = DealRead['stage']
+type Status = 'open' | 'active' | 'won' | 'finished'
 
 // The pipeline, left to right. Won starts the work rather than ending the
 // deal, so a running engagement has somewhere to sit. Draft comes before
 // anything is sent: the research and the letter, moved to Lead once it is out.
 export const stageOptions: { value: Stage; label: string }[] = [
-  { value: "draft", label: "Draft" },
-  { value: "lead", label: "Lead" },
-  { value: "qualified", label: "Qualified" },
-  { value: "proposal", label: "Proposal" },
-  { value: "negotiation", label: "Negotiation" },
-  { value: "won", label: "Won" },
-  { value: "running", label: "Running" },
-  { value: "completed", label: "Completed" },
-  { value: "lost", label: "Lost" },
-];
+  { value: 'draft', label: 'Draft' },
+  { value: 'lead', label: 'Lead' },
+  { value: 'qualified', label: 'Qualified' },
+  { value: 'proposal', label: 'Proposal' },
+  { value: 'negotiation', label: 'Negotiation' },
+  { value: 'won', label: 'Won' },
+  { value: 'running', label: 'Running' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'lost', label: 'Lost' },
+]
 
 // Why a deal was lost, as the closed set the API accepts (#118). Next to the
 // free-text reason, not instead of it: the category is what gets counted.
-export type LostCategory = NonNullable<DealRead["lost_category"]>;
+export type LostCategory = NonNullable<DealRead['lost_category']>
 export const lostCategoryOptions: { value: LostCategory; label: string }[] = [
-  { value: "price", label: "Price" },
-  { value: "timing", label: "Timing" },
-  { value: "scope", label: "Scope" },
-  { value: "competitor", label: "Competitor" },
-  { value: "no_response", label: "No response" },
-  { value: "other", label: "Other" },
-];
+  { value: 'price', label: 'Price' },
+  { value: 'timing', label: 'Timing' },
+  { value: 'scope', label: 'Scope' },
+  { value: 'competitor', label: 'Competitor' },
+  { value: 'no_response', label: 'No response' },
+  { value: 'other', label: 'Other' },
+]
 
-export const stageLabel = (stage: string) =>
-  stageOptions.find((o) => o.value === stage)?.label ?? stage;
+export const stageLabel = (stage: string) => stageOptions.find((o) => o.value === stage)?.label ?? stage
 
 // Groupings from models/deal.py. A draft is open but not in play: the numbers
 // and the attention lists start at lead.
-export const IN_PLAY: Stage[] = [
-  "lead",
-  "qualified",
-  "proposal",
-  "negotiation",
-];
-const OPEN: Stage[] = ["draft", ...IN_PLAY];
-const WON: Stage[] = ["won", "running", "completed"];
-export const DECIDED: Stage[] = [...WON, "lost"];
-export const isDecided = (stage: string) => DECIDED.includes(stage as Stage);
+export const IN_PLAY: Stage[] = ['lead', 'qualified', 'proposal', 'negotiation']
+const OPEN: Stage[] = ['draft', ...IN_PLAY]
+const WON: Stage[] = ['won', 'running', 'completed']
+export const DECIDED: Stage[] = [...WON, 'lost']
+export const isDecided = (stage: string) => DECIDED.includes(stage as Stage)
 
 // A draft stays plain: nothing has gone out yet.
-export const stageTone = (
-  stage: string,
-): "success" | "danger" | "accent" | undefined =>
-  stage === "draft"
-    ? undefined
-    : stage === "lost"
-      ? "danger"
-      : WON.includes(stage as Stage)
-        ? "success"
-        : "accent";
+export const stageTone = (stage: string): 'success' | 'danger' | 'accent' | undefined =>
+  stage === 'draft' ? undefined : stage === 'lost' ? 'danger' : WON.includes(stage as Stage) ? 'success' : 'accent'
 
 // What the list is asked for, as the Flutter app's scope menu offers it: four
 // status questions and one per stage. "On my plate" is the default — it keeps
 // won and running work in view, which is what the running stage exists for.
 type Scope = {
-  value: string;
-  label: string;
-  status?: Status;
-  stage?: Stage;
+  value: string
+  label: string
+  status?: Status
+  stage?: Stage
   // The deals in play that need looking at: no next step, or past their
   // expected close date. What the Numbers page's counts link to.
-  stalled?: true;
-  overdue?: true;
-  columns: Stage[];
-};
+  stalled?: true
+  overdue?: true
+  columns: Stage[]
+}
 
 export const scopeOptions: Scope[] = [
   {
-    value: "plate",
-    label: "On my plate",
-    status: "active",
-    columns: [...OPEN, "won", "running"],
+    value: 'plate',
+    label: 'On my plate',
+    status: 'active',
+    columns: [...OPEN, 'won', 'running'],
   },
   {
-    value: "competing",
-    label: "Still competing",
-    status: "open",
+    value: 'competing',
+    label: 'Still competing',
+    status: 'open',
     columns: OPEN,
   },
-  { value: "won", label: "Won (any state)", status: "won", columns: WON },
+  { value: 'won', label: 'Won (any state)', status: 'won', columns: WON },
   {
-    value: "finished",
-    label: "Finished",
-    status: "finished",
-    columns: ["completed", "lost"],
+    value: 'finished',
+    label: 'Finished',
+    status: 'finished',
+    columns: ['completed', 'lost'],
   },
-  { value: "stalled", label: "No next step", stalled: true, columns: IN_PLAY },
+  { value: 'stalled', label: 'No next step', stalled: true, columns: IN_PLAY },
   {
-    value: "overdue",
-    label: "Past expected close",
+    value: 'overdue',
+    label: 'Past expected close',
     overdue: true,
     columns: IN_PLAY,
   },
   {
-    value: "all",
-    label: "All deals",
+    value: 'all',
+    label: 'All deals',
     columns: stageOptions.map((o) => o.value),
   },
   ...stageOptions.map((o) => ({
@@ -123,90 +107,84 @@ export const scopeOptions: Scope[] = [
     stage: o.value,
     columns: [o.value],
   })),
-];
+]
 
-export const scopeOf = (value: string | undefined) =>
-  scopeOptions.find((o) => o.value === value) ?? scopeOptions[0];
+export const scopeOf = (value: string | undefined) => scopeOptions.find((o) => o.value === value) ?? scopeOptions[0]
 
 export const valueTypeOptions = [
-  { value: "fixed", label: "Fixed price" },
-  { value: "rate_based", label: "By rate" },
-  { value: "retainer", label: "Retainer" },
-] as const;
+  { value: 'fixed', label: 'Fixed price' },
+  { value: 'rate_based', label: 'By rate' },
+  { value: 'retainer', label: 'Retainer' },
+] as const
 
 export const unitOptions = [
-  { value: "hour", label: "hour", plural: "hours" },
-  { value: "day", label: "day", plural: "days" },
-  { value: "week", label: "week", plural: "weeks" },
-  { value: "month", label: "month", plural: "months" },
-] as const;
+  { value: 'hour', label: 'hour', plural: 'hours' },
+  { value: 'day', label: 'day', plural: 'days' },
+  { value: 'week', label: 'week', plural: 'weeks' },
+  { value: 'month', label: 'month', plural: 'months' },
+] as const
 
 // Money comes as the exact decimal string the API sent and is never turned
 // into a float: grouped thousands, two decimals, the currency code after.
 export function formatMoney(amount: string, currency: string): string {
-  const match = /^(-?)(\d+)(?:\.(\d*))?$/.exec(amount.trim());
-  if (!match) return `${amount} ${currency}`;
-  const [, sign, whole, fraction = ""] = match;
-  return `${sign}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${fraction.padEnd(2, "0")} ${currency}`;
+  const match = /^(-?)(\d+)(?:\.(\d*))?$/.exec(amount.trim())
+  if (!match) return `${amount} ${currency}`
+  const [, sign, whole, fraction = ''] = match
+  return `${sign}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${fraction.padEnd(2, '0')} ${currency}`
 }
 
 // What a deal is worth, in the shape it is priced in: the total when one can
 // be derived, else the rate. An open-ended engagement shows its rate and says
 // so, rather than reading as unpriced.
 export function dealValue(d: DealRead): {
-  headline: string | null;
-  detail: string | null;
+  headline: string | null
+  detail: string | null
 } {
-  const unit = unitOptions.find((u) => u.value === d.rate_unit);
-  const volumeUnit = unitOptions.find((u) => u.value === d.volume_unit);
-  const total = d.expected_value
-    ? formatMoney(d.expected_value, d.currency)
-    : null;
-  const rate =
-    d.rate && unit ? `${formatMoney(d.rate, d.currency)}/${unit.label}` : null;
-  let detail: string | null = null;
-  if (d.is_open_ended) detail = "Open-ended — no total to forecast";
-  else if (total && rate && d.estimated_volume)
-    detail =
-      `${rate} × ${d.estimated_volume} ${volumeUnit?.plural ?? ""}`.trim();
+  const unit = unitOptions.find((u) => u.value === d.rate_unit)
+  const volumeUnit = unitOptions.find((u) => u.value === d.volume_unit)
+  const total = d.expected_value ? formatMoney(d.expected_value, d.currency) : null
+  const rate = d.rate && unit ? `${formatMoney(d.rate, d.currency)}/${unit.label}` : null
+  let detail: string | null = null
+  if (d.is_open_ended) detail = 'Open-ended — no total to forecast'
+  else if (total && rate && d.estimated_volume) detail = `${rate} × ${d.estimated_volume} ${volumeUnit?.plural ?? ''}`.trim()
   else if (!total && d.estimated_volume && unit && volumeUnit)
-    detail = `Estimated in ${volumeUnit.plural} at a ${unit.label} rate — no total derived`;
-  return { headline: total ?? rate, detail };
+    detail = `Estimated in ${volumeUnit.plural} at a ${unit.label} rate — no total derived`
+  return { headline: total ?? rate, detail }
 }
 
 // A short form for a card or a row.
 export function valueSummary(d: DealRead): string | null {
-  const { headline } = dealValue(d);
-  return d.is_open_ended && headline ? `${headline} · open-ended` : headline;
+  const { headline } = dealValue(d)
+  return d.is_open_ended && headline ? `${headline} · open-ended` : headline
 }
 
-export type DealFilters = {
-  q?: string;
-  scope?: string;
-  archived?: boolean;
-  page?: number;
-};
+// The probability a weighted figure uses for this deal (#120): the typed one,
+// else its stage's default, marked as such so the two are never confused.
+// Null where there is neither — a draft, or an old decided deal.
+export function probabilityFact(d: DealRead): { value: string; stageDefault: boolean } | null {
+  if (d.effective_probability == null) return null
+  return { value: `${d.effective_probability}%`, stageDefault: d.probability_source === 'stage_default' }
+}
+
+export type DealFilters = { q?: string; scope?: string; archived?: boolean; page?: number }
 
 const scopeQuery = (scope: string | undefined) => {
-  const s = scopeOf(scope);
+  const s = scopeOf(scope)
   return {
     status: s.status,
     stage: s.stage,
     stalled: s.stalled,
     overdue: s.overdue,
-  };
-};
+  }
+}
 
 // Soonest expected close first — the API's order.
-export const dealsQuery = (
-  api: Api,
-  { q, scope, archived, page = 1 }: DealFilters,
-) =>
+export const dealsQuery = (api: Api, { q, scope, archived, page = 1 }: DealFilters) =>
   queryOptions({
-    queryKey: ["deals", "list", { q, scope, archived, page }],
+    queryKey: ['deals', 'list', { q, scope, archived, page }],
     queryFn: () =>
       unwrap(
-        api.GET("/deals/", {
+        api.GET('/deals/', {
           params: {
             query: {
               search: q || undefined,
@@ -219,18 +197,18 @@ export const dealsQuery = (
         }),
       ),
     placeholderData: keepPreviousData,
-  });
+  })
 
 // The board shows every deal in scope at once, grouped by stage in the page.
 // 200 is the API's page cap; past that the board says what it is not showing.
-export const BOARD_LIMIT = 200;
+export const BOARD_LIMIT = 200
 
 export const boardQuery = (api: Api, { q, scope }: DealFilters) =>
   queryOptions({
-    queryKey: ["deals", "board", { q, scope }],
+    queryKey: ['deals', 'board', { q, scope }],
     queryFn: () =>
       unwrap(
-        api.GET("/deals/", {
+        api.GET('/deals/', {
           params: {
             query: {
               search: q || undefined,
@@ -241,78 +219,60 @@ export const boardQuery = (api: Api, { q, scope }: DealFilters) =>
         }),
       ),
     placeholderData: keepPreviousData,
-  });
+  })
 
 export const dealQuery = (api: Api, id: string) =>
   queryOptions({
-    queryKey: ["deals", "detail", id],
-    queryFn: () =>
-      unwrap(
-        api.GET("/deals/{deal_id}", { params: { path: { deal_id: id } } }),
-      ),
-  });
+    queryKey: ['deals', 'detail', id],
+    queryFn: () => unwrap(api.GET('/deals/{deal_id}', { params: { path: { deal_id: id } } })),
+  })
 
-export const linkedDealsQuery = (
-  api: Api,
-  link: { contact_id?: string; organization_id?: string },
-  page = 1,
-) =>
+export const linkedDealsQuery = (api: Api, link: { contact_id?: string; organization_id?: string }, page = 1) =>
   queryOptions({
-    queryKey: ["deals", "linked", link, page],
+    queryKey: ['deals', 'linked', link, page],
     queryFn: () =>
       unwrap(
-        api.GET("/deals/", {
+        api.GET('/deals/', {
           params: {
             query: { ...link, skip: (page - 1) * PAGE_SIZE, limit: PAGE_SIZE },
           },
         }),
       ),
-  });
+  })
 
 // Suggestions for a deal picker, by title. Ten is plenty for a dropdown.
 export const dealOptionsQuery = (api: Api, search: string) =>
   queryOptions({
-    queryKey: ["deals", "options", search],
+    queryKey: ['deals', 'options', search],
     queryFn: () =>
       unwrap(
-        api.GET("/deals/", {
+        api.GET('/deals/', {
           params: {
             query: { search: search || undefined, limit: PICKER_LIMIT },
           },
         }),
       ),
     placeholderData: keepPreviousData,
-  });
+  })
 
-export const createDeal = (api: Api, body: DealCreate) =>
-  unwrap(api.POST("/deals/", { body }));
+export const createDeal = (api: Api, body: DealCreate) => unwrap(api.POST('/deals/', { body }))
 
 // `version` makes the save conditional — see useEditVersion (#142).
-export const updateDeal = (
-  api: Api,
-  id: string,
-  body: DealUpdate,
-  version?: number,
-) =>
+export const updateDeal = (api: Api, id: string, body: DealUpdate, version?: number) =>
   unwrap(
-    api.PATCH("/deals/{deal_id}", {
+    api.PATCH('/deals/{deal_id}', {
       params: { path: { deal_id: id } },
       body: { ...body, version },
     }),
-  );
+  )
 
-export const deleteDeal = (api: Api, id: string) =>
-  unwrap(api.DELETE("/deals/{deal_id}", { params: { path: { deal_id: id } } }));
+export const deleteDeal = (api: Api, id: string) => unwrap(api.DELETE('/deals/{deal_id}', { params: { path: { deal_id: id } } }))
 
 export const archiveDeal = (api: Api, id: string) =>
-  unwrap(
-    api.POST("/deals/{deal_id}/archive", { params: { path: { deal_id: id } } }),
-  );
+  unwrap(api.POST('/deals/{deal_id}/archive', { params: { path: { deal_id: id } } }))
 
 export const restoreDeal = (api: Api, id: string) =>
-  unwrap(
-    api.POST("/deals/{deal_id}/restore", { params: { path: { deal_id: id } } }),
-  );
+  unwrap(api.POST('/deals/{deal_id}/restore', { params: { path: { deal_id: id } } }))
 
 // The one move the pipeline is made of. The server stamps or clears the close
 // date, pins probability to 100 or 0 once decided, and keeps a lost reason
@@ -320,23 +280,18 @@ export const restoreDeal = (api: Api, id: string) =>
 // What a loss is filed with. Everything optional: a kanban drag is never held
 // up by a dialog.
 export type LostDetails = {
-  reason?: string | null;
-  category?: LostCategory | null;
-  revisitAt?: string | null;
-};
+  reason?: string | null
+  category?: LostCategory | null
+  revisitAt?: string | null
+}
 
 // The lost fields go only with a move to Lost; the API refuses them otherwise.
-export const moveDeal = (
-  api: Api,
-  id: string,
-  stage: Stage,
-  lost: LostDetails = {},
-) =>
+export const moveDeal = (api: Api, id: string, stage: Stage, lost: LostDetails = {}) =>
   unwrap(
-    api.POST("/deals/{deal_id}/stage", {
+    api.POST('/deals/{deal_id}/stage', {
       params: { path: { deal_id: id } },
       body:
-        stage === "lost"
+        stage === 'lost'
           ? {
               stage,
               lost_reason: lost.reason || null,
@@ -345,29 +300,43 @@ export const moveDeal = (
             }
           : { stage, lost_reason: null },
     }),
-  );
+  )
 
-export async function importDeals(
-  api: Api,
-  file: File,
-  format = "lead_generation",
-): Promise<DealImportSummary> {
-  const form = new FormData();
-  form.append("file", file);
+export async function importDeals(api: Api, file: File, format = 'lead_generation'): Promise<DealImportSummary> {
+  const form = new FormData()
+  form.append('file', file)
   return unwrap(
-    api.POST("/deals/import", {
+    api.POST('/deals/import', {
       params: { query: { format } },
       body: {} as never,
       bodySerializer: () => form,
     }),
-  );
+  )
 }
 
 // Deal titles also show on tasks and in the briefing.
 export const invalidateDeals = (queryClient: QueryClient) =>
   Promise.all([
-    queryClient.invalidateQueries({ queryKey: ["deals"] }),
-    queryClient.invalidateQueries({ queryKey: ["briefing"] }),
-    queryClient.invalidateQueries({ queryKey: ["tasks"] }),
-    queryClient.invalidateQueries({ queryKey: ["contacts", "timeline"] }),
-  ]);
+    queryClient.invalidateQueries({ queryKey: ['deals'] }),
+    queryClient.invalidateQueries({ queryKey: ['briefing'] }),
+    queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+    queryClient.invalidateQueries({ queryKey: ['contacts', 'timeline'] }),
+  ])
+
+// The operator's default probability per stage in play (#120).
+export const stageProbabilitiesQuery = (api: Api) =>
+  queryOptions({
+    queryKey: ['deals', 'stage-probabilities'],
+    queryFn: () => unwrap(api.GET('/deals/stage-probabilities')),
+  })
+
+export const saveStageProbabilities = (api: Api, body: StageProbabilityUpdate[]) =>
+  unwrap(api.PUT('/deals/stage-probabilities', { body }))
+
+// The form's values, one string per stage, as the PUT body. Every stage is
+// sent; the server stores only those that differ from the repo's value.
+export const stageProbabilityBody = (values: Record<string, string>): StageProbabilityUpdate[] =>
+  IN_PLAY.map((stage) => ({ stage: stage as StageProbabilityUpdate['stage'], probability: Number(values[stage]) }))
+
+export const stageProbabilityValues = (rows: StageProbabilityRead[]): Record<string, string> =>
+  Object.fromEntries(rows.map((r) => [r.stage, String(r.probability)]))
