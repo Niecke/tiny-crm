@@ -372,8 +372,12 @@ function NewOrganization({ onCreated }: { onCreated: (org: { id: string; name: s
 // Saving goes on regardless: two people can share a name (#141).
 function Duplicates({ control }: { control: Control<FormInput, unknown, FormOutput> }) {
   const { api } = useRouteContext({ from: '/_authed' })
-  const [name, email] = useWatch({ control, name: ['name', 'email'] })
-  const matches = useDuplicateContacts(api, name, email)
+  const [name, email, emailSecondary] = useWatch({
+    control,
+    name: ['name', 'email', 'email_secondary'],
+  })
+  // An address typed only into the second field is checked too.
+  const matches = useDuplicateContacts(api, name, email.trim() ? email : emailSecondary)
   return (
     <DuplicateWarning
       matches={matches}

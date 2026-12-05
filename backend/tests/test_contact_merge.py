@@ -132,6 +132,69 @@ async def test_the_rate_is_taken_as_a_pair_or_not_at_all(
     assert (kept["known_day_rate"], kept["rate_currency"]) == ("800.00", "EUR")
 
 
+async def test_emails_and_phones_are_merged_as_a_set(client: AsyncClient, alice: Account) -> None:
+    survivor = await _contact(
+        client, alice, email_secondary="ada@x.example", phone="+44 1", phone_secondary="+44 2"
+    )
+    duplicate = await _contact(
+        client, alice, email=" ADA@x.example", email_secondary="ada@y.example", phone="+44 3"
+    )
+
+    merged = (await _merge(client, alice, survivor["id"], duplicate["id"])).json()
+
+    # The address both have is not doubled, the one only the duplicate has is kept.
+    assert (merged["email"], merged["email_secondary"]) == ("ada@y.example", "ada@x.example")
+    # No free slot: the survivor's own numbers stay as they are.
+    assert (merged["phone"], merged["phone_secondary"]) == ("+44 1", "+44 2")
+
+
+async def test_googles_deleted_marker_is_not_copied_to_the_survivor(
+    client: AsyncClient, alice: Account
+) -> None:
+    survivor = await _contact(client, alice, tags=["math"])
+    duplicate = await _contact(client, alice, tags=["google-deleted", "poet"])
+
+    merged = (await _merge(client, alice, survivor["id"], duplicate["id"])).json()
+
+    assert merged["tags"] == ["math", "poet"]
+
+
+async def test_moved_records_get_a_new_version_and_a_history_entry(
+    client: AsyncClient, alice: Account
+) -> None:
+    survivor = await _contact(client, alice)
+    duplicate = await _contact(client, alice)
+    keep_id, dup_id = survivor["id"], duplicate["id"]
+    deal = await create_resource(client, alice, "/deals/", {"title": "Deal", "contact_id": dup_id})
+    call = await create_resource(
+        client,
+        alice,
+        "/interactions/",
+        {"subject": "Call", "occurred_at": OCCURRED_AT, "contact_ids": [dup_id]},
+    )
+
+    assert (await _merge(client, alice, keep_id, dup_id)).status_code == 200
+
+    # A form opened before the merge would put the deal back on the duplicate.
+    stale = await client.patch(
+        f"/deals/{deal['id']}",
+        json={"contact_id": dup_id, "version": deal["version"]},
+        headers=alice.headers,
+    )
+    assert stale.status_code == 409, stale.text
+    stale_call = await client.patch(
+        f"/interactions/{call['id']}",
+        json={"contact_ids": [dup_id], "version": call["version"]},
+        headers=alice.headers,
+    )
+    assert stale_call.status_code == 409, stale_call.text
+
+    deal_history = (await _get(client, alice, f"/history/deal/{deal['id']}"))["items"]
+    assert deal_history[0]["changes"]["contact_id"] == {"old": dup_id, "new": keep_id}
+    call_history = (await _get(client, alice, f"/history/interaction/{call['id']}"))["items"]
+    assert call_history[0]["changes"]["contact_ids"] == {"old": [dup_id], "new": [keep_id]}
+
+
 async def test_the_duplicate_is_archived_and_both_sides_have_history(
     client: AsyncClient, alice: Account
 ) -> None:

@@ -8,19 +8,15 @@ from sqlalchemy import (
     ColumnElement,
     DateTime,
     String,
-    Table,
     case,
     cast,
-    delete,
     false,
     func,
     literal,
     or_,
     select,
     union_all,
-    update,
 )
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.archive import (
@@ -35,6 +31,7 @@ from app.audit import AuditEvent, check_version, erase_history, record_update, s
 from app.auth import current_active_user
 from app.auth.users import User
 from app.db import contains, count_rows, get_session
+from app.google_sync import DELETED_TAG
 from app.importers.vcard import contact_to_vcard, contacts_to_vcards, import_vcards
 from app.models.capture import Capture
 from app.models.contact import Contact
@@ -43,7 +40,7 @@ from app.models.document import Document, document_contacts
 from app.models.google import GoogleContactLink, GooglePendingDelete
 from app.models.interaction import Interaction, interaction_contacts
 from app.models.organization import Organization
-from app.models.project import project_contacts
+from app.models.project import Project
 from app.models.task import Task
 from app.schemas.contact import (
     ContactCreate,
@@ -589,19 +586,14 @@ async def update_contact(
     return contact
 
 
-# The links a contact shares with others, as (table, the other side's column).
-# Moved by copying and deleting rather than UPDATE: when an interaction already
-# names both contacts, an UPDATE would collide with the survivor's own row.
-_MERGED_LINKS: tuple[tuple[Table, str], ...] = (
-    (interaction_contacts, "interaction_id"),
-    (document_contacts, "document_id"),
-    (project_contacts, "project_id"),
-)
 # Kept or filled together: half a rate is refused everywhere else.
 _RATE_PAIR = ("known_day_rate", "rate_currency")
+# Merged as a set of two slots each, so an address is neither doubled nor lost.
+_SLOT_PAIRS = (("email", "email_secondary"), ("phone", "phone_secondary"))
 # Bookkeeping and identity, never copied from the duplicate.
 _NOT_MERGED = frozenset(
     {"id", "user_id", "version", "created_at", "updated_at", "archived_at", "tags", "name"}
+    | {field for pair in _SLOT_PAIRS for field in pair}
 )
 
 
@@ -623,24 +615,39 @@ async def apply_merge(
     require_live(survivor, "Contact")
     require_live(duplicate, "Contact")
 
+    # Through the ORM rather than bulk UPDATEs, so every moved record gets its
+    # version bump — a form still open on the old contact is refused (409)
+    # instead of putting the record back — and its own history entry.
+    moved: list[Deal | Task | Capture] = []
     for model in (Deal, Task, Capture):
-        await session.execute(
-            update(model)
-            .where(model.contact_id == duplicate.id, model.user_id == user.id)
-            .values(contact_id=survivor.id)
-        )
-    for table, other in _MERGED_LINKS:
-        await session.execute(
-            insert(table)
-            .from_select(
-                [other, "contact_id"],
-                select(table.c[other], literal(survivor.id)).where(
-                    table.c.contact_id == duplicate.id
-                ),
+        moved.extend(
+            await session.scalars(
+                select(model).where(model.contact_id == duplicate.id, model.user_id == user.id)
             )
-            .on_conflict_do_nothing()
         )
-        await session.execute(delete(table).where(table.c.contact_id == duplicate.id))
+    for row in moved:
+        row_before = snapshot(row)
+        # Both sides: the id is what the snapshot sees, the object what the
+        # flush writes from once the relationship is loaded.
+        row.contact_id = survivor.id
+        row.contact = survivor
+        record_update(session, user, row, row_before)
+    filed: list[Interaction | Document | Project] = []
+    for linked in (Interaction, Document, Project):
+        filed.extend(
+            await session.scalars(
+                select(linked).where(
+                    linked.user_id == user.id, linked.contacts.any(Contact.id == duplicate.id)
+                )
+            )
+        )
+    for linked_row in filed:
+        linked_before = snapshot(linked_row)
+        # An interaction that already names both keeps the survivor once.
+        linked_row.contacts = list(
+            dict.fromkeys(survivor if c.id == duplicate.id else c for c in linked_row.contacts)
+        )
+        record_update(session, user, linked_row, linked_before)
 
     before = snapshot(survivor)
     for field in before:
@@ -651,7 +658,24 @@ async def apply_merge(
     if survivor.known_day_rate is None and survivor.rate_currency is None:
         survivor.known_day_rate = duplicate.known_day_rate
         survivor.rate_currency = duplicate.rate_currency
-    survivor.tags = list(dict.fromkeys([*survivor.tags, *duplicate.tags]))
+    for pair in _SLOT_PAIRS:
+        # Compared the way the duplicate search compares them: case and spaces aside.
+        held = {v.strip().lower() for f in pair if (v := getattr(survivor, f)) is not None}
+        extra: list[str] = []
+        for f in pair:
+            value = getattr(duplicate, f)
+            if value is not None and value.strip().lower() not in held:
+                held.add(value.strip().lower())
+                extra.append(value)
+        # Kept where it is: only an empty slot takes one of the duplicate's.
+        for f in pair:
+            if getattr(survivor, f) is None and extra:
+                setattr(survivor, f, extra.pop(0))
+    # Google sync's own marker says the duplicate was deleted in Google; on the
+    # survivor it would stop its first push (google_sync.py).
+    survivor.tags = list(
+        dict.fromkeys([*survivor.tags, *(t for t in duplicate.tags if t != DELETED_TAG)])
+    )
     record_update(session, user, survivor, before)
 
     mark_archived(session, duplicate, True, user)
