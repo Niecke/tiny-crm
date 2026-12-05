@@ -779,3 +779,173 @@ async def test_the_stage_endpoint_is_owner_only(
     assert (await client.get(f"/deals/{deal['id']}", headers=alice.headers)).json()[
         "stage"
     ] == "lead"
+
+
+# --- Public tenders (#129) ---------------------------------------------------
+
+_TENDER: dict[str, Any] = {
+    "deal_kind": "tender",
+    "cpv_type": "service",
+    "procedure": "open",
+    "submission_deadline": "2026-12-15T10:00:00Z",
+    "sme_suitable": True,
+    "consortium_allowed": False,
+    "multi_role": True,
+    "fit": "solo",
+    "fit_reason": "Exactly our stack, and the volume fits one person.",
+}
+
+
+async def test_a_deal_is_direct_with_no_tender_facts_by_default(
+    client: AsyncClient, alice: Account
+) -> None:
+    created = await _deal(client, alice)
+
+    assert created["deal_kind"] == "direct"
+    for field in _TENDER:
+        if field != "deal_kind":
+            assert created[field] is None, field
+
+
+async def test_a_tender_keeps_all_of_its_facts(client: AsyncClient, alice: Account) -> None:
+    authority = await create_resource(client, alice, "/organizations/", {"name": "BBG"})
+    created = await _deal(client, alice, organization_id=authority["id"], **_TENDER)
+
+    fetched = (await client.get(f"/deals/{created['id']}", headers=alice.headers)).json()
+    for field, value in _TENDER.items():
+        if field == "submission_deadline":
+            assert fetched[field].startswith("2026-12-15T10:00:00"), fetched[field]
+        else:
+            assert fetched[field] == value, field
+    # On a tender the organization is the contracting authority.
+    assert fetched["organization_name"] == "BBG"
+
+
+async def test_an_unknown_tender_value_is_rejected(client: AsyncClient, alice: Account) -> None:
+    for field, value in (
+        ("deal_kind", "framework"),
+        ("cpv_type", "works"),
+        ("procedure", "auction"),
+        ("fit", "maybe"),
+    ):
+        body = {**_TENDER, field: value, "title": "Tender"}
+        response = await client.post("/deals/", json=body, headers=alice.headers)
+        assert response.status_code == 422, field
+
+
+async def test_a_verdict_needs_its_reason_and_a_reason_its_verdict(
+    client: AsyncClient, alice: Account
+) -> None:
+    for body in (
+        {"deal_kind": "tender", "fit": "no"},
+        {"deal_kind": "tender", "fit": "no", "fit_reason": "   "},
+        {"deal_kind": "tender", "fit_reason": "Too big for us."},
+    ):
+        response = await client.post(
+            "/deals/", json={"title": "Tender", **body}, headers=alice.headers
+        )
+        assert response.status_code == 422, body
+
+
+async def test_a_verdict_patched_on_alone_is_checked_against_the_whole_row(
+    client: AsyncClient, alice: Account
+) -> None:
+    tender = await _deal(client, alice, deal_kind="tender")
+
+    refused = await client.patch(
+        f"/deals/{tender['id']}", json={"fit": "solo"}, headers=alice.headers
+    )
+    assert refused.status_code == 422
+    assert "fit_reason" in refused.json()["detail"]
+
+    given = await client.patch(
+        f"/deals/{tender['id']}",
+        json={"fit": "consortium_only", "fit_reason": "Needs a second firm for the ops role."},
+        headers=alice.headers,
+    )
+    assert given.status_code == 200, given.text
+    # And the reason cannot be taken away from the verdict afterwards.
+    orphaned = await client.patch(
+        f"/deals/{tender['id']}", json={"fit_reason": None}, headers=alice.headers
+    )
+    assert orphaned.status_code == 422
+
+
+async def test_tender_facts_on_a_direct_deal_are_refused(
+    client: AsyncClient, alice: Account
+) -> None:
+    response = await client.post(
+        "/deals/",
+        json={"title": "Relaunch", "submission_deadline": "2026-12-15T10:00:00Z"},
+        headers=alice.headers,
+    )
+    assert response.status_code == 422
+    assert "submission_deadline" in response.json()["detail"]
+
+    direct = await _deal(client, alice)
+    patched = await client.patch(
+        f"/deals/{direct['id']}", json={"procedure": "open"}, headers=alice.headers
+    )
+    assert patched.status_code == 422
+
+
+async def test_turning_a_tender_into_a_direct_deal_drops_its_tender_facts(
+    client: AsyncClient, alice: Account
+) -> None:
+    tender = await _deal(client, alice, **_TENDER)
+
+    patched = await client.patch(
+        f"/deals/{tender['id']}", json={"deal_kind": "direct"}, headers=alice.headers
+    )
+    assert patched.status_code == 200, patched.text
+    body = patched.json()
+    assert body["deal_kind"] == "direct"
+    for field in _TENDER:
+        if field != "deal_kind":
+            assert body[field] is None, field
+
+    # Sending a tender fact alongside the switch is still a contradiction.
+    again = await _deal(client, alice, **_TENDER)
+    refused = await client.patch(
+        f"/deals/{again['id']}",
+        json={"deal_kind": "direct", "procedure": "open"},
+        headers=alice.headers,
+    )
+    assert refused.status_code == 422
+
+
+async def test_the_kind_cannot_be_cleared(client: AsyncClient, alice: Account) -> None:
+    deal = await _deal(client, alice)
+    response = await client.patch(
+        f"/deals/{deal['id']}", json={"deal_kind": None}, headers=alice.headers
+    )
+    assert response.status_code == 422
+
+
+async def test_the_list_can_be_narrowed_to_tenders(client: AsyncClient, alice: Account) -> None:
+    await _deal(client, alice, title="Relaunch")
+    await _deal(client, alice, title="BBG IT-DL", deal_kind="tender")
+
+    tenders = await client.get("/deals/?kind=tender", headers=alice.headers)
+    assert [d["title"] for d in tenders.json()["items"]] == ["BBG IT-DL"]
+    direct = await client.get("/deals/?kind=direct", headers=alice.headers)
+    assert [d["title"] for d in direct.json()["items"]] == ["Relaunch"]
+    assert (await client.get("/deals/?kind=other", headers=alice.headers)).status_code == 422
+
+
+async def test_an_edited_tender_fact_is_in_the_history(client: AsyncClient, alice: Account) -> None:
+    tender = await _deal(client, alice, deal_kind="tender")
+
+    patched = await client.patch(
+        f"/deals/{tender['id']}",
+        json={"submission_deadline": "2026-12-15T10:00:00Z"},
+        headers=alice.headers,
+    )
+    assert patched.status_code == 200, patched.text
+
+    history = await client.get(f"/history/deal/{tender['id']}", headers=alice.headers)
+    assert history.status_code == 200, history.text
+    [entry] = history.json()["items"]
+    change = entry["changes"]["submission_deadline"]
+    assert change["old"] is None
+    assert change["new"].startswith("2026-12-15T10:00:00")

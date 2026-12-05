@@ -45,7 +45,7 @@ from app.auth.users import User
 # fails. See app/models/__init__.py — the API is only safe here because it
 # imports every router.
 from app.models import Capture, Deal, Interaction, Task, Watch
-from app.models.deal import IN_PLAY_STAGES, overdue_on
+from app.models.deal import IN_PLAY_STAGES, OPEN_STAGES, overdue_on
 from app.models.next_step import next_step_exists
 
 logger = logging.getLogger(__name__)
@@ -53,6 +53,11 @@ logger = logging.getLogger(__name__)
 # Lines per section before "…and n more". Slack caps a section block at 3000
 # characters, and a briefing that scrolls is one nobody reads anyway.
 MAX_LINES = 15
+
+# How far ahead a tender's submission deadline is listed (#129). Two weeks is
+# about the least a bid can be written in, so a deadline further out is not yet
+# news, and one inside it is something to plan the next days around.
+TENDER_HORIZON_DAYS = 14
 
 # How long to wait for Slack before giving up. The CronJob retries the whole
 # run, so this only has to be long enough for a slow response, not an outage.
@@ -104,6 +109,10 @@ class DayWindow:
         """
         return max(0, (self.today - self.local(moment).date()).days)
 
+    def days_until(self, moment: datetime) -> int:
+        """Whole calendar days from today to `moment`'s local day; 0 for today."""
+        return (self.local(moment).date() - self.today).days
+
     def days_past(self, day: date) -> int:
         """`days_late` for a value that is already a calendar date, such as a
         deal's expected close: no timezone to apply, the date is the date."""
@@ -145,6 +154,11 @@ class Briefing:
     # until something says so. A deal can be here and stalled at once: the two
     # sections ask different questions of it.
     overdue_deals: list[Deal] = field(default_factory=list)
+    # Open tenders with a submission deadline from the start of today up to
+    # TENDER_HORIZON_DAYS ahead, soonest first (#129). Not those judged a no-go.
+    # Past deadlines are left out on purpose: after the deadline the question is
+    # won or lost, which is the stage's job, not a date's.
+    tender_deadlines: list[Deal] = field(default_factory=list)
 
     @property
     def recipient(self) -> str:
@@ -161,6 +175,7 @@ class Briefing:
             or self.captures_waiting
             or self.stalled_deals
             or self.overdue_deals
+            or self.tender_deadlines
         )
 
 
@@ -182,6 +197,7 @@ class BriefingQueries:
     captures_waiting: Select[tuple[Capture]]
     stalled_deals: Select[tuple[Deal]]
     overdue_deals: Select[tuple[Deal]]
+    tender_deadlines: Select[tuple[Deal]]
 
 
 def briefing_queries(user_id: UUID, window: DayWindow) -> BriefingQueries:
@@ -235,6 +251,20 @@ def briefing_queries(user_id: UUID, window: DayWindow) -> BriefingQueries:
         overdue_deals=select(Deal)
         .where(Deal.user_id == user_id, overdue_on(window.today), live(Deal))
         .order_by(Deal.expected_close_date.asc(), Deal.id.asc()),
+        # OPEN_STAGES, drafts included: a tender still being written is exactly
+        # the one whose deadline matters. `is_distinct_from` so a tender with no
+        # verdict yet is listed — only an explicit "no" drops it.
+        tender_deadlines=select(Deal)
+        .where(
+            Deal.user_id == user_id,
+            Deal.deal_kind == "tender",
+            Deal.stage.in_(OPEN_STAGES),
+            Deal.fit.is_distinct_from("no"),
+            Deal.submission_deadline >= window.start,
+            Deal.submission_deadline < window.start + timedelta(days=TENDER_HORIZON_DAYS),
+            live(Deal),
+        )
+        .order_by(Deal.submission_deadline.asc(), Deal.id.asc()),
     )
 
 
@@ -252,6 +282,7 @@ async def gather_briefing(session: AsyncSession, user: User, window: DayWindow) 
         captures_waiting=list(await session.scalars(queries.captures_waiting)),
         stalled_deals=list(await session.scalars(queries.stalled_deals)),
         overdue_deals=list(await session.scalars(queries.overdue_deals)),
+        tender_deadlines=list(await session.scalars(queries.tender_deadlines)),
     )
 
 
@@ -371,6 +402,29 @@ def _overdue_deal_line(deal: Deal, window: DayWindow) -> str:
     return "• " + " · ".join(parts)
 
 
+_FIT_LABELS = {"solo": "bid solo", "consortium_only": "consortium only", "no": "no bid"}
+
+
+def _tender_deadline_line(deal: Deal, window: DayWindow) -> str:
+    """One tender about to close: what, for whom, and exactly when.
+
+    The time is on the line because portals close at 10:00 or 12:00, not at
+    midnight — "due Thursday" read at 11:00 on Thursday is already too late.
+    """
+    parts = [f"*{escape(deal.title)}*"]
+    if deal.organization_name:
+        parts.append(escape(deal.organization_name))
+    # Never None here — the query only matches a deadline inside the horizon.
+    if deal.submission_deadline is not None:
+        local = window.local(deal.submission_deadline)
+        parts.append(f"{local:%a} {local.day:02d} {local:%b %H:%M}")
+        days = window.days_until(deal.submission_deadline)
+        parts.append("_today_" if days == 0 else f"_in {_count(days, 'day')}_")
+    if deal.fit is not None:
+        parts.append(_FIT_LABELS[deal.fit])
+    return "• " + " · ".join(parts)
+
+
 def _capped(lines: list[str]) -> list[str]:
     if len(lines) <= MAX_LINES:
         return lines
@@ -399,7 +453,12 @@ def render_slack(briefing: Briefing, *, app_url: str | None = None) -> dict[str,
     window = briefing.window
     heading = f"{window.today:%A}, {window.today.day} {window.today:%B %Y}"
 
+    # Tender deadlines first: a missed one cannot be made up with a phone call.
     sections = [
+        (
+            "Tender deadlines",
+            [_tender_deadline_line(d, window) for d in briefing.tender_deadlines],
+        ),
         ("Overdue", [_task_line(t, window) for t in briefing.overdue_tasks]),
         ("Due today", [_task_line(t, window) for t in briefing.tasks_today]),
         (
@@ -440,7 +499,8 @@ def render_slack(briefing: Briefing, *, app_url: str | None = None) -> dict[str,
                     "text": (
                         "Nothing due, nothing overdue, nothing to sweep, "
                         "nobody waiting to be written to, no deal left "
-                        "without a next step or past its close date. Clear day."
+                        "without a next step or past its close date, "
+                        "no tender deadline coming up. Clear day."
                     ),
                 },
             }
@@ -462,6 +522,7 @@ def render_slack(briefing: Briefing, *, app_url: str | None = None) -> dict[str,
         summary = "nothing due"
     else:
         counts = [
+            (len(briefing.tender_deadlines), "tender deadlines"),
             (len(briefing.overdue_tasks), "overdue"),
             (len(briefing.tasks_today), "due today"),
             (len(briefing.interactions_today), "on the calendar"),

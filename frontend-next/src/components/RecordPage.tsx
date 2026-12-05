@@ -9,10 +9,18 @@ import { Children, type ReactNode } from 'react'
 // Label above value: the column is narrow, so the eye reads straight down
 // instead of jumping across a wide row from label to value. Children are the
 // <Fact>s that have a value; with none, the panel says so.
-export function Facts({ children, before }: { children: ReactNode; before?: ReactNode }) {
+export function Facts({
+  children,
+  before,
+  label = 'Details',
+}: {
+  children: ReactNode
+  before?: ReactNode
+  label?: string
+}) {
   const facts = Children.toArray(children).filter(Boolean)
   return (
-    <aside className="panel facts" aria-label="Details">
+    <aside className="panel facts" aria-label={label}>
       {before}
       {facts.length === 0 ? <p className="muted small">No details yet.</p> : <dl>{facts}</dl>}
     </aside>

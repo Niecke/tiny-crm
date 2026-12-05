@@ -2,6 +2,7 @@ import { keepPreviousData, type QueryClient, queryOptions } from '@tanstack/reac
 import { type Api, unwrap } from './api/client'
 import type { DealCreate, DealImportSummary, DealRead, DealUpdate } from './api/types'
 import { PAGE_SIZE, PICKER_LIMIT } from './contacts'
+import { formatDateTime } from './format'
 
 export type Stage = DealRead['stage']
 type Status = 'open' | 'active' | 'won' | 'finished'
@@ -76,6 +77,84 @@ export const unitOptions = [
   { value: 'month', label: 'month', plural: 'months' },
 ] as const
 
+// --- Public tenders (#129) ---------------------------------------------------
+// A tender is a deal with a deadline and a bid/no-bid verdict; the deal's
+// organization is its contracting authority.
+
+export type DealKind = DealRead['deal_kind']
+
+export const kindOptions: { value: DealKind; label: string }[] = [
+  { value: 'direct', label: 'Direct' },
+  { value: 'tender', label: 'Tender' },
+]
+
+export const cpvTypeOptions: { value: NonNullable<DealRead['cpv_type']>; label: string }[] = [
+  { value: 'service', label: 'Service' },
+  { value: 'supply', label: 'Supply' },
+  { value: 'labour_leasing', label: 'Labour leasing' },
+]
+
+export const procedureOptions: { value: NonNullable<DealRead['procedure']>; label: string }[] = [
+  { value: 'open', label: 'Open' },
+  { value: 'restricted', label: 'Restricted' },
+  { value: 'negotiated', label: 'Negotiated' },
+  { value: 'direct_award', label: 'Direct award' },
+  { value: 'competitive_dialogue', label: 'Competitive dialogue' },
+  { value: 'framework_call_off', label: 'Framework call-off' },
+  { value: 'other', label: 'Other' },
+]
+
+export const fitOptions: { value: NonNullable<DealRead['fit']>; label: string }[] = [
+  { value: 'solo', label: 'Bid solo' },
+  { value: 'consortium_only', label: 'Consortium only' },
+  { value: 'no', label: 'No bid' },
+]
+
+// The label for a tender value, or null when it is not set.
+export const optionLabel = (options: { value: string; label: string }[], value: string | null | undefined) =>
+  value == null ? null : (options.find((o) => o.value === value)?.label ?? value)
+
+// A yes/no that may not be known yet: null is "unknown", not "no".
+export const triStateOptions = [
+  { value: 'yes', label: 'Yes' },
+  { value: 'no', label: 'No' },
+] as const
+export type TriState = '' | (typeof triStateOptions)[number]['value']
+export const toTriState = (v: boolean | null | undefined): TriState => (v == null ? '' : v ? 'yes' : 'no')
+export const fromTriState = (v: TriState): boolean | null => (v === '' ? null : v === 'yes')
+export const triStateLabel = (v: boolean | null | undefined) => (v == null ? 'Unknown' : v ? 'Yes' : 'No')
+
+// Whole calendar days from today to the day `iso` falls on, in the browser's
+// timezone; negative once it has passed. The briefing counts the same way.
+export function daysUntil(iso: string, now: Date = new Date()): number {
+  const then = new Date(iso)
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  return Math.round((startOfDay(then) - startOfDay(now)) / 86_400_000)
+}
+
+// "today", "in 3 days", "closed 2 days ago": how far off a submission deadline is.
+export function deadlineDistance(iso: string, now: Date = new Date()): string {
+  const days = daysUntil(iso, now)
+  if (days === 0) return Date.parse(iso) < now.getTime() ? 'closed today' : 'today'
+  if (days > 0) return days === 1 ? 'tomorrow' : `in ${days} days`
+  return days === -1 ? 'closed yesterday' : `closed ${-days} days ago`
+}
+
+// A short tender marker for a card or a row: "Tender · due 15 Dec 2026, 10:00",
+// in the warning tone for the last three days. Null on a direct deal.
+export function tenderChip(
+  d: Pick<DealRead, 'deal_kind' | 'submission_deadline'>,
+  now: Date = new Date(),
+): { label: string; tone?: 'warning' } | null {
+  if (d.deal_kind !== 'tender') return null
+  if (!d.submission_deadline) return { label: 'Tender' }
+  const days = daysUntil(d.submission_deadline, now)
+  return {
+    label: `Tender · due ${formatDateTime(d.submission_deadline)}`,
+    tone: days >= 0 && days <= 3 ? 'warning' : undefined,
+  }
+}
+
 // Money comes as the exact decimal string the API sent and is never turned
 // into a float: grouped thousands, two decimals, the currency code after.
 export function formatMoney(amount: string, currency: string): string {
@@ -107,7 +186,7 @@ export function valueSummary(d: DealRead): string | null {
   return d.is_open_ended && headline ? `${headline} · open-ended` : headline
 }
 
-export type DealFilters = { q?: string; scope?: string; archived?: boolean; page?: number }
+export type DealFilters = { q?: string; scope?: string; kind?: DealKind; archived?: boolean; page?: number }
 
 const scopeQuery = (scope: string | undefined) => {
   const s = scopeOf(scope)
@@ -115,9 +194,9 @@ const scopeQuery = (scope: string | undefined) => {
 }
 
 // Soonest expected close first — the API's order.
-export const dealsQuery = (api: Api, { q, scope, archived, page = 1 }: DealFilters) =>
+export const dealsQuery = (api: Api, { q, scope, kind, archived, page = 1 }: DealFilters) =>
   queryOptions({
-    queryKey: ['deals', 'list', { q, scope, archived, page }],
+    queryKey: ['deals', 'list', { q, scope, kind, archived, page }],
     queryFn: () =>
       unwrap(
         api.GET('/deals/', {
@@ -126,6 +205,7 @@ export const dealsQuery = (api: Api, { q, scope, archived, page = 1 }: DealFilte
               search: q || undefined,
               // The archive is read whole: a scope is a question about the pipeline.
               ...(archived ? { archived: true } : scopeQuery(scope)),
+              kind,
               skip: (page - 1) * PAGE_SIZE,
               limit: PAGE_SIZE,
             },
@@ -139,11 +219,13 @@ export const dealsQuery = (api: Api, { q, scope, archived, page = 1 }: DealFilte
 // 200 is the API's page cap; past that the board says what it is not showing.
 export const BOARD_LIMIT = 200
 
-export const boardQuery = (api: Api, { q, scope }: DealFilters) =>
+export const boardQuery = (api: Api, { q, scope, kind }: DealFilters) =>
   queryOptions({
-    queryKey: ['deals', 'board', { q, scope }],
+    queryKey: ['deals', 'board', { q, scope, kind }],
     queryFn: () =>
-      unwrap(api.GET('/deals/', { params: { query: { search: q || undefined, ...scopeQuery(scope), limit: BOARD_LIMIT } } })),
+      unwrap(
+        api.GET('/deals/', { params: { query: { search: q || undefined, ...scopeQuery(scope), kind, limit: BOARD_LIMIT } } }),
+      ),
     placeholderData: keepPreviousData,
   })
 

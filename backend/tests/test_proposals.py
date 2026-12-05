@@ -416,6 +416,31 @@ async def test_approving_a_deal_update_runs_the_stage_rules(
         assert [e.to_stage for e in events] == ["lead", "won"]
 
 
+async def test_approving_a_tender_create_keeps_its_tender_facts(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    payload = {
+        "title": "BBG IT-DL",
+        "deal_kind": "tender",
+        "procedure": "open",
+        "submission_deadline": "2026-12-15T10:00:00Z",
+        "fit": "solo",
+        "fit_reason": "Our stack.",
+    }
+    proposal_id = await staged(client, agent, "deal", "create", payload)
+    response = await client.post(f"{INBOX}{proposal_id}/approve", headers=alice.headers)
+    assert response.status_code == 200, response.text
+    deal_id = response.json()["target_id"]
+    deal = (await client.get(f"/deals/{deal_id}", headers=alice.headers)).json()
+    assert (deal["deal_kind"], deal["procedure"], deal["fit"], deal["fit_reason"]) == (
+        "tender",
+        "open",
+        "solo",
+        "Our stack.",
+    )
+    assert deal["submission_deadline"].startswith("2026-12-15T10:00:00")
+
+
 async def test_approving_a_task_create(
     client: AsyncClient, alice: Account, agent: dict[str, str]
 ) -> None:

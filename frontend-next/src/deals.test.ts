@@ -1,5 +1,23 @@
 import { describe, expect, test } from 'vitest'
-import { dealValue, formatMoney, isDecided, scopeOf, stageLabel, stageOptions, stageTone, valueSummary } from './deals'
+import {
+  daysUntil,
+  deadlineDistance,
+  dealValue,
+  fitOptions,
+  formatMoney,
+  fromTriState,
+  isDecided,
+  optionLabel,
+  procedureOptions,
+  scopeOf,
+  stageLabel,
+  stageOptions,
+  stageTone,
+  tenderChip,
+  toTriState,
+  triStateLabel,
+  valueSummary,
+} from './deals'
 import { deal } from './test/fixtures'
 
 describe('stages', () => {
@@ -105,5 +123,56 @@ describe('dealValue', () => {
   test('an unpriced deal has no value', () => {
     expect(dealValue(deal())).toEqual({ headline: null, detail: null })
     expect(valueSummary(deal({ is_open_ended: true }))).toBeNull()
+  })
+})
+
+describe('public tenders', () => {
+  // Local times, so the tests read the same in any timezone.
+  const now = new Date(2026, 11, 4, 9, 0)
+  const at = (day: number, hour = 10) => new Date(2026, 11, day, hour, 0).toISOString()
+
+  test('days until counts calendar days, not 24-hour periods', () => {
+    expect(daysUntil(at(4, 23), now)).toBe(0)
+    expect(daysUntil(at(5, 0), now)).toBe(1)
+    expect(daysUntil(at(3, 23), now)).toBe(-1)
+  })
+
+  test('the distance to a deadline reads as words', () => {
+    expect(deadlineDistance(at(4, 12), now)).toBe('today')
+    expect(deadlineDistance(at(4, 8), now)).toBe('closed today')
+    expect(deadlineDistance(at(5), now)).toBe('tomorrow')
+    expect(deadlineDistance(at(14), now)).toBe('in 10 days')
+    expect(deadlineDistance(at(3), now)).toBe('closed yesterday')
+    expect(deadlineDistance(at(1), now)).toBe('closed 3 days ago')
+  })
+
+  test('a direct deal has no tender chip', () => {
+    expect(tenderChip(deal(), now)).toBeNull()
+  })
+
+  test('a tender chip says when it is due, and warns in the last three days', () => {
+    expect(tenderChip(deal({ deal_kind: 'tender' }), now)).toEqual({ label: 'Tender' })
+    const soon = tenderChip(deal({ deal_kind: 'tender', submission_deadline: at(7) }), now)
+    expect(soon?.label).toMatch(/^Tender · due /)
+    expect(soon?.tone).toBe('warning')
+    expect(tenderChip(deal({ deal_kind: 'tender', submission_deadline: at(20) }), now)?.tone).toBeUndefined()
+    expect(tenderChip(deal({ deal_kind: 'tender', submission_deadline: at(1) }), now)?.tone).toBeUndefined()
+  })
+
+  test('unknown is its own answer, not "no"', () => {
+    expect(toTriState(null)).toBe('')
+    expect(toTriState(false)).toBe('no')
+    expect(toTriState(true)).toBe('yes')
+    expect(fromTriState('')).toBeNull()
+    expect(fromTriState('no')).toBe(false)
+    expect(fromTriState('yes')).toBe(true)
+    expect(triStateLabel(null)).toBe('Unknown')
+    expect(triStateLabel(false)).toBe('No')
+  })
+
+  test('option labels', () => {
+    expect(optionLabel(procedureOptions, 'framework_call_off')).toBe('Framework call-off')
+    expect(optionLabel(fitOptions, 'consortium_only')).toBe('Consortium only')
+    expect(optionLabel(fitOptions, null)).toBeNull()
   })
 })
