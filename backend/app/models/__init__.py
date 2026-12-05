@@ -19,6 +19,7 @@ instead, and gets the whole registry from one import.
 # live in deal.py. Imported for that side effect; see the module.
 from app.audit import AuditEvent
 from app.auth.api_tokens import ApiToken
+from app.auth.calendar_feed import CalendarFeed
 from app.models import next_step  # noqa: F401
 from app.models.capture import Capture
 from app.models.contact import Contact
@@ -39,6 +40,7 @@ __all__ = [
     "AgentProposal",
     "ApiToken",
     "AuditEvent",
+    "CalendarFeed",
     "Capture",
     "Contact",
     "Deal",
