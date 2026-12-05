@@ -8,7 +8,7 @@ import { Checkbox } from '../../../components/ui/Checkbox'
 import { SearchField } from '../../../components/ui/SearchField'
 import { Select } from '../../../components/ui/Select'
 import { PAGE_SIZE } from '../../../contacts'
-import { interactionsQuery, kindOptions, useToggleHappened } from '../../../interactions'
+import { directionOptions, interactionsQuery, kindOptions, useToggleHappened } from '../../../interactions'
 import { useDebounced } from '../../../useDebounced'
 
 export const Route = createFileRoute('/_authed/interactions/')({
@@ -21,7 +21,7 @@ export const Route = createFileRoute('/_authed/interactions/')({
 function Activity() {
   const { api } = Route.useRouteContext()
   const filters = Route.useSearch()
-  const { q = '', kind, archived = false, unlinked = false, planned = 1, page = 1 } = filters
+  const { q = '', kind, direction, archived = false, unlinked = false, planned = 1, page = 1 } = filters
   const navigate = Route.useNavigate()
 
   const [input, setInput] = useState(q)
@@ -35,8 +35,8 @@ function Activity() {
       })
   }, [search, q, navigate])
 
-  const upcoming = useQuery(interactionsQuery(api, true, { q: search, kind, archived, unlinked, page: planned }))
-  const log = useQuery(interactionsQuery(api, false, { q: search, kind, archived, unlinked, page }))
+  const upcoming = useQuery(interactionsQuery(api, true, { q: search, kind, direction, archived, unlinked, page: planned }))
+  const log = useQuery(interactionsQuery(api, false, { q: search, kind, direction, archived, unlinked, page }))
   const { toggle, pendingId, error: toggleError } = useToggleHappened(api)
   const [now] = useState(() => Date.now())
 
@@ -63,6 +63,19 @@ function Activity() {
           onChange={(v) =>
             void navigate({
               search: (prev) => ({ ...prev, kind: v || undefined, planned: undefined, page: undefined }),
+              replace: true,
+            })
+          }
+        />
+        <Select
+          label="Direction"
+          hideLabel
+          emptyLabel="All directions"
+          options={directionOptions}
+          value={direction ?? ''}
+          onChange={(v) =>
+            void navigate({
+              search: (prev) => ({ ...prev, direction: v || undefined, planned: undefined, page: undefined }),
               replace: true,
             })
           }
@@ -103,7 +116,7 @@ function Activity() {
             ) : upcoming.error ? (
               <p className="form-error">{upcoming.error.message}</p>
             ) : upcoming.data.items.length === 0 && planned === 1 ? (
-              <p className="muted">{search || kind || unlinked ? 'Nothing planned matches.' : 'Nothing planned.'}</p>
+              <p className="muted">{search || kind || direction || unlinked ? 'Nothing planned matches.' : 'Nothing planned.'}</p>
             ) : (
               <>
                 <InteractionList items={upcoming.data.items} onToggle={toggle} pendingId={pendingId} now={now} compact />
@@ -133,7 +146,7 @@ function Activity() {
             ) : log.error ? (
               <p className="form-error">{log.error.message}</p>
             ) : log.data.items.length === 0 && page === 1 ? (
-              <p className="muted">{search || kind || unlinked ? 'Nothing logged matches.' : 'No interactions logged yet.'}</p>
+              <p className="muted">{search || kind || direction || unlinked ? 'Nothing logged matches.' : 'No interactions logged yet.'}</p>
             ) : (
               <>
                 <InteractionList items={log.data.items} onToggle={toggle} pendingId={pendingId} now={now} />

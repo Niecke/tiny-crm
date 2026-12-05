@@ -297,8 +297,14 @@ Ordering is due date ascending NULLs last, so overdue floats to the top.
 
 `GET|POST /interactions/` · `GET|PATCH|DELETE /interactions/{id}`
 
-kind (`call` / `meeting` / `email` / `note` / `other`), subject, notes,
-`occurred_at`, `duration_minutes`, `done`, tags.
+kind (`call` / `meeting` / `email` / `note` / `other`), direction, subject,
+notes, `occurred_at`, `duration_minutes`, `done`, tags.
+
+**Direction** (#135) says who started it: `outbound` (I reached out), `inbound`
+(they did) or `internal` (no outside party). Defaults to `outbound`, and every
+entry logged before the field existed reads as `outbound`. Set in the form, shown
+as an arrow (→ / ← / ↔) beside the kind badge on `/interactions` and in the
+contact timeline (where it travels in the item's `metadata.direction`).
 
 **`occurred_at` does double duty**: past = activity log, future = planned mail
 or meeting, `done` closes the loop. One table serves both history and calendar.
@@ -307,13 +313,14 @@ top); `?upcoming=false` the past log newest-first.
 
 Attaches many-to-many to **contacts, organizations, deals and projects**.
 
-**Filters.** `?search` (subject) · `?kind` · `?upcoming` · `?contact_id` ·
+**Filters.** `?search` (subject) · `?kind` · `?direction` · `?upcoming` · `?contact_id` ·
 `?organization_id` · `?deal_id` · `?project_id` · `?occurred_after` ·
 `?occurred_before`. The last two bound `occurred_at` inclusively (ISO datetimes),
 for fetching one window such as a calendar month. `?unlinked=true` (#417) lists
 only interactions linked to no contact, organization, deal or project — they
 show up on no record page; the **Unlinked** checkbox on `/interactions` sets it
-(kept in the URL, combines with search, kind and Archived).
+(kept in the URL, combines with search, kind and Archived). The **All
+directions** select next to the kind filter sets `?direction` the same way.
 
 ---
 

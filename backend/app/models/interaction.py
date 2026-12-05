@@ -57,6 +57,10 @@ class Interaction(Record, Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), index=True)
     # Free-form column, constrained to the known set by the Pydantic schema.
     kind: Mapped[str] = mapped_column(String, default="note", server_default="note")
+    # Who started it (outbound / inbound / internal); free-form like `kind`.
+    # The server default makes rows from before the column, and inserts by a
+    # release that doesn't know it, read as outbound.
+    direction: Mapped[str] = mapped_column(String, default="outbound", server_default="outbound")
     subject: Mapped[str]
     notes: Mapped[str | None]
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

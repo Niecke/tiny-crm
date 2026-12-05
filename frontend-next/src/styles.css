@@ -2390,6 +2390,11 @@ textarea.input {
   vertical-align: 1px;
 }
 
+/* Who started an interaction: → outbound, ← inbound, ↔ internal (#135). */
+.direction-arrow {
+  color: var(--color-text-muted);
+}
+
 /* Linked records in a form: a search to add, chips to remove. */
 .links-picker {
   display: flex;

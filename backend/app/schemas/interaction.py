@@ -7,6 +7,10 @@ from pydantic import BaseModel
 from app.schemas.common import VersionedUpdate
 
 InteractionKind = Literal["call", "meeting", "event", "email", "note", "other"]
+# Who started it: outbound = I reached out, inbound = they did, internal = no
+# outside party. Defaults to outbound because every entry logged before the
+# field existed was one the operator made.
+InteractionDirection = Literal["outbound", "inbound", "internal"]
 
 
 class InteractionLinks(BaseModel):
@@ -25,6 +29,7 @@ class InteractionLinks(BaseModel):
 
 class InteractionCreate(InteractionLinks):
     kind: InteractionKind = "note"
+    direction: InteractionDirection = "outbound"
     subject: str
     notes: str | None = None
     # Future timestamps are planned interactions, past ones the activity log.
@@ -36,6 +41,7 @@ class InteractionCreate(InteractionLinks):
 
 class InteractionUpdate(VersionedUpdate):
     kind: InteractionKind | None = None
+    direction: InteractionDirection | None = None
     subject: str | None = None
     notes: str | None = None
     occurred_at: datetime | None = None
@@ -52,6 +58,7 @@ class InteractionUpdate(VersionedUpdate):
 class InteractionRead(InteractionLinks):
     id: UUID
     kind: InteractionKind
+    direction: InteractionDirection
     subject: str
     notes: str | None
     occurred_at: datetime

@@ -26,6 +26,7 @@ from app.models.organization import Organization
 from app.models.project import Project
 from app.schemas.interaction import (
     InteractionCreate,
+    InteractionDirection,
     InteractionKind,
     InteractionRead,
     InteractionUpdate,
@@ -81,6 +82,7 @@ async def list_interactions(
     deal_id: UUID | None = None,
     project_id: UUID | None = None,
     kind: InteractionKind | None = None,
+    direction: InteractionDirection | None = None,
     upcoming: bool | None = None,
     # Inclusive bounds, so a client can fetch exactly one calendar window.
     occurred_after: AwareDatetime | None = None,
@@ -98,6 +100,7 @@ async def list_interactions(
     next appointment comes up top; `upcoming=false` returns only the past log.
     `occurred_after` / `occurred_before` bound `occurred_at` inclusively.
     `unlinked=true` returns only interactions without any link.
+    `direction` keeps only outbound, inbound or internal interactions.
     """
     query = select(Interaction).where(
         Interaction.user_id == user.id, archived_is(Interaction, archived)
@@ -106,6 +109,8 @@ async def list_interactions(
         query = query.where(contains(Interaction.subject, search))
     if kind:
         query = query.where(Interaction.kind == kind)
+    if direction:
+        query = query.where(Interaction.direction == direction)
     for target_id, (_field, _attr, _model, table, column) in zip(
         (contact_id, organization_id, deal_id, project_id), LINKS, strict=True
     ):

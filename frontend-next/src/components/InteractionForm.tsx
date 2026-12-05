@@ -4,7 +4,7 @@ import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import type { InteractionCreate, InteractionRead } from '../api/types'
 import { fromLocalDateTime, splitTags, toLocalDateTime } from '../format'
-import { kindOptions } from '../interactions'
+import { directionOptions, kindOptions } from '../interactions'
 import { type LinkKind, LinksPicker } from './LinksPicker'
 import { Button } from './ui/Button'
 import { Checkbox } from './ui/Checkbox'
@@ -18,6 +18,7 @@ const optional = z.string().trim()
 
 const formSchema = z.object({
   kind: z.enum(kindOptions.map((o) => o.value) as [string, ...string[]]),
+  direction: z.enum(directionOptions.map((o) => o.value) as [string, ...string[]]),
   subject: z.string().trim().min(1, 'Subject is required.'),
   notes: optional,
   when: z.string().min(1, 'When did it happen, or when will it?'),
@@ -37,6 +38,7 @@ type FormOutput = z.output<typeof formSchema>
 // so a record unlinked in the form is unlinked on the server.
 const toBody = (v: FormOutput): InteractionCreate => ({
   kind: v.kind as InteractionCreate['kind'],
+  direction: v.direction as InteractionCreate['direction'],
   subject: v.subject,
   notes: v.notes || null,
   occurred_at: fromLocalDateTime(v.when),
@@ -55,6 +57,7 @@ const nowLocal = () => toLocalDateTime(new Date().toISOString())
 
 const toDefaults = (i: InteractionRead | undefined, preset: InteractionPreset): FormInput => ({
   kind: i?.kind ?? 'note',
+  direction: i?.direction ?? 'outbound',
   subject: i?.subject ?? '',
   notes: i?.notes ?? '',
   when: i ? toLocalDateTime(i.occurred_at) : nowLocal(),
@@ -105,6 +108,13 @@ export function InteractionForm({
           name="kind"
           render={({ field }) => (
             <Select label="Kind" options={kindOptions} value={field.value as never} onChange={field.onChange} />
+          )}
+        />
+        <Controller
+          control={control}
+          name="direction"
+          render={({ field }) => (
+            <Select label="Direction" options={directionOptions} value={field.value as never} onChange={field.onChange} />
           )}
         />
         <Controller
