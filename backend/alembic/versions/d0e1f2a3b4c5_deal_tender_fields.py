@@ -10,7 +10,7 @@ backfill (a metadata-only change on Postgres 11+). The previous release does
 not know these columns and never writes them, so it keeps running.
 
 Revision ID: d0e1f2a3b4c5
-Revises: a8b9c0d1e2f3
+Revises: 4ad8ea232bbf
 Create Date: 2026-12-04 10:00:00.000000
 
 """
@@ -23,7 +23,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "d0e1f2a3b4c5"
-down_revision: str | Sequence[str] | None = "a8b9c0d1e2f3"
+down_revision: str | Sequence[str] | None = "4ad8ea232bbf"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
