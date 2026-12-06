@@ -1,4 +1,4 @@
-import type { ContactRead, DealRead, WatchRead } from '../api/types'
+import type { ContactRead, DealRead, ProfileRead, WatchRead } from '../api/types'
 
 // Complete records as the API returns them, with only the fields a test is
 // about overridden. Typed against the generated schema, so a field the
@@ -18,7 +18,12 @@ export const deal = (overrides: Partial<DealRead> = {}): DealRead => ({
   stage: 'lead',
   expected_close_date: null,
   probability: null,
+  effective_probability: 10,
+  probability_source: 'stage_default',
   lost_reason: null,
+  lost_category: null,
+  revisit_at: null,
+  source: null,
   closed_at: null,
   stage_changed_at: '2026-09-01T08:00:00Z',
   notes: null,
@@ -71,6 +76,33 @@ export const contact = (overrides: Partial<ContactRead> = {}): ContactRead => ({
   id: 'contact-1',
   name: 'Maria Huber',
   tags: [],
+  created_at: '2026-09-01T08:00:00Z',
+  updated_at: '2026-09-01T08:00:00Z',
+  version: 1,
+  ...overrides,
+})
+
+export const profile = (overrides: Partial<ProfileRead> = {}): ProfileRead => ({
+  id: 'profile-1',
+  name: 'GULP',
+  type: 'job_board',
+  status: 'registered',
+  organization_id: null,
+  organization_name: null,
+  contact_id: null,
+  contact_name: null,
+  profile_url: 'https://www.gulp.de/me',
+  login: 'me@example.com',
+  day_rate: null,
+  currency: 'EUR',
+  availability: null,
+  notes: null,
+  last_reviewed_on: '2026-09-01',
+  last_contact_on: null,
+  recurrence_rule: 'monthly',
+  recurrence_interval: 3,
+  review_due_on: '2026-12-01',
+  overdue: false,
   created_at: '2026-09-01T08:00:00Z',
   updated_at: '2026-09-01T08:00:00Z',
   version: 1,

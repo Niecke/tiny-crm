@@ -196,7 +196,79 @@ async def test_pipeline_groups_by_stage_and_currency_and_counts_open_ended_deals
     assert pipeline["committed"] == [
         {"currency": "EUR", "count": 2, "value": "20000.00", "open_ended": 1},
     ]
-    assert "weighted" not in pipeline
+    # Nobody typed a probability, so every deal in play uses its stage's
+    # default (lead 10, proposal 50): the open-ended ones are counted, not summed.
+    assert pipeline["weighted"] == [
+        {
+            "currency": "EUR",
+            "count": 4,
+            "value": "24000.25",
+            "open_ended": 2,
+            "typed": 0,
+            "defaulted": 4,
+        },
+        {
+            "currency": "USD",
+            "count": 1,
+            "value": "6000.00",
+            "open_ended": 0,
+            "typed": 0,
+            "defaulted": 1,
+        },
+    ]
+
+
+async def test_weighted_pipeline_uses_typed_probability_or_stage_default_per_currency(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    saved = await client.put(
+        "/deals/stage-probabilities",
+        json=[{"stage": "lead", "probability": 20}],
+        headers=alice.headers,
+    )
+    assert saved.status_code == 200, saved.text
+    await _seed(
+        session_factory,
+        # Typed: 40% of 10000.
+        _deal(alice, "Typed", "proposal", value="10000.00", probability=40),
+        # The saved lead default: 20% of 1234.56 = 246.912.
+        _deal(alice, "Defaulted", "lead", value="1234.56"),
+        # Counted and defaulted, but no amount to weight.
+        _deal(alice, "Open-ended", "qualified", value=None),
+        # The repo's proposal default, in its own currency: 50% of 12000.
+        _deal(alice, "US bid", "proposal", value="12000.00", currency="USD"),
+        # None of these is in play.
+        _deal(alice, "Archived", "proposal", value="99999.00", archived_at=NOW),
+        _deal(alice, "Unsent", "draft", value="99999.00"),
+        _deal(alice, "Won", "won", value="99999.00", probability=100),
+    )
+
+    weighted = (await _metrics(client, alice))["pipeline"]["weighted"]
+
+    assert weighted == [
+        {
+            "currency": "EUR",
+            "count": 3,
+            "value": "4246.91",
+            "open_ended": 1,
+            "typed": 1,
+            "defaulted": 2,
+        },
+        {
+            "currency": "USD",
+            "count": 1,
+            "value": "6000.00",
+            "open_ended": 0,
+            "typed": 0,
+            "defaulted": 1,
+        },
+    ]
+    for row in weighted:
+        assert row["typed"] + row["defaulted"] == row["count"]
+    assert Decimal(weighted[0]["value"]) == Decimal("4246.91")
 
 
 async def test_groups_that_cannot_be_computed_yet_are_absent(
@@ -640,6 +712,7 @@ async def test_activity_counts_what_happened_in_the_period(
             {"kind": "meeting", "count": 0},
             {"kind": "event", "count": 0},
             {"kind": "email", "count": 1},
+            {"kind": "letter", "count": 0},
             {"kind": "note", "count": 0},
             {"kind": "other", "count": 0},
         ],

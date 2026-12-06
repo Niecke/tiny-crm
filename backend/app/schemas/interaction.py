@@ -1,12 +1,20 @@
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.common import VersionedUpdate
 
-InteractionKind = Literal["call", "meeting", "event", "email", "note", "other"]
+InteractionKind = Literal["call", "meeting", "event", "email", "letter", "note", "other"]
+# Who started it: outbound = I reached out, inbound = they did, internal = no
+# outside party. Defaults to outbound because every entry logged before the
+# field existed was one the operator made.
+InteractionDirection = Literal["outbound", "inbound", "internal"]
+
+# Outreach that goes out and waits for an answer (#254): logging one can
+# schedule its follow-up, and sending one moves a draft deal to lead.
+OUTBOUND_KINDS = frozenset({"letter", "email"})
 
 
 class InteractionLinks(BaseModel):
@@ -25,6 +33,7 @@ class InteractionLinks(BaseModel):
 
 class InteractionCreate(InteractionLinks):
     kind: InteractionKind = "note"
+    direction: InteractionDirection = "outbound"
     subject: str
     notes: str | None = None
     # Future timestamps are planned interactions, past ones the activity log.
@@ -32,10 +41,22 @@ class InteractionCreate(InteractionLinks):
     duration_minutes: int | None = None
     done: bool = False
     tags: list[str] = []
+    # An instruction, not a stored field: for a letter or email, also create a
+    # follow-up task due this many days after `occurred_at` (#254).
+    follow_up_days: int | None = Field(default=None, ge=1, le=365)
+
+    @model_validator(mode="after")
+    def _follow_up_only_for_outreach(self) -> Self:
+        # Here rather than in the route, so a staged agent proposal is refused
+        # when it is made, not when the operator approves it.
+        if self.follow_up_days is not None and self.kind not in OUTBOUND_KINDS:
+            raise ValueError("follow_up_days is only for outreach: kind letter or email.")
+        return self
 
 
 class InteractionUpdate(VersionedUpdate):
     kind: InteractionKind | None = None
+    direction: InteractionDirection | None = None
     subject: str | None = None
     notes: str | None = None
     occurred_at: datetime | None = None
@@ -48,10 +69,20 @@ class InteractionUpdate(VersionedUpdate):
     deal_ids: list[UUID] | None = None
     project_ids: list[UUID] | None = None
 
+    @field_validator("direction")
+    @classmethod
+    def _direction_not_null(cls, v: str | None) -> str | None:
+        # The column is NOT NULL: leave the field out to keep it, but an
+        # explicit null would only fail at commit as a 500.
+        if v is None:
+            raise ValueError("direction cannot be null.")
+        return v
+
 
 class InteractionRead(InteractionLinks):
     id: UUID
     kind: InteractionKind
+    direction: InteractionDirection
     subject: str
     notes: str | None
     occurred_at: datetime

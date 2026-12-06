@@ -572,6 +572,105 @@ async def test_a_tender_deadline_says_for_whom_and_exactly_when_and_comes_first(
     assert payload["text"] == "Fri 4 Sep: 2 tender deadlines · 1 overdue"
 
 
+async def test_lost_deals_due_for_a_second_look_are_listed_oldest_date_first(
+    session_factory: async_sessionmaker[AsyncSession], alice: Account, bob: Account
+) -> None:
+    since = berlin("2026-06-01T09:00")
+    await _seed(
+        session_factory,
+        _deal(alice, "Due today", since, stage="lost", revisit_at=date(2026, 9, 4)),
+        _deal(alice, "Due long ago", since, stage="lost", revisit_at=date(2026, 8, 1)),
+        # Not yet.
+        _deal(alice, "Next week", since, stage="lost", revisit_at=date(2026, 9, 11)),
+        _deal(alice, "Never", since, stage="lost"),
+        # Reopened: live again, nothing to revisit. apply_stage clears the
+        # date; this row proves the query does not lean on that alone.
+        _deal(alice, "Reopened", since, stage="proposal", revisit_at=date(2026, 8, 1)),
+        _deal(
+            alice,
+            "Put away",
+            since,
+            stage="lost",
+            revisit_at=date(2026, 8, 1),
+            archived_at=berlin("2026-08-15T09:00"),
+        ),
+        _deal(bob, "Bob's", since, stage="lost", revisit_at=date(2026, 8, 1)),
+    )
+
+    briefing = await _briefing_for(session_factory, alice)
+
+    assert [d.title for d in briefing.revisit_deals] == ["Due long ago", "Due today"]
+
+
+async def test_a_lost_deal_to_revisit_alone_makes_a_briefing_worth_sending(
+    session_factory: async_sessionmaker[AsyncSession], alice: Account
+) -> None:
+    await _seed(
+        session_factory,
+        _deal(alice, "Not this quarter", NOW, stage="lost", revisit_at=date(2026, 9, 4)),
+    )
+
+    assert not (await _briefing_for(session_factory, alice)).is_empty
+
+
+async def test_a_lost_deal_is_due_for_revisit_on_the_operators_day_not_utcs(
+    session_factory: async_sessionmaker[AsyncSession], alice: Account
+) -> None:
+    await _seed(
+        session_factory,
+        _deal(
+            alice,
+            "Revisit the 5th",
+            berlin("2026-06-01T09:00"),
+            stage="lost",
+            revisit_at=date(2026, 9, 5),
+        ),
+    )
+
+    async with session_factory() as session:
+        user = await session.get(User, alice.id)
+        assert user is not None
+        # 23:30Z on the 4th is already the 5th in Berlin.
+        late = DayWindow.containing(datetime(2026, 9, 4, 23, 30, tzinfo=UTC), BERLIN)
+        briefing = await gather_briefing(session, user, late)
+
+    assert [d.title for d in briefing.revisit_deals] == ["Revisit the 5th"]
+    assert (await _briefing_for(session_factory, alice)).revisit_deals == []
+
+
+async def test_a_lost_deal_to_revisit_says_who_why_and_since_when(
+    session_factory: async_sessionmaker[AsyncSession], alice: Account
+) -> None:
+    maria = Contact(user_id=alice.id, name="Maria")
+    acme = Organization(user_id=alice.id, name="ACME & Sons")
+    await _seed(
+        session_factory,
+        _deal(
+            alice,
+            "Website <relaunch>",
+            berlin("2026-06-01T09:00"),
+            stage="lost",
+            contact=maria,
+            organization=acme,
+            lost_category="no_response",
+            revisit_at=date(2026, 8, 23),
+        ),
+        _deal(alice, "Tender", NOW, stage="lost", revisit_at=date(2026, 9, 4)),
+    )
+
+    payload = render_slack(await _briefing_for(session_factory, alice))
+    text = _text_of(payload)
+
+    assert "*Lost deals to revisit* (2)" in text
+    assert (
+        "• *Website &lt;relaunch&gt;* · Maria · ACME &amp; Sons · lost on no response"
+        " · _due for a second look for 12 days_" in text
+    )
+    # No category, and due today.
+    assert "• *Tender* · _due for a second look today_" in text
+    assert payload["text"] == "Fri 4 Sep: 2 to revisit"
+
+
 async def test_a_clear_day_is_empty(
     session_factory: async_sessionmaker[AsyncSession], alice: Account
 ) -> None:
@@ -961,6 +1060,37 @@ async def test_the_endpoint_serves_todays_briefing_with_its_day_counts(
     assert tender["submission_deadline"].startswith("2026-09-07T10:00:00")
 
 
+async def test_the_endpoint_lists_lost_deals_to_revisit(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    await _seed(
+        session_factory,
+        _deal(
+            alice,
+            "Not this quarter",
+            berlin("2026-06-01T09:00"),
+            stage="lost",
+            contact=Contact(user_id=alice.id, name="Maria"),
+            lost_category="timing",
+            revisit_at=date(2026, 9, 1),
+        ),
+    )
+
+    body = (await client.get("/briefing/", headers=alice.headers)).json()
+
+    [revisit] = body["revisit_deals"]
+    assert (
+        revisit["title"],
+        revisit["contact_name"],
+        revisit["lost_category"],
+        revisit["revisit_at"],
+        revisit["days_since_revisit"],
+    ) == ("Not this quarter", "Maria", "timing", "2026-09-01", 3)
+
+
 async def test_the_endpoints_today_is_the_operators_not_utcs(
     session_factory: async_sessionmaker[AsyncSession],
     client: AsyncClient,
@@ -1002,6 +1132,13 @@ async def test_the_endpoint_shows_nobody_elses_day(
             deal_kind="tender",
             submission_deadline=berlin("2026-09-07T12:00"),
         ),
+        _deal(
+            alice,
+            "Alice's lost deal",
+            berlin("2026-09-01T09:00"),
+            stage="lost",
+            revisit_at=date(2026, 9, 1),
+        ),
     )
 
     body = (await client.get("/briefing/", headers=bob.headers)).json()
@@ -1016,5 +1153,6 @@ async def test_the_endpoint_shows_nobody_elses_day(
         "stalled_deals",
         "overdue_deals",
         "tender_deadlines",
+        "revisit_deals",
     ):
         assert body[section] == [], section

@@ -33,6 +33,7 @@ from app.routers import (
     interactions,
     metrics,
     organizations,
+    profiles,
     projects,
     proposals,
     search,
@@ -166,6 +167,7 @@ app.include_router(documents.router)
 app.include_router(projects.router)
 app.include_router(interactions.router)
 app.include_router(watches.router)
+app.include_router(profiles.router)
 app.include_router(history.router)
 app.include_router(search.router)
 app.include_router(briefing.router)

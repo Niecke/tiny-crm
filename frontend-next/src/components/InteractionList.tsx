@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import type { InteractionRead } from '../api/types'
 import { formatDateTime } from '../format'
 import { isOverdueInteraction, isPlanned, kindLabel } from '../interactions'
+import { DirectionArrow } from './DirectionArrow'
 import { RecordName } from './LinksPicker'
 import { Markdown } from './Markdown'
 import { Button } from './ui/Button'
@@ -37,6 +38,7 @@ export function InteractionList({
           <li key={i.id} className="interaction-row" data-done={i.done || undefined}>
             <span className="row-main">
               <span>
+                <DirectionArrow direction={i.direction} />{' '}
                 <span className="badge kind-badge" data-kind={i.kind}>
                   {kindLabel(i.kind)}
                 </span>{' '}

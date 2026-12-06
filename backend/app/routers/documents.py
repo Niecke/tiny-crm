@@ -6,6 +6,7 @@ from typing import cast
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
+from botocore.exceptions import ClientError
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
@@ -29,12 +30,23 @@ from app.models.organization import Organization
 from app.models.project import Project, project_documents
 from app.schemas.document import DocumentRead, DocumentUpdate
 from app.schemas.page import Page
-from app.storage import delete_object, get_object_stream, put_object, put_object_stream
+from app.storage import (
+    StorageEraseError,
+    delete_object_all_versions,
+    get_object_stream,
+    put_object,
+    put_object_stream,
+)
+from app.tag_filter import has_tags
 from app.uploads import checked_size
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/documents", tags=["documents"])
+
+# The file extension a download is named with, per stored format. Shared with
+# the data export (app/export.py), which names the files in its ZIP the same way.
+EXTENSIONS = {"pdf": "pdf", "markdown": "md", "txt": "txt"}
 
 # Everything a document can be filed against: the API field, the relationship
 # it fills, the model its ids are checked against, and the join table plus its
@@ -124,6 +136,8 @@ async def list_documents(
     organization_id: UUID | None = Query(default=None),
     deal_id: UUID | None = Query(default=None),
     project_id: UUID | None = Query(default=None),
+    # Every given tag, exactly as GET /tags returns it: see app/tag_filter.py.
+    tag: list[str] | None = Query(default=None),
     archived: bool = Query(default=False),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
@@ -131,6 +145,8 @@ async def list_documents(
     q = select(Document).where(Document.user_id == user.id, archived_is(Document, archived))
     if search:
         q = q.where(contains(Document.title, search))
+    if (tagged := has_tags(Document.tags, tag)) is not None:
+        q = q.where(tagged)
     for target_id, (_field, _attr, _model, table, column) in zip(
         (contact_id, organization_id, deal_id, project_id), LINKS, strict=True
     ):
@@ -247,7 +263,7 @@ async def get_document_content(
         ).strip()
         or "document"
     )
-    ext = {"pdf": "pdf", "markdown": "md", "txt": "txt"}[doc.format]
+    ext = EXTENSIONS[doc.format]
     encoded_filename = quote(f"{doc.title}.{ext}")
     return StreamingResponse(
         get_object_stream(doc.storage_key),
@@ -368,14 +384,26 @@ async def delete_document(
 ) -> None:
     """Erase the document and its file for good. Only once it has been archived.
 
-    On a versioned bucket the delete below leaves earlier versions behind, so
-    this is not yet a complete erasure of the file — see #143.
+    Every stored version of the file goes, delete markers included: the ones
+    PUT /content kept on purpose as well as the current one. The same for its
+    preview image, under `<storage_key>_preview` whether or not the document
+    still has one — a replacement without a preview leaves the old preview's
+    versions behind under that key. Then the row and its change history.
+
+    Storage first: if the store refuses, the request fails with 502 and the
+    row stays, so the erase can simply be tried again (#143).
     """
     doc = await _get_owned(session, document_id, user)
     require_archived(doc, "Document")
-    await delete_object(doc.storage_key)
-    if doc.preview_key:
-        await delete_object(doc.preview_key)
+    try:
+        await delete_object_all_versions(doc.storage_key)
+        await delete_object_all_versions(doc.preview_key or f"{doc.storage_key}_preview")
+    except (StorageEraseError, ClientError) as error:
+        logger.error("Erasing the file of document %s failed: %s", doc.id, error)
+        raise HTTPException(
+            status_code=502,
+            detail="Could not erase the stored file. Nothing was deleted; try again.",
+        ) from error
     await erase_history(session, doc)
     await session.delete(doc)
     await session.commit()

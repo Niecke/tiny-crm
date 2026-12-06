@@ -9,8 +9,8 @@ constant server default fills the existing rows as `direct` without a
 backfill (a metadata-only change on Postgres 11+). The previous release does
 not know these columns and never writes them, so it keeps running.
 
-Revision ID: c9d0e1f2a3b4
-Revises: b8c9d0e1f2a3
+Revision ID: d0e1f2a3b4c5
+Revises: a8b9c0d1e2f3
 Create Date: 2026-12-04 10:00:00.000000
 
 """
@@ -22,8 +22,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "c9d0e1f2a3b4"
-down_revision: str | Sequence[str] | None = "b8c9d0e1f2a3"
+revision: str = "d0e1f2a3b4c5"
+down_revision: str | Sequence[str] | None = "a8b9c0d1e2f3"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

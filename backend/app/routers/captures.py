@@ -28,9 +28,9 @@ from app.schemas.capture import (
     CaptureUpdate,
 )
 from app.schemas.contact import ContactRead
-from app.schemas.deal import DealRead
 from app.schemas.interaction import InteractionRead
 from app.schemas.page import Page
+from app.stage_probabilities import read_deal, stage_defaults
 
 router = APIRouter(prefix="/captures", tags=["captures"])
 
@@ -281,6 +281,13 @@ async def convert_capture(
             expected_close_date=body.deal.expected_close_date,
             organization_id=body.deal.organization_id or contact.organization_id,
             notes=body.deal.notes,
+            # Where the lead came from, so win rate by source can count it
+            # (#118). A source the body sets on the new contact corrects the
+            # capture, so the deal takes it too; then the capture, then the
+            # contact. The same order the new contact uses.
+            source=(body.contact.source if body.contact else None)
+            or capture.source
+            or contact.source,
         )
         # A deal born from the inbox is at the start of the pipeline by
         # definition. Set through apply_stage rather than as a column, so the
@@ -329,7 +336,7 @@ async def convert_capture(
     return CaptureConvertResult(
         capture=CaptureRead.model_validate(capture),
         contact=ContactRead.model_validate(contact),
-        deal=None if deal is None else DealRead.model_validate(deal),
+        deal=None if deal is None else read_deal(deal, await stage_defaults(session, user.id)),
         interaction=(None if interaction is None else InteractionRead.model_validate(interaction)),
     )
 

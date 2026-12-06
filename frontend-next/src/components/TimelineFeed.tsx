@@ -4,6 +4,7 @@ import type { TimelineItemRead } from '../api/types'
 import { formatBytes, formatDateTime, formatDay, localDay } from '../format'
 import { kindLabel } from '../interactions'
 import { formatMoney, stageLabel, stageTone } from '../deals'
+import { DirectionArrow } from './DirectionArrow'
 import { Markdown } from './Markdown'
 import { PriorityBadge } from './PriorityBadge'
 import { Button } from './ui/Button'
@@ -93,10 +94,14 @@ function renderTypeBadge(item: TimelineItemRead) {
   switch (item.item_type) {
     case 'interaction': {
       const kind = typeof meta.kind === 'string' ? meta.kind : 'note'
+      const direction = typeof meta.direction === 'string' ? meta.direction : 'outbound'
       return (
-        <span className="badge kind-badge" data-kind={kind}>
-          {kindLabel(kind)}
-        </span>
+        <>
+          <DirectionArrow direction={direction} />{' '}
+          <span className="badge kind-badge" data-kind={kind}>
+            {kindLabel(kind)}
+          </span>
+        </>
       )
     }
     case 'task':

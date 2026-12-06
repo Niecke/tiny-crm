@@ -23,7 +23,9 @@ import {
   deleteDeal,
   fitOptions,
   isDecided,
+  lostCategoryOptions,
   optionLabel,
+  probabilityFact,
   procedureOptions,
   restoreDeal,
   type Stage,
@@ -32,6 +34,7 @@ import {
   stageTone,
   triStateLabel,
 } from '../../../../deals'
+import { labelOf, sourceOptions } from '../../../../contacts'
 import { linkedDocumentsQuery } from '../../../../documents'
 import { formatDateTime, formatDay, localDay } from '../../../../format'
 import { linkedInteractionsQuery, useToggleHappened } from '../../../../interactions'
@@ -158,7 +161,11 @@ function DealDetail() {
           selectedKey={tab}
           onSelectionChange={(key) => {
             const next = tabs.find((t) => t === key) ?? 'tasks'
-            void navigate({ to: '.', search: { ...filters, tab: next === 'tasks' ? undefined : next }, replace: true })
+            void navigate({
+              to: '.',
+              search: { ...filters, tab: next === 'tasks' ? undefined : next },
+              replace: true,
+            })
           }}
         >
           <TabList className="tabs" aria-label="Linked records" ref={tabsRef}>
@@ -181,8 +188,7 @@ function DealDetail() {
             </div>
             {taskToggle.repeated && (
               <p className="notice" role="status">
-                Repeated: “{taskToggle.repeated.title}” is due again{' '}
-                {formatDay(localDay(taskToggle.repeated.due))}.
+                Repeated: “{taskToggle.repeated.title}” is due again {formatDay(localDay(taskToggle.repeated.due))}.
               </p>
             )}
             {tasks.isPending ? (
@@ -252,6 +258,7 @@ function DealDetail() {
 function DealFacts({ deal: d, onMove, moving }: { deal: DealRead; onMove: (stage: Stage) => void; moving: boolean }) {
   const { headline, detail } = dealValue(d)
   const decided = isDecided(d.stage)
+  const probability = probabilityFact(d)
   return (
     <Facts
       before={
@@ -284,8 +291,16 @@ function DealFacts({ deal: d, onMove, moving }: { deal: DealRead; onMove: (stage
         <Fact label={decided ? 'Was expected to close' : 'Expected close'}>{formatDay(d.expected_close_date)}</Fact>
       )}
       {d.closed_at && <Fact label="Decided">{formatDateTime(d.closed_at)}</Fact>}
-      {d.probability != null && <Fact label="Probability">{d.probability}%</Fact>}
+      {probability && (
+        <Fact label="Probability">
+          {probability.value}
+          {probability.stageDefault && <span className="muted"> (stage default)</span>}
+        </Fact>
+      )}
+      {d.lost_category && <Fact label="Lost category">{labelOf(lostCategoryOptions, d.lost_category)}</Fact>}
       {d.lost_reason && <Fact label="Lost because">{d.lost_reason}</Fact>}
+      {d.revisit_at && <Fact label="Revisit on">{formatDay(d.revisit_at)}</Fact>}
+      {d.source && <Fact label="Source">{labelOf(sourceOptions, d.source)}</Fact>}
     </Facts>
   )
 }
