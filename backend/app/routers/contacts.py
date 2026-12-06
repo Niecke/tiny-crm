@@ -1,28 +1,54 @@
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
-from sqlalchemy import DateTime, String, case, cast, func, literal, or_, select, union_all
+from sqlalchemy import (
+    ColumnElement,
+    DateTime,
+    String,
+    case,
+    cast,
+    false,
+    func,
+    literal,
+    or_,
+    select,
+    union_all,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.archive import archived_is, require_archived, require_live, set_archived
+from app.archive import (
+    archived_is,
+    live,
+    mark_archived,
+    require_archived,
+    require_live,
+    set_archived,
+)
 from app.audit import AuditEvent, check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
 from app.auth.users import User
 from app.db import contains, count_rows, get_session
+from app.google_sync import DELETED_TAG
 from app.importers.vcard import contact_to_vcard, contacts_to_vcards, import_vcards
+from app.models.capture import Capture
 from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.document import Document, document_contacts
 from app.models.google import GoogleContactLink, GooglePendingDelete
 from app.models.interaction import Interaction, interaction_contacts
 from app.models.organization import Organization
+from app.models.project import Project
 from app.models.task import Task
+from app.routers.briefing import current_time
 from app.schemas.contact import (
     ContactCreate,
+    ContactMerge,
     ContactRead,
+    ContactSort,
     ContactSource,
     ContactUpdate,
     FreelancerAnswer,
@@ -32,6 +58,7 @@ from app.schemas.contact import (
 from app.schemas.import_export import VCardImportSummary
 from app.schemas.page import Page
 from app.schemas.timeline import TimelineItemRead, TimelineItemType
+from app.tag_filter import has_tags
 from app.uploads import checked_size
 
 router = APIRouter(prefix="/contacts", tags=["contacts"])
@@ -115,8 +142,12 @@ async def list_contacts(
     # Tri-state, because a bool could not ask for the never-asked ones — and
     # those are the list that produces the next approach.
     works_with_freelancers: FreelancerAnswer | None = Query(default=None),
+    # Every given tag, exactly as GET /tags returns it: see app/tag_filter.py.
+    tag: list[str] | None = Query(default=None),
+    sort: ContactSort | None = Query(default=None),
     # The archive instead of the list, never the two mixed: see app/archive.py.
     archived: bool = Query(default=False),
+    now: datetime = Depends(current_time),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
 ) -> Page[ContactRead]:
@@ -148,13 +179,32 @@ async def list_contacts(
             q = q.where(Contact.works_with_freelancers.is_(None))
         else:
             q = q.where(Contact.works_with_freelancers.is_(works_with_freelancers == "yes"))
+    if (tagged := has_tags(Contact.tags, tag)) is not None:
+        q = q.where(tagged)
 
     total = await count_rows(session, q)
     # Paging without a total order lets rows repeat or vanish between pages,
     # so every list sorts by something unique-enough plus id as a tiebreaker.
-    result = await session.execute(
-        q.order_by(Contact.name.asc(), Contact.id.asc()).offset(skip).limit(limit)
-    )
+    order: list[Any] = [Contact.name.asc(), Contact.id.asc()]
+    if sort == "last_contact":
+        # The last time we spoke: a past interaction with them on it. A planned
+        # one has not happened yet and an archived one was put away, so neither
+        # counts. `done` is not checked: agent and API logs leave it false.
+        # Never contacted sorts last, then by name.
+        last_contact = (
+            select(func.max(Interaction.occurred_at))
+            .join(interaction_contacts, interaction_contacts.c.interaction_id == Interaction.id)
+            .where(
+                interaction_contacts.c.contact_id == Contact.id,
+                Interaction.user_id == user.id,
+                Interaction.occurred_at < now,
+                Interaction.archived_at.is_(None),
+            )
+            .correlate(Contact)
+            .scalar_subquery()
+        )
+        order.insert(0, last_contact.desc().nulls_last())
+    result = await session.execute(q.order_by(*order).offset(skip).limit(limit))
     return Page[ContactRead](
         items=[ContactRead.model_validate(c) for c in result.scalars().all()],
         total=total,
@@ -251,6 +301,68 @@ async def export_contact_vcard(
             )
         },
     )
+
+
+# How alike two names must be, as pg_trgm's similarity() (0–1), to warn that
+# a contact may already exist. 0.5 catches a typo, a dropped letter, a doubled
+# space or a change of case ("Ada Lovelac", "ada  lovelace") without flagging
+# two people who merely share a first name. A warning, never a refusal (#141),
+# so erring towards a false positive costs one glance; tests/
+# test_contact_duplicates.py pins where the line falls.
+NAME_SIMILARITY = 0.5
+# A warning lists a handful, not a page: more than this and the name is too
+# common for a list to help.
+MAX_DUPLICATES = 10
+
+
+def _same_email(column: Any, email: str) -> ColumnElement[bool]:
+    return func.lower(func.trim(column)) == email
+
+
+@router.get("/duplicates", response_model=list[ContactRead])
+async def find_duplicates(
+    name: str | None = Query(default=None),
+    email: str | None = Query(default=None),
+    # The contact being edited or merged into, so it does not warn about itself.
+    exclude_id: UUID | None = Query(default=None),
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> list[Contact]:
+    """The caller's live contacts that may be the person about to be filed.
+
+    Same email (either address, ignoring case and surrounding spaces) or a
+    similar name. Email matches come first: an address is close to proof, a
+    name only a hint. Nothing here stops a create — the forms call this to warn,
+    and the human decides (#141).
+    """
+    clean_name = (name or "").strip().lower()
+    clean_email = (email or "").strip().lower()
+    if not clean_name and not clean_email:
+        raise HTTPException(status_code=422, detail="Send a name, an email or both")
+
+    email_match: ColumnElement[bool] = false()
+    if clean_email:
+        email_match = or_(
+            _same_email(Contact.email, clean_email),
+            _same_email(Contact.email_secondary, clean_email),
+        )
+    similarity = (
+        func.similarity(func.lower(Contact.name), clean_name) if clean_name else literal(0.0)
+    )
+    name_match: ColumnElement[bool] = similarity >= NAME_SIMILARITY if clean_name else false()
+
+    q = select(Contact).where(
+        Contact.user_id == user.id, live(Contact), or_(email_match, name_match)
+    )
+    if exclude_id is not None:
+        q = q.where(Contact.id != exclude_id)
+    q = q.order_by(
+        case((email_match, 0), else_=1),
+        similarity.desc(),
+        func.lower(Contact.name),
+        Contact.id,
+    ).limit(MAX_DUPLICATES)
+    return list((await session.execute(q)).scalars().all())
 
 
 @router.get("/{contact_id}", response_model=ContactRead)
@@ -498,6 +610,117 @@ async def update_contact(
     user: User = Depends(current_active_user),
 ) -> Contact:
     contact = await apply_update(session, contact_id, body, user)
+    await session.commit()
+    await session.refresh(contact)
+    return contact
+
+
+# Kept or filled together: half a rate is refused everywhere else.
+_RATE_PAIR = ("known_day_rate", "rate_currency")
+# Merged as a set of two slots each, so an address is neither doubled nor lost.
+_SLOT_PAIRS = (("email", "email_secondary"), ("phone", "phone_secondary"))
+# Bookkeeping and identity, never copied from the duplicate.
+_NOT_MERGED = frozenset(
+    {"id", "user_id", "version", "created_at", "updated_at", "archived_at", "tags", "name"}
+    | {field for pair in _SLOT_PAIRS for field in pair}
+)
+
+
+async def apply_merge(
+    session: AsyncSession, survivor_id: UUID, duplicate_id: UUID, user: User
+) -> Contact:
+    """Fold `duplicate_id` into `survivor_id` without committing (#141).
+
+    Everything that pointed at the duplicate points at the survivor, the
+    survivor's blanks are filled from the duplicate, and the duplicate is
+    archived — not erased, so it can be looked at again. Its history and its
+    Google link stay with it: history describes the record it was written
+    about, and a contact can only have one Google link.
+    """
+    if survivor_id == duplicate_id:
+        raise HTTPException(status_code=422, detail="A contact cannot be merged into itself")
+    survivor = await _get_owned(session, survivor_id, user)
+    duplicate = await _get_owned(session, duplicate_id, user)
+    require_live(survivor, "Contact")
+    require_live(duplicate, "Contact")
+
+    # Through the ORM rather than bulk UPDATEs, so every moved record gets its
+    # version bump — a form still open on the old contact is refused (409)
+    # instead of putting the record back — and its own history entry.
+    moved: list[Deal | Task | Capture] = []
+    for model in (Deal, Task, Capture):
+        moved.extend(
+            await session.scalars(
+                select(model).where(model.contact_id == duplicate.id, model.user_id == user.id)
+            )
+        )
+    for row in moved:
+        row_before = snapshot(row)
+        # Both sides: the id is what the snapshot sees, the object what the
+        # flush writes from once the relationship is loaded.
+        row.contact_id = survivor.id
+        row.contact = survivor
+        record_update(session, user, row, row_before)
+    filed: list[Interaction | Document | Project] = []
+    for linked in (Interaction, Document, Project):
+        filed.extend(
+            await session.scalars(
+                select(linked).where(
+                    linked.user_id == user.id, linked.contacts.any(Contact.id == duplicate.id)
+                )
+            )
+        )
+    for linked_row in filed:
+        linked_before = snapshot(linked_row)
+        # An interaction that already names both keeps the survivor once.
+        linked_row.contacts = list(
+            dict.fromkeys(survivor if c.id == duplicate.id else c for c in linked_row.contacts)
+        )
+        record_update(session, user, linked_row, linked_before)
+
+    before = snapshot(survivor)
+    for field in before:
+        if field in _NOT_MERGED or field in _RATE_PAIR:
+            continue
+        if getattr(survivor, field) is None:
+            setattr(survivor, field, getattr(duplicate, field))
+    if survivor.known_day_rate is None and survivor.rate_currency is None:
+        survivor.known_day_rate = duplicate.known_day_rate
+        survivor.rate_currency = duplicate.rate_currency
+    for pair in _SLOT_PAIRS:
+        # Compared the way the duplicate search compares them: case and spaces aside.
+        held = {v.strip().lower() for f in pair if (v := getattr(survivor, f)) is not None}
+        extra: list[str] = []
+        for f in pair:
+            value = getattr(duplicate, f)
+            if value is not None and value.strip().lower() not in held:
+                held.add(value.strip().lower())
+                extra.append(value)
+        # Kept where it is: only an empty slot takes one of the duplicate's.
+        for f in pair:
+            if getattr(survivor, f) is None and extra:
+                setattr(survivor, f, extra.pop(0))
+    # Google sync's own marker says the duplicate was deleted in Google; on the
+    # survivor it would stop its first push (google_sync.py).
+    survivor.tags = list(
+        dict.fromkeys([*survivor.tags, *(t for t in duplicate.tags if t != DELETED_TAG)])
+    )
+    record_update(session, user, survivor, before)
+
+    mark_archived(session, duplicate, True, user)
+    await session.flush()
+    return survivor
+
+
+@router.post("/{contact_id}/merge", response_model=ContactRead)
+async def merge_contact(
+    contact_id: UUID,
+    body: ContactMerge,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> Contact:
+    """Merge a duplicate into this contact, which is the one kept."""
+    contact = await apply_merge(session, contact_id, body.duplicate_id, user)
     await session.commit()
     await session.refresh(contact)
     return contact

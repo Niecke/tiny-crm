@@ -6,6 +6,7 @@ import type { InteractionCreate } from '../../../api/types'
 import { ArchiveButton, ArchivedNotice, ReadOnlyWhenArchived } from '../../../components/Archive'
 import { useArchive } from '../../../useArchive'
 import { InteractionForm } from '../../../components/InteractionForm'
+import { invalidateDeals } from '../../../deals'
 import { Button } from '../../../components/ui/Button'
 import {
   archiveInteraction,
@@ -38,7 +39,8 @@ function EditInteraction() {
     mutationFn: (body: InteractionCreate) => updateInteraction(api, interactionId, body, interaction.data?.version),
     onSuccess: async (saved) => {
       queryClient.setQueryData(interactionQuery(api, interactionId).queryKey, saved)
-      await invalidateInteractions(queryClient)
+      // Sending a letter or email moves its draft deals to lead.
+      await Promise.all([invalidateInteractions(queryClient), invalidateDeals(queryClient)])
       await leave()
     },
   })

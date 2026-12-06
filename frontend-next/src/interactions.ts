@@ -2,6 +2,7 @@ import { keepPreviousData, type QueryClient, queryOptions, useMutation, useQuery
 import { type Api, unwrap } from './api/client'
 import type { InteractionCreate, InteractionRead } from './api/types'
 import { PAGE_SIZE } from './contacts'
+import { invalidateDeals } from './deals'
 
 type Kind = NonNullable<InteractionCreate['kind']>
 
@@ -11,9 +12,14 @@ export const kindOptions: { value: Kind; label: string }[] = [
   { value: 'meeting', label: 'Meeting' },
   { value: 'event', label: 'Event' },
   { value: 'email', label: 'Mail' },
+  { value: 'letter', label: 'Letter' },
   { value: 'note', label: 'Note' },
   { value: 'other', label: 'Other' },
 ]
+
+// Outreach that waits for an answer: logging one can schedule its follow-up
+// task (#254), and sending one moves a linked draft deal to lead.
+export const outboundKinds: readonly string[] = ['letter', 'email']
 
 export const kindLabel = (kind: string) => kindOptions.find((o) => o.value === kind)?.label ?? kind
 
@@ -41,6 +47,8 @@ export type InteractionFilters = {
   q?: string
   kind?: Kind
   direction?: Direction
+  // Only interactions carrying every one of these, picked from GET /tags (#15).
+  tags?: string[]
   archived?: boolean
   unlinked?: boolean
   page?: number
@@ -51,10 +59,10 @@ export type InteractionFilters = {
 export const interactionsQuery = (
   api: Api,
   upcoming: boolean,
-  { q, kind, direction, archived, unlinked, page = 1 }: InteractionFilters,
+  { q, kind, direction, tags, archived, unlinked, page = 1 }: InteractionFilters,
 ) =>
   queryOptions({
-    queryKey: ['interactions', 'list', upcoming, { q, kind, direction, archived, unlinked, page }],
+    queryKey: ['interactions', 'list', upcoming, { q, kind, direction, tags, archived, unlinked, page }],
     queryFn: () =>
       unwrap(
         api.GET('/interactions/', {
@@ -63,6 +71,7 @@ export const interactionsQuery = (
               search: q || undefined,
               kind,
               direction,
+              tag: tags?.length ? tags : undefined,
               upcoming,
               archived: archived || undefined,
               unlinked: unlinked || undefined,
@@ -152,7 +161,8 @@ export function useToggleHappened(api: Api) {
           body: { done: !i.done },
         }),
       ),
-    onSuccess: () => invalidateInteractions(queryClient),
+    // Marking a letter or email sent moves its draft deals to lead.
+    onSuccess: () => Promise.all([invalidateInteractions(queryClient), invalidateDeals(queryClient)]),
   })
   return { toggle: mutation.mutate, pendingId: mutation.isPending ? mutation.variables?.id : undefined, error: mutation.error }
 }

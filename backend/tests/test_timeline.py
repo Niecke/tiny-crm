@@ -29,13 +29,13 @@ def fake_storage(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, bytes]]:
     async def get_object_stream(key: str) -> AsyncIterator[bytes]:
         yield store[key]
 
-    async def delete_object(key: str) -> None:
+    async def delete_object_all_versions(key: str) -> None:
         store.pop(key, None)
 
     monkeypatch.setattr(documents, "put_object", put_object)
     monkeypatch.setattr(documents, "put_object_stream", put_object_stream)
     monkeypatch.setattr(documents, "get_object_stream", get_object_stream)
-    monkeypatch.setattr(documents, "delete_object", delete_object)
+    monkeypatch.setattr(documents, "delete_object_all_versions", delete_object_all_versions)
     yield store
 
 

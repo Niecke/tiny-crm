@@ -7,7 +7,7 @@ entries so far were ones the operator made) and covers inserts from the
 previous release, which doesn't know the column.
 
 Revision ID: a8b9c0d1e2f3
-Revises: b8c9d0e1f2a3
+Revises: 304ca8ea4cad
 Create Date: 2026-12-04
 
 """
@@ -19,7 +19,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "a8b9c0d1e2f3"
-down_revision: str | Sequence[str] | None = "b8c9d0e1f2a3"
+down_revision: str | Sequence[str] | None = "304ca8ea4cad"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -79,7 +79,7 @@ def require_archived(row: Archivable, label: str) -> None:
 class Record(Archivable, Versioned):
     """What every record table is: archivable, versioned, and with a history.
 
-    The base of the nine tables a person edits — contacts through captures.
+    The base of the tables a person edits — contacts through profiles.
     The logs beside them (stage events, watch checks) are neither.
     """
 

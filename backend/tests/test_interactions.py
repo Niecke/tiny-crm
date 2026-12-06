@@ -1,10 +1,14 @@
 """Interactions: CRUD, the past/planned split and contact links."""
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from httpx2 import AsyncClient
 
+from app.config import settings
+from app.routers.interactions import follow_up_due
 from tests.conftest import Account, create_resource, erase
 
 PAST = (datetime.now(UTC) - timedelta(days=2)).isoformat()
@@ -41,6 +45,25 @@ async def test_an_interaction_survives_a_full_round_trip(
     assert patched.json()["contact_ids"] == []
 
     assert (await erase(client, alice, f"/interactions/{created['id']}")).status_code == 204
+
+
+async def test_a_null_link_list_clears_the_links(client: AsyncClient, alice: Account) -> None:
+    contact = await create_resource(client, alice, "/contacts/", {"name": "Ada Lovelace"})
+    created = await create_resource(
+        client,
+        alice,
+        "/interactions/",
+        {"subject": "Call", "occurred_at": PAST, "contact_ids": [contact["id"]]},
+    )
+
+    patched = await client.patch(
+        f"/interactions/{created['id']}",
+        json={"contact_ids": None, "version": created["version"]},
+        headers=alice.headers,
+    )
+
+    assert patched.status_code == 200
+    assert patched.json()["contact_ids"] == []
 
 
 async def test_upcoming_and_past_are_separate_views(client: AsyncClient, alice: Account) -> None:
@@ -117,6 +140,20 @@ async def test_an_unknown_direction_is_rejected(client: AsyncClient, alice: Acco
     response = await client.post(
         "/interactions/",
         json={"direction": "sideways", "subject": "Nope", "occurred_at": PAST},
+        headers=alice.headers,
+    )
+
+    assert response.status_code == 422
+
+
+async def test_a_null_direction_is_rejected_on_update(client: AsyncClient, alice: Account) -> None:
+    created = await create_resource(
+        client, alice, "/interactions/", {"subject": "Keep me", "occurred_at": PAST}
+    )
+
+    response = await client.patch(
+        f"/interactions/{created['id']}",
+        json={"direction": None, "version": created["version"]},
         headers=alice.headers,
     )
 
@@ -333,3 +370,233 @@ async def test_unlinked_with_a_link_filter_is_an_empty_page(
     )
     assert response.status_code == 200
     assert response.json()["total"] == 0
+
+
+async def test_the_tag_filter_keeps_interactions_carrying_every_given_tag(
+    client: AsyncClient, alice: Account
+) -> None:
+    for subject, tags in [("A", ["call", "q3"]), ("B", ["call"]), ("C", [])]:
+        await create_resource(
+            client,
+            alice,
+            "/interactions/",
+            {"subject": subject, "occurred_at": PAST, "tags": tags},
+        )
+
+    one = await client.get("/interactions/?tag=call", headers=alice.headers)
+    both = await client.get("/interactions/?tag=call&tag=q3", headers=alice.headers)
+    unknown = await client.get("/interactions/?tag=nope", headers=alice.headers)
+
+    assert sorted(i["subject"] for i in one.json()["items"]) == ["A", "B"]
+    assert one.json()["total"] == 2
+    assert [i["subject"] for i in both.json()["items"]] == ["A"]
+    assert both.json()["total"] == 1
+    assert unknown.status_code == 200
+    assert unknown.json()["total"] == 0
+
+
+# --- Follow-up automation for outbound outreach (#254) ------------------------
+
+BERLIN = ZoneInfo("Europe/Berlin")
+
+
+@pytest.fixture
+def berlin(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "briefing_timezone", "Europe/Berlin")
+
+
+async def _tasks_of(client: AsyncClient, account: Account, interaction_id: str) -> list[Any]:
+    response = await client.get(f"/tasks/?interaction_id={interaction_id}", headers=account.headers)
+    assert response.status_code == 200
+    items: list[Any] = response.json()["items"]
+    return items
+
+
+async def _all_tasks(client: AsyncClient, account: Account) -> list[Any]:
+    items: list[Any] = (await client.get("/tasks/", headers=account.headers)).json()["items"]
+    return items
+
+
+@pytest.mark.parametrize(
+    ("occurred_at", "due_local"),
+    [
+        # Plain winter case: 10 days later, 23:59 Berlin (22:59Z).
+        ("2026-11-10T10:00:00Z", datetime(2026, 11, 20, 23, 59, tzinfo=BERLIN)),
+        # 23:30Z is already the next day in Berlin, so that is the day counted from.
+        ("2026-11-10T23:30:00Z", datetime(2026, 11, 21, 23, 59, tzinfo=BERLIN)),
+        # Across the switch to summer time on 29 March: still 23:59 local (21:59Z).
+        ("2026-03-20T10:00:00Z", datetime(2026, 3, 30, 23, 59, tzinfo=BERLIN)),
+    ],
+)
+async def test_a_letter_with_follow_up_days_schedules_a_linked_task(
+    client: AsyncClient, alice: Account, berlin: None, occurred_at: str, due_local: datetime
+) -> None:
+    organization = await create_resource(client, alice, "/organizations/", {"name": "ACME"})
+    contact = await create_resource(client, alice, "/contacts/", {"name": "Maria Muster"})
+    deal = await create_resource(client, alice, "/deals/", {"title": "Website relaunch"})
+    letter = await create_resource(
+        client,
+        alice,
+        "/interactions/",
+        {
+            "kind": "letter",
+            "subject": "Intro letter",
+            "occurred_at": occurred_at,
+            "done": True,
+            "contact_ids": [contact["id"]],
+            "organization_ids": [organization["id"]],
+            "deal_ids": [deal["id"]],
+            "follow_up_days": 10,
+        },
+    )
+
+    [task] = await _tasks_of(client, alice, letter["id"])
+    assert task["title"] == "Follow up on outreach letter to Maria Muster (ACME)"
+    assert datetime.fromisoformat(task["due_date"]) == due_local
+    assert datetime.fromisoformat(task["due_date"]).astimezone(BERLIN) == due_local
+    assert task["done"] is False
+    assert task["contact_id"] == contact["id"]
+    assert task["deal_id"] == deal["id"]
+    assert task["interaction_id"] == letter["id"]
+    # An instruction, not a field of the interaction.
+    assert "follow_up_days" not in letter
+
+
+async def test_an_email_schedules_its_follow_up_the_same_way(
+    client: AsyncClient, alice: Account, berlin: None
+) -> None:
+    contact = await create_resource(client, alice, "/contacts/", {"name": "Maria Muster"})
+    email = await create_resource(
+        client,
+        alice,
+        "/interactions/",
+        {
+            "kind": "email",
+            "subject": "Intro mail",
+            "occurred_at": "2026-11-10T10:00:00Z",
+            "contact_ids": [contact["id"]],
+            "follow_up_days": 3,
+        },
+    )
+
+    [task] = await _tasks_of(client, alice, email["id"])
+    assert task["title"] == "Follow up on outreach email to Maria Muster"
+    assert datetime.fromisoformat(task["due_date"]) == datetime(2026, 11, 13, 23, 59, tzinfo=BERLIN)
+    assert task["contact_id"] == contact["id"]
+    assert task["deal_id"] is None
+
+
+@pytest.mark.parametrize(
+    ("body", "detail"),
+    [
+        ({"kind": "call", "follow_up_days": 10}, "follow_up_days"),
+        ({"kind": "letter", "follow_up_days": 0}, None),
+        ({"kind": "letter", "follow_up_days": 366}, None),
+    ],
+)
+async def test_a_follow_up_outside_outreach_or_range_is_422_and_creates_nothing(
+    client: AsyncClient, alice: Account, body: dict[str, Any], detail: str | None
+) -> None:
+    response = await client.post(
+        "/interactions/",
+        json={"subject": "Hello", "occurred_at": PAST, **body},
+        headers=alice.headers,
+    )
+
+    assert response.status_code == 422
+    if detail is not None:
+        assert detail in response.json()["detail"][0]["msg"]
+    assert (await client.get("/interactions/", headers=alice.headers)).json()["total"] == 0
+    assert await _all_tasks(client, alice) == []
+
+
+async def test_the_follow_up_goes_to_the_contact_and_deal_picked_first(
+    client: AsyncClient, alice: Account
+) -> None:
+    contacts = [
+        await create_resource(client, alice, "/contacts/", {"name": f"Contact {n}"})
+        for n in range(5)
+    ]
+    deals = [
+        await create_resource(client, alice, "/deals/", {"title": f"Deal {n}"}) for n in range(5)
+    ]
+    # Picked in the reverse of their creation order, which is the order a
+    # plain `WHERE id IN (...)` tends to return them in.
+    for first in (4, 0, 2):
+        contact_ids = [contacts[first]["id"]] + [
+            c["id"] for i, c in enumerate(contacts) if i != first
+        ]
+        deal_ids = [deals[first]["id"]] + [d["id"] for i, d in enumerate(deals) if i != first]
+        letter = await create_resource(
+            client,
+            alice,
+            "/interactions/",
+            {
+                "kind": "letter",
+                "subject": "Hi",
+                "occurred_at": PAST,
+                "contact_ids": contact_ids,
+                "deal_ids": deal_ids,
+                "follow_up_days": 10,
+            },
+        )
+        [task] = await _tasks_of(client, alice, letter["id"])
+        assert task["contact_id"] == contacts[first]["id"]
+        assert task["deal_id"] == deals[first]["id"]
+        assert task["title"] == f"Follow up on outreach letter to Contact {first}"
+
+
+def test_a_naive_occurred_at_counts_as_utc(berlin: None) -> None:
+    # 23:30 UTC is already the 11th in Berlin, whatever zone the server runs in.
+    due = follow_up_due(datetime(2026, 11, 10, 23, 30), 10)
+    assert due == datetime(2026, 11, 21, 23, 59, tzinfo=BERLIN)
+
+
+async def test_without_follow_up_days_no_task_is_created(
+    client: AsyncClient, alice: Account
+) -> None:
+    await create_resource(
+        client, alice, "/interactions/", {"kind": "letter", "subject": "Hi", "occurred_at": PAST}
+    )
+
+    assert await _all_tasks(client, alice) == []
+
+
+async def test_the_follow_up_title_leaves_out_what_is_unknown(
+    client: AsyncClient, alice: Account
+) -> None:
+    acme = await create_resource(client, alice, "/organizations/", {"name": "ACME"})
+    employee = await create_resource(
+        client, alice, "/contacts/", {"name": "Maria Muster", "organization_id": acme["id"]}
+    )
+    cases = [
+        # The organization through the contact, when none is linked directly.
+        ({"contact_ids": [employee["id"]]}, "Follow up on outreach letter to Maria Muster (ACME)"),
+        ({"organization_ids": [acme["id"]]}, "Follow up on outreach letter to ACME"),
+        ({}, "Follow up on outreach letter"),
+    ]
+    for links, title in cases:
+        letter = await create_resource(
+            client,
+            alice,
+            "/interactions/",
+            {"kind": "letter", "subject": "Hi", "occurred_at": PAST, "follow_up_days": 10, **links},
+        )
+        [task] = await _tasks_of(client, alice, letter["id"])
+        assert task["title"] == title
+        assert task["contact_id"] == (employee["id"] if "contact_ids" in links else None)
+
+
+async def test_a_letter_round_trips_and_filters_by_kind(
+    client: AsyncClient, alice: Account
+) -> None:
+    letter = await create_resource(
+        client, alice, "/interactions/", {"kind": "letter", "subject": "Hi", "occurred_at": PAST}
+    )
+    await create_resource(
+        client, alice, "/interactions/", {"kind": "email", "subject": "Mail", "occurred_at": PAST}
+    )
+
+    assert letter["kind"] == "letter"
+    letters = (await client.get("/interactions/?kind=letter", headers=alice.headers)).json()
+    assert [i["id"] for i in letters["items"]] == [letter["id"]]

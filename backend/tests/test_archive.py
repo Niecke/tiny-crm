@@ -496,6 +496,20 @@ async def test_archiving_a_watch_keeps_its_history(client: AsyncClient, alice: A
     assert history["total"] == 1
 
 
+# --- Profiles ----------------------------------------------------------------
+
+
+async def test_archiving_a_profile_leaves_its_review_task_open(
+    client: AsyncClient, alice: Account
+) -> None:
+    """Nothing cascades: the open review task is a separate decision."""
+    profile = await create_resource(client, alice, "/profiles/", {"name": "GULP"})
+    await _post(client, alice, f"/profiles/{profile['id']}/archive")
+
+    tasks = await _get(client, alice, "/tasks/")
+    assert [t["profile_id"] for t in tasks["items"]] == [profile["id"]]
+
+
 # --- Captures: Undo is still one step ----------------------------------------
 
 
