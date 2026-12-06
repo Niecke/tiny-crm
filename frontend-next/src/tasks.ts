@@ -104,7 +104,7 @@ export const taskQuery = (api: Api, id: string) =>
 // The tasks on one record page. Done ones only on request.
 export const linkedTasksQuery = (
   api: Api,
-  link: { contact_id?: string; deal_id?: string; interaction_id?: string },
+  link: { contact_id?: string; deal_id?: string; interaction_id?: string; profile_id?: string },
   includeDone: boolean,
 ) =>
   queryOptions({
@@ -139,6 +139,8 @@ export const invalidateTasks = (queryClient: QueryClient) =>
     queryClient.invalidateQueries({ queryKey: ['projects'] }),
     queryClient.invalidateQueries({ queryKey: ['contacts', 'timeline'] }),
     queryClient.invalidateQueries({ queryKey: ['tags'] }),
+    // Completing a profile's review task stamps its "last reviewed" (#110).
+    queryClient.invalidateQueries({ queryKey: ['profiles'] }),
   ])
 
 // Ticking a task off, wherever it is listed. Completing a repeating task

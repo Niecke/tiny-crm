@@ -87,8 +87,10 @@ async def test_the_export_holds_every_record_archived_ones_included(
 
     archive = await _download(client, alice)
 
+    # Every profile opens its own review task: those are in tasks.json too.
+    review_tasks = {row["id"] for row in _read(archive, "tasks.json") if row["profile_id"]}
     for name, (live, archived) in made.items():
-        assert _ids(archive, f"{name}.json") == {live, archived}, name
+        assert _ids(archive, f"{name}.json") - review_tasks == {live, archived}, name
     contact = next(
         row for row in _read(archive, "contacts.json") if row["id"] == made["contacts"][1]
     )

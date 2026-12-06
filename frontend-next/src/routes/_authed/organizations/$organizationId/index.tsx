@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { ApiError } from '../../../../api/client'
 import type { OrganizationRead } from '../../../../api/types'
 import { ArchiveButton, ArchivedNotice } from '../../../../components/Archive'
+import { LinkedProfiles } from '../../../../components/LinkedProfiles'
 import { useArchive } from '../../../../useArchive'
 import { Fact, Facts, Notes, ProfileMain, Rows } from '../../../../components/RecordPage'
 import { useSelectedTabInView } from '../../../../useSelectedTabInView'
@@ -123,6 +124,7 @@ function OrganizationDetail() {
         <ProfileMain>
           <OrgFacts org={o} />
           {o.notes && <Notes>{o.notes}</Notes>}
+          <LinkedProfiles link={{ organization_id: organizationId }} />
         </ProfileMain>
 
         {/* React Aria's Tabs: arrow keys move between tabs, and the tablist /

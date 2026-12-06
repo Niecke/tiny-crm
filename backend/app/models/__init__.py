@@ -27,6 +27,7 @@ from app.models.document import Document
 from app.models.google import GoogleAccount, GoogleContactLink, GooglePendingDelete
 from app.models.interaction import Interaction
 from app.models.organization import Organization
+from app.models.profile import Profile
 from app.models.project import Project
 from app.models.proposal import AgentProposal
 
@@ -50,6 +51,7 @@ __all__ = [
     "GooglePendingDelete",
     "Interaction",
     "Organization",
+    "Profile",
     "Project",
     "SEARCHABLES",
     "StageProbability",

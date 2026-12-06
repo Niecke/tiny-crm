@@ -130,6 +130,12 @@ RESOURCES = [
         ),
         {"name": "Renamed by Bob"},
     ),
+    Resource(
+        "profiles",
+        "/profiles/",
+        _json_creator("/profiles/", {"name": "Alice's profile", "type": "agency"}),
+        {"name": "Renamed by Bob"},
+    ),
     Resource("documents", "/documents/", _create_document, {"title": "Renamed by Bob"}),
 ]
 
