@@ -7,8 +7,8 @@ deal must not delete the record of the work.
 Nothing to backfill: projects predate deals, and internal work has none.
 Expand only: a new nullable column, which the previous release ignores.
 
-Revision ID: a8b9c0d1e2f3
-Revises: 304ca8ea4cad
+Revision ID: f1a2b3c4d5e6
+Revises: a8b9c0d1e2f3
 Create Date: 2026-12-04 12:00:00.000000
 
 """
@@ -20,8 +20,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "a8b9c0d1e2f3"
-down_revision: str | Sequence[str] | None = "304ca8ea4cad"
+revision: str = "f1a2b3c4d5e6"
+down_revision: str | Sequence[str] | None = "a8b9c0d1e2f3"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
