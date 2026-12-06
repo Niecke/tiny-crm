@@ -3,21 +3,11 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { type Api, unwrap } from '../../api/client'
 import type { BriefingInteraction, BriefingRead, BriefingTask } from '../../api/types'
+import { briefingQuery, briefingTimezone } from '../../briefing'
 import { InteractionCalendar } from '../../components/InteractionCalendar'
 import { NumbersSummary, WeeklyDealsPanel } from '../../components/NumbersSummary'
 import { PriorityBadge } from '../../components/PriorityBadge'
 import { formatTime } from '../../format'
-
-// The morning briefing, as data (GET /briefing). The same function builds the
-// 07:00 Slack message, so this page and that message agree on what today is
-// and what is late — the day counts come from the server, in its timezone.
-const briefingQuery = (api: Api) =>
-  queryOptions({
-    queryKey: ['briefing'],
-    queryFn: () => unwrap(api.GET('/briefing/')),
-    // "Today" moves on its own; refetch when the tab comes back into view.
-    refetchOnWindowFocus: true,
-  })
 
 const openDealsQuery = (api: Api) =>
   queryOptions({
@@ -58,7 +48,7 @@ function Dashboard() {
 
         <div className="dashboard-side">
           <Queues briefing={briefing.data} />
-          <InteractionCalendar timezone={briefing.data?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone} />
+          <InteractionCalendar timezone={briefingTimezone(briefing.data?.timezone)} />
         </div>
       </div>
     </div>

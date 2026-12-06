@@ -7310,6 +7310,76 @@
         }
       }
     },
+    "/users/me/calendar-feed": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Read Calendar Feed",
+        "description": "Whether the feed is on, and when it was made and last fetched.",
+        "operationId": "read_calendar_feed_users_me_calendar_feed_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarFeedStatus"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Create Calendar Feed",
+        "description": "Turn the feed on, or replace its link. The old link stops working at once.\n\nThe token is in this response and nowhere else, ever.",
+        "operationId": "create_calendar_feed_users_me_calendar_feed_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarFeedCreated"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Delete Calendar Feed",
+        "description": "Turn the feed off. Turning off a feed that is off is not an error.",
+        "operationId": "delete_calendar_feed_users_me_calendar_feed_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/v1/agent/search": {
       "get": {
         "tags": [
@@ -9959,6 +10029,71 @@
           "usage"
         ],
         "title": "BusinessCardScan"
+      },
+      "CalendarFeedCreated": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "title": "Token",
+            "description": "The raw feed token. Shown once; only its hash is kept."
+          },
+          "path": {
+            "type": "string",
+            "title": "Path",
+            "description": "The feed's path on the API, `/calendar/<token>.ics`. Shown once."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token",
+          "path",
+          "created_at"
+        ],
+        "title": "CalendarFeedCreated",
+        "description": "The only response that ever carries the feed token."
+      },
+      "CalendarFeedStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "CalendarFeedStatus",
+        "description": "Whether the caller's feed is on. Never carries the token."
       },
       "CaptureContact": {
         "properties": {

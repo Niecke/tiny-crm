@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { directionOptions, kindOptions } from '../../../interactions'
 import { tagSearch } from '../../../tags'
 
-// Search, kind, direction, and each panel's page, in the URL.
+// Search, kind, direction, each panel's page, and list or calendar, in the URL.
 const searchSchema = z.object({
   q: z.string().optional().catch(undefined),
   kind: z
@@ -27,6 +27,9 @@ const searchSchema = z.object({
   // Only interactions linked to nothing, to find and fix them (#417).
   unlinked: z.boolean().optional().catch(undefined),
   page: z.number().int().min(2).optional().catch(undefined),
+  // The calendar instead of the two lists (#132), by month or by week.
+  view: z.enum(['calendar']).optional().catch(undefined),
+  span: z.enum(['week']).optional().catch(undefined),
 })
 
 export const Route = createFileRoute('/_authed/interactions')({
