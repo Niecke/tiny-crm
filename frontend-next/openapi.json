@@ -4248,6 +4248,23 @@
               "default": false,
               "title": "Archived"
             }
+          },
+          {
+            "name": "deal_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Deal Id"
+            }
           }
         ],
         "responses": {
@@ -12384,6 +12401,14 @@
             ],
             "title": "Organization Name"
           },
+          "project_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Project Ids"
+          },
           "is_open": {
             "type": "boolean",
             "title": "Is Open"
@@ -12454,6 +12479,7 @@
           "organization_id",
           "contact_name",
           "organization_name",
+          "project_ids",
           "is_open",
           "is_won",
           "is_active",
@@ -15417,6 +15443,18 @@
             ],
             "title": "End Date"
           },
+          "deal_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deal Id"
+          },
           "contact_ids": {
             "items": {
               "type": "string",
@@ -15491,6 +15529,18 @@
             ],
             "title": "End Date"
           },
+          "deal_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deal Id"
+          },
           "contact_ids": {
             "items": {
               "type": "string",
@@ -15549,6 +15599,7 @@
           "description",
           "start_date",
           "end_date",
+          "deal_id",
           "contact_ids",
           "task_ids",
           "document_ids",
@@ -15616,6 +15667,18 @@
               }
             ],
             "title": "End Date"
+          },
+          "deal_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deal Id"
           },
           "contact_ids": {
             "anyOf": [

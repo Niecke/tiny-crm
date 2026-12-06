@@ -784,6 +784,66 @@ async def test_the_stage_endpoint_is_owner_only(
     ] == "lead"
 
 
+# --- The projects it paid for (#119) -------------------------------------------
+
+
+async def test_a_new_deal_has_paid_for_no_projects(client: AsyncClient, alice: Account) -> None:
+    created = await _deal(client, alice)
+    assert created["project_ids"] == []
+
+
+async def test_a_deal_lists_the_projects_it_paid_for(client: AsyncClient, alice: Account) -> None:
+    deal = await _deal(client, alice, stage="won")
+    project = await create_resource(
+        client,
+        alice,
+        "/projects/",
+        {"name": "Build", "start_date": "2026-08-01", "deal_id": deal["id"]},
+    )
+
+    got = await client.get(f"/deals/{deal['id']}", headers=alice.headers)
+    assert got.json()["project_ids"] == [project["id"]]
+
+    listed = await client.get("/deals/", headers=alice.headers)
+    assert listed.json()["items"][0]["project_ids"] == [project["id"]]
+
+    # The responses that come back after a refresh have to load them too.
+    staged = await client.post(
+        f"/deals/{deal['id']}/stage", json={"stage": "running"}, headers=alice.headers
+    )
+    assert staged.status_code == 200, staged.text
+    assert staged.json()["project_ids"] == [project["id"]]
+
+    patched = await client.patch(
+        f"/deals/{deal['id']}", json={"title": "Relaunch"}, headers=alice.headers
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["project_ids"] == [project["id"]]
+
+
+async def test_an_archived_project_is_left_out_of_the_deal(
+    client: AsyncClient, alice: Account
+) -> None:
+    deal = await _deal(client, alice, stage="won")
+    kept = await create_resource(
+        client,
+        alice,
+        "/projects/",
+        {"name": "Build", "start_date": "2026-08-01", "deal_id": deal["id"]},
+    )
+    shelved = await create_resource(
+        client,
+        alice,
+        "/projects/",
+        {"name": "Abandoned", "start_date": "2026-08-01", "deal_id": deal["id"]},
+    )
+    archived = await client.post(f"/projects/{shelved['id']}/archive", headers=alice.headers)
+    assert archived.status_code == 200
+
+    got = await client.get(f"/deals/{deal['id']}", headers=alice.headers)
+    assert got.json()["project_ids"] == [kept["id"]]
+
+
 # --- Lost category, revisit date and source (#118) --------------------------
 
 

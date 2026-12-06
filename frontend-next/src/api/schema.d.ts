@@ -3481,6 +3481,8 @@ export interface components {
             contact_name: string | null;
             /** Organization Name */
             organization_name: string | null;
+            /** Project Ids */
+            project_ids: string[];
             /** Is Open */
             is_open: boolean;
             /** Is Won */
@@ -4439,6 +4441,8 @@ export interface components {
             start_date: string;
             /** End Date */
             end_date?: string | null;
+            /** Deal Id */
+            deal_id?: string | null;
             /**
              * Contact Ids
              * @default []
@@ -4473,6 +4477,8 @@ export interface components {
             start_date: string;
             /** End Date */
             end_date: string | null;
+            /** Deal Id */
+            deal_id: string | null;
             /** Contact Ids */
             contact_ids: string[];
             /** Task Ids */
@@ -4506,6 +4512,8 @@ export interface components {
             start_date?: string | null;
             /** End Date */
             end_date?: string | null;
+            /** Deal Id */
+            deal_id?: string | null;
             /** Contact Ids */
             contact_ids?: string[] | null;
             /** Task Ids */
@@ -7711,6 +7719,7 @@ export interface operations {
                 limit?: number;
                 search?: string | null;
                 archived?: boolean;
+                deal_id?: string | null;
             };
             header?: never;
             path?: never;

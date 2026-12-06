@@ -20,10 +20,10 @@ deploy it is in
 |---|---|---|
 | **Contact** | A person. Address book + the fields that decide whether an approach is worth making. | organization (FK), interactions, projects, documents, tasks, deals, profiles |
 | **Organization** | A company. Where a switchboard number and `office@` address belong. | contacts (FK), deals, interactions, documents, watches, profiles |
-| **Deal** | An opportunity, from first sniff to finished engagement. | contact + organization (FK), interactions, documents, tasks |
+| **Deal** | An opportunity, from first sniff to finished engagement. | contact + organization (FK), interactions, documents, tasks, projects |
 | **Task** | A to-do, optionally repeating. | contact, deal, interaction, profile (FKs), projects |
 | **Interaction** | One touchpoint: call, meeting, email, note. Past = log, future = plan. | contacts, organizations, deals, projects |
-| **Project** | A named piece of work with a start and end. | contacts, tasks, documents, interactions |
+| **Project** | A named piece of work with a start and end. | deal (FK), contacts, tasks, documents, interactions |
 | **Document** | A file in S3 with metadata and a preview. | contacts, organizations, deals, projects |
 | **Capture** | A name or a link parked in seconds, waiting to be worked into a lead. | contact + deal (FK, once worked) |
 | **Watch** | A source you check on a cadence: job board, careers page, tender portal. | organization (FK), watch checks |
@@ -419,6 +419,16 @@ directions** select next to the kind filter sets `?direction` the same way.
 
 name, description, start_date, end_date. M2M with contacts, tasks, documents;
 interactions attach to it. `?search` on name.
+
+**The deal that paid for it** (#119). `deal_id` is an optional FK to the deal,
+set on create or PATCH (`null` unlinks); a deal that is missing or someone
+else's is a 404 `Deal not found`. Deleting the deal keeps the project with
+`deal_id` NULL. `?deal_id=` lists one deal's projects and combines with
+`?search` and `?archived`. `DealRead.project_ids` carries the ids of the live
+(not archived) projects the deal paid for, `[]` when none. A won or running
+deal's page offers **Start project**, which opens the new-project form with the
+deal preselected and its title as the name; nothing is created automatically.
+The deal page lists its projects, and a project's page links to its deal.
 
 ---
 
