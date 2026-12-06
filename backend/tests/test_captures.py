@@ -247,6 +247,9 @@ async def test_converting_produces_a_contact_a_lead_and_a_logged_message(
     assert body["contact"]["name"] == "Jane Doe"
     assert body["contact"]["lifecycle_status"] == "lead"
     assert body["deal"]["stage"] == "lead"
+    # Read like any other deal: the lead default applies (#120).
+    assert body["deal"]["effective_probability"] == 10
+    assert body["deal"]["probability_source"] == "stage_default"
     assert body["deal"]["contact_id"] == body["contact"]["id"]
     assert body["interaction"]["subject"] == "Wrote to Jane Doe"
     # Logged now, so it already happened — otherwise tomorrow's briefing files
@@ -335,6 +338,54 @@ async def test_the_body_can_override_the_captured_source(
         headers=alice.headers,
     )
     assert response.json()["contact"]["source"] == "referral"
+
+
+async def test_the_deal_takes_the_captures_source(client: AsyncClient, alice: Account) -> None:
+    # Win rate by source needs the deal to know where it came from (#118).
+    capture = await create_resource(
+        client, alice, "/captures/", {"raw": "Jane Doe", "source": "event"}
+    )
+    response = await client.post(
+        f"/captures/{capture['id']}/convert",
+        json={"contact": {"name": "Jane Doe"}, "deal": {"title": "Lead"}},
+        headers=alice.headers,
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["deal"]["source"] == "event"
+
+
+async def test_a_source_the_body_corrects_applies_to_the_deal_too(
+    client: AsyncClient, alice: Account
+) -> None:
+    # The contact and the deal born together must not disagree on where they
+    # came from, or win rate by source counts the deal under the wrong one.
+    capture = await create_resource(
+        client, alice, "/captures/", {"raw": "Jane Doe", "source": "inbound"}
+    )
+    response = await client.post(
+        f"/captures/{capture['id']}/convert",
+        json={"contact": {"name": "Jane Doe", "source": "referral"}, "deal": {"title": "Lead"}},
+        headers=alice.headers,
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["contact"]["source"] == "referral"
+    assert response.json()["deal"]["source"] == "referral"
+
+
+async def test_without_a_captured_source_the_deal_takes_the_contacts(
+    client: AsyncClient, alice: Account
+) -> None:
+    existing = await create_resource(
+        client, alice, "/contacts/", {"name": "Jane Doe", "source": "referral"}
+    )
+    capture = await _capture(client, alice)
+    response = await client.post(
+        f"/captures/{capture['id']}/convert",
+        json={"contact_id": existing["id"], "deal": {"title": "Second approach"}},
+        headers=alice.headers,
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["deal"]["source"] == "referral"
 
 
 async def test_a_backdated_message_is_not_marked_done(client: AsyncClient, alice: Account) -> None:

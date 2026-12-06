@@ -6,8 +6,8 @@ stored. See app/auth/calendar_feed.py.
 Nothing to backfill: no account has a feed. Expand only: the previous release
 ignores the table.
 
-Revision ID: c9d0e1f2a3b4
-Revises: b8c9d0e1f2a3
+Revision ID: 4ad8ea232bbf
+Revises: b9c0d1e2f3a4
 Create Date: 2026-12-04 12:00:00.000000
 
 """
@@ -19,8 +19,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "c9d0e1f2a3b4"
-down_revision: str | Sequence[str] | None = "b8c9d0e1f2a3"
+revision: str = "4ad8ea232bbf"
+down_revision: str | Sequence[str] | None = "b9c0d1e2f3a4"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

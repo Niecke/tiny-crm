@@ -5,6 +5,7 @@ import { briefingQuery, briefingTimezone } from '../../../briefing'
 import { InteractionCalendar } from '../../../components/InteractionCalendar'
 import { InteractionList } from '../../../components/InteractionList'
 import { InteractionWeek } from '../../../components/InteractionWeek'
+import { TagFilter } from '../../../components/TagFilter'
 import { Pagination } from '../../../components/ui/Pagination'
 import { ArchivedToggle } from '../../../components/Archive'
 import { Checkbox } from '../../../components/ui/Checkbox'
@@ -12,7 +13,7 @@ import { SearchField } from '../../../components/ui/SearchField'
 import { Segmented } from '../../../components/ui/Segmented'
 import { Select } from '../../../components/ui/Select'
 import { PAGE_SIZE } from '../../../contacts'
-import { interactionsQuery, kindOptions, useToggleHappened } from '../../../interactions'
+import { directionOptions, interactionsQuery, kindOptions, useToggleHappened } from '../../../interactions'
 import { useDebounced } from '../../../useDebounced'
 
 export const Route = createFileRoute('/_authed/interactions/')({
@@ -101,7 +102,7 @@ function CalendarView() {
 function ListView() {
   const { api } = Route.useRouteContext()
   const filters = Route.useSearch()
-  const { q = '', kind, archived = false, unlinked = false, planned = 1, page = 1 } = filters
+  const { q = '', kind, direction, tag: tags = [], archived = false, unlinked = false, planned = 1, page = 1 } = filters
   const navigate = Route.useNavigate()
 
   const [input, setInput] = useState(q)
@@ -115,9 +116,10 @@ function ListView() {
       })
   }, [search, q, navigate])
 
-  const upcoming = useQuery(interactionsQuery(api, true, { q: search, kind, archived, unlinked, page: planned }))
-  const log = useQuery(interactionsQuery(api, false, { q: search, kind, archived, unlinked, page }))
+  const upcoming = useQuery(interactionsQuery(api, true, { q: search, kind, direction, tags, archived, unlinked, page: planned }))
+  const log = useQuery(interactionsQuery(api, false, { q: search, kind, direction, tags, archived, unlinked, page }))
   const { toggle, pendingId, error: toggleError } = useToggleHappened(api)
+  const filtered = Boolean(search || kind || direction || unlinked || tags.length)
   const [now] = useState(() => Date.now())
 
   return (
@@ -137,10 +139,33 @@ function ListView() {
             })
           }
         />
+        <Select
+          label="Direction"
+          hideLabel
+          emptyLabel="All directions"
+          options={directionOptions}
+          value={direction ?? ''}
+          onChange={(v) =>
+            void navigate({
+              search: (prev) => ({ ...prev, direction: v || undefined, planned: undefined, page: undefined }),
+              replace: true,
+            })
+          }
+        />
+        <TagFilter
+          archived={archived}
+          value={tags}
+          onChange={(v) =>
+            void navigate({
+              search: (prev) => ({ ...prev, tag: v.length ? v : undefined, planned: undefined, page: undefined }),
+              replace: true,
+            })
+          }
+        />
         <ArchivedToggle
           isSelected={archived}
           onChange={(v) =>
-            void navigate({ search: (prev) => ({ ...prev, archived: v || undefined, planned: undefined, page: undefined }), replace: true })
+            void navigate({ search: (prev) => ({ ...prev, archived: v || undefined, tag: undefined, planned: undefined, page: undefined }), replace: true })
           }
         />
         {/* Interactions about no contact, organization, deal or project show up on no record page (#417). */}
@@ -173,7 +198,7 @@ function ListView() {
             ) : upcoming.error ? (
               <p className="form-error">{upcoming.error.message}</p>
             ) : upcoming.data.items.length === 0 && planned === 1 ? (
-              <p className="muted">{search || kind || unlinked ? 'Nothing planned matches.' : 'Nothing planned.'}</p>
+              <p className="muted">{filtered ? 'Nothing planned matches.' : 'Nothing planned.'}</p>
             ) : (
               <>
                 <InteractionList items={upcoming.data.items} onToggle={toggle} pendingId={pendingId} now={now} compact />
@@ -203,7 +228,7 @@ function ListView() {
             ) : log.error ? (
               <p className="form-error">{log.error.message}</p>
             ) : log.data.items.length === 0 && page === 1 ? (
-              <p className="muted">{search || kind || unlinked ? 'Nothing logged matches.' : 'No interactions logged yet.'}</p>
+              <p className="muted">{filtered ? 'Nothing logged matches.' : 'No interactions logged yet.'}</p>
             ) : (
               <>
                 <InteractionList items={log.data.items} onToggle={toggle} pendingId={pendingId} now={now} />

@@ -37,6 +37,7 @@ from app.models.deal import Deal
 from app.models.document import Document
 from app.models.interaction import Interaction
 from app.models.organization import Organization
+from app.models.profile import Profile
 from app.models.project import Project
 from app.models.task import Task
 from app.models.watch import Watch
@@ -257,6 +258,20 @@ SEARCHABLES: tuple[Searchable, ...] = (
         subtitle_of=lambda w: _join(w.kind.replace("_", " ").capitalize(), w.organization_name),
         loads=(Watch.organization,),
         fields=(("url", "URL"), ("query_note", "Search"), ("notes", "Notes")),
+    ),
+    Searchable(
+        key="profiles",
+        model=Profile,
+        title=Profile.name,
+        title_of=lambda p: p.name,
+        subtitle_of=lambda p: _join(p.type.replace("_", " ").capitalize(), p.organization_name),
+        loads=(Profile.organization,),
+        fields=(
+            ("profile_url", "URL"),
+            ("login", "Login"),
+            ("availability", "Availability"),
+            ("notes", "Notes"),
+        ),
     ),
     Searchable(
         key="captures",

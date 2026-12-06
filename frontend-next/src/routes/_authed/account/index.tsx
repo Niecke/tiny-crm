@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { z } from 'zod'
 import { meQuery } from '../../../auth'
 import { CalendarFeedCard } from '../../../components/CalendarFeedCard'
+import { DataExportCard } from '../../../components/DataExportCard'
 import { GoogleSyncCard } from '../../../components/GoogleSyncCard'
 import { formatDateTime, formatTimeAgo } from '../../../format'
 import { connectOutcome } from '../../../googleSync'
@@ -70,6 +71,9 @@ function AccountPage() {
         <Link to="/system" className="button button-quiet">
           System status
         </Link>
+        <Link to="/account/stage-probabilities" className="button button-quiet">
+          Stage probabilities
+        </Link>
         <Link to="/account/api-tokens" className="button button-quiet">
           API tokens
         </Link>
@@ -88,6 +92,7 @@ function AccountPage() {
       )}
       <GoogleSyncCard />
       <CalendarFeedCard />
+      <DataExportCard api={api} />
     </div>
   )
 }

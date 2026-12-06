@@ -1977,6 +1977,16 @@ textarea.input {
   flex: 0 1 12rem;
 }
 
+/* The tag filter: its combobox sized like the other filters, the picked tags
+   as chips beside it. */
+.tag-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 /* A Select's trigger looks like an input, with the chevron on the right. */
 .select-button {
   display: flex;
@@ -2388,6 +2398,11 @@ textarea.input {
 
 .kind-badge {
   vertical-align: 1px;
+}
+
+/* Who started an interaction: → outbound, ← inbound, ↔ internal (#135). */
+.direction-arrow {
+  color: var(--color-text-muted);
 }
 
 /* Linked records in a form: a search to add, chips to remove. */
@@ -2841,6 +2856,23 @@ textarea.input {
 
 .table-row[data-paused] .cell-title {
   color: var(--color-text-muted);
+}
+
+/* A profile past its review date (#110): the same warning tone as a due sweep. */
+.table-row[data-overdue] td {
+  background: var(--color-warning-soft);
+}
+
+.table-row[data-overdue] td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-warning);
+}
+
+.sortable {
+  white-space: nowrap;
+}
+
+.linked-profiles .rows {
+  margin: 0;
 }
 
 /* ---------- Narrow screens ---------- */
@@ -3465,4 +3497,20 @@ textarea.input {
 .google-sync-outcome[data-tone='danger'] {
   background: var(--color-danger-soft);
   color: var(--color-danger);
+}
+
+/* "Possibly already a contact" (#141): one line per match, its action at the end. */
+.duplicate-warning ul {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.duplicate-warning li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
 }

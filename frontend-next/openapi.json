@@ -183,6 +183,45 @@
             }
           },
           {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "name",
+                    "last_contact"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sort"
+            }
+          },
+          {
             "name": "archived",
             "in": "query",
             "required": false,
@@ -389,6 +428,98 @@
               "text/vcard": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/contacts/duplicates": {
+      "get": {
+        "tags": [
+          "contacts"
+        ],
+        "summary": "Find Duplicates",
+        "description": "The caller's live contacts that may be the person about to be filed.\n\nSame email (either address, ignoring case and surrounding spaces) or a\nsimilar name. Email matches come first: an address is close to proof, a\nname only a hint. Nothing here stops a create — the forms call this to warn,\nand the human decides (#141).",
+        "operationId": "find_duplicates_contacts_duplicates_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            }
+          },
+          {
+            "name": "email",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Email"
+            }
+          },
+          {
+            "name": "exclude_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Exclude Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ContactRead"
+                  },
+                  "title": "Response Find Duplicates Contacts Duplicates Get"
                 }
               }
             }
@@ -641,6 +772,65 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Page_TimelineItemRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/contacts/{contact_id}/merge": {
+      "post": {
+        "tags": [
+          "contacts"
+        ],
+        "summary": "Merge Contact",
+        "description": "Merge a duplicate into this contact, which is the one kept.",
+        "operationId": "merge_contact_contacts__contact_id__merge_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "contact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contact Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactMerge"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactRead"
                 }
               }
             }
@@ -2480,6 +2670,90 @@
         }
       }
     },
+    "/deals/stage-probabilities": {
+      "get": {
+        "tags": [
+          "deals"
+        ],
+        "summary": "Get Stage Probabilities",
+        "description": "The default win probability of each stage in play, in pipeline order.\n\nApplied to a deal with no probability of its own when a weighted figure is\ncomputed; never written into the deal. `is_default` is true while the\nstage still has the value recorded in the repo.",
+        "operationId": "get_stage_probabilities_deals_stage_probabilities_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StageProbabilityRead"
+                  },
+                  "type": "array",
+                  "title": "Response Get Stage Probabilities Deals Stage Probabilities Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "deals"
+        ],
+        "summary": "Put Stage Probabilities",
+        "description": "Set the default probability of one or more stages in play.\n\nStages left out keep theirs. A stage set to its repo value is stored as no\nrow at all, so it reads as unchanged and follows the repo again. Changes no\ndeal: one without a probability of its own picks the new default up the\nnext time it is read.",
+        "operationId": "put_stage_probabilities_deals_stage_probabilities_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/StageProbabilityUpdate"
+                },
+                "type": "array",
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StageProbabilityRead"
+                  },
+                  "type": "array",
+                  "title": "Response Put Stage Probabilities Deals Stage Probabilities Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/deals/{deal_id}": {
       "get": {
         "tags": [
@@ -2630,7 +2904,7 @@
           "deals"
         ],
         "summary": "Change Stage",
-        "description": "Move a deal along the pipeline.\n\nIts own endpoint rather than a PATCH field because moving stage is the one\nedit with consequences — it stamps `closed_at`, pins the probability and\ntakes the lost reason — and because it is what a kanban drag calls.",
+        "description": "Move a deal along the pipeline.\n\nIts own endpoint rather than a PATCH field because moving stage is the one\nedit with consequences — it stamps `closed_at`, pins the probability and\ntakes the lost reason, category and revisit date — and because it is what a kanban drag calls.",
         "operationId": "change_stage_deals__deal_id__stage_post",
         "security": [
           {
@@ -2895,6 +3169,23 @@
             }
           },
           {
+            "name": "profile_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Profile Id"
+            }
+          },
+          {
             "name": "due_before",
             "in": "query",
             "required": false,
@@ -2909,6 +3200,62 @@
                 }
               ],
               "title": "Due Before"
+            }
+          },
+          {
+            "name": "due_after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Due After"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "due_date",
+                    "priority"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sort"
             }
           },
           {
@@ -3353,6 +3700,25 @@
             }
           },
           {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
+          },
+          {
             "name": "archived",
             "in": "query",
             "required": false,
@@ -3539,7 +3905,7 @@
           "documents"
         ],
         "summary": "Delete Document",
-        "description": "Erase the document and its file for good. Only once it has been archived.\n\nOn a versioned bucket the delete below leaves earlier versions behind, so\nthis is not yet a complete erasure of the file — see #143.",
+        "description": "Erase the document and its file for good. Only once it has been archived.\n\nEvery stored version of the file goes, delete markers included: the ones\nPUT /content kept on purpose as well as the current one. The same for its\npreview image, under `<storage_key>_preview` whether or not the document\nstill has one — a replacement without a preview leaves the old preview's\nversions behind under that key. Then the row and its change history.\n\nStorage first: if the store refuses, the request fails with 502 and the\nrow stays, so the erase can simply be tried again (#143).",
         "operationId": "delete_document_documents__document_id__delete",
         "security": [
           {
@@ -3882,6 +4248,23 @@
               "default": false,
               "title": "Archived"
             }
+          },
+          {
+            "name": "deal_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Deal Id"
+            }
           }
         ],
         "responses": {
@@ -4200,7 +4583,7 @@
           "interactions"
         ],
         "summary": "List Interactions",
-        "description": "List interactions, newest first.\n\n`upcoming=true` returns only planned (future) entries, oldest first so the\nnext appointment comes up top; `upcoming=false` returns only the past log.\n`occurred_after` / `occurred_before` bound `occurred_at` inclusively.\n`unlinked=true` returns only interactions without any link.",
+        "description": "List interactions, newest first.\n\n`upcoming=true` returns only planned (future) entries, oldest first so the\nnext appointment comes up top; `upcoming=false` returns only the past log.\n`occurred_after` / `occurred_before` bound `occurred_at` inclusively.\n`unlinked=true` returns only interactions without any link.\n`direction` keeps only outbound, inbound or internal interactions.",
         "operationId": "list_interactions_interactions__get",
         "security": [
           {
@@ -4327,6 +4710,7 @@
                     "meeting",
                     "event",
                     "email",
+                    "letter",
                     "note",
                     "other"
                   ],
@@ -4337,6 +4721,27 @@
                 }
               ],
               "title": "Kind"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "outbound",
+                    "inbound",
+                    "internal"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Direction"
             }
           },
           {
@@ -4387,6 +4792,25 @@
                 }
               ],
               "title": "Occurred Before"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
             }
           },
           {
@@ -5295,6 +5719,475 @@
         }
       }
     },
+    "/profiles/": {
+      "get": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "List Profiles",
+        "operationId": "list_profiles_profiles__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Skip"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "agency",
+                    "job_board",
+                    "directory",
+                    "social",
+                    "partner_program"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "registered",
+                    "cv_submitted",
+                    "framework_contract",
+                    "active_in_project",
+                    "paused",
+                    "outdated",
+                    "deleted"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Organization Id"
+            }
+          },
+          {
+            "name": "contact_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Contact Id"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "last_reviewed",
+                "-last_reviewed"
+              ],
+              "type": "string",
+              "default": "last_reviewed",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Archived"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ProfileRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Create Profile",
+        "description": "File a profile, and start its review series in the same commit.\n\nThe review is an ordinary recurring task, so it shows up wherever tasks do\n— the list, the briefing, the nav's due count — with no second schedule to\nkeep in sync. Completing it stamps `last_reviewed_on` (see tasks.py).",
+        "operationId": "create_profile_profiles__post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/profiles/{profile_id}": {
+      "get": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Get Profile",
+        "operationId": "get_profile_profiles__profile_id__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Profile Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Update Profile",
+        "operationId": "update_profile_profiles__profile_id__patch",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Profile Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Delete Profile",
+        "description": "Erase a profile for good. Only once it has been archived.\n\nIts review tasks stay, unlinked (SET NULL): they record that the reviews\nhappened.",
+        "operationId": "delete_profile_profiles__profile_id__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Profile Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/profiles/{profile_id}/archive": {
+      "post": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Archive Profile",
+        "description": "Put the profile away. Its open review task is left as it is: nothing\ncascades (app/archive.py), and completing it no longer touches the profile.",
+        "operationId": "archive_profile_profiles__profile_id__archive_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Profile Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/profiles/{profile_id}/restore": {
+      "post": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Restore Profile",
+        "operationId": "restore_profile_profiles__profile_id__restore_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Profile Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/history/{entity_type}/{entity_id}": {
       "get": {
         "tags": [
@@ -5323,6 +6216,7 @@
                 "project",
                 "document",
                 "watch",
+                "profile",
                 "capture"
               ],
               "type": "string",
@@ -5427,6 +6321,7 @@
                     "projects",
                     "documents",
                     "watches",
+                    "profiles",
                     "captures"
                   ],
                   "type": "string"
@@ -5574,29 +6469,51 @@
           "tags"
         ],
         "summary": "List Tags",
-        "description": "All distinct tags currently in use across non-archived records.",
+        "description": "All distinct tags in use across non-archived records, or archived ones.",
         "operationId": "list_tags_tags_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Archived"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "type": "string"
                   },
-                  "type": "array",
                   "title": "Response List Tags Tags Get"
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
+        }
       }
     },
     "/auth/jwt/login": {
@@ -6027,6 +6944,34 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UserRead"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/users/me/export": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Export My Data",
+        "description": "Download all of your data: every record, archived ones included, its\nchange history, and the current file of every document (#143).\n\nNo credentials or sessions are included; app/export.py lists what is left\nout and why.",
+        "operationId": "export_my_data_users_me_export_get",
+        "responses": {
+          "200": {
+            "description": "Everything the account has stored, as a ZIP.",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
@@ -8181,6 +9126,7 @@
               "project",
               "document",
               "watch",
+              "profile",
               "capture"
             ],
             "title": "Entity Type"
@@ -8617,6 +9563,7 @@
               "meeting",
               "event",
               "email",
+              "letter",
               "note",
               "other"
             ],
@@ -8802,6 +9749,13 @@
             },
             "type": "array",
             "title": "Overdue Deals"
+          },
+          "revisit_deals": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingRevisitDeal"
+            },
+            "type": "array",
+            "title": "Revisit Deals"
           }
         },
         "type": "object",
@@ -8815,9 +9769,84 @@
           "watches_due",
           "captures_waiting",
           "stalled_deals",
-          "overdue_deals"
+          "overdue_deals",
+          "revisit_deals"
         ],
         "title": "BriefingRead"
+      },
+      "BriefingRevisitDeal": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Name"
+          },
+          "lost_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lost Category"
+          },
+          "revisit_at": {
+            "type": "string",
+            "format": "date",
+            "title": "Revisit At"
+          },
+          "days_since_revisit": {
+            "type": "integer",
+            "title": "Days Since Revisit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "contact_name",
+          "organization_name",
+          "lost_category",
+          "revisit_at",
+          "days_since_revisit"
+        ],
+        "title": "BriefingRevisitDeal"
       },
       "BriefingTask": {
         "properties": {
@@ -9460,6 +10489,7 @@
               "meeting",
               "event",
               "email",
+              "letter",
               "note",
               "other"
             ],
@@ -10246,6 +11276,21 @@
           "name"
         ],
         "title": "ContactCreate"
+      },
+      "ContactMerge": {
+        "properties": {
+          "duplicate_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Duplicate Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "duplicate_id"
+        ],
+        "title": "ContactMerge",
+        "description": "Which contact to fold into the one named in the path (#141).\n\nThe path names the survivor, the body the duplicate: the contact page a\nmerge is started from is the one being kept."
       },
       "ContactRead": {
         "properties": {
@@ -11046,6 +12091,57 @@
             ],
             "title": "Lost Reason"
           },
+          "lost_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lost Category"
+          },
+          "revisit_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revisit At"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "referral",
+                  "inbound",
+                  "outbound",
+                  "event",
+                  "job_board",
+                  "tender_portal",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
           "notes": {
             "anyOf": [
               {
@@ -11278,6 +12374,32 @@
             ],
             "title": "Probability"
           },
+          "effective_probability": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Probability"
+          },
+          "probability_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "typed",
+                  "stage_default"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probability Source"
+          },
           "lost_reason": {
             "anyOf": [
               {
@@ -11288,6 +12410,57 @@
               }
             ],
             "title": "Lost Reason"
+          },
+          "lost_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lost Category"
+          },
+          "revisit_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revisit At"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "referral",
+                  "inbound",
+                  "outbound",
+                  "event",
+                  "job_board",
+                  "tender_portal",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
           },
           "closed_at": {
             "anyOf": [
@@ -11363,6 +12536,14 @@
             ],
             "title": "Organization Name"
           },
+          "project_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Project Ids"
+          },
           "is_open": {
             "type": "boolean",
             "title": "Is Open"
@@ -11423,6 +12604,9 @@
           "expected_close_date",
           "probability",
           "lost_reason",
+          "lost_category",
+          "revisit_at",
+          "source",
           "closed_at",
           "stage_changed_at",
           "notes",
@@ -11430,6 +12614,7 @@
           "organization_id",
           "contact_name",
           "organization_name",
+          "project_ids",
           "is_open",
           "is_won",
           "is_active",
@@ -11467,6 +12652,37 @@
               }
             ],
             "title": "Lost Reason"
+          },
+          "lost_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lost Category"
+          },
+          "revisit_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revisit At"
           }
         },
         "type": "object",
@@ -11667,6 +12883,57 @@
               }
             ],
             "title": "Lost Reason"
+          },
+          "lost_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lost Category"
+          },
+          "revisit_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revisit At"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "referral",
+                  "inbound",
+                  "outbound",
+                  "event",
+                  "job_board",
+                  "tender_portal",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
           },
           "notes": {
             "anyOf": [
@@ -12125,11 +13392,22 @@
               "meeting",
               "event",
               "email",
+              "letter",
               "note",
               "other"
             ],
             "title": "Kind",
             "default": "note"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "outbound",
+              "inbound",
+              "internal"
+            ],
+            "title": "Direction",
+            "default": "outbound"
           },
           "subject": {
             "type": "string",
@@ -12174,6 +13452,19 @@
             "type": "array",
             "title": "Tags",
             "default": []
+          },
+          "follow_up_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 365.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Follow Up Days"
           }
         },
         "type": "object",
@@ -12192,6 +13483,7 @@
               "meeting",
               "event",
               "email",
+              "letter",
               "note",
               "other"
             ],
@@ -12259,10 +13551,20 @@
               "meeting",
               "event",
               "email",
+              "letter",
               "note",
               "other"
             ],
             "title": "Kind"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "outbound",
+              "inbound",
+              "internal"
+            ],
+            "title": "Direction"
           },
           "subject": {
             "type": "string",
@@ -12337,6 +13639,7 @@
         "required": [
           "id",
           "kind",
+          "direction",
           "subject",
           "notes",
           "occurred_at",
@@ -12371,6 +13674,7 @@
                   "meeting",
                   "event",
                   "email",
+                  "letter",
                   "note",
                   "other"
                 ]
@@ -12380,6 +13684,22 @@
               }
             ],
             "title": "Kind"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "outbound",
+                  "inbound",
+                  "internal"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
           },
           "subject": {
             "anyOf": [
@@ -13318,6 +14638,37 @@
         ],
         "title": "Page[OrganizationRead]"
       },
+      "Page_ProfileRead_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "skip": {
+            "type": "integer",
+            "title": "Skip"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "skip",
+          "limit"
+        ],
+        "title": "Page[ProfileRead]"
+      },
       "Page_ProjectRead_": {
         "properties": {
           "items": {
@@ -13545,15 +14896,653 @@
             },
             "type": "array",
             "title": "Committed"
+          },
+          "weighted": {
+            "items": {
+              "$ref": "#/components/schemas/WeightedMoney"
+            },
+            "type": "array",
+            "title": "Weighted"
           }
         },
         "type": "object",
         "required": [
           "by_stage",
-          "committed"
+          "committed",
+          "weighted"
         ],
         "title": "PipelineMetrics",
-        "description": "Now. Weighted pipeline is left out until stage-default probabilities\nexist (#120); today it would be a sum over an arbitrary subset."
+        "description": "Now."
+      },
+      "ProfileCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "agency",
+              "job_board",
+              "directory",
+              "social",
+              "partner_program"
+            ],
+            "title": "Type",
+            "default": "agency"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "registered",
+              "cv_submitted",
+              "framework_contract",
+              "active_in_project",
+              "paused",
+              "outdated",
+              "deleted"
+            ],
+            "title": "Status",
+            "default": "registered"
+          },
+          "organization_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Id"
+          },
+          "contact_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Id"
+          },
+          "profile_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Url"
+          },
+          "login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login"
+          },
+          "day_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,12}|(?=[\\d.]{1,15}0*$)\\d{0,12}\\.\\d{0,2}0*$)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day Rate"
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3}$",
+            "title": "Currency",
+            "default": "EUR"
+          },
+          "availability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "last_reviewed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Reviewed On"
+          },
+          "last_contact_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Contact On"
+          },
+          "recurrence_rule": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekly",
+              "monthly",
+              "yearly"
+            ],
+            "title": "Recurrence Rule",
+            "default": "monthly"
+          },
+          "recurrence_interval": {
+            "type": "integer",
+            "maximum": 366.0,
+            "minimum": 1.0,
+            "title": "Recurrence Interval",
+            "default": 3
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "ProfileCreate"
+      },
+      "ProfileRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "agency",
+              "job_board",
+              "directory",
+              "social",
+              "partner_program"
+            ],
+            "title": "Type"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "registered",
+              "cv_submitted",
+              "framework_contract",
+              "active_in_project",
+              "paused",
+              "outdated",
+              "deleted"
+            ],
+            "title": "Status"
+          },
+          "organization_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Id"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Name"
+          },
+          "contact_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Id"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "profile_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Url"
+          },
+          "login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login"
+          },
+          "day_rate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day Rate"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "availability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "last_reviewed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Reviewed On"
+          },
+          "last_contact_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Contact On"
+          },
+          "recurrence_rule": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekly",
+              "monthly",
+              "yearly"
+            ],
+            "title": "Recurrence Rule"
+          },
+          "recurrence_interval": {
+            "type": "integer",
+            "title": "Recurrence Interval"
+          },
+          "review_due_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Review Due On"
+          },
+          "overdue": {
+            "type": "boolean",
+            "title": "Overdue"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "type",
+          "status",
+          "organization_id",
+          "organization_name",
+          "contact_id",
+          "contact_name",
+          "profile_url",
+          "login",
+          "day_rate",
+          "currency",
+          "availability",
+          "notes",
+          "last_reviewed_on",
+          "last_contact_on",
+          "recurrence_rule",
+          "recurrence_interval",
+          "review_due_on",
+          "overdue",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "ProfileRead"
+      },
+      "ProfileUpdate": {
+        "properties": {
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "agency",
+                  "job_board",
+                  "directory",
+                  "social",
+                  "partner_program"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "registered",
+                  "cv_submitted",
+                  "framework_contract",
+                  "active_in_project",
+                  "paused",
+                  "outdated",
+                  "deleted"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "organization_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Id"
+          },
+          "contact_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Id"
+          },
+          "profile_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Url"
+          },
+          "login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login"
+          },
+          "day_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,12}|(?=[\\d.]{1,15}0*$)\\d{0,12}\\.\\d{0,2}0*$)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day Rate"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z]{3}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "availability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "last_reviewed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Reviewed On"
+          },
+          "last_contact_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Contact On"
+          },
+          "recurrence_rule": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "daily",
+                  "weekly",
+                  "monthly",
+                  "yearly"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recurrence Rule"
+          },
+          "recurrence_interval": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 366.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recurrence Interval"
+          }
+        },
+        "type": "object",
+        "title": "ProfileUpdate"
       },
       "ProjectCreate": {
         "properties": {
@@ -13588,6 +15577,18 @@
               }
             ],
             "title": "End Date"
+          },
+          "deal_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deal Id"
           },
           "contact_ids": {
             "items": {
@@ -13663,6 +15664,18 @@
             ],
             "title": "End Date"
           },
+          "deal_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deal Id"
+          },
           "contact_ids": {
             "items": {
               "type": "string",
@@ -13721,6 +15734,7 @@
           "description",
           "start_date",
           "end_date",
+          "deal_id",
           "contact_ids",
           "task_ids",
           "document_ids",
@@ -13788,6 +15802,18 @@
               }
             ],
             "title": "End Date"
+          },
+          "deal_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deal Id"
           },
           "contact_ids": {
             "anyOf": [
@@ -14257,6 +16283,7 @@
               "projects",
               "documents",
               "watches",
+              "profiles",
               "captures"
             ],
             "title": "Type"
@@ -14299,6 +16326,7 @@
               "projects",
               "documents",
               "watches",
+              "profiles",
               "captures"
             ],
             "title": "Type"
@@ -14496,6 +16524,68 @@
           "stage"
         ],
         "title": "StageMoney"
+      },
+      "StageProbabilityRead": {
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "lead",
+              "qualified",
+              "proposal",
+              "negotiation"
+            ],
+            "title": "Stage"
+          },
+          "probability": {
+            "type": "integer",
+            "title": "Probability"
+          },
+          "is_default": {
+            "type": "boolean",
+            "title": "Is Default"
+          },
+          "repo_default": {
+            "type": "integer",
+            "title": "Repo Default"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stage",
+          "probability",
+          "is_default",
+          "repo_default"
+        ],
+        "title": "StageProbabilityRead",
+        "description": "The default probability for one stage in play."
+      },
+      "StageProbabilityUpdate": {
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "lead",
+              "qualified",
+              "proposal",
+              "negotiation"
+            ],
+            "title": "Stage"
+          },
+          "probability": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Probability"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stage",
+          "probability"
+        ],
+        "title": "StageProbabilityUpdate",
+        "description": "One entry of PUT /deals/stage-probabilities. Stages left out keep theirs."
       },
       "StageVelocity": {
         "properties": {
@@ -14884,6 +16974,29 @@
             ],
             "title": "Interaction Subject"
           },
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "profile_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Name"
+          },
           "created": {
             "type": "string",
             "format": "date-time",
@@ -15238,6 +17351,29 @@
               }
             ],
             "title": "Interaction Subject"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "profile_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Name"
           },
           "created": {
             "type": "string",
@@ -16382,6 +18518,46 @@
           "complete"
         ],
         "title": "WeekCount"
+      },
+      "WeightedMoney": {
+        "properties": {
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "value": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Value"
+          },
+          "open_ended": {
+            "type": "integer",
+            "title": "Open Ended"
+          },
+          "typed": {
+            "type": "integer",
+            "title": "Typed"
+          },
+          "defaulted": {
+            "type": "integer",
+            "title": "Defaulted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "currency",
+          "count",
+          "value",
+          "open_ended",
+          "typed",
+          "defaulted"
+        ],
+        "title": "WeightedMoney",
+        "description": "`value` is each deal's expected value times its effective probability:\ntyped on the deal, else its stage's default (#120)."
       },
       "WinRateByValue": {
         "properties": {

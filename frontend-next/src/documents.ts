@@ -11,18 +11,24 @@ export const extensionFor = (format: string) => ({ pdf: 'pdf', markdown: 'md', t
 
 export type DocumentLinks = Pick<DocumentUpdate, 'contact_ids' | 'organization_ids' | 'deal_ids' | 'project_ids'>
 
-export const documentsQuery = (
-  api: Api,
-  { q, archived, page = 1 }: { q?: string; archived?: boolean; page?: number },
-) =>
+export type DocumentFilters = {
+  q?: string
+  // Only documents carrying every one of these, picked from GET /tags (#15).
+  tags?: string[]
+  archived?: boolean
+  page?: number
+}
+
+export const documentsQuery = (api: Api, { q, tags, archived, page = 1 }: DocumentFilters) =>
   queryOptions({
-    queryKey: ['documents', 'list', { q, archived, page }],
+    queryKey: ['documents', 'list', { q, tags, archived, page }],
     queryFn: () =>
       unwrap(
         api.GET('/documents/', {
           params: {
             query: {
               search: q || undefined,
+              tag: tags?.length ? tags : undefined,
               archived: archived || undefined,
               skip: (page - 1) * PAGE_SIZE,
               limit: PAGE_SIZE,

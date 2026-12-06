@@ -21,6 +21,11 @@ from app.db import Base
 from app.models.contact import Contact
 from app.models.organization import Organization
 
+if TYPE_CHECKING:
+    # project.py imports Contact, Task and Document; the relationship below
+    # resolves "Project" through the registry app/models/__init__.py fills.
+    from app.models.project import Project
+
 # The pipeline, in order.
 #
 # One enum, not a stage plus a separate won/lost flag — two fields describing
@@ -36,6 +41,21 @@ from app.models.organization import Organization
 # or chases the pipeline starts at `lead` — IN_PLAY_STAGES, not OPEN_STAGES.
 IN_PLAY_STAGES = ("lead", "qualified", "proposal", "negotiation")
 OPEN_STAGES = ("draft",) + IN_PLAY_STAGES
+
+# The win probability a deal in play is weighted with while nobody has typed
+# one for it (#120). Starting values recorded here rather than invented per
+# environment; the operator overrides them per stage (StageProbability), and a
+# default is applied when a figure is computed, never written into the deal.
+#
+# Plain arithmetic on a number someone chose, not a scoring model: a deal does
+# not get likelier because the CRM guessed so.
+DEFAULT_STAGE_PROBABILITIES: dict[str, int] = {
+    "lead": 10,
+    "qualified": 25,
+    "proposal": 50,
+    "negotiation": 75,
+}
+assert tuple(DEFAULT_STAGE_PROBABILITIES) == IN_PLAY_STAGES
 WON_STAGES = ("won", "running", "completed")
 DEAL_STAGES = OPEN_STAGES + WON_STAGES + ("lost",)
 
@@ -121,6 +141,16 @@ class Deal(Record, Base):
     probability: Mapped[int | None]
     # Only meaningful while stage == "lost"; cleared when a deal is reopened.
     lost_reason: Mapped[str | None]
+    # The same loss as a closed set (LostCategory in the schema), so "why do
+    # deals die" is a GROUP BY. Same lifetime as lost_reason.
+    lost_category: Mapped[str | None] = mapped_column(String)
+    # When to look at a lost deal again — "not this quarter" with a date on it.
+    # The briefing lists it from that day on; cleared when the deal is reopened.
+    revisit_at: Mapped[date | None] = mapped_column(Date, index=True)
+    # Where the deal came from, constrained to ContactSource by the schema.
+    # Copied from the capture or contact it was made from; win rate by source
+    # is a GROUP BY on it.
+    source: Mapped[str | None] = mapped_column(String, index=True)
     # When it was decided. expected_close_date is the forecast and stays put for
     # comparison — "did we call it right?" needs both.
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -150,6 +180,9 @@ class Deal(Record, Base):
     # rendered with who it is with, and a page of 50 would be 100 extra queries.
     contact: Mapped[Contact | None] = relationship(lazy="selectin")
     organization: Mapped[Organization | None] = relationship(lazy="selectin")
+    # The projects this deal paid for (#119). selectin because every DealRead
+    # carries their ids, and an async lazy load would fail outright.
+    projects: Mapped[list["Project"]] = relationship(back_populates="deal", lazy="selectin")
 
     # Write-only: apply_stage appends to it, nothing reads it through the ORM.
     # passive_deletes leaves removing the history to the FK's ON DELETE CASCADE
@@ -172,6 +205,13 @@ class Deal(Record, Base):
     @property
     def organization_name(self) -> str | None:
         return self.organization.name if self.organization is not None else None
+
+    @property
+    def project_ids(self) -> list[UUID]:
+        """The live projects this deal paid for. Archived ones are left out, as
+        they are out of every list and number; `?deal_id=&archived=true` on
+        /projects still finds them."""
+        return [p.id for p in self.projects if p.archived_at is None]
 
     @property
     def is_open(self) -> bool:
@@ -207,6 +247,13 @@ def overdue_on(today: date) -> ColumnElement[bool]:
     A draft is never overdue: a date on a letter that has not been sent is a
     plan, not a forecast anyone has missed."""
     return and_(Deal.stage.in_(IN_PLAY_STAGES), Deal.expected_close_date < today)
+
+
+def revisit_due_on(today: date) -> ColumnElement[bool]:
+    """Lost, with a revisit date on or before `today`: due for a second look
+    (#118). One definition for the briefing and the dashboard, so the two
+    cannot disagree. `today` is the caller's local day, as for overdue_on."""
+    return and_(Deal.stage == "lost", Deal.revisit_at <= today)
 
 
 class DealStageEvent(Base):

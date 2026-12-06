@@ -16,24 +16,29 @@ import { Checkbox } from '../../../../components/ui/Checkbox'
 import { Select } from '../../../../components/ui/Select'
 import {
   archiveDeal,
+  canStartProject,
   dealQuery,
   dealValue,
   deleteDeal,
   isDecided,
+  lostCategoryOptions,
+  probabilityFact,
   restoreDeal,
   type Stage,
   stageLabel,
   stageOptions,
   stageTone,
 } from '../../../../deals'
+import { labelOf, sourceOptions } from '../../../../contacts'
 import { linkedDocumentsQuery } from '../../../../documents'
 import { formatDateTime, formatDay, localDay } from '../../../../format'
 import { linkedInteractionsQuery, useToggleHappened } from '../../../../interactions'
+import { dealProjectsQuery } from '../../../../projects'
 import { linkedTasksQuery, useToggleDone } from '../../../../tasks'
 import { useMoveDeal } from '../../../../useMoveDeal'
 import { useSelectedTabInView } from '../../../../useSelectedTabInView'
 
-const tabs = ['tasks', 'interactions', 'documents'] as const
+const tabs = ['tasks', 'interactions', 'documents', 'projects'] as const
 type TabId = (typeof tabs)[number]
 
 const searchSchema = z.object({
@@ -55,6 +60,7 @@ function DealDetail() {
   const tasks = useQuery(linkedTasksQuery(api, { deal_id: dealId }, showDone))
   const interactions = useQuery(linkedInteractionsQuery(api, { deal_id: dealId }))
   const documents = useQuery(linkedDocumentsQuery(api, { deal_id: dealId }))
+  const projects = useQuery(dealProjectsQuery(api, dealId))
   const taskToggle = useToggleDone(api)
   const happened = useToggleHappened(api)
   const mover = useMoveDeal(api)
@@ -97,6 +103,7 @@ function DealDetail() {
     tasks: tasks.data?.total,
     interactions: interactions.data?.total,
     documents: documents.data?.total,
+    projects: projects.data?.total,
   }
 
   return (
@@ -127,6 +134,12 @@ function DealDetail() {
         {!d.archived_at && (
           <div className="header-actions">
             <ArchiveButton archiving={archiving} />
+            {/* Won or running: open the project it pays for, already linked. */}
+            {canStartProject(d) && (
+              <Link to="/projects/new" search={{ deal_id: dealId, name: d.title }} className="button button-quiet">
+                Start project
+              </Link>
+            )}
             <Link to="/deals/$dealId/edit" params={{ dealId }} search={filters} className="button button-quiet">
               Edit
             </Link>
@@ -151,7 +164,11 @@ function DealDetail() {
           selectedKey={tab}
           onSelectionChange={(key) => {
             const next = tabs.find((t) => t === key) ?? 'tasks'
-            void navigate({ to: '.', search: { ...filters, tab: next === 'tasks' ? undefined : next }, replace: true })
+            void navigate({
+              to: '.',
+              search: { ...filters, tab: next === 'tasks' ? undefined : next },
+              replace: true,
+            })
           }}
         >
           <TabList className="tabs" aria-label="Linked records" ref={tabsRef}>
@@ -174,8 +191,7 @@ function DealDetail() {
             </div>
             {taskToggle.repeated && (
               <p className="notice" role="status">
-                Repeated: “{taskToggle.repeated.title}” is due again{' '}
-                {formatDay(localDay(taskToggle.repeated.due))}.
+                Repeated: “{taskToggle.repeated.title}” is due again {formatDay(localDay(taskToggle.repeated.due))}.
               </p>
             )}
             {tasks.isPending ? (
@@ -234,6 +250,33 @@ function DealDetail() {
               <DocumentRows items={documents.data.items} />
             )}
           </TabPanel>
+
+          <TabPanel id="projects" className="panel-body">
+            {projects.isPending ? (
+              <p className="muted">Loading…</p>
+            ) : projects.error ? (
+              <p className="form-error">{projects.error.message}</p>
+            ) : projects.data.items.length === 0 ? (
+              <p className="muted">No project for this deal yet.</p>
+            ) : (
+              <ul className="rows">
+                {projects.data.items.map((p) => (
+                  <li key={p.id}>
+                    <span className="row-main">
+                      <Link to="/projects/$projectId" params={{ projectId: p.id }} className="row-link cell-title">
+                        {p.name}
+                      </Link>
+                      <span className="row-meta">
+                        {p.end_date
+                          ? `${formatDay(p.start_date)} – ${formatDay(p.end_date)}`
+                          : `From ${formatDay(p.start_date)}`}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </TabPanel>
         </Tabs>
       </div>
 
@@ -245,6 +288,7 @@ function DealDetail() {
 function DealFacts({ deal: d, onMove, moving }: { deal: DealRead; onMove: (stage: Stage) => void; moving: boolean }) {
   const { headline, detail } = dealValue(d)
   const decided = isDecided(d.stage)
+  const probability = probabilityFact(d)
   return (
     <Facts
       before={
@@ -277,8 +321,16 @@ function DealFacts({ deal: d, onMove, moving }: { deal: DealRead; onMove: (stage
         <Fact label={decided ? 'Was expected to close' : 'Expected close'}>{formatDay(d.expected_close_date)}</Fact>
       )}
       {d.closed_at && <Fact label="Decided">{formatDateTime(d.closed_at)}</Fact>}
-      {d.probability != null && <Fact label="Probability">{d.probability}%</Fact>}
+      {probability && (
+        <Fact label="Probability">
+          {probability.value}
+          {probability.stageDefault && <span className="muted"> (stage default)</span>}
+        </Fact>
+      )}
+      {d.lost_category && <Fact label="Lost category">{labelOf(lostCategoryOptions, d.lost_category)}</Fact>}
       {d.lost_reason && <Fact label="Lost because">{d.lost_reason}</Fact>}
+      {d.revisit_at && <Fact label="Revisit on">{formatDay(d.revisit_at)}</Fact>}
+      {d.source && <Fact label="Source">{labelOf(sourceOptions, d.source)}</Fact>}
     </Facts>
   )
 }
