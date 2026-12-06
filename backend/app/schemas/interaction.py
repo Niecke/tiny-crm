@@ -2,11 +2,15 @@ from datetime import datetime
 from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.common import VersionedUpdate
 
 InteractionKind = Literal["call", "meeting", "event", "email", "letter", "note", "other"]
+# Who started it: outbound = I reached out, inbound = they did, internal = no
+# outside party. Defaults to outbound because every entry logged before the
+# field existed was one the operator made.
+InteractionDirection = Literal["outbound", "inbound", "internal"]
 
 # Outreach that goes out and waits for an answer (#254): logging one can
 # schedule its follow-up, and sending one moves a draft deal to lead.
@@ -29,6 +33,7 @@ class InteractionLinks(BaseModel):
 
 class InteractionCreate(InteractionLinks):
     kind: InteractionKind = "note"
+    direction: InteractionDirection = "outbound"
     subject: str
     notes: str | None = None
     # Future timestamps are planned interactions, past ones the activity log.
@@ -51,6 +56,7 @@ class InteractionCreate(InteractionLinks):
 
 class InteractionUpdate(VersionedUpdate):
     kind: InteractionKind | None = None
+    direction: InteractionDirection | None = None
     subject: str | None = None
     notes: str | None = None
     occurred_at: datetime | None = None
@@ -63,10 +69,20 @@ class InteractionUpdate(VersionedUpdate):
     deal_ids: list[UUID] | None = None
     project_ids: list[UUID] | None = None
 
+    @field_validator("direction")
+    @classmethod
+    def _direction_not_null(cls, v: str | None) -> str | None:
+        # The column is NOT NULL: leave the field out to keep it, but an
+        # explicit null would only fail at commit as a 500.
+        if v is None:
+            raise ValueError("direction cannot be null.")
+        return v
+
 
 class InteractionRead(InteractionLinks):
     id: UUID
     kind: InteractionKind
+    direction: InteractionDirection
     subject: str
     notes: str | None
     occurred_at: datetime

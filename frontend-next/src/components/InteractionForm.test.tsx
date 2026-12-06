@@ -102,6 +102,7 @@ describe('InteractionForm follow-up', () => {
 const storedLetter: InteractionRead = {
   id: 'interaction-1',
   kind: 'letter',
+  direction: 'outbound',
   subject: 'Intro letter',
   notes: null,
   occurred_at: '2026-11-10T10:00:00Z',

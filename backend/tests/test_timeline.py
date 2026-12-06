@@ -139,7 +139,13 @@ async def test_timeline_filtering_by_types(
         client,
         alice,
         "/interactions/",
-        {"kind": "email", "subject": "Email sent", "occurred_at": now, "contact_ids": [contact_id]},
+        {
+            "kind": "email",
+            "direction": "inbound",
+            "subject": "Email received",
+            "occurred_at": now,
+            "contact_ids": [contact_id],
+        },
     )
     await create_resource(
         client,
@@ -156,6 +162,7 @@ async def test_timeline_filtering_by_types(
     data = res.json()
     assert data["total"] == 1
     assert data["items"][0]["item_type"] == "interaction"
+    assert data["items"][0]["metadata"]["direction"] == "inbound"
 
     # Filter for multiple types (multi-param)
     res_multi = await client.get(

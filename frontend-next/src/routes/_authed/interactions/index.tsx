@@ -9,7 +9,7 @@ import { Checkbox } from '../../../components/ui/Checkbox'
 import { SearchField } from '../../../components/ui/SearchField'
 import { Select } from '../../../components/ui/Select'
 import { PAGE_SIZE } from '../../../contacts'
-import { interactionsQuery, kindOptions, useToggleHappened } from '../../../interactions'
+import { directionOptions, interactionsQuery, kindOptions, useToggleHappened } from '../../../interactions'
 import { useDebounced } from '../../../useDebounced'
 
 export const Route = createFileRoute('/_authed/interactions/')({
@@ -22,7 +22,7 @@ export const Route = createFileRoute('/_authed/interactions/')({
 function Activity() {
   const { api } = Route.useRouteContext()
   const filters = Route.useSearch()
-  const { q = '', kind, tag: tags = [], archived = false, unlinked = false, planned = 1, page = 1 } = filters
+  const { q = '', kind, direction, tag: tags = [], archived = false, unlinked = false, planned = 1, page = 1 } = filters
   const navigate = Route.useNavigate()
 
   const [input, setInput] = useState(q)
@@ -36,10 +36,10 @@ function Activity() {
       })
   }, [search, q, navigate])
 
-  const upcoming = useQuery(interactionsQuery(api, true, { q: search, kind, tags, archived, unlinked, page: planned }))
-  const log = useQuery(interactionsQuery(api, false, { q: search, kind, tags, archived, unlinked, page }))
+  const upcoming = useQuery(interactionsQuery(api, true, { q: search, kind, direction, tags, archived, unlinked, page: planned }))
+  const log = useQuery(interactionsQuery(api, false, { q: search, kind, direction, tags, archived, unlinked, page }))
   const { toggle, pendingId, error: toggleError } = useToggleHappened(api)
-  const filtered = Boolean(search || kind || unlinked || tags.length)
+  const filtered = Boolean(search || kind || direction || unlinked || tags.length)
   const [now] = useState(() => Date.now())
 
   return (
@@ -65,6 +65,19 @@ function Activity() {
           onChange={(v) =>
             void navigate({
               search: (prev) => ({ ...prev, kind: v || undefined, planned: undefined, page: undefined }),
+              replace: true,
+            })
+          }
+        />
+        <Select
+          label="Direction"
+          hideLabel
+          emptyLabel="All directions"
+          options={directionOptions}
+          value={direction ?? ''}
+          onChange={(v) =>
+            void navigate({
+              search: (prev) => ({ ...prev, direction: v || undefined, planned: undefined, page: undefined }),
               replace: true,
             })
           }

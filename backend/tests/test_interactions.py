@@ -108,6 +108,84 @@ async def test_filtering_by_contact_and_kind(client: AsyncClient, alice: Account
     assert [i["subject"] for i in by_kind.json()["items"]] == ["Unlinked"]
 
 
+async def test_direction_defaults_to_outbound(client: AsyncClient, alice: Account) -> None:
+    created = await create_resource(
+        client, alice, "/interactions/", {"subject": "No direction given", "occurred_at": PAST}
+    )
+
+    assert created["direction"] == "outbound"
+
+
+async def test_direction_can_be_set_and_changed(client: AsyncClient, alice: Account) -> None:
+    created = await create_resource(
+        client,
+        alice,
+        "/interactions/",
+        {"subject": "They called", "direction": "inbound", "occurred_at": PAST},
+    )
+    assert created["direction"] == "inbound"
+
+    patched = await client.patch(
+        f"/interactions/{created['id']}",
+        json={"direction": "internal", "version": created["version"]},
+        headers=alice.headers,
+    )
+    assert patched.status_code == 200
+
+    fetched = await client.get(f"/interactions/{created['id']}", headers=alice.headers)
+    assert fetched.json()["direction"] == "internal"
+
+
+async def test_an_unknown_direction_is_rejected(client: AsyncClient, alice: Account) -> None:
+    response = await client.post(
+        "/interactions/",
+        json={"direction": "sideways", "subject": "Nope", "occurred_at": PAST},
+        headers=alice.headers,
+    )
+
+    assert response.status_code == 422
+
+
+async def test_a_null_direction_is_rejected_on_update(client: AsyncClient, alice: Account) -> None:
+    created = await create_resource(
+        client, alice, "/interactions/", {"subject": "Keep me", "occurred_at": PAST}
+    )
+
+    response = await client.patch(
+        f"/interactions/{created['id']}",
+        json={"direction": None, "version": created["version"]},
+        headers=alice.headers,
+    )
+
+    assert response.status_code == 422
+
+
+async def test_filtering_by_direction(client: AsyncClient, alice: Account) -> None:
+    for subject, direction, kind in (
+        ("Wrote them", "outbound", "email"),
+        ("They wrote", "inbound", "email"),
+        ("They called", "inbound", "call"),
+        ("Team sync", "internal", "meeting"),
+    ):
+        await create_resource(
+            client,
+            alice,
+            "/interactions/",
+            {"subject": subject, "direction": direction, "kind": kind, "occurred_at": PAST},
+        )
+
+    inbound = await client.get("/interactions/?direction=inbound", headers=alice.headers)
+    assert sorted(i["subject"] for i in inbound.json()["items"]) == ["They called", "They wrote"]
+
+    inbound_mail = await client.get(
+        "/interactions/?direction=inbound&kind=email", headers=alice.headers
+    )
+    assert [i["subject"] for i in inbound_mail.json()["items"]] == ["They wrote"]
+
+    sideways = await client.get("/interactions/?direction=sideways", headers=alice.headers)
+    assert sideways.status_code == 422
+
+
 async def test_filtering_by_date_range_after_and_before(
     client: AsyncClient, alice: Account
 ) -> None:

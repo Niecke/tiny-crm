@@ -4566,7 +4566,7 @@
           "interactions"
         ],
         "summary": "List Interactions",
-        "description": "List interactions, newest first.\n\n`upcoming=true` returns only planned (future) entries, oldest first so the\nnext appointment comes up top; `upcoming=false` returns only the past log.\n`occurred_after` / `occurred_before` bound `occurred_at` inclusively.\n`unlinked=true` returns only interactions without any link.",
+        "description": "List interactions, newest first.\n\n`upcoming=true` returns only planned (future) entries, oldest first so the\nnext appointment comes up top; `upcoming=false` returns only the past log.\n`occurred_after` / `occurred_before` bound `occurred_at` inclusively.\n`unlinked=true` returns only interactions without any link.\n`direction` keeps only outbound, inbound or internal interactions.",
         "operationId": "list_interactions_interactions__get",
         "security": [
           {
@@ -4704,6 +4704,27 @@
                 }
               ],
               "title": "Kind"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "outbound",
+                    "inbound",
+                    "internal"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Direction"
             }
           },
           {
@@ -13217,6 +13238,16 @@
             "title": "Kind",
             "default": "note"
           },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "outbound",
+              "inbound",
+              "internal"
+            ],
+            "title": "Direction",
+            "default": "outbound"
+          },
           "subject": {
             "type": "string",
             "title": "Subject"
@@ -13365,6 +13396,15 @@
             ],
             "title": "Kind"
           },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "outbound",
+              "inbound",
+              "internal"
+            ],
+            "title": "Direction"
+          },
           "subject": {
             "type": "string",
             "title": "Subject"
@@ -13438,6 +13478,7 @@
         "required": [
           "id",
           "kind",
+          "direction",
           "subject",
           "notes",
           "occurred_at",
@@ -13482,6 +13523,22 @@
               }
             ],
             "title": "Kind"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "outbound",
+                  "inbound",
+                  "internal"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
           },
           "subject": {
             "anyOf": [

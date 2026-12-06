@@ -23,6 +23,20 @@ export const outboundKinds: readonly string[] = ['letter', 'email']
 
 export const kindLabel = (kind: string) => kindOptions.find((o) => o.value === kind)?.label ?? kind
 
+export type Direction = NonNullable<InteractionCreate['direction']>
+
+// Who started it (#135). Entries from before the field read as outbound.
+export const directionOptions: { value: Direction; label: string }[] = [
+  { value: 'outbound', label: 'Outbound' },
+  { value: 'inbound', label: 'Inbound' },
+  { value: 'internal', label: 'Internal' },
+]
+
+const arrows: Record<Direction, string> = { outbound: '→', inbound: '←', internal: '↔' }
+
+export const directionLabel = (dir: string) => directionOptions.find((o) => o.value === dir)?.label ?? dir
+export const directionArrow = (dir: string) => arrows[dir as Direction] ?? arrows.outbound
+
 // Planned: in the future. Overdue: planned for a time that has passed, and not
 // marked as happened.
 export const isPlanned = (i: Pick<InteractionRead, 'occurred_at'>, now: number) => Date.parse(i.occurred_at) > now
@@ -32,6 +46,7 @@ export const isOverdueInteraction = (i: Pick<InteractionRead, 'occurred_at' | 'd
 export type InteractionFilters = {
   q?: string
   kind?: Kind
+  direction?: Direction
   // Only interactions carrying every one of these, picked from GET /tags (#15).
   tags?: string[]
   archived?: boolean
@@ -44,10 +59,10 @@ export type InteractionFilters = {
 export const interactionsQuery = (
   api: Api,
   upcoming: boolean,
-  { q, kind, tags, archived, unlinked, page = 1 }: InteractionFilters,
+  { q, kind, direction, tags, archived, unlinked, page = 1 }: InteractionFilters,
 ) =>
   queryOptions({
-    queryKey: ['interactions', 'list', upcoming, { q, kind, tags, archived, unlinked, page }],
+    queryKey: ['interactions', 'list', upcoming, { q, kind, direction, tags, archived, unlinked, page }],
     queryFn: () =>
       unwrap(
         api.GET('/interactions/', {
@@ -55,6 +70,7 @@ export const interactionsQuery = (
             query: {
               search: q || undefined,
               kind,
+              direction,
               tag: tags?.length ? tags : undefined,
               upcoming,
               archived: archived || undefined,
