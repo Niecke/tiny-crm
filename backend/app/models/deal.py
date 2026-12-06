@@ -21,6 +21,11 @@ from app.db import Base
 from app.models.contact import Contact
 from app.models.organization import Organization
 
+if TYPE_CHECKING:
+    # project.py imports Contact, Task and Document; the relationship below
+    # resolves "Project" through the registry app/models/__init__.py fills.
+    from app.models.project import Project
+
 # The pipeline, in order.
 #
 # One enum, not a stage plus a separate won/lost flag — two fields describing
@@ -218,6 +223,9 @@ class Deal(Record, Base):
     # rendered with who it is with, and a page of 50 would be 100 extra queries.
     contact: Mapped[Contact | None] = relationship(lazy="selectin")
     organization: Mapped[Organization | None] = relationship(lazy="selectin")
+    # The projects this deal paid for (#119). selectin because every DealRead
+    # carries their ids, and an async lazy load would fail outright.
+    projects: Mapped[list["Project"]] = relationship(back_populates="deal", lazy="selectin")
 
     # Write-only: apply_stage appends to it, nothing reads it through the ORM.
     # passive_deletes leaves removing the history to the FK's ON DELETE CASCADE
@@ -240,6 +248,13 @@ class Deal(Record, Base):
     @property
     def organization_name(self) -> str | None:
         return self.organization.name if self.organization is not None else None
+
+    @property
+    def project_ids(self) -> list[UUID]:
+        """The live projects this deal paid for. Archived ones are left out, as
+        they are out of every list and number; `?deal_id=&archived=true` on
+        /projects still finds them."""
+        return [p.id for p in self.projects if p.archived_at is None]
 
     @property
     def is_open(self) -> bool:

@@ -18,6 +18,7 @@ import {
   archiveDeal,
   cpvTypeOptions,
   deadlineDistance,
+  canStartProject,
   dealQuery,
   dealValue,
   deleteDeal,
@@ -38,11 +39,12 @@ import { labelOf, sourceOptions } from '../../../../contacts'
 import { linkedDocumentsQuery } from '../../../../documents'
 import { formatDateTime, formatDay, localDay } from '../../../../format'
 import { linkedInteractionsQuery, useToggleHappened } from '../../../../interactions'
+import { dealProjectsQuery } from '../../../../projects'
 import { linkedTasksQuery, useToggleDone } from '../../../../tasks'
 import { useMoveDeal } from '../../../../useMoveDeal'
 import { useSelectedTabInView } from '../../../../useSelectedTabInView'
 
-const tabs = ['tasks', 'interactions', 'documents'] as const
+const tabs = ['tasks', 'interactions', 'documents', 'projects'] as const
 type TabId = (typeof tabs)[number]
 
 const searchSchema = z.object({
@@ -64,6 +66,7 @@ function DealDetail() {
   const tasks = useQuery(linkedTasksQuery(api, { deal_id: dealId }, showDone))
   const interactions = useQuery(linkedInteractionsQuery(api, { deal_id: dealId }))
   const documents = useQuery(linkedDocumentsQuery(api, { deal_id: dealId }))
+  const projects = useQuery(dealProjectsQuery(api, dealId))
   const taskToggle = useToggleDone(api)
   const happened = useToggleHappened(api)
   const mover = useMoveDeal(api)
@@ -106,6 +109,7 @@ function DealDetail() {
     tasks: tasks.data?.total,
     interactions: interactions.data?.total,
     documents: documents.data?.total,
+    projects: projects.data?.total,
   }
 
   return (
@@ -136,6 +140,12 @@ function DealDetail() {
         {!d.archived_at && (
           <div className="header-actions">
             <ArchiveButton archiving={archiving} />
+            {/* Won or running: open the project it pays for, already linked. */}
+            {canStartProject(d) && (
+              <Link to="/projects/new" search={{ deal_id: dealId, name: d.title }} className="button button-quiet">
+                Start project
+              </Link>
+            )}
             <Link to="/deals/$dealId/edit" params={{ dealId }} search={filters} className="button button-quiet">
               Edit
             </Link>
@@ -245,6 +255,33 @@ function DealDetail() {
               <p className="muted">Nothing filed here yet.</p>
             ) : (
               <DocumentRows items={documents.data.items} />
+            )}
+          </TabPanel>
+
+          <TabPanel id="projects" className="panel-body">
+            {projects.isPending ? (
+              <p className="muted">Loading…</p>
+            ) : projects.error ? (
+              <p className="form-error">{projects.error.message}</p>
+            ) : projects.data.items.length === 0 ? (
+              <p className="muted">No project for this deal yet.</p>
+            ) : (
+              <ul className="rows">
+                {projects.data.items.map((p) => (
+                  <li key={p.id}>
+                    <span className="row-main">
+                      <Link to="/projects/$projectId" params={{ projectId: p.id }} className="row-link cell-title">
+                        {p.name}
+                      </Link>
+                      <span className="row-meta">
+                        {p.end_date
+                          ? `${formatDay(p.start_date)} – ${formatDay(p.end_date)}`
+                          : `From ${formatDay(p.start_date)}`}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
             )}
           </TabPanel>
         </Tabs>

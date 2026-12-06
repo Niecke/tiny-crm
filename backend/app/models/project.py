@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from sqlalchemy import Column, Date, ForeignKey, Table, func
@@ -9,6 +10,11 @@ from app.db import Base
 from app.models.contact import Contact
 from app.models.document import Document
 from app.models.task import Task
+
+if TYPE_CHECKING:
+    # deal.py names "Project" as a string for Deal.projects; importing it here
+    # at runtime would be a cycle. app/models/__init__.py registers both.
+    from app.models.deal import Deal
 
 project_contacts = Table(
     "project_contacts",
@@ -41,6 +47,12 @@ class Project(Record, Base):
     description: Mapped[str | None]
     start_date: Mapped[date] = mapped_column(Date)
     end_date: Mapped[date | None] = mapped_column(Date)
+    # The deal that paid for this work (#119). SET NULL, like Deal.contact_id:
+    # deleting the deal must never delete the record of the work delivered.
+    # NULL for internal work and for projects that predate deals.
+    deal_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("deals.id", ondelete="SET NULL"), index=True
+    )
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
@@ -52,3 +64,4 @@ class Project(Record, Base):
     documents: Mapped[list[Document]] = relationship(
         secondary=project_documents, back_populates="projects", lazy="selectin"
     )
+    deal: Mapped["Deal | None"] = relationship(back_populates="projects")

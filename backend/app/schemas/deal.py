@@ -259,6 +259,8 @@ class DealRead(BaseModel):
     # per row — same reasoning as ContactRead.organization_name.
     contact_name: str | None
     organization_name: str | None
+    # The live (not archived) projects this deal paid for; [] when none.
+    project_ids: list[UUID]
 
     # `direct`, or `tender` — then organization is the contracting authority.
     deal_kind: DealKind

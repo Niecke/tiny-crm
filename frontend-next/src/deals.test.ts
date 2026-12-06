@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import {
   daysUntil,
   deadlineDistance,
+  canStartProject,
   dealValue,
   fitOptions,
   formatMoney,
@@ -210,6 +211,23 @@ describe('public tenders', () => {
     expect(optionLabel(procedureOptions, 'framework_call_off')).toBe('Framework call-off')
     expect(optionLabel(fitOptions, 'consortium_only')).toBe('Consortium only')
     expect(optionLabel(fitOptions, null)).toBeNull()
+  })
+})
+
+describe('canStartProject (#119)', () => {
+  test('a won or running deal offers to start its project', () => {
+    expect(canStartProject(deal({ stage: 'won' }))).toBe(true)
+    expect(canStartProject(deal({ stage: 'running' }))).toBe(true)
+  })
+
+  test('a deal not yet won, finished or lost does not', () => {
+    for (const stage of ['draft', 'lead', 'proposal', 'completed', 'lost'] as const) {
+      expect(canStartProject(deal({ stage }))).toBe(false)
+    }
+  })
+
+  test('an archived deal does not', () => {
+    expect(canStartProject(deal({ stage: 'won', archived_at: '2026-10-01T08:00:00Z' }))).toBe(false)
   })
 })
 
