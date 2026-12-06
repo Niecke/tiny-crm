@@ -40,12 +40,27 @@ export function recurrenceLabel(
 export const isOverdue = (task: Pick<TaskRead, 'done' | 'due_date'>, now = Date.now()) =>
   !task.done && task.due_date !== null && task.due_date !== undefined && Date.parse(task.due_date) < now
 
-export type TaskFilters = { q?: string; done?: boolean; archived?: boolean; page?: number }
+export type TaskSort = 'due_date' | 'priority'
 
-// Soonest due first, undated last — the API's order.
-export const tasksQuery = (api: Api, { q, done, archived, page = 1 }: TaskFilters) =>
+export const taskSortOptions: { value: TaskSort; label: string }[] = [
+  { value: 'due_date', label: 'Due date' },
+  { value: 'priority', label: 'Priority' },
+]
+
+export type TaskFilters = {
+  q?: string
+  done?: boolean
+  // Only tasks carrying every one of these, picked from GET /tags (#15).
+  tags?: string[]
+  sort?: TaskSort
+  archived?: boolean
+  page?: number
+}
+
+// Soonest due first, undated last — the API's order — unless `sort` says otherwise.
+export const tasksQuery = (api: Api, { q, done, tags, sort, archived, page = 1 }: TaskFilters) =>
   queryOptions({
-    queryKey: ['tasks', 'list', { q, done, archived, page }],
+    queryKey: ['tasks', 'list', { q, done, tags, sort, archived, page }],
     queryFn: () =>
       unwrap(
         api.GET('/tasks/', {
@@ -54,6 +69,8 @@ export const tasksQuery = (api: Api, { q, done, archived, page = 1 }: TaskFilter
               search: q || undefined,
               // The archive is read whole, done or not.
               include_done: done || archived || undefined,
+              tag: tags?.length ? tags : undefined,
+              sort,
               archived: archived || undefined,
               skip: (page - 1) * PAGE_SIZE,
               limit: PAGE_SIZE,
@@ -87,7 +104,7 @@ export const taskQuery = (api: Api, id: string) =>
 // The tasks on one record page. Done ones only on request.
 export const linkedTasksQuery = (
   api: Api,
-  link: { contact_id?: string; deal_id?: string; interaction_id?: string },
+  link: { contact_id?: string; deal_id?: string; interaction_id?: string; profile_id?: string },
   includeDone: boolean,
 ) =>
   queryOptions({
@@ -122,6 +139,8 @@ export const invalidateTasks = (queryClient: QueryClient) =>
     queryClient.invalidateQueries({ queryKey: ['projects'] }),
     queryClient.invalidateQueries({ queryKey: ['contacts', 'timeline'] }),
     queryClient.invalidateQueries({ queryKey: ['tags'] }),
+    // Completing a profile's review task stamps its "last reviewed" (#110).
+    queryClient.invalidateQueries({ queryKey: ['profiles'] }),
   ])
 
 // Ticking a task off, wherever it is listed. Completing a repeating task

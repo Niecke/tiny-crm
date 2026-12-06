@@ -1,13 +1,21 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useRouteContext } from '@tanstack/react-router'
+import { Link, useRouteContext } from '@tanstack/react-router'
 import { type ReactNode, useState } from 'react'
-import { Controller, useForm } from 'react-hook-form'
+import { type Control, Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import type { ContactCreate, ContactRead } from '../api/types'
 import { splitTags } from '../format'
-import { firstContactBasisOptions, lifecycleOptions, NO_CHANNEL_BASIS, relationOptions, sourceOptions } from '../contacts'
+import {
+  firstContactBasisOptions,
+  lifecycleOptions,
+  NO_CHANNEL_BASIS,
+  relationOptions,
+  sourceOptions,
+  useDuplicateContacts,
+} from '../contacts'
 import { createOrganization } from '../organizations'
+import { DuplicateWarning } from './DuplicateWarning'
 import { OrganizationPicker } from './RecordPickers'
 import { Button } from './ui/Button'
 import { Checkbox } from './ui/Checkbox'
@@ -201,6 +209,8 @@ export function ContactForm({
         </div>
         <FormTextField control={control} name="website" label="Website" placeholder="https://" />
       </fieldset>
+      {/* Only on create: an edit is the contact itself, already known. */}
+      {!initial && <Duplicates control={control} />}
 
       <fieldset className="form-section">
         <legend>Address</legend>
@@ -423,5 +433,27 @@ function NewOrganization({ onCreated }: { onCreated: (org: { id: string; name: s
         </form>
       </Modal>
     </>
+  )
+}
+
+// The contacts the one being typed may already be, as links to open instead.
+// Saving goes on regardless: two people can share a name (#141).
+function Duplicates({ control }: { control: Control<FormInput, unknown, FormOutput> }) {
+  const { api } = useRouteContext({ from: '/_authed' })
+  const [name, email, emailSecondary] = useWatch({
+    control,
+    name: ['name', 'email', 'email_secondary'],
+  })
+  // An address typed only into the second field is checked too.
+  const matches = useDuplicateContacts(api, name, email.trim() ? email : emailSecondary)
+  return (
+    <DuplicateWarning
+      matches={matches}
+      action={(contact) => (
+        <Link to="/contacts/$contactId" params={{ contactId: contact.id }} className="button button-quiet">
+          Open
+        </Link>
+      )}
+    />
   )
 }

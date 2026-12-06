@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-# The nine record types with a history: app/audit.py files each under its
+# The record types with a history: app/audit.py files each under its
 # model's name, lower-cased.
 EntityType = Literal[
     "contact",
@@ -15,6 +15,7 @@ EntityType = Literal[
     "project",
     "document",
     "watch",
+    "profile",
     "capture",
 ]
 
