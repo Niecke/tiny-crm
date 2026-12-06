@@ -1,12 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
+import { briefingQuery, briefingTimezone } from '../../../briefing'
+import { InteractionCalendar } from '../../../components/InteractionCalendar'
 import { InteractionList } from '../../../components/InteractionList'
+import { InteractionWeek } from '../../../components/InteractionWeek'
 import { TagFilter } from '../../../components/TagFilter'
 import { Pagination } from '../../../components/ui/Pagination'
 import { ArchivedToggle } from '../../../components/Archive'
 import { Checkbox } from '../../../components/ui/Checkbox'
 import { SearchField } from '../../../components/ui/SearchField'
+import { Segmented } from '../../../components/ui/Segmented'
 import { Select } from '../../../components/ui/Select'
 import { PAGE_SIZE } from '../../../contacts'
 import { directionOptions, interactionsQuery, kindOptions, useToggleHappened } from '../../../interactions'
@@ -16,10 +20,86 @@ export const Route = createFileRoute('/_authed/interactions/')({
   component: Activity,
 })
 
+const viewOptions = [
+  { value: 'list', label: 'List' },
+  { value: 'calendar', label: 'Calendar' },
+] as const
+const spanOptions = [
+  { value: 'month', label: 'Month' },
+  { value: 'week', label: 'Week' },
+] as const
+
 // Two lists from one search: what is planned (soonest first) and what has
 // been logged (newest first). Side by side on a desktop, stacked on a phone
 // with Planned on top, since it is the shorter and the one acted on.
+// `?view=calendar` shows the same interactions by date instead (#132).
 function Activity() {
+  const filters = Route.useSearch()
+  const navigate = Route.useNavigate()
+  const view = filters.view ?? 'list'
+
+  return (
+    <div className="page">
+      <header className="page-header page-header-row">
+        <div className="page-header">
+          <h1>Interactions</h1>
+          <p>Calls, meetings, mails and notes — planned and logged.</p>
+        </div>
+        <div className="header-actions">
+          <Segmented
+            label="View"
+            options={[...viewOptions]}
+            value={view}
+            onChange={(v) =>
+              void navigate({
+                search: (prev) => ({ ...prev, view: v === 'calendar' ? v : undefined, span: undefined }),
+                replace: true,
+              })
+            }
+          />
+          <Link to="/interactions/new" search={filters} className="button">
+            Log interaction
+          </Link>
+        </div>
+      </header>
+      {view === 'calendar' ? <CalendarView /> : <ListView />}
+    </div>
+  )
+}
+
+// By date, in the briefing's timezone like the dashboard's month grid. The
+// list's filters do not apply here, so they are not shown.
+function CalendarView() {
+  const { api } = Route.useRouteContext()
+  const { span } = Route.useSearch()
+  const navigate = Route.useNavigate()
+  const briefing = useQuery(briefingQuery(api))
+  const timezone = briefingTimezone(briefing.data?.timezone)
+
+  return (
+    <>
+      <div className="toolbar">
+        <Segmented
+          label="Span"
+          options={[...spanOptions]}
+          value={span ?? 'month'}
+          onChange={(v) =>
+            void navigate({ search: (prev) => ({ ...prev, span: v === 'week' ? v : undefined }), replace: true })
+          }
+        />
+      </div>
+      {span === 'week' ? (
+        <InteractionWeek key={timezone} timezone={timezone} />
+      ) : (
+        <div className="interactions-month">
+          <InteractionCalendar key={timezone} timezone={timezone} />
+        </div>
+      )}
+    </>
+  )
+}
+
+function ListView() {
   const { api } = Route.useRouteContext()
   const filters = Route.useSearch()
   const { q = '', kind, direction, tag: tags = [], archived = false, unlinked = false, planned = 1, page = 1 } = filters
@@ -43,17 +123,7 @@ function Activity() {
   const [now] = useState(() => Date.now())
 
   return (
-    <div className="page">
-      <header className="page-header page-header-row">
-        <div className="page-header">
-          <h1>Interactions</h1>
-          <p>Calls, meetings, mails and notes — planned and logged.</p>
-        </div>
-        <Link to="/interactions/new" search={filters} className="button">
-          Log interaction
-        </Link>
-      </header>
-
+    <>
       <div className="toolbar filters">
         <SearchField label="Search interactions" placeholder="Search subjects and notes" value={input} onChange={setInput} />
         <Select
@@ -176,6 +246,6 @@ function Activity() {
           </div>
         </section>
       </div>
-    </div>
+    </>
   )
 }
