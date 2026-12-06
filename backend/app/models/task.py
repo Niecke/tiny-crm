@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, String, func
+from sqlalchemy import DateTime, ForeignKey, Index, String, func
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -10,6 +10,7 @@ from app.db import Base
 from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.interaction import Interaction
+from app.models.profile import Profile
 
 
 class Task(Record, Base):
@@ -27,6 +28,10 @@ class Task(Record, Base):
     """
 
     __tablename__ = "tasks"
+    __table_args__ = (
+        # A contact's open tasks, soonest first: GET /tasks?contact_id=…
+        Index("ix_tasks_contact_due", "contact_id", "due_date"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), index=True)
@@ -65,6 +70,13 @@ class Task(Record, Base):
     interaction_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("interactions.id", ondelete="SET NULL"), index=True
     )
+    # The profile this task reviews (#110). Set by the server when a profile is
+    # created, never through the task API; completing the task stamps the
+    # profile's last_reviewed_on. SET NULL: erasing the profile leaves the
+    # history of having reviewed it.
+    profile_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("profiles.id", ondelete="SET NULL"), index=True
+    )
 
     created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated: Mapped[datetime] = mapped_column(
@@ -76,6 +88,7 @@ class Task(Record, Base):
     contact: Mapped[Contact | None] = relationship(lazy="selectin")
     deal: Mapped[Deal | None] = relationship(lazy="selectin")
     interaction: Mapped[Interaction | None] = relationship(lazy="selectin")
+    profile: Mapped[Profile | None] = relationship(lazy="selectin")
 
     @property
     def contact_name(self) -> str | None:
@@ -89,3 +102,7 @@ class Task(Record, Base):
     @property
     def interaction_subject(self) -> str | None:
         return self.interaction.subject if self.interaction is not None else None
+
+    @property
+    def profile_name(self) -> str | None:
+        return self.profile.name if self.profile is not None else None

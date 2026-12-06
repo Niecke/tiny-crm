@@ -66,7 +66,7 @@ function SearchPage() {
     <div className="page">
       <header className="page-header">
         <h1>{type ? `Search · ${typeLabels[type]}` : 'Search'}</h1>
-        <p>Contacts, organizations, deals, tasks, interactions, projects, documents, watches and the inbox.</p>
+        <p>Contacts, organizations, deals, tasks, interactions, projects, documents, watches, profiles and the inbox.</p>
       </header>
 
       <div className="toolbar">

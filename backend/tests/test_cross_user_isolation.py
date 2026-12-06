@@ -38,13 +38,13 @@ def fake_object_store(monkeypatch: pytest.MonkeyPatch) -> None:
     async def get_object_stream(key: str) -> AsyncIterator[bytes]:
         yield store[key]
 
-    async def delete_object(key: str) -> None:
+    async def delete_object_all_versions(key: str) -> None:
         store.pop(key, None)
 
     monkeypatch.setattr(documents, "put_object", put_object)
     monkeypatch.setattr(documents, "put_object_stream", put_object_stream)
     monkeypatch.setattr(documents, "get_object_stream", get_object_stream)
-    monkeypatch.setattr(documents, "delete_object", delete_object)
+    monkeypatch.setattr(documents, "delete_object_all_versions", delete_object_all_versions)
 
 
 async def _create_document(client: AsyncClient, account: Account) -> dict[str, Any]:
@@ -130,6 +130,12 @@ RESOURCES = [
         ),
         {"name": "Renamed by Bob"},
     ),
+    Resource(
+        "profiles",
+        "/profiles/",
+        _json_creator("/profiles/", {"name": "Alice's profile", "type": "agency"}),
+        {"name": "Renamed by Bob"},
+    ),
     Resource("documents", "/documents/", _create_document, {"title": "Renamed by Bob"}),
 ]
 
@@ -186,6 +192,18 @@ async def test_another_users_rows_are_not_listed(
     await resource.create(client, alice)
 
     response = await client.get(resource.path, headers=bob.headers)
+
+    assert response.status_code == 200
+    assert response.json()["total"] == 0
+    assert response.json()["items"] == []
+
+
+async def test_another_users_tag_does_not_list_their_rows(
+    client: AsyncClient, alice: Account, bob: Account
+) -> None:
+    await create_resource(client, alice, "/contacts/", {"name": "Ada", "tags": ["vip"]})
+
+    response = await client.get("/contacts/?tag=vip", headers=bob.headers)
 
     assert response.status_code == 200
     assert response.json()["total"] == 0
@@ -301,6 +319,28 @@ GOOGLE_ROUTES = [
 ]
 
 
+async def test_stage_probabilities_are_per_user(
+    client: AsyncClient, alice: Account, bob: Account
+) -> None:
+    await create_resource(
+        client, bob, "/deals/", {"title": "Bob's lead", "stage": "lead", "fixed_value": "1000.00"}
+    )
+    bob_before = await client.get("/metrics/dashboard", headers=bob.headers)
+    assert bob_before.json()["pipeline"]["weighted"][0]["value"] == "100.00"
+
+    response = await client.put(
+        "/deals/stage-probabilities",
+        json=[{"stage": "lead", "probability": 90}],
+        headers=alice.headers,
+    )
+    assert response.status_code == 200
+
+    bobs = (await client.get("/deals/stage-probabilities", headers=bob.headers)).json()
+    assert bobs[0] == {"stage": "lead", "probability": 10, "is_default": True, "repo_default": 10}
+    bob_after = await client.get("/metrics/dashboard", headers=bob.headers)
+    assert bob_after.json()["pipeline"]["weighted"] == bob_before.json()["pipeline"]["weighted"]
+
+
 @pytest.mark.parametrize(("method", "path"), GOOGLE_ROUTES)
 async def test_every_google_route_requires_a_token(
     method: str, path: str, client: AsyncClient, google: FakeGoogle
@@ -349,3 +389,48 @@ async def test_alices_consent_cannot_be_completed_into_bobs_account(
     assert callback.status_code == 303
     bobs = await client.get("/google/status", headers=bob.headers)
     assert bobs.json()["connected"] is False
+
+
+# --- Duplicates and merge (#141) -----------------------------------------------------
+
+
+async def test_another_users_contacts_are_never_offered_as_duplicates(
+    client: AsyncClient, alice: Account, bob: Account
+) -> None:
+    await create_resource(
+        client, alice, "/contacts/", {"name": "Ada Lovelace", "email": "ada@example.com"}
+    )
+    params = {"name": "Ada Lovelace", "email": "ada@example.com"}
+
+    mine = await client.get("/contacts/duplicates", params=params, headers=alice.headers)
+    assert len(mine.json()) == 1
+    theirs = await client.get("/contacts/duplicates", params=params, headers=bob.headers)
+    assert theirs.status_code == 200
+    assert theirs.json() == []
+
+
+async def test_another_users_contact_cannot_be_merged_either_way(
+    client: AsyncClient, alice: Account, bob: Account
+) -> None:
+    alices = await create_resource(client, alice, "/contacts/", {"name": "Ada Lovelace"})
+    bobs = await create_resource(client, bob, "/contacts/", {"name": "Ada Lovelace"})
+
+    for survivor, duplicate in ((bobs, alices), (alices, bobs)):
+        response = await client.post(
+            f"/contacts/{survivor['id']}/merge",
+            json={"duplicate_id": duplicate["id"]},
+            headers=bob.headers,
+        )
+        assert response.status_code == 404
+
+    still = await client.get(f"/contacts/{alices['id']}", headers=alice.headers)
+    assert still.json()["archived_at"] is None
+
+
+async def test_duplicates_and_merge_require_a_token(client: AsyncClient, alice: Account) -> None:
+    contact = await create_resource(client, alice, "/contacts/", {"name": "Ada Lovelace"})
+
+    assert (await client.get("/contacts/duplicates", params={"name": "Ada"})).status_code == 401
+    assert (
+        await client.post(f"/contacts/{contact['id']}/merge", json={"duplicate_id": contact["id"]})
+    ).status_code == 401

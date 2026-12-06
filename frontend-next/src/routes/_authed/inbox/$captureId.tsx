@@ -1,29 +1,11 @@
-import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate, useRouterState } from '@tanstack/react-router'
-import { useState } from 'react'
-import { Controller, useForm, useWatch } from 'react-hook-form'
-import { z } from 'zod'
 import { ApiError } from '../../../api/client'
-import type { CaptureConvert, CaptureRead } from '../../../api/types'
-import {
-  archiveCapture,
-  captureQuery,
-  capturesQuery,
-  convertCapture,
-  deleteCapture,
-  dismissCapture,
-  invalidateAfterCapture,
-  restoreCapture,
-} from '../../../captures'
+import type { CaptureRead } from '../../../api/types'
+import { archiveCapture, captureQuery, capturesQuery, deleteCapture, restoreCapture } from '../../../captures'
 import { ArchiveButton, ArchivedNotice } from '../../../components/Archive'
+import { TriageForm } from '../../../components/TriageForm'
 import { useArchive } from '../../../useArchive'
-import { ContactPicker, OrganizationPicker } from '../../../components/RecordPickers'
-import { Button } from '../../../components/ui/Button'
-import { Checkbox } from '../../../components/ui/Checkbox'
-import { FormTextField } from '../../../components/ui/FormTextField'
-import { Modal } from '../../../components/ui/Modal'
-import { Segmented } from '../../../components/ui/Segmented'
 import { daysSince, formatDate } from '../../../format'
 
 export const Route = createFileRoute('/_authed/inbox/$captureId')({
@@ -55,6 +37,12 @@ function Triage() {
   const position = queue.findIndex((c) => c.id === captureId)
   // The one after this, or the first other one when this was the last.
   const next = queue[position + 1] ?? queue.find((c) => c.id !== captureId)
+
+  // Where a worked capture leads: the next one waiting, or back to the inbox.
+  const advance = (flash: string) =>
+    next
+      ? navigate({ to: '/inbox/$captureId', params: { captureId: next.id }, search, state: { flash } })
+      : navigate({ to: '/inbox', search, state: { flash: `${flash} That was the last one.` } })
 
   return (
     <div className="page page-narrow">
@@ -120,7 +108,7 @@ function Triage() {
             // Keyed by id: moving to the next capture starts a fresh form with
             // that capture's defaults. An archived capture cannot be worked,
             // so it gets no form; the notice above says how to bring it back.
-            <TriageForm key={capture.data.id} capture={capture.data} nextId={next?.id} />
+            <TriageForm key={capture.data.id} capture={capture.data} hasNext={!!next} advance={advance} />
           )}
         </>
       )}
@@ -197,228 +185,5 @@ function Worked({ capture }: { capture: CaptureRead }) {
         </p>
       )}
     </section>
-  )
-}
-
-const formSchema = z
-  .object({
-    mode: z.enum(['new', 'existing']),
-    contactId: z.string().nullable(),
-    name: z.string().trim(),
-    jobTitle: z.string().trim(),
-    email: z.string().trim(),
-    website: z.string().trim(),
-    organizationId: z.string().nullable(),
-    openDeal: z.boolean(),
-    dealTitle: z.string().trim(),
-    logMessage: z.boolean(),
-    subject: z.string().trim(),
-    messageNotes: z.string().trim(),
-  })
-  // Which fields are required depends on the choices above, so the rules live
-  // here rather than on the fields.
-  .superRefine((v, ctx) => {
-    if (v.mode === 'new' && !v.name) ctx.addIssue({ code: 'custom', path: ['name'], message: 'Name is required.' })
-    if (v.mode === 'new' && v.email && !z.email().safeParse(v.email).success) {
-      ctx.addIssue({ code: 'custom', path: ['email'], message: 'Enter a valid email address.' })
-    }
-    if (v.mode === 'existing' && !v.contactId) {
-      ctx.addIssue({ code: 'custom', path: ['contactId'], message: 'Pick the contact this is.' })
-    }
-    if (v.openDeal && !v.dealTitle) {
-      ctx.addIssue({ code: 'custom', path: ['dealTitle'], message: 'The lead needs a title.' })
-    }
-    if (v.logMessage && !v.subject) {
-      ctx.addIssue({ code: 'custom', path: ['subject'], message: 'The message needs a subject.' })
-    }
-  })
-
-type FormValues = z.infer<typeof formSchema>
-
-// Filled from what the capture already knows, so the common case — a new
-// person, a lead, "I wrote to them" — is one click.
-const defaultsFor = (capture: CaptureRead): FormValues => {
-  const name = capture.name ?? ''
-  return {
-    mode: 'new',
-    contactId: null,
-    name,
-    jobTitle: '',
-    email: '',
-    // The captured link is almost always the person's profile.
-    website: capture.url ?? '',
-    organizationId: null,
-    openDeal: true,
-    dealTitle: name ? `Outreach – ${name}` : 'Outreach',
-    logMessage: true,
-    subject: name ? `Wrote to ${name}` : 'Wrote to them',
-    messageNotes: '',
-  }
-}
-
-const toBody = (v: FormValues): CaptureConvert => ({
-  ...(v.mode === 'existing'
-    ? { contact_id: v.contactId }
-    : {
-        contact: {
-          name: v.name,
-          job_title: v.jobTitle || null,
-          email: v.email || null,
-          website: v.website || null,
-          organization_id: v.organizationId,
-          lifecycle_status: 'lead',
-          tags: [],
-        },
-      }),
-  deal: v.openDeal ? { title: v.dealTitle } : null,
-  interaction: v.logMessage ? { kind: 'email', subject: v.subject, notes: v.messageNotes || null } : null,
-})
-
-function TriageForm({ capture, nextId }: { capture: CaptureRead; nextId: string | undefined }) {
-  const { api } = Route.useRouteContext()
-  const search = Route.useSearch()
-  const navigate = Route.useNavigate()
-  const queryClient = useQueryClient()
-  const [confirmDismiss, setConfirmDismiss] = useState(false)
-
-  const { control, handleSubmit } = useForm<FormValues>({
-    resolver: zodResolver(formSchema),
-    defaultValues: defaultsFor(capture),
-  })
-  const [mode, openDeal, logMessage] = useWatch({ control, name: ['mode', 'openDeal', 'logMessage'] })
-
-  // Where a worked capture leads: the next one waiting, or back to the inbox.
-  async function advance(flash: string) {
-    if (nextId) {
-      await navigate({ to: '/inbox/$captureId', params: { captureId: nextId }, search, state: { flash } })
-    } else {
-      await navigate({ to: '/inbox', search, state: { flash: `${flash} That was the last one.` } })
-    }
-  }
-
-  const convert = useMutation({
-    mutationFn: (values: FormValues) => convertCapture(api, capture.id, toBody(values)),
-    onSuccess: async (result) => {
-      await invalidateAfterCapture(queryClient, true)
-      await advance(result.deal ? `${result.contact.name} is a lead.` : `${result.contact.name} is filed.`)
-    },
-  })
-
-  const dismiss = useMutation({
-    mutationFn: () => dismissCapture(api, capture.id),
-    onSuccess: async () => {
-      setConfirmDismiss(false)
-      await invalidateAfterCapture(queryClient)
-      await advance(`Dismissed ${capture.name ?? capture.raw}.`)
-    },
-  })
-
-  const busy = convert.isPending || dismiss.isPending
-
-  return (
-    <form className="panel form" onSubmit={handleSubmit((v) => convert.mutate(v))} noValidate>
-      <Controller
-        control={control}
-        name="mode"
-        render={({ field }) => (
-          <Segmented
-            label="Who is this"
-            value={field.value}
-            onChange={field.onChange}
-            options={[
-              { value: 'new', label: 'New person' },
-              { value: 'existing', label: 'Already a contact' },
-            ]}
-          />
-        )}
-      />
-
-      {mode === 'existing' ? (
-        <Controller
-          control={control}
-          name="contactId"
-          render={({ field, fieldState }) => (
-            <ContactPicker value={field.value} onChange={field.onChange} errorMessage={fieldState.error?.message} />
-          )}
-        />
-      ) : (
-        <>
-          <FormTextField control={control} name="name" label="Name" autoFocus />
-          <div className="form-row">
-            <FormTextField control={control} name="jobTitle" label="Job title" />
-            <Controller
-              control={control}
-              name="organizationId"
-              render={({ field }) => <OrganizationPicker value={field.value} onChange={field.onChange} />}
-            />
-          </div>
-          <div className="form-row">
-            <FormTextField control={control} name="email" label="Email" type="email" />
-            <FormTextField control={control} name="website" label="Website" />
-          </div>
-        </>
-      )}
-
-      <Controller
-        control={control}
-        name="openDeal"
-        render={({ field }) => (
-          <Checkbox isSelected={field.value} onChange={field.onChange} description="Puts them on the pipeline board.">
-            Open a deal at stage Lead
-          </Checkbox>
-        )}
-      />
-      {openDeal && <FormTextField control={control} name="dealTitle" label="Deal title" />}
-
-      <Controller
-        control={control}
-        name="logMessage"
-        render={({ field }) => (
-          <Checkbox
-            isSelected={field.value}
-            onChange={field.onChange}
-            description="Recorded as an email sent now, in the activity log."
-          >
-            Log the message you sent
-          </Checkbox>
-        )}
-      />
-      {logMessage && (
-        <>
-          <FormTextField control={control} name="subject" label="Subject" />
-          <FormTextField control={control} name="messageNotes" label="What you wrote" rows={3} />
-        </>
-      )}
-
-      {(convert.error || dismiss.error) && (
-        <p className="form-error" role="alert">
-          {(convert.error ?? dismiss.error)?.message}
-        </p>
-      )}
-
-      <div className="form-actions">
-        <Button variant="quiet" onPress={() => setConfirmDismiss(true)} isDisabled={busy}>
-          Dismiss
-        </Button>
-        <Button type="submit" isDisabled={busy}>
-          {convert.isPending ? 'Working…' : nextId ? 'Convert and go to next' : 'Convert'}
-        </Button>
-      </div>
-
-      <Modal title="Dismiss this capture?" isOpen={confirmDismiss} onOpenChange={setConfirmDismiss}>
-        <p>
-          <strong>{capture.name ?? capture.raw}</strong> stays on record as decided against, so the inbox will not
-          offer it again.
-        </p>
-        <div className="form-actions">
-          <Button variant="quiet" onPress={() => setConfirmDismiss(false)}>
-            Keep it
-          </Button>
-          <Button onPress={() => dismiss.mutate()} isDisabled={dismiss.isPending}>
-            {dismiss.isPending ? 'Dismissing…' : 'Dismiss'}
-          </Button>
-        </div>
-      </Modal>
-    </form>
   )
 }

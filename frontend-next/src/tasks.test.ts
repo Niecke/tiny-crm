@@ -1,6 +1,8 @@
+import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, test } from 'vitest'
 import { formatDay } from './format'
-import { isOverdue, recurrenceLabel } from './tasks'
+import { isOverdue, recurrenceLabel, tasksQuery } from './tasks'
+import { http, server, testApi } from './test/server'
 
 describe('recurrenceLabel', () => {
   const task = { recurrence_rule: null, recurrence_interval: 1, recurrence_until: null }
@@ -38,5 +40,20 @@ describe('isOverdue', () => {
     expect(isOverdue({ done: true, due_date: '2026-09-01T21:59:00Z' }, now)).toBe(false)
     expect(isOverdue({ done: false, due_date: null }, now)).toBe(false)
     expect(isOverdue({ done: false }, now)).toBe(false)
+  })
+})
+
+describe('tasksQuery', () => {
+  test('sends every picked tag and the sort', async () => {
+    let seen: URLSearchParams | undefined
+    server.use(
+      http.get('/tasks/', ({ request, response }) => {
+        seen = new URL(request.url).searchParams
+        return response(200).json({ items: [], total: 0, skip: 0, limit: 25 })
+      }),
+    )
+    await new QueryClient().fetchQuery(tasksQuery(testApi(), { tags: ['finance', 'q3'], sort: 'priority' }))
+    expect(seen!.getAll('tag')).toEqual(['finance', 'q3'])
+    expect(seen!.get('sort')).toBe('priority')
   })
 })

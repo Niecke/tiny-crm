@@ -8,7 +8,7 @@ Nothing to backfill: projects predate deals, and internal work has none.
 Expand only: a new nullable column, which the previous release ignores.
 
 Revision ID: a8b9c0d1e2f3
-Revises: b8c9d0e1f2a3
+Revises: 304ca8ea4cad
 Create Date: 2026-12-04 12:00:00.000000
 
 """
@@ -21,7 +21,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "a8b9c0d1e2f3"
-down_revision: str | Sequence[str] | None = "b8c9d0e1f2a3"
+down_revision: str | Sequence[str] | None = "304ca8ea4cad"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -4,7 +4,7 @@ import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import type { InteractionCreate, InteractionRead } from '../api/types'
 import { fromLocalDateTime, splitTags, toLocalDateTime } from '../format'
-import { kindOptions } from '../interactions'
+import { kindOptions, outboundKinds } from '../interactions'
 import { type LinkKind, LinksPicker } from './LinksPicker'
 import { Button } from './ui/Button'
 import { Checkbox } from './ui/Checkbox'
@@ -28,14 +28,30 @@ const formSchema = z.object({
   organization_ids: z.array(z.string()),
   deal_ids: z.array(z.string()),
   project_ids: z.array(z.string()),
+  // Only for a new letter or email: file a follow-up task this many days on.
+  follow_up: z.boolean(),
+  follow_up_days: optional,
 })
 
 type FormInput = z.input<typeof formSchema>
 type FormOutput = z.output<typeof formSchema>
 
+const followUpDaysValid = (v: string) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 365
+
+// The schema cannot see whether the form edits a record, so the follow-up
+// fields are checked here, and only where they are shown.
+const withFollowUpCheck = (creating: boolean) =>
+  formSchema.superRefine((v, ctx) => {
+    if (creating && outboundKinds.includes(v.kind) && v.follow_up && !followUpDaysValid(v.follow_up_days)) {
+      ctx.addIssue({ code: 'custom', path: ['follow_up_days'], message: 'Between 1 and 365 days.' })
+    }
+  })
+
 // Every field is sent, and the link lists whole: they replace what is stored,
-// so a record unlinked in the form is unlinked on the server.
-const toBody = (v: FormOutput): InteractionCreate => ({
+// so a record unlinked in the form is unlinked on the server. The follow-up
+// goes only with a new letter or email: it is an instruction, not a field.
+const toBody = (v: FormOutput, creating: boolean): InteractionCreate => ({
+  ...(creating && outboundKinds.includes(v.kind) && v.follow_up ? { follow_up_days: Number(v.follow_up_days) } : {}),
   kind: v.kind as InteractionCreate['kind'],
   subject: v.subject,
   notes: v.notes || null,
@@ -53,7 +69,11 @@ export type InteractionPreset = Partial<Record<`${LinkKind}_id`, string>>
 
 const nowLocal = () => toLocalDateTime(new Date().toISOString())
 
-const toDefaults = (i: InteractionRead | undefined, preset: InteractionPreset): FormInput => ({
+// A create proposal's payload may carry the follow-up it asks for; a stored
+// record never does.
+type FormInitial = InteractionRead & { follow_up_days?: number | null }
+
+const toDefaults = (i: FormInitial | undefined, preset: InteractionPreset, creating: boolean): FormInput => ({
   kind: i?.kind ?? 'note',
   subject: i?.subject ?? '',
   notes: i?.notes ?? '',
@@ -66,10 +86,14 @@ const toDefaults = (i: InteractionRead | undefined, preset: InteractionPreset): 
   organization_ids: i?.organization_ids ?? (preset.organization_id ? [preset.organization_id] : []),
   deal_ids: i?.deal_ids ?? (preset.deal_id ? [preset.deal_id] : []),
   project_ids: i?.project_ids ?? (preset.project_id ? [preset.project_id] : []),
+  // Ticked for a blank new entry; a proposal keeps what the agent asked for.
+  follow_up: creating && (i === undefined || i.follow_up_days != null),
+  follow_up_days: i?.follow_up_days != null ? String(i.follow_up_days) : '10',
 })
 
 export function InteractionForm({
   initial,
+  creating = initial === undefined,
   preset = {},
   onSubmit,
   submitLabel,
@@ -78,7 +102,10 @@ export function InteractionForm({
   cancel,
   extraActions,
 }: {
-  initial?: InteractionRead
+  initial?: FormInitial
+  // A new entry, even when prefilled: an agent's create proposal opened for
+  // "Save and approve" offers the follow-up like a blank form does.
+  creating?: boolean
   // A new entry opened from a record page starts linked to that record.
   preset?: InteractionPreset
   onSubmit: (body: InteractionCreate) => void
@@ -89,16 +116,19 @@ export function InteractionForm({
   extraActions?: ReactNode
 }) {
   const { control, handleSubmit, setValue, getFieldState } = useForm<FormInput, unknown, FormOutput>({
-    resolver: zodResolver(formSchema),
-    defaultValues: toDefaults(initial, preset),
+    resolver: zodResolver(withFollowUpCheck(creating)),
+    defaultValues: toDefaults(initial, preset, creating),
   })
   const when = useWatch({ control, name: 'when' })
+  const kind = useWatch({ control, name: 'kind' })
+  const followUp = useWatch({ control, name: 'follow_up' })
+  const offerFollowUp = creating && outboundKinds.includes(kind)
   // Fixed when the form opens, so the hint does not flip while typing.
   const [now] = useState(() => Date.now())
   const future = when ? Date.parse(fromLocalDateTime(when)) > now : false
 
   return (
-    <form className="panel form" onSubmit={handleSubmit((values) => onSubmit(toBody(values)))} noValidate>
+    <form className="panel form" onSubmit={handleSubmit((values) => onSubmit(toBody(values, creating)))} noValidate>
       <div className="form-row">
         <Controller
           control={control}
@@ -169,6 +199,34 @@ export function InteractionForm({
           )}
         />
       </div>
+
+      {offerFollowUp && (
+        <div className="form-row">
+          <Controller
+            control={control}
+            name="follow_up"
+            render={({ field }) => (
+              <div className="field field-checkbox">
+                <Checkbox
+                  isSelected={field.value}
+                  onChange={field.onChange}
+                  description="A task to chase it up, linked to the first contact and deal."
+                >
+                  Schedule follow-up
+                </Checkbox>
+              </div>
+            )}
+          />
+          {followUp && (
+            <FormTextField
+              control={control}
+              name="follow_up_days"
+              label="Follow up in (days)"
+              inputMode="numeric"
+            />
+          )}
+        </div>
+      )}
 
       <fieldset className="form-section">
         <legend>With and about</legend>

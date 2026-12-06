@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { Api } from './api/client'
 import type { DealRead } from './api/types'
-import { invalidateDeals, moveDeal, type Stage } from './deals'
+import { invalidateDeals, type LostDetails, moveDeal, type Stage } from './deals'
 
 // Moving a deal between stages, from the board, the list or its page. A move
 // to Lost first asks why (optional — an unexplained loss still beats a deal
@@ -14,12 +14,17 @@ export function useMoveDeal(api: Api) {
   const [askingWhy, setAskingWhy] = useState<DealRead | null>(null)
 
   const mutation = useMutation({
-    mutationFn: ({ deal, stage, reason }: { deal: DealRead; stage: Stage; reason?: string }) =>
-      moveDeal(api, deal.id, stage, reason),
+    mutationFn: ({ deal, stage, lost }: { deal: DealRead; stage: Stage; lost?: LostDetails }) =>
+      moveDeal(api, deal.id, stage, lost),
     onMutate: async ({ deal, stage }) => {
       await queryClient.cancelQueries({ queryKey: ['deals', 'board'] })
-      queryClient.setQueriesData<{ items: DealRead[]; total: number }>({ queryKey: ['deals', 'board'] }, (page) =>
-        page && { ...page, items: page.items.map((d) => (d.id === deal.id ? { ...d, stage } : d)) },
+      queryClient.setQueriesData<{ items: DealRead[]; total: number }>(
+        { queryKey: ['deals', 'board'] },
+        (page) =>
+          page && {
+            ...page,
+            items: page.items.map((d) => (d.id === deal.id ? { ...d, stage } : d)),
+          },
       )
     },
     onSettled: () => invalidateDeals(queryClient),
@@ -32,8 +37,8 @@ export function useMoveDeal(api: Api) {
       else mutation.mutate({ deal, stage })
     },
     askingWhy,
-    confirmLost: (reason: string) => {
-      if (askingWhy) mutation.mutate({ deal: askingWhy, stage: 'lost', reason })
+    confirmLost: (lost: LostDetails) => {
+      if (askingWhy) mutation.mutate({ deal: askingWhy, stage: 'lost', lost })
       setAskingWhy(null)
     },
     cancelLost: () => setAskingWhy(null),

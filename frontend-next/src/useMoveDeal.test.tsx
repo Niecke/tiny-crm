@@ -22,7 +22,13 @@ function stageEndpoint({ fail = false } = {}) {
     bodies.push(body)
     await gate
     if (fail) return response.untyped(HttpResponse.json({ detail: 'Deal is archived' }, { status: 409 }))
-    return response(200).json(deal({ id: params.deal_id, stage: body.stage, lost_reason: body.lost_reason ?? null }))
+    return response(200).json(
+      deal({
+        id: params.deal_id,
+        stage: body.stage,
+        lost_reason: body.lost_reason ?? null,
+      }),
+    )
   })
   return { handler, bodies, release }
 }
@@ -30,7 +36,10 @@ function stageEndpoint({ fail = false } = {}) {
 function setup(stage: DealRead['stage'] = 'proposal') {
   const { queryClient, wrapper } = withQueryClient()
   const d = deal({ stage })
-  queryClient.setQueryData<Page>(BOARD_KEY, { items: [d, deal({ id: 'deal-2', stage: 'lead' })], total: 2 })
+  queryClient.setQueryData<Page>(BOARD_KEY, {
+    items: [d, deal({ id: 'deal-2', stage: 'lead' })],
+    total: 2,
+  })
   const { result } = renderHook(() => useMoveDeal(testApi()), { wrapper })
   const board = () => queryClient.getQueryData<Page>(BOARD_KEY)?.items.map((x) => [x.id, x.stage])
   return { d, queryClient, result, board }
@@ -70,7 +79,7 @@ describe('useMoveDeal', () => {
     expect(board()?.[0]).toEqual(['deal-1', 'proposal'])
   })
 
-  test('a move to Lost asks why first, and sends the reason', async () => {
+  test('a move to Lost asks why first, and sends the reason, category and revisit date', async () => {
     const endpoint = stageEndpoint()
     endpoint.release()
     server.use(endpoint.handler)
@@ -80,10 +89,25 @@ describe('useMoveDeal', () => {
     expect(result.current.askingWhy).toEqual(d)
     expect(endpoint.bodies).toEqual([])
 
-    act(() => result.current.confirmLost('Went with a bigger agency'))
+    act(() =>
+      result.current.confirmLost({
+        reason: 'Went with a bigger agency',
+        category: 'competitor',
+        revisitAt: '2027-03-01',
+      }),
+    )
     expect(result.current.askingWhy).toBeNull()
 
-    await waitFor(() => expect(endpoint.bodies).toEqual([{ stage: 'lost', lost_reason: 'Went with a bigger agency' }]))
+    await waitFor(() =>
+      expect(endpoint.bodies).toEqual([
+        {
+          stage: 'lost',
+          lost_reason: 'Went with a bigger agency',
+          lost_category: 'competitor',
+          revisit_at: '2027-03-01',
+        },
+      ]),
+    )
   })
 
   test('an unexplained loss is still a loss', async () => {
@@ -93,9 +117,18 @@ describe('useMoveDeal', () => {
     const { d, result } = setup()
 
     act(() => result.current.move(d, 'lost'))
-    act(() => result.current.confirmLost(''))
+    act(() => result.current.confirmLost({ reason: '' }))
 
-    await waitFor(() => expect(endpoint.bodies).toEqual([{ stage: 'lost', lost_reason: null }]))
+    await waitFor(() =>
+      expect(endpoint.bodies).toEqual([
+        {
+          stage: 'lost',
+          lost_reason: null,
+          lost_category: null,
+          revisit_at: null,
+        },
+      ]),
+    )
   })
 
   test('cancelling the question leaves the deal where it was', () => {
@@ -118,7 +151,12 @@ describe('useMoveDeal', () => {
 
     act(() => result.current.move(d, 'won'))
 
-    await waitFor(() => expect(result.current.error).toMatchObject({ status: 409, message: 'Deal is archived' }))
+    await waitFor(() =>
+      expect(result.current.error).toMatchObject({
+        status: 409,
+        message: 'Deal is archived',
+      }),
+    )
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['deals'] })
   })
 })
