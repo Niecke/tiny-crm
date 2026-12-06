@@ -1,3 +1,4 @@
+import type { CalendarDate } from '@internationalized/date'
 import { keepPreviousData, type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 import { type Api, unwrap } from './api/client'
 import type { InteractionCreate, InteractionRead } from './api/types'
@@ -103,6 +104,12 @@ export const linkedInteractionsQuery = (api: Api, link: InteractionLink, page = 
       ),
     placeholderData: keepPreviousData,
   })
+
+// The Monday of the week `date` is in, for the week view (InteractionWeek).
+export const startOfWeekMonday = (date: CalendarDate) => {
+  const weekday = new Date(Date.UTC(date.year, date.month - 1, date.day)).getUTCDay()
+  return date.subtract({ days: (weekday + 6) % 7 })
+}
 
 // One calendar window, as the dashboard's month grid wants it. Bounds are
 // inclusive ISO instants. The API caps a page at 200, so a busy window is

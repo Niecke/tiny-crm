@@ -1917,6 +1917,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users/me/calendar-feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Calendar Feed
+         * @description Whether the feed is on, and when it was made and last fetched.
+         */
+        get: operations["read_calendar_feed_users_me_calendar_feed_get"];
+        put?: never;
+        /**
+         * Create Calendar Feed
+         * @description Turn the feed on, or replace its link. The old link stops working at once.
+         *
+         *     The token is in this response and nowhere else, ever.
+         */
+        post: operations["create_calendar_feed_users_me_calendar_feed_post"];
+        /**
+         * Delete Calendar Feed
+         * @description Turn the feed off. Turning off a feed that is off is not an error.
+         */
+        delete: operations["delete_calendar_feed_users_me_calendar_feed_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agent/search": {
         parameters: {
             query?: never;
@@ -2872,6 +2902,39 @@ export interface components {
             organization?: components["schemas"]["CardOrganizationDraft"] | null;
             match?: components["schemas"]["OrganizationMatch"] | null;
             usage: components["schemas"]["CardReadUsage"];
+        };
+        /**
+         * CalendarFeedCreated
+         * @description The only response that ever carries the feed token.
+         */
+        CalendarFeedCreated: {
+            /**
+             * Token
+             * @description The raw feed token. Shown once; only its hash is kept.
+             */
+            token: string;
+            /**
+             * Path
+             * @description The feed's path on the API, `/calendar/<token>.ics`. Shown once.
+             */
+            path: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * CalendarFeedStatus
+         * @description Whether the caller's feed is on. Never carries the token.
+         */
+        CalendarFeedStatus: {
+            /** Enabled */
+            enabled: boolean;
+            /** Created At */
+            created_at?: string | null;
+            /** Last Used At */
+            last_used_at?: string | null;
         };
         /**
          * CaptureContact
@@ -9434,6 +9497,64 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    read_calendar_feed_users_me_calendar_feed_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarFeedStatus"];
+                };
+            };
+        };
+    };
+    create_calendar_feed_users_me_calendar_feed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarFeedCreated"];
+                };
+            };
+        };
+    };
+    delete_calendar_feed_users_me_calendar_feed_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

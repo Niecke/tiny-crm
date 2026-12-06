@@ -411,6 +411,26 @@ show up on no record page; the **Unlinked** checkbox on `/interactions` sets it
 (kept in the URL, combines with search, kind and Archived). The **All
 directions** select next to the kind filter sets `?direction` the same way.
 
+**Calendar view** (#132). `/interactions` switches between **List** and
+**Calendar** (`?view=calendar`). Calendar mode shows **Month** — the dashboard's
+month grid — or **Week** (`?span=week`): seven Monday-first day columns (stacked
+on a phone), each listing that day's interactions as time · kind · subject with
+a link to the interaction, planned ones marked with the grid's ring. Both have
+previous / next / Today, read one window through `?occurred_after` /
+`?occurred_before`, and file entries by day in the briefing's timezone. The
+list's search and filters belong to the list and are hidden in calendar mode.
+
+**Calendar feed** (#132). `GET /calendar/{token}.ics` serves the owner's live
+(not archived) interactions from 90 days ago to 365 days ahead as an iCalendar
+feed (`text/calendar`, `Cache-Control: private, max-age=300`) for Google
+Calendar, Apple Calendar or Thunderbird to subscribe to. One VEVENT per
+interaction: `UID` `<id>@tinycrm`, `DTSTAMP` = `updated_at`, `DTSTART`/`DTEND`
+in UTC (end = start + `duration_minutes`, 30 minutes when unset), `SUMMARY`
+`<Kind>: <subject>`, `DESCRIPTION` with the linked contacts, organizations and
+the notes. RFC 5545 text escaping, lines folded at 75 octets, CRLF. Written by
+hand in `app/calendar_feed.py`, no library. Turned on, reset and off on the
+account page; see "Auth and hardening" for the token.
+
 ---
 
 ## Projects
@@ -844,8 +864,8 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/organizations` | List beside detail: contacts at the company, add-someone-here, attached documents and interactions. |
 | `/projects` | Project list and detail with its contacts, tasks, documents and interactions. |
 | `/documents` | Upload, pdf.js viewer, markdown render, replace content, attach anywhere. |
-| `/interactions` | "Planned" vs. "Activity log". "Follow up" on a tile creates a task carrying the interaction and the person. |
-| `/account`, `/account/password`, `/account/stage-probabilities`, `/health`, `/login` | Profile, password change, the default win probability per stage in play, health, sign-in. |
+| `/interactions` | "Planned" vs. "Activity log". "Follow up" on a tile creates a task carrying the interaction and the person. A List / Calendar switch (`?view=calendar`) shows them by month (the dashboard's grid) or by week (`?span=week`, seven Monday-first columns). |
+| `/account`, `/account/password`, `/account/stage-probabilities`, `/health`, `/login` | Profile, password change, the default win probability per stage in play, health, sign-in. The account page's *Calendar feed* panel turns the private `.ics` link on, shows it once with a copy button, resets it or turns it off (both with a confirm), and shows when it was made and last fetched. |
 
 Contact detail is a pushed page: fields, chips for status / type / freelancer,
 the address as an envelope, that contact's interactions, documents and open
@@ -1106,6 +1126,17 @@ proposals they stage for approval, #321.
   never writes to the CRM), accepted on `/v1/agent/*` and nowhere else
   (a session JWT is refused there, a token everywhere else). Revoked by a
   password *reset*; a password *change* leaves them.
+- **Calendar feed token** (#132, `app/auth/calendar_feed.py`, table
+  `calendar_feeds`): one per user, `secrets.token_urlsafe(32)` in the feed URL's
+  path, stored as its SHA-256 only and shown once. Accepted by
+  `GET /calendar/{token}.ics` alone, never as a bearer (401 everywhere else);
+  read-only, as that route serves the feed and nothing else. An unknown,
+  replaced or deleted token, or an inactive user, gets 404. Managed with
+  `GET|POST|DELETE /users/me/calendar-feed`, session login only: `POST` makes the
+  token or replaces it (the old URL is dead at once), `DELETE` turns the feed off.
+  A password *reset* deletes it; a password *change* leaves it. `last_used_at`
+  is written at most once a minute. The access log writes the path as
+  `/calendar/***`; a reverse proxy in front logs its own copy unless told not to.
 - **Login throttle** (`app/ratelimit.py`): sliding window of *failed* logins per
   client address, `LOGIN_MAX_FAILURES` (10) per `LOGIN_FAILURE_WINDOW_SECONDS`
   (300). Over budget → 429 with `Retry-After`. Counted in middleware, because a
