@@ -2533,6 +2533,26 @@
             }
           },
           {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "direct",
+                    "tender"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
             "name": "archived",
             "in": "query",
             "required": false,
@@ -9750,6 +9770,13 @@
             "type": "array",
             "title": "Overdue Deals"
           },
+          "tender_deadlines": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingTenderDeadline"
+            },
+            "type": "array",
+            "title": "Tender Deadlines"
+          },
           "revisit_deals": {
             "items": {
               "$ref": "#/components/schemas/BriefingRevisitDeal"
@@ -9770,6 +9797,7 @@
           "captures_waiting",
           "stalled_deals",
           "overdue_deals",
+          "tender_deadlines",
           "revisit_deals"
         ],
         "title": "BriefingRead"
@@ -9918,6 +9946,65 @@
           "days_late"
         ],
         "title": "BriefingTask"
+      },
+      "BriefingTenderDeadline": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Name"
+          },
+          "submission_deadline": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Submission Deadline"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "solo",
+                  "consortium_only",
+                  "no"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit"
+          },
+          "days_left": {
+            "type": "integer",
+            "title": "Days Left"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "organization_name",
+          "submission_deadline",
+          "fit",
+          "days_left"
+        ],
+        "title": "BriefingTenderDeadline"
       },
       "BriefingWatch": {
         "properties": {
@@ -12066,6 +12153,125 @@
       },
       "DealCreate": {
         "properties": {
+          "deal_kind": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "tender"
+            ],
+            "title": "Deal Kind",
+            "default": "direct"
+          },
+          "cpv_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "service",
+                  "supply",
+                  "labour_leasing"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpv Type"
+          },
+          "procedure": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "restricted",
+                  "negotiated",
+                  "direct_award",
+                  "competitive_dialogue",
+                  "framework_call_off",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Procedure"
+          },
+          "submission_deadline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission Deadline"
+          },
+          "sme_suitable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sme Suitable"
+          },
+          "consortium_allowed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consortium Allowed"
+          },
+          "multi_role": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Multi Role"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "solo",
+                  "consortium_only",
+                  "no"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit"
+          },
+          "fit_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit Reason"
+          },
           "value_type": {
             "type": "string",
             "enum": [
@@ -12673,6 +12879,122 @@
             "type": "array",
             "title": "Project Ids"
           },
+          "deal_kind": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "tender"
+            ],
+            "title": "Deal Kind"
+          },
+          "cpv_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "service",
+                  "supply",
+                  "labour_leasing"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpv Type"
+          },
+          "procedure": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "restricted",
+                  "negotiated",
+                  "direct_award",
+                  "competitive_dialogue",
+                  "framework_call_off",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Procedure"
+          },
+          "submission_deadline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission Deadline"
+          },
+          "sme_suitable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sme Suitable"
+          },
+          "consortium_allowed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consortium Allowed"
+          },
+          "multi_role": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Multi Role"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "solo",
+                  "consortium_only",
+                  "no"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit"
+          },
+          "fit_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit Reason"
+          },
           "is_open": {
             "type": "boolean",
             "title": "Is Open"
@@ -12744,6 +13066,15 @@
           "contact_name",
           "organization_name",
           "project_ids",
+          "deal_kind",
+          "cpv_type",
+          "procedure",
+          "submission_deadline",
+          "sme_suitable",
+          "consortium_allowed",
+          "multi_role",
+          "fit",
+          "fit_reason",
           "is_open",
           "is_won",
           "is_active",
@@ -13098,6 +13429,131 @@
               }
             ],
             "title": "Organization Id"
+          },
+          "deal_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "direct",
+                  "tender"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deal Kind"
+          },
+          "cpv_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "service",
+                  "supply",
+                  "labour_leasing"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpv Type"
+          },
+          "procedure": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "restricted",
+                  "negotiated",
+                  "direct_award",
+                  "competitive_dialogue",
+                  "framework_call_off",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Procedure"
+          },
+          "submission_deadline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission Deadline"
+          },
+          "sme_suitable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sme Suitable"
+          },
+          "consortium_allowed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consortium Allowed"
+          },
+          "multi_role": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Multi Role"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "solo",
+                  "consortium_only",
+                  "no"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit"
+          },
+          "fit_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit Reason"
           }
         },
         "type": "object",
@@ -18412,6 +18868,18 @@
               }
             ],
             "title": "Notes"
+          },
+          "submission_deadline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission Deadline"
           }
         },
         "type": "object",

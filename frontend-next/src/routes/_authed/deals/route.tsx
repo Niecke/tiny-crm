@@ -11,6 +11,8 @@ const searchSchema = z.object({
     .optional()
     .catch(undefined),
   view: z.enum(['list']).optional().catch(undefined),
+  // Only direct deals, or only public tenders (#129).
+  kind: z.enum(['direct', 'tender']).optional().catch(undefined),
   // The archive instead of the list (#140).
   archived: z.boolean().optional().catch(undefined),
   page: z.number().int().min(2).optional().catch(undefined),

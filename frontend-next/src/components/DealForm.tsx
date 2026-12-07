@@ -5,17 +5,25 @@ import { z } from 'zod'
 import type { DealCreate, DealRead } from '../api/types'
 import { sourceOptions } from '../contacts'
 import {
+  cpvTypeOptions,
+  fitOptions,
   formatMoney,
+  fromTriState,
   IN_PLAY,
   isDecided,
   lostCategoryOptions,
+  procedureOptions,
   type Stage,
   stageOptions,
+  toTriState,
+  triStateOptions,
   unitOptions,
   valueTypeOptions,
 } from '../deals'
+import { fromLocalDateTime, toLocalDateTime } from '../format'
 import { ContactPicker, OrganizationPicker } from './RecordPickers'
 import { Button } from './ui/Button'
+import { Checkbox } from './ui/Checkbox'
 import { DatePicker } from './ui/DatePicker'
 import { FormTextField } from './ui/FormTextField'
 import { Segmented } from './ui/Segmented'
@@ -29,6 +37,10 @@ const toDecimal = (v: string) => (v ? v.replace(',', '.') : null)
 
 type ValueType = (typeof valueTypeOptions)[number]['value']
 type Unit = (typeof unitOptions)[number]['value']
+
+const values = <T extends { value: string }>(options: T[]) => ['', ...options.map((o) => o.value)] as [string, ...string[]]
+const triState = z.enum(['', 'yes', 'no'])
+const triStateSelect = triStateOptions.map((o) => ({ value: o.value, label: o.label }))
 
 const formSchema = z
   .object({
@@ -53,6 +65,17 @@ const formSchema = z
     contact_id: z.string().nullable(),
     organization_id: z.string().nullable(),
     notes: optional,
+    // A public tender (#129). The tender fields are kept while the box is
+    // unticked, so ticking it again does not lose them, but only sent with it.
+    deal_kind: z.enum(['direct', 'tender']),
+    cpv_type: z.enum(values(cpvTypeOptions)),
+    procedure: z.enum(values(procedureOptions)),
+    submission_deadline: z.string(),
+    sme_suitable: triState,
+    consortium_allowed: triState,
+    multi_role: triState,
+    fit: z.enum(values(fitOptions)),
+    fit_reason: optional.refine((v) => v.length <= 500, 'One sentence — at most 500 characters.'),
   })
   // The router's pricing rules, reported on the field.
   .refine((v) => v.value_type === 'fixed' || !v.rate || v.rate_unit, {
@@ -62,6 +85,11 @@ const formSchema = z
   .refine((v) => v.value_type === 'fixed' || !v.estimated_volume || v.volume_unit, {
     path: ['volume_unit'],
     message: 'In what?',
+  })
+  // A verdict without its reason is unusable three months later.
+  .refine((v) => v.deal_kind !== 'tender' || !v.fit || v.fit_reason, {
+    path: ['fit_reason'],
+    message: 'Why? A verdict needs its reason.',
   })
 
 type FormInput = z.input<typeof formSchema>
@@ -73,6 +101,7 @@ type FormOutput = z.output<typeof formSchema>
 // revisit date go only with a lost deal.
 const toBody = (v: FormOutput, isNew: boolean): DealCreate => {
   const rated = v.value_type !== 'fixed'
+  const tender = v.deal_kind === 'tender'
   return {
     title: v.title,
     value_type: v.value_type,
@@ -94,6 +123,17 @@ const toBody = (v: FormOutput, isNew: boolean): DealCreate => {
     contact_id: v.contact_id,
     organization_id: v.organization_id,
     notes: v.notes || null,
+    // A direct deal sends every tender field as null, so unticking the box
+    // clears them rather than being refused for keeping them.
+    deal_kind: v.deal_kind,
+    cpv_type: tender && v.cpv_type ? (v.cpv_type as DealCreate['cpv_type']) : null,
+    procedure: tender && v.procedure ? (v.procedure as DealCreate['procedure']) : null,
+    submission_deadline: tender && v.submission_deadline ? fromLocalDateTime(v.submission_deadline) : null,
+    sme_suitable: tender ? fromTriState(v.sme_suitable) : null,
+    consortium_allowed: tender ? fromTriState(v.consortium_allowed) : null,
+    multi_role: tender ? fromTriState(v.multi_role) : null,
+    fit: tender && v.fit ? (v.fit as DealCreate['fit']) : null,
+    fit_reason: tender && v.fit ? v.fit_reason || null : null,
   }
 }
 
@@ -118,11 +158,21 @@ const toDefaults = (d: DealRead | undefined, preset: DealPreset): FormInput => (
   contact_id: d ? (d.contact_id ?? null) : (preset.contact?.id ?? null),
   organization_id: d ? (d.organization_id ?? null) : (preset.organization?.id ?? null),
   notes: d?.notes ?? '',
+  deal_kind: d?.deal_kind ?? preset.dealKind ?? 'direct',
+  cpv_type: d?.cpv_type ?? '',
+  procedure: d?.procedure ?? '',
+  submission_deadline: d?.submission_deadline ? toLocalDateTime(d.submission_deadline) : '',
+  sme_suitable: toTriState(d?.sme_suitable),
+  consortium_allowed: toTriState(d?.consortium_allowed),
+  multi_role: toTriState(d?.multi_role),
+  fit: d?.fit ?? '',
+  fit_reason: d?.fit_reason ?? '',
 })
 
 export type DealPreset = {
   contact?: { id: string; name: string }
   organization?: { id: string; name: string }
+  dealKind?: 'direct' | 'tender'
 }
 
 const unitSelect = unitOptions.map((u) => ({ value: u.value, label: u.label }))
@@ -148,10 +198,11 @@ export function DealForm({
     resolver: zodResolver(formSchema),
     defaultValues: toDefaults(initial, preset),
   })
-  const [valueType, stage, rate, rateUnit, volume, volumeUnit, currency] = useWatch({
+  const [valueType, stage, rate, rateUnit, volume, volumeUnit, currency, dealKind] = useWatch({
     control,
-    name: ['value_type', 'stage', 'rate', 'rate_unit', 'estimated_volume', 'volume_unit', 'currency'],
+    name: ['value_type', 'stage', 'rate', 'rate_unit', 'estimated_volume', 'volume_unit', 'currency', 'deal_kind'],
   })
+  const tender = dealKind === 'tender'
   const rated = valueType !== 'fixed'
   const decided = isDecided(stage)
 
@@ -172,6 +223,110 @@ export function DealForm({
   return (
     <form className="panel form" onSubmit={handleSubmit((values) => onSubmit(toBody(values, !initial)))} noValidate>
       <FormTextField control={control} name="title" label="Title" autoFocus />
+      <Controller
+        control={control}
+        name="deal_kind"
+        render={({ field }) => (
+          <Checkbox
+            isSelected={field.value === 'tender'}
+            onChange={(on) => field.onChange(on ? 'tender' : 'direct')}
+            description="An Ausschreibung: a submission deadline and a bid/no-bid verdict."
+          >
+            Public tender
+          </Checkbox>
+        )}
+      />
+
+      {tender && (
+        <fieldset className="form-section">
+          <legend>Tender</legend>
+          <Controller
+            control={control}
+            name="submission_deadline"
+            render={({ field }) => (
+              <DatePicker
+                label="Submission deadline"
+                withTime
+                value={field.value}
+                onChange={field.onChange}
+                description={field.value ? 'In the morning briefing from two weeks before.' : 'Not known yet.'}
+              />
+            )}
+          />
+          <div className="form-row">
+            <Controller
+              control={control}
+              name="procedure"
+              render={({ field }) => (
+                <Select
+                  label="Procedure"
+                  options={procedureOptions}
+                  emptyLabel="Not known"
+                  value={field.value as never}
+                  onChange={field.onChange}
+                />
+              )}
+            />
+            <Controller
+              control={control}
+              name="cpv_type"
+              render={({ field }) => (
+                <Select
+                  label="Type"
+                  options={cpvTypeOptions}
+                  emptyLabel="Not known"
+                  value={field.value as never}
+                  onChange={field.onChange}
+                />
+              )}
+            />
+          </div>
+          <div className="form-row">
+            {(
+              [
+                ['sme_suitable', 'SME suitable'],
+                ['consortium_allowed', 'Consortium (ARGE) allowed'],
+                ['multi_role', 'Several roles'],
+              ] as const
+            ).map(([name, label]) => (
+              <Controller
+                key={name}
+                control={control}
+                name={name}
+                render={({ field }) => (
+                  <Select
+                    label={label}
+                    options={triStateSelect}
+                    emptyLabel="Unknown"
+                    value={field.value}
+                    onChange={field.onChange}
+                  />
+                )}
+              />
+            ))}
+          </div>
+          <Controller
+            control={control}
+            name="fit"
+            render={({ field }) => (
+              <Select
+                label="Fit"
+                options={fitOptions}
+                emptyLabel="Not decided"
+                value={field.value as never}
+                onChange={field.onChange}
+              />
+            )}
+          />
+          <FormTextField
+            control={control}
+            name="fit_reason"
+            label="Why"
+            rows={2}
+            description="One sentence. Required with a verdict."
+          />
+        </fieldset>
+      )}
 
       <fieldset className="form-section">
         <legend>Value</legend>
@@ -338,6 +493,7 @@ export function DealForm({
             name="organization_id"
             render={({ field }) => (
               <OrganizationPicker
+                label={tender ? 'Contracting authority' : 'Organization'}
                 value={field.value}
                 onChange={field.onChange}
                 initialLabel={initial?.organization_name ?? preset.organization?.name}

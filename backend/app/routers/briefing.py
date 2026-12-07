@@ -26,6 +26,7 @@ from app.schemas.briefing import (
     BriefingRead,
     BriefingRevisitDeal,
     BriefingTask,
+    BriefingTenderDeadline,
     BriefingWatch,
 )
 
@@ -114,6 +115,19 @@ def _overdue_deal(deal: Deal, window: DayWindow) -> BriefingOverdueDeal:
     )
 
 
+def _tender_deadline(deal: Deal, window: DayWindow) -> BriefingTenderDeadline:
+    # The query only matches a tender with a deadline inside the horizon.
+    assert deal.submission_deadline is not None
+    return BriefingTenderDeadline(
+        id=deal.id,
+        title=deal.title,
+        organization_name=deal.organization_name,
+        submission_deadline=deal.submission_deadline,
+        fit=deal.fit,
+        days_left=window.days_until(deal.submission_deadline),
+    )
+
+
 def _revisit_deal(deal: Deal, window: DayWindow) -> BriefingRevisitDeal:
     # The query only matches a deal with a revisit date up to today.
     assert deal.revisit_at is not None
@@ -143,6 +157,7 @@ def to_read(briefing: Briefing) -> BriefingRead:
         captures_waiting=[_capture(c, window) for c in briefing.captures_waiting],
         stalled_deals=[_deal(d, window) for d in briefing.stalled_deals],
         overdue_deals=[_overdue_deal(d, window) for d in briefing.overdue_deals],
+        tender_deadlines=[_tender_deadline(d, window) for d in briefing.tender_deadlines],
         revisit_deals=[_revisit_deal(d, window) for d in briefing.revisit_deals],
     )
 

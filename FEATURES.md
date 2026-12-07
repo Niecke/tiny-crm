@@ -20,7 +20,7 @@ deploy it is in
 |---|---|---|
 | **Contact** | A person. Address book + the fields that decide whether an approach is worth making. | organization (FK), interactions, projects, documents, tasks, deals, profiles |
 | **Organization** | A company. Where a switchboard number and `office@` address belong. | contacts (FK), deals, interactions, documents, watches, profiles |
-| **Deal** | An opportunity, from first sniff to finished engagement. | contact + organization (FK), interactions, documents, tasks, projects |
+| **Deal** | An opportunity, from first sniff to finished engagement — direct, or a public tender. | contact + organization (FK), interactions, documents, tasks, projects |
 | **Task** | A to-do, optionally repeating. | contact, deal, interaction, profile (FKs), projects |
 | **Interaction** | One touchpoint: call, meeting, email, note. Past = log, future = plan. | contacts, organizations, deals, projects |
 | **Project** | A named piece of work with a start and end. | deal (FK), contacts, tasks, documents, interactions |
@@ -345,9 +345,33 @@ their `stage_changed_at` — a floor, not the real move — and have no events.
 is not urgent. `?sort=stage_changed_at` puts the longest-waiting deal first.
 
 **Filters.** `?search` (title, organization name, contact name — #269) · `?stage` · `?status` · `?contact_id` ·
-`?organization_id` · `?stalled=true` (in play, no next step) · `?overdue=true`
+`?organization_id` · `?kind` (`direct` / `tender`) · `?stalled=true` (in play, no next step) · `?overdue=true`
 (in play, `expected_close_date` before today — today in `BRIEFING_TIMEZONE`, as
 the briefing has it).
+
+**A public tender is a deal flavour, not an entity** (#129). `deal_kind` is
+`direct` (the default, and what every older deal reads as) or `tender`. A
+tender keeps the same pipeline, contacts and documents, and its
+`organization_id` **is the contracting authority** — the buyer is never typed in
+twice. The tender facts, all nullable:
+
+| field | values |
+|---|---|
+| `cpv_type` | `service` / `supply` / `labour_leasing` |
+| `procedure` | `open` / `restricted` / `negotiated` / `direct_award` / `competitive_dialogue` / `framework_call_off` / `other` |
+| `submission_deadline` | a moment with its time of day — portals close at 10:00, not midnight |
+| `sme_suitable`, `consortium_allowed` (ARGE), `multi_role` | true / false / null for "not known yet" |
+| `fit` + `fit_reason` | `solo` / `consortium_only` / `no`, and why (one sentence, at most 500 characters) |
+
+Any tender fact on a `direct` deal is a 422. `fit` without a non-blank
+`fit_reason`, or a reason without a `fit`, is a 422 — checked against the row as
+it will be after a PATCH, like the pricing fields. Switching a tender to
+`direct` clears its tender facts in the same request. The form has a "Public
+tender" box that shows the tender section and relabels the organization
+"Contracting authority"; the deal page shows the facts with the days left; a
+board card shows "Tender · due …", in the warning tone for the last three days;
+the list has a kind filter. Every open tender's deadline is in the morning
+briefing.
 
 ---
 
@@ -589,6 +613,9 @@ cadence of a never-swept source leaves it due.
 cadence, and optionally creates a deal or a task from the find. Outcome is
 `nothing` or `found`; `create_deal` / `create_task` with `outcome: "nothing"`
 is a 422. A refused find leaves no check, no deal and an unmoved cadence.
+A find on a `tender_portal` watch becomes a **tender** (#129) and may carry its
+`submission_deadline`, so the deadline is in the briefing from the first sweep;
+a deadline on any other kind of watch is a 422.
 
 **"Nothing found" is a valuable answer** — it is what makes a year of diligence
 on a quiet portal provable. `found_count` / `check_count` on every read answer
@@ -911,8 +938,8 @@ Shared components worth knowing (`frontend-next/src/components/`):
 Weekday mornings, 07:00, one Slack message: overdue tasks, what is due today,
 today's planned interactions, planned interactions never confirmed, the sources
 due to be swept, the people still waiting to be written to, the deals with no
-next step, the deals past their expected close date, and the lost deals due
-to be revisited.
+next step, the deals past their expected close date, the tender deadlines
+coming up and the lost deals due to be revisited.
 
 `app/briefing.py` gathers and renders, `scripts/send_briefing.py` runs it,
 `charts/tinycrm/templates/briefing-cronjob.yaml` schedules it on the backend
@@ -945,6 +972,16 @@ and a broken habit if the oldest is from March.
 dashboard's count. A deal can be listed here and under "no next step" at once —
 one asks whether anybody is working it, the other whether its forecast still
 holds.
+
+**Tender deadlines** (#129) come **first** in the message: a missed one cannot
+be made up with a phone call. Listed are live tenders in an open stage (drafts
+included — a bid being written is exactly the one with a deadline), not judged
+`fit = no`, with a `submission_deadline` from the start of today up to
+`TENDER_HORIZON_DAYS` (14) ahead, soonest first. Each line has the title, the
+contracting authority, the deadline with its time in `BRIEFING_TIMEZONE`, how
+many days are left and the verdict. A deadline that has passed is not listed:
+after it, the tender is a won-or-lost question for its stage. `GET /briefing`
+returns them as `tender_deadlines`.
 
 **Lost deals to revisit** (#118): lost, not archived, with a `revisit_at` on or
 before today (the operator's day, like everything else here), oldest date

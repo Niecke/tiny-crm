@@ -35,6 +35,7 @@ from app.models.stage_probability import StageProbability
 from app.routers.briefing import current_time
 from app.schemas.deal import (
     DealCreate,
+    DealKind,
     DealRead,
     DealSort,
     DealStage,
@@ -60,6 +61,19 @@ VALUE_FIELDS = (
     "rate_unit",
     "estimated_volume",
     "volume_unit",
+)
+
+# The public-tender half of a deal (#129). Everything here but `deal_kind` is
+# only valid on a tender, and `fit` and `fit_reason` come as a pair.
+TENDER_FIELDS = (
+    "cpv_type",
+    "procedure",
+    "submission_deadline",
+    "sme_suitable",
+    "consortium_allowed",
+    "multi_role",
+    "fit",
+    "fit_reason",
 )
 
 _STAGES_BY_STATUS: dict[str, tuple[str, ...]] = {
@@ -167,6 +181,49 @@ def _reject_contradictory_value(
         )
 
 
+def _reject_contradictory_tender(deal_kind: str | None, **fields: Any) -> None:
+    """Refuse tender facts on a direct deal, and a verdict without its reason.
+
+    A deadline on a deal that is not a tender would never reach the briefing,
+    which only looks at tenders — so it would be a deadline nobody is warned
+    about, the one thing this exists to prevent.
+    """
+    if deal_kind is None:
+        raise HTTPException(status_code=422, detail="deal_kind cannot be null")
+    if deal_kind != "tender":
+        for field in TENDER_FIELDS:
+            if fields[field] is not None:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"{field} is only valid on a deal of kind 'tender'",
+                )
+    # A verdict without a reason is unusable three months later; a reason with
+    # no verdict explains nothing.
+    if fields["fit"] is not None and fields["fit_reason"] is None:
+        raise HTTPException(status_code=422, detail="fit_reason is required when fit is set")
+    if fields["fit_reason"] is not None and fields["fit"] is None:
+        raise HTTPException(status_code=422, detail="fit_reason is only valid with a fit")
+
+
+def _merge_tender_fields(deal: Deal, updates: dict[str, Any]) -> None:
+    """Validate the tender fields as they will be *after* this PATCH.
+
+    Same shape as `_merge_value_fields`: a PATCH that sets only `fit` on a
+    tender with no reason is refused although the request itself looks fine.
+    Switching a tender to `direct` clears its tender facts in the same request;
+    sending one of them alongside the switch still fails.
+    """
+    merged: dict[str, Any] = {
+        field: updates.get(field, getattr(deal, field)) for field in ("deal_kind", *TENDER_FIELDS)
+    }
+    if updates.get("deal_kind", deal.deal_kind) == "direct" and deal.deal_kind != "direct":
+        for field in TENDER_FIELDS:
+            if field not in updates:
+                merged[field] = None
+                updates[field] = None
+    _reject_contradictory_tender(**merged)
+
+
 def _decided_side(stage: str) -> str | None:
     """Which way a decided stage went, or None while it is still being competed for."""
     if stage not in DECIDED_STAGES:
@@ -258,6 +315,8 @@ async def list_deals(
     # The default order already puts the furthest past first.
     overdue: bool = Query(default=False),
     sort: DealSort | None = Query(default=None),
+    # Only direct deals, or only public tenders.
+    kind: DealKind | None = Query(default=None),
     archived: bool = Query(default=False),
     now: datetime = Depends(current_time),
     session: AsyncSession = Depends(get_session),
@@ -279,6 +338,8 @@ async def list_deals(
         )
     if stage is not None:
         q = q.where(Deal.stage == stage)
+    if kind is not None:
+        q = q.where(Deal.deal_kind == kind)
     if status is not None:
         q = q.where(Deal.stage.in_(_STAGES_BY_STATUS[status]))
     if contact_id is not None:
@@ -448,6 +509,7 @@ async def apply_create(session: AsyncSession, body: DealCreate, user: User) -> D
         body.estimated_volume,
         body.volume_unit,
     )
+    _reject_contradictory_tender(**body.model_dump(include={"deal_kind", *TENDER_FIELDS}))
 
     # stage and the lost fields are left for apply_stage, so the deal starts with
     # no stage and entering its first one is recorded like any later move.
@@ -495,6 +557,7 @@ async def apply_update(session: AsyncSession, deal_id: UUID, body: DealUpdate, u
         )
 
     _merge_value_fields(deal, updates)
+    _merge_tender_fields(deal, updates)
 
     # stage and the lost fields are handed to apply_stage instead of being set
     # directly, so a stage change made through PATCH obeys the same rules as one

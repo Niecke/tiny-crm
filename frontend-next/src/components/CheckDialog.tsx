@@ -2,8 +2,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
 import { useState } from 'react'
 import type { WatchRead } from '../api/types'
+import { fromLocalDateTime } from '../format'
 import { invalidateWatches, logCheck } from '../watches'
 import { Button } from './ui/Button'
+import { DatePicker } from './ui/DatePicker'
 import { Modal } from './ui/Modal'
 import { Segmented } from './ui/Segmented'
 import { TextField } from './ui/TextField'
@@ -26,6 +28,10 @@ function CheckForm({ watch, onDone }: { watch: WatchRead; onDone: () => void }) 
   // A tender is usually a deal; a job posting usually a task to apply.
   const [as, setAs] = useState<'deal' | 'task'>(watch.kind === 'tender_portal' ? 'deal' : 'task')
   const [title, setTitle] = useState('')
+  // A find on a tender portal becomes a tender (#129); its deadline goes
+  // straight into the morning briefing.
+  const tenderPortal = watch.kind === 'tender_portal'
+  const [deadline, setDeadline] = useState('')
   const [made, setMade] = useState<{ deal?: string; task?: string } | null>(null)
 
   const mutation = useMutation({
@@ -35,7 +41,13 @@ function CheckForm({ watch, onDone }: { watch: WatchRead; onDone: () => void }) 
         note: note.trim() || null,
         // Only with a find, and only with a title: an empty title just records
         // the note.
-        create_deal: outcome === 'found' && as === 'deal' && title.trim() ? { title: title.trim() } : null,
+        create_deal:
+          outcome === 'found' && as === 'deal' && title.trim()
+            ? {
+                title: title.trim(),
+                submission_deadline: tenderPortal && deadline ? fromLocalDateTime(deadline) : null,
+              }
+            : null,
         create_task: outcome === 'found' && as === 'task' && title.trim() ? { title: title.trim() } : null,
       }),
     onSuccess: async ({ check }) => {
@@ -108,6 +120,15 @@ function CheckForm({ watch, onDone }: { watch: WatchRead; onDone: () => void }) 
             autoFocus
             description="Leave empty to only record the note."
           />
+          {as === 'deal' && tenderPortal && (
+            <DatePicker
+              label="Submission deadline"
+              withTime
+              value={deadline}
+              onChange={setDeadline}
+              description="The deal is filed as a tender; its deadline reaches the morning briefing."
+            />
+          )}
         </>
       )}
       <TextField label="Note" value={note} onChange={setNote} rows={2} />

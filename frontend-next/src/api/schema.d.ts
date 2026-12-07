@@ -2813,6 +2813,8 @@ export interface components {
             stalled_deals: components["schemas"]["BriefingDeal"][];
             /** Overdue Deals */
             overdue_deals: components["schemas"]["BriefingOverdueDeal"][];
+            /** Tender Deadlines */
+            tender_deadlines: components["schemas"]["BriefingTenderDeadline"][];
             /** Revisit Deals */
             revisit_deals: components["schemas"]["BriefingRevisitDeal"][];
         };
@@ -2860,6 +2862,27 @@ export interface components {
             repeats: boolean;
             /** Days Late */
             days_late: number;
+        };
+        /** BriefingTenderDeadline */
+        BriefingTenderDeadline: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Organization Name */
+            organization_name: string | null;
+            /**
+             * Submission Deadline
+             * Format: date-time
+             */
+            submission_deadline: string;
+            /** Fit */
+            fit: ("solo" | "consortium_only" | "no") | null;
+            /** Days Left */
+            days_left: number;
         };
         /** BriefingWatch */
         BriefingWatch: {
@@ -3446,6 +3469,28 @@ export interface components {
         /** DealCreate */
         DealCreate: {
             /**
+             * Deal Kind
+             * @default direct
+             * @enum {string}
+             */
+            deal_kind: "direct" | "tender";
+            /** Cpv Type */
+            cpv_type?: ("service" | "supply" | "labour_leasing") | null;
+            /** Procedure */
+            procedure?: ("open" | "restricted" | "negotiated" | "direct_award" | "competitive_dialogue" | "framework_call_off" | "other") | null;
+            /** Submission Deadline */
+            submission_deadline?: string | null;
+            /** Sme Suitable */
+            sme_suitable?: boolean | null;
+            /** Consortium Allowed */
+            consortium_allowed?: boolean | null;
+            /** Multi Role */
+            multi_role?: boolean | null;
+            /** Fit */
+            fit?: ("solo" | "consortium_only" | "no") | null;
+            /** Fit Reason */
+            fit_reason?: string | null;
+            /**
              * Value Type
              * @default fixed
              * @enum {string}
@@ -3584,6 +3629,27 @@ export interface components {
             organization_name: string | null;
             /** Project Ids */
             project_ids: string[];
+            /**
+             * Deal Kind
+             * @enum {string}
+             */
+            deal_kind: "direct" | "tender";
+            /** Cpv Type */
+            cpv_type: ("service" | "supply" | "labour_leasing") | null;
+            /** Procedure */
+            procedure: ("open" | "restricted" | "negotiated" | "direct_award" | "competitive_dialogue" | "framework_call_off" | "other") | null;
+            /** Submission Deadline */
+            submission_deadline: string | null;
+            /** Sme Suitable */
+            sme_suitable: boolean | null;
+            /** Consortium Allowed */
+            consortium_allowed: boolean | null;
+            /** Multi Role */
+            multi_role: boolean | null;
+            /** Fit */
+            fit: ("solo" | "consortium_only" | "no") | null;
+            /** Fit Reason */
+            fit_reason: string | null;
             /** Is Open */
             is_open: boolean;
             /** Is Won */
@@ -3664,6 +3730,24 @@ export interface components {
             contact_id?: string | null;
             /** Organization Id */
             organization_id?: string | null;
+            /** Deal Kind */
+            deal_kind?: ("direct" | "tender") | null;
+            /** Cpv Type */
+            cpv_type?: ("service" | "supply" | "labour_leasing") | null;
+            /** Procedure */
+            procedure?: ("open" | "restricted" | "negotiated" | "direct_award" | "competitive_dialogue" | "framework_call_off" | "other") | null;
+            /** Submission Deadline */
+            submission_deadline?: string | null;
+            /** Sme Suitable */
+            sme_suitable?: boolean | null;
+            /** Consortium Allowed */
+            consortium_allowed?: boolean | null;
+            /** Multi Role */
+            multi_role?: boolean | null;
+            /** Fit */
+            fit?: ("solo" | "consortium_only" | "no") | null;
+            /** Fit Reason */
+            fit_reason?: string | null;
         };
         /** DocumentRead */
         DocumentRead: {
@@ -5530,6 +5614,8 @@ export interface components {
             organization_id?: string | null;
             /** Notes */
             notes?: string | null;
+            /** Submission Deadline */
+            submission_deadline?: string | null;
         };
         /**
          * WatchFindTask
@@ -6951,6 +7037,7 @@ export interface operations {
                 stalled?: boolean;
                 overdue?: boolean;
                 sort?: ("expected_close_date" | "stage_changed_at") | null;
+                kind?: ("direct" | "tender") | null;
                 archived?: boolean;
             };
             header?: never;
