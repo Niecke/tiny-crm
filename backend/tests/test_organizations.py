@@ -251,3 +251,71 @@ async def test_a_contact_cannot_be_filed_under_another_users_organization(
     assert (await client.get(f"/contacts/{bobs_contact['id']}", headers=bob.headers)).json()[
         "organization_name"
     ] is None
+
+
+async def test_a_new_organization_has_no_basis_for_unsolicited_email(
+    client: AsyncClient, alice: Account
+) -> None:
+    """office@ is no free target: §174 TKG covers legal entities too."""
+    created = await create_resource(client, alice, "/organizations/", {"name": "Initech"})
+
+    assert created["first_contact_basis"] == "postal_or_in_person_only"
+    assert created["do_not_contact"] is False
+    assert created["consent_since"] is None
+    assert created["consent_source"] is None
+
+
+async def test_the_channel_fields_of_an_organization_round_trip(
+    client: AsyncClient, alice: Account
+) -> None:
+    created = await create_resource(
+        client,
+        alice,
+        "/organizations/",
+        {"name": "Stadt Wien", "first_contact_basis": "public_tender"},
+    )
+    assert created["first_contact_basis"] == "public_tender"
+
+    patched = await client.patch(
+        f"/organizations/{created['id']}",
+        json={
+            "first_contact_basis": "consent_given",
+            "consent_since": "2026-10-01",
+            "consent_source": "Reply to our letter",
+            "do_not_contact": True,
+        },
+        headers=alice.headers,
+    )
+    assert patched.status_code == 200, patched.text
+
+    body = (await client.get(f"/organizations/{created['id']}", headers=alice.headers)).json()
+    assert body["first_contact_basis"] == "consent_given"
+    assert body["consent_since"] == "2026-10-01"
+    assert body["consent_source"] == "Reply to our letter"
+    assert body["do_not_contact"] is True
+
+    cleared = await client.patch(
+        f"/organizations/{created['id']}",
+        json={"consent_since": None, "consent_source": None},
+        headers=alice.headers,
+    )
+    assert cleared.json()["consent_since"] is None
+    assert cleared.json()["consent_source"] is None
+
+
+async def test_an_unknown_basis_is_refused_on_an_organization(
+    client: AsyncClient, alice: Account
+) -> None:
+    refused = await client.post(
+        "/organizations/",
+        json={"name": "Wrong", "first_contact_basis": "cold_call"},
+        headers=alice.headers,
+    )
+    assert refused.status_code == 422
+
+    created = await create_resource(client, alice, "/organizations/", {"name": "Initech"})
+    for body in ({"first_contact_basis": "cold_call"}, {"first_contact_basis": None}):
+        patched = await client.patch(
+            f"/organizations/{created['id']}", json=body, headers=alice.headers
+        )
+        assert patched.status_code == 422, body

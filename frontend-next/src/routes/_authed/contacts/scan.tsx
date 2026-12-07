@@ -7,7 +7,7 @@ import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import type { BusinessCardImport, BusinessCardScan } from '../../../api/types'
 import { importCard, scanCard } from '../../../businessCards'
-import { contactQuery, invalidateContacts } from '../../../contacts'
+import { contactQuery, invalidateContacts, NO_CHANNEL_BASIS } from '../../../contacts'
 import { OrganizationPicker } from '../../../components/RecordPickers'
 import { Button } from '../../../components/ui/Button'
 import { FormTextField } from '../../../components/ui/FormTextField'
@@ -273,6 +273,7 @@ const toBody = (v: FormOutput): BusinessCardImport => ({
     country: v.country ? v.country.toUpperCase() : null,
     notes: orNull(v.notes),
     tags: [],
+    ...NO_CHANNEL_BASIS,
   },
   organization:
     v.company === 'new'
@@ -282,6 +283,7 @@ const toBody = (v: FormOutput): BusinessCardImport => ({
           email: orNull(v.org_email),
           phone: orNull(v.org_phone),
           address: orNull(v.org_address),
+          ...NO_CHANNEL_BASIS,
         }
       : null,
 })

@@ -6,11 +6,19 @@ import { type Control, Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import type { ContactCreate, ContactRead } from '../api/types'
 import { splitTags } from '../format'
-import { lifecycleOptions, relationOptions, sourceOptions, useDuplicateContacts } from '../contacts'
+import {
+  firstContactBasisOptions,
+  lifecycleOptions,
+  NO_CHANNEL_BASIS,
+  relationOptions,
+  sourceOptions,
+  useDuplicateContacts,
+} from '../contacts'
 import { createOrganization } from '../organizations'
 import { DuplicateWarning } from './DuplicateWarning'
 import { OrganizationPicker } from './RecordPickers'
 import { Button } from './ui/Button'
+import { Checkbox } from './ui/Checkbox'
 import { DatePicker } from './ui/DatePicker'
 import { FormTagPicker } from './TagPicker'
 import { FormTextField } from './ui/FormTextField'
@@ -50,6 +58,10 @@ const formSchema = z
     rate_currency: optional,
     preferred_language: pattern(/^[A-Za-z]{2}$/, 'Two letters, like de or en.'),
     birthday: z.string(),
+    first_contact_basis: z.enum(firstContactBasisOptions.map((o) => o.value)),
+    consent_since: z.string(),
+    consent_source: optional,
+    do_not_contact: z.boolean(),
     tags: optional,
     notes: optional,
   })
@@ -88,6 +100,10 @@ const toBody = (v: FormOutput): ContactCreate => ({
   rate_currency: v.known_day_rate ? v.rate_currency.toUpperCase() : null,
   preferred_language: v.preferred_language ? v.preferred_language.toLowerCase() : null,
   birthday: v.birthday || null,
+  first_contact_basis: v.first_contact_basis,
+  consent_since: v.consent_since || null,
+  consent_source: v.consent_source || null,
+  do_not_contact: v.do_not_contact,
   tags: splitTags(v.tags),
   notes: orNull(v.notes),
 })
@@ -113,6 +129,10 @@ const toDefaults = (c?: ContactRead, organizationId?: string): FormInput => ({
   rate_currency: c?.rate_currency ?? 'EUR',
   preferred_language: c?.preferred_language ?? '',
   birthday: c?.birthday ?? '',
+  first_contact_basis: c?.first_contact_basis ?? 'postal_or_in_person_only',
+  consent_since: c?.consent_since ?? '',
+  consent_source: c?.consent_source ?? '',
+  do_not_contact: c?.do_not_contact ?? false,
   tags: c?.tags.join(', ') ?? '',
   notes: c?.notes ?? '',
 })
@@ -289,6 +309,54 @@ export function ContactForm({
       </fieldset>
 
       <fieldset className="form-section">
+        <legend>First contact</legend>
+        <p className="row-meta">
+          May an unsolicited email go out at all (§174 TKG)? Without a recorded basis, every email link stays
+          disabled. This records your judgement; nothing is looked up.
+        </p>
+        <Controller
+          control={control}
+          name="first_contact_basis"
+          render={({ field }) => (
+            <Select
+              label="Basis"
+              options={firstContactBasisOptions}
+              value={field.value}
+              onChange={(v) => field.onChange(v || 'postal_or_in_person_only')}
+            />
+          )}
+        />
+        <div className="form-row">
+          <Controller
+            control={control}
+            name="consent_since"
+            render={({ field }) => (
+              <DatePicker label="Consent since" value={field.value} onChange={field.onChange} maxValue={today()} />
+            )}
+          />
+          <FormTextField
+            control={control}
+            name="consent_source"
+            label="Consent source"
+            placeholder="Where it came from"
+          />
+        </div>
+        <Controller
+          control={control}
+          name="do_not_contact"
+          render={({ field }) => (
+            <Checkbox
+              isSelected={field.value}
+              onChange={field.onChange}
+              description="Overrides the basis: no email link at all."
+            >
+              Do not contact
+            </Checkbox>
+          )}
+        />
+      </fieldset>
+
+      <fieldset className="form-section">
         <legend>Filing</legend>
         <FormTagPicker control={control} name="tags" label="Tags" description="Separated by commas." />
         <FormTextField control={control} name="notes" label="Notes" rows={10} />
@@ -323,7 +391,7 @@ function NewOrganization({ onCreated }: { onCreated: (org: { id: string; name: s
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const mutation = useMutation({
-    mutationFn: () => createOrganization(api, { name: name.trim() }),
+    mutationFn: () => createOrganization(api, { name: name.trim(), ...NO_CHANNEL_BASIS }),
     onSuccess: async (org) => {
       await queryClient.invalidateQueries({ queryKey: ['organizations'] })
       onCreated({ id: org.id, name: org.name })

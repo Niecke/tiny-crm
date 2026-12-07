@@ -3254,6 +3254,21 @@ export interface components {
             /** Works With Freelancers */
             works_with_freelancers?: boolean | null;
             /**
+             * First Contact Basis
+             * @default postal_or_in_person_only
+             * @enum {string}
+             */
+            first_contact_basis: "postal_or_in_person_only" | "public_tender" | "consent_given" | "existing_relationship";
+            /** Consent Since */
+            consent_since?: string | null;
+            /** Consent Source */
+            consent_source?: string | null;
+            /**
+             * Do Not Contact
+             * @default false
+             */
+            do_not_contact: boolean;
+            /**
              * Tags
              * @default []
              */
@@ -3317,6 +3332,21 @@ export interface components {
             rate_currency?: string | null;
             /** Works With Freelancers */
             works_with_freelancers?: boolean | null;
+            /**
+             * First Contact Basis
+             * @default postal_or_in_person_only
+             * @enum {string}
+             */
+            first_contact_basis: "postal_or_in_person_only" | "public_tender" | "consent_given" | "existing_relationship";
+            /** Consent Since */
+            consent_since?: string | null;
+            /** Consent Source */
+            consent_source?: string | null;
+            /**
+             * Do Not Contact
+             * @default false
+             */
+            do_not_contact: boolean;
             /**
              * Tags
              * @default []
@@ -3390,6 +3420,14 @@ export interface components {
             rate_currency?: string | null;
             /** Works With Freelancers */
             works_with_freelancers?: boolean | null;
+            /** First Contact Basis */
+            first_contact_basis?: ("postal_or_in_person_only" | "public_tender" | "consent_given" | "existing_relationship") | null;
+            /** Consent Since */
+            consent_since?: string | null;
+            /** Consent Source */
+            consent_source?: string | null;
+            /** Do Not Contact */
+            do_not_contact?: boolean | null;
             /** Tags */
             tags?: string[] | null;
             /** Notes */
@@ -4052,6 +4090,21 @@ export interface components {
             industry?: string | null;
             /** Notes */
             notes?: string | null;
+            /**
+             * First Contact Basis
+             * @default postal_or_in_person_only
+             * @enum {string}
+             */
+            first_contact_basis: "postal_or_in_person_only" | "public_tender" | "consent_given" | "existing_relationship";
+            /** Consent Since */
+            consent_since?: string | null;
+            /** Consent Source */
+            consent_source?: string | null;
+            /**
+             * Do Not Contact
+             * @default false
+             */
+            do_not_contact: boolean;
         };
         /**
          * OrganizationMatch
@@ -4084,6 +4137,21 @@ export interface components {
             industry?: string | null;
             /** Notes */
             notes?: string | null;
+            /**
+             * First Contact Basis
+             * @default postal_or_in_person_only
+             * @enum {string}
+             */
+            first_contact_basis: "postal_or_in_person_only" | "public_tender" | "consent_given" | "existing_relationship";
+            /** Consent Since */
+            consent_since?: string | null;
+            /** Consent Source */
+            consent_source?: string | null;
+            /**
+             * Do Not Contact
+             * @default false
+             */
+            do_not_contact: boolean;
             /**
              * Id
              * Format: uuid
@@ -4124,6 +4192,14 @@ export interface components {
             industry?: string | null;
             /** Notes */
             notes?: string | null;
+            /** First Contact Basis */
+            first_contact_basis?: ("postal_or_in_person_only" | "public_tender" | "consent_given" | "existing_relationship") | null;
+            /** Consent Since */
+            consent_since?: string | null;
+            /** Consent Source */
+            consent_source?: string | null;
+            /** Do Not Contact */
+            do_not_contact?: boolean | null;
         };
         /**
          * OutcomeMetrics

@@ -9,10 +9,12 @@ import { ArchiveButton, ArchivedNotice } from '../../../../components/Archive'
 import { LinkedProfiles } from '../../../../components/LinkedProfiles'
 import { MergeContactButton } from '../../../../components/MergeContact'
 import { useArchive } from '../../../../useArchive'
+import { EmailLink } from '../../../../components/EmailLink'
 import { Fact, Facts, Notes, ProfileMain } from '../../../../components/RecordPage'
 import { useSelectedTabInView } from '../../../../useSelectedTabInView'
 import {
   archiveContact,
+  channelState,
   contactQuery,
   contactTimelineQuery,
   deleteContact,
@@ -397,6 +399,7 @@ const safeUrl = (url: string) => (/^https?:\/\//i.test(url) ? url : `https://${u
 
 function ContactFacts({ contact: c }: { contact: ContactRead }) {
   const freelancers = freelancerAnswer(c.works_with_freelancers)
+  const channel = channelState(c)
   const address = [c.street, [c.postal_code, c.city].filter(Boolean).join(' '), c.country]
     .filter(Boolean)
     .join('\n')
@@ -416,17 +419,21 @@ function ContactFacts({ contact: c }: { contact: ContactRead }) {
           <span className="badge" data-tone={freelancers.tone}>
             {freelancers.label}
           </span>
+          {/* May I write to them at all (#125), before any address is read. */}
+          <span className="badge" data-tone={channel.tone}>
+            {channel.label}
+          </span>
         </div>
       }
     >
       {c.email && (
         <Fact label="Email">
-          <a href={`mailto:${c.email}`}>{c.email}</a>
+          <EmailLink email={c.email} channel={c} />
         </Fact>
       )}
       {c.email_secondary && (
         <Fact label="Second email">
-          <a href={`mailto:${c.email_secondary}`}>{c.email_secondary}</a>
+          <EmailLink email={c.email_secondary} channel={c} />
         </Fact>
       )}
       {c.phone && (
@@ -439,6 +446,8 @@ function ContactFacts({ contact: c }: { contact: ContactRead }) {
           <a href={`tel:${c.phone_secondary}`}>{c.phone_secondary}</a>
         </Fact>
       )}
+      {c.consent_since && <Fact label="Consent since">{formatDay(c.consent_since)}</Fact>}
+      {c.consent_source && <Fact label="Consent source">{c.consent_source}</Fact>}
       {c.website && (
         <Fact label="Website">
           <a href={safeUrl(c.website)} target="_blank" rel="noreferrer">

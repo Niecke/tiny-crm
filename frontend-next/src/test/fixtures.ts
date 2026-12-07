@@ -68,6 +68,8 @@ export const contact = (overrides: Partial<ContactRead> = {}): ContactRead => ({
   id: 'contact-1',
   name: 'Maria Huber',
   tags: [],
+  first_contact_basis: 'postal_or_in_person_only',
+  do_not_contact: false,
   created_at: '2026-09-01T08:00:00Z',
   updated_at: '2026-09-01T08:00:00Z',
   version: 1,

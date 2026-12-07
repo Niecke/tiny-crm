@@ -11251,6 +11251,45 @@
             ],
             "title": "Works With Freelancers"
           },
+          "first_contact_basis": {
+            "type": "string",
+            "enum": [
+              "postal_or_in_person_only",
+              "public_tender",
+              "consent_given",
+              "existing_relationship"
+            ],
+            "title": "First Contact Basis",
+            "default": "postal_or_in_person_only"
+          },
+          "consent_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Since"
+          },
+          "consent_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Source"
+          },
+          "do_not_contact": {
+            "type": "boolean",
+            "title": "Do Not Contact",
+            "default": false
+          },
           "tags": {
             "items": {
               "type": "string"
@@ -11533,6 +11572,45 @@
               }
             ],
             "title": "Works With Freelancers"
+          },
+          "first_contact_basis": {
+            "type": "string",
+            "enum": [
+              "postal_or_in_person_only",
+              "public_tender",
+              "consent_given",
+              "existing_relationship"
+            ],
+            "title": "First Contact Basis",
+            "default": "postal_or_in_person_only"
+          },
+          "consent_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Since"
+          },
+          "consent_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Source"
+          },
+          "do_not_contact": {
+            "type": "boolean",
+            "title": "Do Not Contact",
+            "default": false
           },
           "tags": {
             "items": {
@@ -11869,6 +11947,57 @@
               }
             ],
             "title": "Works With Freelancers"
+          },
+          "first_contact_basis": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "postal_or_in_person_only",
+                  "public_tender",
+                  "consent_given",
+                  "existing_relationship"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Contact Basis"
+          },
+          "consent_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Since"
+          },
+          "consent_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Source"
+          },
+          "do_not_contact": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Do Not Contact"
           },
           "tags": {
             "anyOf": [
@@ -14130,6 +14259,45 @@
               }
             ],
             "title": "Notes"
+          },
+          "first_contact_basis": {
+            "type": "string",
+            "enum": [
+              "postal_or_in_person_only",
+              "public_tender",
+              "consent_given",
+              "existing_relationship"
+            ],
+            "title": "First Contact Basis",
+            "default": "postal_or_in_person_only"
+          },
+          "consent_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Since"
+          },
+          "consent_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Source"
+          },
+          "do_not_contact": {
+            "type": "boolean",
+            "title": "Do Not Contact",
+            "default": false
           }
         },
         "type": "object",
@@ -14234,6 +14402,45 @@
               }
             ],
             "title": "Notes"
+          },
+          "first_contact_basis": {
+            "type": "string",
+            "enum": [
+              "postal_or_in_person_only",
+              "public_tender",
+              "consent_given",
+              "existing_relationship"
+            ],
+            "title": "First Contact Basis",
+            "default": "postal_or_in_person_only"
+          },
+          "consent_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Since"
+          },
+          "consent_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Source"
+          },
+          "do_not_contact": {
+            "type": "boolean",
+            "title": "Do Not Contact",
+            "default": false
           },
           "id": {
             "type": "string",
@@ -14371,6 +14578,57 @@
               }
             ],
             "title": "Notes"
+          },
+          "first_contact_basis": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "postal_or_in_person_only",
+                  "public_tender",
+                  "consent_given",
+                  "existing_relationship"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Contact Basis"
+          },
+          "consent_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Since"
+          },
+          "consent_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Source"
+          },
+          "do_not_contact": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Do Not Contact"
           }
         },
         "type": "object",

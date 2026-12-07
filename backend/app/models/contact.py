@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, Date, ForeignKey, Numeric, String, func
+from sqlalchemy import Boolean, Date, ForeignKey, Numeric, String, false, func
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -80,6 +80,23 @@ class Contact(Record, Base):
     # answer the question for every contact that has never been approached, and
     # the never-asked ones are exactly the list worth working through.
     works_with_freelancers: Mapped[bool | None] = mapped_column(Boolean, index=True)
+
+    # --- May I write to them at all ----------------------------------------
+    # §174 TKG 2021: an unsolicited email or call for direct marketing needs a
+    # basis. The default is the safe assumption — nothing recorded is no basis,
+    # so post or in person only — and the client disables every mailto: link
+    # until one is set. Consent is kept with its date and source, because "we
+    # have consent" without provenance is not a defence. A judgement the
+    # operator made, not one the app makes: no ECG-list lookup. String, not an
+    # enum, like the classification columns above. Server defaults as well, so
+    # a release that predates the columns can still insert rows.
+    first_contact_basis: Mapped[str] = mapped_column(
+        String, default="postal_or_in_person_only", server_default="postal_or_in_person_only"
+    )
+    consent_since: Mapped[date | None] = mapped_column(Date)
+    consent_source: Mapped[str | None]
+    # Overrides every basis.
+    do_not_contact: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # PostgreSQL native array — stored as text[], queried as a Python list
     tags: Mapped[list[str]] = mapped_column(ARRAY(String), server_default="{}")

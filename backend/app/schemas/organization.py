@@ -1,9 +1,11 @@
-from datetime import datetime
+from datetime import date, datetime
+from typing import Self
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
-from app.schemas.common import VersionedUpdate
+from app.schemas.common import VersionedUpdate, reject_explicit_null
+from app.schemas.contact import CHANNEL_NOT_NULL, FirstContactBasis
 
 
 class OrganizationCreate(BaseModel):
@@ -16,6 +18,12 @@ class OrganizationCreate(BaseModel):
     address: str | None = None
     industry: str | None = None
     notes: str | None = None
+    # The shared mailbox is no free target either: §174 TKG covers legal
+    # entities. Same four fields as on a contact; see FirstContactBasis.
+    first_contact_basis: FirstContactBasis = "postal_or_in_person_only"
+    consent_since: date | None = None
+    consent_source: str | None = None
+    do_not_contact: bool = False
 
 
 # PATCH uses the same fields but all optional — only sent fields are updated
@@ -27,6 +35,15 @@ class OrganizationUpdate(VersionedUpdate):
     address: str | None = None
     industry: str | None = None
     notes: str | None = None
+    first_contact_basis: FirstContactBasis | None = None
+    consent_since: date | None = None
+    consent_source: str | None = None
+    do_not_contact: bool | None = None
+
+    @model_validator(mode="after")
+    def _channel_fields_are_not_blanked(self) -> Self:
+        reject_explicit_null(self, CHANNEL_NOT_NULL)
+        return self
 
 
 class OrganizationRead(OrganizationCreate):

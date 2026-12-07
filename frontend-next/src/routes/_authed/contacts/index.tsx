@@ -9,7 +9,9 @@ import { Button } from '../../../components/ui/Button'
 import { Pagination } from '../../../components/ui/Pagination'
 import { SearchField } from '../../../components/ui/SearchField'
 import { Select } from '../../../components/ui/Select'
+import type { ContactRead } from '../../../api/types'
 import {
+  channelState,
   contactSortOptions,
   contactsQuery,
   exportAllContactsVcard,
@@ -158,12 +160,15 @@ function ContactsList() {
                     </Cell>
                     <Cell className="col-optional muted">{c.organization_name}</Cell>
                     <Cell>
-                      {c.lifecycle_status && <span className="badge">{labelOf(lifecycleOptions, c.lifecycle_status)}</span>}
-                      {c.tags.includes(GOOGLE_DELETED_TAG) && (
-                        <span className="badge" data-tone="warning" title="Deleted or unlabelled in Google — not synced until the tag is removed">
-                          {GOOGLE_DELETED_TAG}
-                        </span>
-                      )}
+                      <span className="chips">
+                        {c.lifecycle_status && <span className="badge">{labelOf(lifecycleOptions, c.lifecycle_status)}</span>}
+                        <ChannelChip contact={c} />
+                        {c.tags.includes(GOOGLE_DELETED_TAG) && (
+                          <span className="badge" data-tone="warning" title="Deleted or unlabelled in Google — not synced until the tag is removed">
+                            {GOOGLE_DELETED_TAG}
+                          </span>
+                        )}
+                      </span>
                     </Cell>
                   </Row>
                 )}
@@ -180,5 +185,15 @@ function ContactsList() {
         </>
       )}
     </div>
+  )
+}
+
+// May I write to them at all (#125): visible in the list, before a row is opened.
+function ChannelChip({ contact }: { contact: ContactRead }) {
+  const { label, tone } = channelState(contact)
+  return (
+    <span className="badge" data-tone={tone}>
+      {label}
+    </span>
   )
 }
