@@ -6,8 +6,12 @@ import { z } from 'zod'
 import { ApiError } from '../../../../api/client'
 import type { OrganizationRead } from '../../../../api/types'
 import { ArchiveButton, ArchivedNotice } from '../../../../components/Archive'
+import { LinkedProfiles } from '../../../../components/LinkedProfiles'
 import { useArchive } from '../../../../useArchive'
+import { EmailLink } from '../../../../components/EmailLink'
 import { Fact, Facts, Notes, ProfileMain, Rows } from '../../../../components/RecordPage'
+import { channelState } from '../../../../contacts'
+import { formatDay } from '../../../../format'
 import { useSelectedTabInView } from '../../../../useSelectedTabInView'
 import {
   archiveOrganization,
@@ -123,6 +127,7 @@ function OrganizationDetail() {
         <ProfileMain>
           <OrgFacts org={o} />
           {o.notes && <Notes>{o.notes}</Notes>}
+          <LinkedProfiles link={{ organization_id: organizationId }} />
         </ProfileMain>
 
         {/* React Aria's Tabs: arrow keys move between tabs, and the tablist /
@@ -164,11 +169,7 @@ function OrganizationDetail() {
                     </Link>
                     {c.job_title && <span className="row-meta">{c.job_title}</span>}
                   </span>
-                  {c.email && (
-                    <a className="row-side" href={`mailto:${c.email}`}>
-                      {c.email}
-                    </a>
-                  )}
+                  {c.email && <EmailLink className="row-side" email={c.email} channel={c} />}
                 </li>
               )}
             </Rows>
@@ -239,11 +240,21 @@ function OrganizationDetail() {
 // Only http(s) is passed through, so the field cannot become a javascript: link.
 function OrgFacts({ org }: { org: OrganizationRead }) {
   const { domain, email, phone, address } = org
+  const channel = channelState(org)
   // Stored as a bare domain, but an older record may hold a full URL.
   const website = domain && (/^https?:\/\//i.test(domain) ? domain : `https://${domain}`)
 
   return (
-    <Facts>
+    <Facts
+      before={
+        // The shared mailbox is no free target either (#125).
+        <div className="chips">
+          <span className="badge" data-tone={channel.tone}>
+            {channel.label}
+          </span>
+        </div>
+      }
+    >
       {website && (
         <Fact label="Website">
           <a href={website} target="_blank" rel="noreferrer">
@@ -253,7 +264,7 @@ function OrgFacts({ org }: { org: OrganizationRead }) {
       )}
       {email && (
         <Fact label="Email">
-          <a href={`mailto:${email}`}>{email}</a>
+          <EmailLink email={email} channel={org} />
         </Fact>
       )}
       {phone && (
@@ -262,6 +273,8 @@ function OrgFacts({ org }: { org: OrganizationRead }) {
         </Fact>
       )}
       {address && <Fact label="Address">{address}</Fact>}
+      {org.consent_since && <Fact label="Consent since">{formatDay(org.consent_since)}</Fact>}
+      {org.consent_source && <Fact label="Consent source">{org.consent_source}</Fact>}
     </Facts>
   )
 }

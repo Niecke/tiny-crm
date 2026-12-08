@@ -15,6 +15,7 @@ import {
   BOARD_LIMIT,
   boardQuery,
   dealsQuery,
+  kindOptions,
   scopeOf,
   scopeOptions,
   stageLabel,
@@ -33,7 +34,7 @@ export const Route = createFileRoute('/_authed/deals/')({
 function Deals() {
   const { api } = Route.useRouteContext()
   const filters = Route.useSearch()
-  const { q = '', scope, view, archived = false, page = 1 } = filters
+  const { q = '', scope, kind, view, archived = false, page = 1 } = filters
   const navigate = Route.useNavigate()
 
   const [input, setInput] = useState(q)
@@ -47,8 +48,8 @@ function Deals() {
   // The archive is always a list: the board is for moving deals, and an
   // archived deal cannot be moved.
   const asList = view === 'list' || archived
-  const board = useQuery({ ...boardQuery(api, { q: search, scope }), enabled: !asList })
-  const list = useQuery({ ...dealsQuery(api, { q: search, scope, archived, page }), enabled: asList })
+  const board = useQuery({ ...boardQuery(api, { q: search, scope, kind }), enabled: !asList })
+  const list = useQuery({ ...dealsQuery(api, { q: search, scope, kind, archived, page }), enabled: asList })
   const mover = useMoveDeal(api)
 
   return (
@@ -75,6 +76,16 @@ function Deals() {
               search: (prev) => ({ ...prev, scope: v && v !== 'plate' ? v : undefined, page: undefined }),
               replace: true,
             })
+          }
+        />
+        <Select
+          label="Kind"
+          hideLabel
+          emptyLabel="All kinds"
+          options={kindOptions}
+          value={kind ?? ''}
+          onChange={(v) =>
+            void navigate({ search: (prev) => ({ ...prev, kind: v || undefined, page: undefined }), replace: true })
           }
         />
         <Segmented

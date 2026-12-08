@@ -173,6 +173,43 @@ describe('useSetTheme, clicked again while saving', () => {
     // The server holds 'classic' from the second save.
     expect(cached()?.ui_theme).toBe('classic')
   })
+
+  test('when every save fails, the account is fetched again and the stored look returns', async () => {
+    const endpoint = queuedPreferencesEndpoint()
+    let fetched = 0
+    server.use(
+      endpoint.handler,
+      http.get('/users/me', ({ response }) => {
+        fetched += 1
+        return response(200).json(me({ ui_theme: 'classic' }))
+      }),
+    )
+    const { queryClient, wrapper, cached } = seeded('classic')
+    // useAppliedTheme observes the account, as the app shell does; only an
+    // observed query is refetched by invalidation.
+    const { result } = renderHook(
+      () => {
+        useAppliedTheme(testApi())
+        return useSetTheme(testApi())
+      },
+      { wrapper },
+    )
+
+    // Two clicks in the same tick: neither save has a confirmed value to go back to.
+    act(() => {
+      result.current.mutate('new')
+      result.current.mutate('classic')
+      result.current.mutate('new')
+    })
+    await waitFor(() => expect(cached()?.ui_theme).toBe('new'))
+
+    await endpoint.answer(0, false)
+    await endpoint.answer(1, false)
+    await endpoint.answer(2, false)
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+    await waitFor(() => expect(fetched).toBeGreaterThan(0))
+    await waitFor(() => expect(cached()?.ui_theme).toBe('classic'))
+  })
 })
 
 describe('useAppliedTheme', () => {

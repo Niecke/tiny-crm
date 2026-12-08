@@ -6,6 +6,7 @@ and a rate quoted on a deal would validate differently while claiming to be the
 same kind of number.
 """
 
+from collections.abc import Iterable
 from decimal import Decimal
 from typing import Annotated
 
@@ -30,3 +31,14 @@ class VersionedUpdate(BaseModel):
     """
 
     version: int | None = None
+
+
+def reject_explicit_null(body: BaseModel, fields: Iterable[str]) -> None:
+    """Refuse a PATCH that sends `null` for a column that cannot hold one.
+
+    Leaving the field out means "keep it"; `null` would be a 500 from the
+    database instead of a 422 that says which field was wrong.
+    """
+    for field in fields:
+        if field in body.model_fields_set and getattr(body, field) is None:
+            raise ValueError(f"{field} cannot be null")

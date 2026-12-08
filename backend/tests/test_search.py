@@ -99,6 +99,10 @@ async def test_every_table_answers_one_query(
             "recurrence_rule": "weekly",
         },
     )
+    # Named without the word, which its review task would otherwise share.
+    await create_resource(
+        client, alice, "/profiles/", {"name": "Stripes agency", "notes": "zebra desk"}
+    )
     await create_resource(client, alice, "/captures/", {"raw": "zebra founder, ask about Q4"})
     async with session_factory() as session:
         session.add(

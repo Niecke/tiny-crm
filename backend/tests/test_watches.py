@@ -512,3 +512,43 @@ async def test_a_bad_page_size_is_rejected(client: AsyncClient, alice: Account) 
     assert (await client.get("/watches/?limit=0", headers=alice.headers)).status_code == 422
     assert (await client.get("/watches/?limit=500", headers=alice.headers)).status_code == 422
     assert (await client.get("/watches/?skip=-1", headers=alice.headers)).status_code == 422
+
+
+async def test_a_find_on_a_tender_portal_becomes_a_tender_with_its_deadline(
+    client: AsyncClient, alice: Account
+) -> None:
+    watch = await _watch(client, alice, kind="tender_portal")
+
+    result = await _check(
+        client,
+        alice,
+        watch["id"],
+        outcome="found",
+        create_deal={"title": "BBG IT-DL", "submission_deadline": "2026-12-15T10:00:00Z"},
+    )
+
+    deal = await client.get(f"/deals/{result['check']['created_deal_id']}", headers=alice.headers)
+    assert deal.json()["deal_kind"] == "tender"
+    assert deal.json()["submission_deadline"].startswith("2026-12-15T10:00:00")
+
+
+async def test_a_find_elsewhere_stays_a_direct_deal_and_takes_no_deadline(
+    client: AsyncClient, alice: Account
+) -> None:
+    watch = await _watch(client, alice, kind="job_board", name="karriere.at")
+
+    result = await _check(
+        client, alice, watch["id"], outcome="found", create_deal={"title": "Cloud role"}
+    )
+    deal = await client.get(f"/deals/{result['check']['created_deal_id']}", headers=alice.headers)
+    assert deal.json()["deal_kind"] == "direct"
+
+    refused = await client.post(
+        f"/watches/{watch['id']}/check",
+        json={
+            "outcome": "found",
+            "create_deal": {"title": "X", "submission_deadline": "2026-12-15T10:00:00Z"},
+        },
+        headers=alice.headers,
+    )
+    assert refused.status_code == 422

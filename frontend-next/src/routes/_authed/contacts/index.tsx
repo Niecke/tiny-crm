@@ -4,11 +4,15 @@ import { useEffect, useState } from 'react'
 import { Cell, Column, Row, Table, TableBody, TableHeader } from 'react-aria-components'
 import { ArchivedToggle } from '../../../components/Archive'
 import { ImportVCardDialog } from '../../../components/ImportVCardDialog'
+import { TagFilter } from '../../../components/TagFilter'
 import { Button } from '../../../components/ui/Button'
 import { Pagination } from '../../../components/ui/Pagination'
 import { SearchField } from '../../../components/ui/SearchField'
 import { Select } from '../../../components/ui/Select'
+import type { ContactRead } from '../../../api/types'
 import {
+  channelState,
+  contactSortOptions,
   contactsQuery,
   exportAllContactsVcard,
   labelOf,
@@ -26,7 +30,7 @@ export const Route = createFileRoute('/_authed/contacts/')({
 function ContactsList() {
   const { api } = Route.useRouteContext()
   const filters = Route.useSearch()
-  const { q = '', status, relation, archived = false, page = 1 } = filters
+  const { q = '', status, relation, tag: tags = [], sort, archived = false, page = 1 } = filters
   const navigate = Route.useNavigate()
 
   const [input, setInput] = useState(q)
@@ -39,10 +43,10 @@ function ContactsList() {
   }, [search, q, navigate])
 
   const { data, error, isPending, isPlaceholderData } = useQuery(
-    contactsQuery(api, { q: search, status, relation, archived, page }),
+    contactsQuery(api, { q: search, status, relation, tags, sort, archived, page }),
   )
   const [exportError, setExportError] = useState<string | null>(null)
-  const filtered = Boolean(search || status || relation)
+  const filtered = Boolean(search || status || relation || tags.length)
 
   const handleExport = async () => {
     setExportError(null)
@@ -95,10 +99,29 @@ function ContactsList() {
             void navigate({ search: (prev) => ({ ...prev, relation: v || undefined, page: undefined }), replace: true })
           }
         />
+        <TagFilter
+          archived={archived}
+          value={tags}
+          onChange={(v) =>
+            void navigate({ search: (prev) => ({ ...prev, tag: v.length ? v : undefined, page: undefined }), replace: true })
+          }
+        />
+        <Select
+          label="Sort by"
+          hideLabel
+          options={contactSortOptions}
+          value={sort ?? 'name'}
+          onChange={(v) =>
+            void navigate({
+              search: (prev) => ({ ...prev, sort: v && v !== 'name' ? v : undefined, page: undefined }),
+              replace: true,
+            })
+          }
+        />
         <ArchivedToggle
           isSelected={archived}
           onChange={(v) =>
-            void navigate({ search: (prev) => ({ ...prev, archived: v || undefined, page: undefined }), replace: true })
+            void navigate({ search: (prev) => ({ ...prev, archived: v || undefined, tag: undefined, page: undefined }), replace: true })
           }
         />
       </div>
@@ -137,12 +160,15 @@ function ContactsList() {
                     </Cell>
                     <Cell className="col-optional muted">{c.organization_name}</Cell>
                     <Cell>
-                      {c.lifecycle_status && <span className="badge">{labelOf(lifecycleOptions, c.lifecycle_status)}</span>}
-                      {c.tags.includes(GOOGLE_DELETED_TAG) && (
-                        <span className="badge" data-tone="warning" title="Deleted or unlabelled in Google — not synced until the tag is removed">
-                          {GOOGLE_DELETED_TAG}
-                        </span>
-                      )}
+                      <span className="chips">
+                        {c.lifecycle_status && <span className="badge">{labelOf(lifecycleOptions, c.lifecycle_status)}</span>}
+                        <ChannelChip contact={c} />
+                        {c.tags.includes(GOOGLE_DELETED_TAG) && (
+                          <span className="badge" data-tone="warning" title="Deleted or unlabelled in Google — not synced until the tag is removed">
+                            {GOOGLE_DELETED_TAG}
+                          </span>
+                        )}
+                      </span>
                     </Cell>
                   </Row>
                 )}
@@ -159,5 +185,15 @@ function ContactsList() {
         </>
       )}
     </div>
+  )
+}
+
+// May I write to them at all (#125): visible in the list, before a row is opened.
+function ChannelChip({ contact }: { contact: ContactRead }) {
+  const { label, tone } = channelState(contact)
+  return (
+    <span className="badge" data-tone={tone}>
+      {label}
+    </span>
   )
 }

@@ -110,6 +110,11 @@ async def test_tags_excludes_archived_records(client: AsyncClient, alice: Accoun
     assert response.status_code == 200
     assert response.json() == ["active-tag"]
 
+    # The archive views ask for the archived records' tags instead.
+    response = await client.get("/tags?archived=true", headers=alice.headers)
+    assert response.status_code == 200
+    assert response.json() == ["archived-tag", "archived-task-tag", "shared-tag"]
+
 
 async def test_tags_user_isolation(client: AsyncClient, alice: Account, bob: Account) -> None:
     await client.post(

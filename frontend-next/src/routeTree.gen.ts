@@ -22,6 +22,7 @@ import { Route as AuthedInboxRouteRouteImport } from './routes/_authed/inbox/rou
 import { Route as AuthedInteractionsRouteRouteImport } from './routes/_authed/interactions/route'
 import { Route as AuthedNumbersRouteImport } from './routes/_authed/numbers'
 import { Route as AuthedOrganizationsRouteRouteImport } from './routes/_authed/organizations/route'
+import { Route as AuthedProfilesRouteRouteImport } from './routes/_authed/profiles/route'
 import { Route as AuthedProjectsRouteRouteImport } from './routes/_authed/projects/route'
 import { Route as AuthedSearchRouteImport } from './routes/_authed/search'
 import { Route as AuthedSystemRouteImport } from './routes/_authed/system'
@@ -31,6 +32,7 @@ import { Route as AuthedAccountIndexRouteImport } from './routes/_authed/account
 import { Route as AuthedAccountApiTokensRouteImport } from './routes/_authed/account/api-tokens'
 import { Route as AuthedAccountMfaRouteImport } from './routes/_authed/account/mfa'
 import { Route as AuthedAccountPasswordRouteImport } from './routes/_authed/account/password'
+import { Route as AuthedAccountStageProbabilitiesRouteImport } from './routes/_authed/account/stage-probabilities'
 import { Route as AuthedApprovalsIndexRouteImport } from './routes/_authed/approvals/index'
 import { Route as AuthedContactsIndexRouteImport } from './routes/_authed/contacts/index'
 import { Route as AuthedContactsNewRouteImport } from './routes/_authed/contacts/new'
@@ -47,6 +49,8 @@ import { Route as AuthedInteractionsInteractionIdRouteImport } from './routes/_a
 import { Route as AuthedInteractionsNewRouteImport } from './routes/_authed/interactions/new'
 import { Route as AuthedOrganizationsIndexRouteImport } from './routes/_authed/organizations/index'
 import { Route as AuthedOrganizationsNewRouteImport } from './routes/_authed/organizations/new'
+import { Route as AuthedProfilesIndexRouteImport } from './routes/_authed/profiles/index'
+import { Route as AuthedProfilesNewRouteImport } from './routes/_authed/profiles/new'
 import { Route as AuthedProjectsIndexRouteImport } from './routes/_authed/projects/index'
 import { Route as AuthedProjectsNewRouteImport } from './routes/_authed/projects/new'
 import { Route as AuthedTasksIndexRouteImport } from './routes/_authed/tasks/index'
@@ -60,6 +64,8 @@ import { Route as AuthedDealsDealIdIndexRouteImport } from './routes/_authed/dea
 import { Route as AuthedDealsDealIdEditRouteImport } from './routes/_authed/deals/$dealId/edit'
 import { Route as AuthedOrganizationsOrganizationIdIndexRouteImport } from './routes/_authed/organizations/$organizationId/index'
 import { Route as AuthedOrganizationsOrganizationIdEditRouteImport } from './routes/_authed/organizations/$organizationId/edit'
+import { Route as AuthedProfilesProfileIdIndexRouteImport } from './routes/_authed/profiles/$profileId/index'
+import { Route as AuthedProfilesProfileIdEditRouteImport } from './routes/_authed/profiles/$profileId/edit'
 import { Route as AuthedProjectsProjectIdIndexRouteImport } from './routes/_authed/projects/$projectId/index'
 import { Route as AuthedProjectsProjectIdEditRouteImport } from './routes/_authed/projects/$projectId/edit'
 import { Route as AuthedWatchesWatchIdIndexRouteImport } from './routes/_authed/watches/$watchId/index'
@@ -130,6 +136,11 @@ const AuthedOrganizationsRouteRoute =
     path: '/organizations',
     getParentRoute: () => AuthedRoute,
   } as any)
+const AuthedProfilesRouteRoute = AuthedProfilesRouteRouteImport.update({
+  id: '/profiles',
+  path: '/profiles',
+  getParentRoute: () => AuthedRoute,
+} as any)
 const AuthedProjectsRouteRoute = AuthedProjectsRouteRouteImport.update({
   id: '/projects',
   path: '/projects',
@@ -175,6 +186,12 @@ const AuthedAccountPasswordRoute = AuthedAccountPasswordRouteImport.update({
   path: '/account/password',
   getParentRoute: () => AuthedRoute,
 } as any)
+const AuthedAccountStageProbabilitiesRoute =
+  AuthedAccountStageProbabilitiesRouteImport.update({
+    id: '/account/stage-probabilities',
+    path: '/account/stage-probabilities',
+    getParentRoute: () => AuthedRoute,
+  } as any)
 const AuthedApprovalsIndexRoute = AuthedApprovalsIndexRouteImport.update({
   id: '/approvals/',
   path: '/approvals/',
@@ -258,6 +275,16 @@ const AuthedOrganizationsNewRoute = AuthedOrganizationsNewRouteImport.update({
   path: '/new',
   getParentRoute: () => AuthedOrganizationsRouteRoute,
 } as any)
+const AuthedProfilesIndexRoute = AuthedProfilesIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthedProfilesRouteRoute,
+} as any)
+const AuthedProfilesNewRoute = AuthedProfilesNewRouteImport.update({
+  id: '/new',
+  path: '/new',
+  getParentRoute: () => AuthedProfilesRouteRoute,
+} as any)
 const AuthedProjectsIndexRoute = AuthedProjectsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -327,6 +354,18 @@ const AuthedOrganizationsOrganizationIdEditRoute =
     path: '/$organizationId/edit',
     getParentRoute: () => AuthedOrganizationsRouteRoute,
   } as any)
+const AuthedProfilesProfileIdIndexRoute =
+  AuthedProfilesProfileIdIndexRouteImport.update({
+    id: '/$profileId/',
+    path: '/$profileId/',
+    getParentRoute: () => AuthedProfilesRouteRoute,
+  } as any)
+const AuthedProfilesProfileIdEditRoute =
+  AuthedProfilesProfileIdEditRouteImport.update({
+    id: '/$profileId/edit',
+    path: '/$profileId/edit',
+    getParentRoute: () => AuthedProfilesRouteRoute,
+  } as any)
 const AuthedProjectsProjectIdIndexRoute =
   AuthedProjectsProjectIdIndexRouteImport.update({
     id: '/$projectId/',
@@ -363,6 +402,7 @@ export interface FileRoutesByFullPath {
   '/inbox': typeof AuthedInboxRouteRouteWithChildren
   '/interactions': typeof AuthedInteractionsRouteRouteWithChildren
   '/organizations': typeof AuthedOrganizationsRouteRouteWithChildren
+  '/profiles': typeof AuthedProfilesRouteRouteWithChildren
   '/projects': typeof AuthedProjectsRouteRouteWithChildren
   '/tasks': typeof AuthedTasksRouteRouteWithChildren
   '/watches': typeof AuthedWatchesRouteRouteWithChildren
@@ -373,6 +413,7 @@ export interface FileRoutesByFullPath {
   '/account/api-tokens': typeof AuthedAccountApiTokensRoute
   '/account/mfa': typeof AuthedAccountMfaRoute
   '/account/password': typeof AuthedAccountPasswordRoute
+  '/account/stage-probabilities': typeof AuthedAccountStageProbabilitiesRoute
   '/contacts/new': typeof AuthedContactsNewRoute
   '/contacts/scan': typeof AuthedContactsScanRoute
   '/deals/new': typeof AuthedDealsNewRoute
@@ -382,6 +423,7 @@ export interface FileRoutesByFullPath {
   '/interactions/$interactionId': typeof AuthedInteractionsInteractionIdRoute
   '/interactions/new': typeof AuthedInteractionsNewRoute
   '/organizations/new': typeof AuthedOrganizationsNewRoute
+  '/profiles/new': typeof AuthedProfilesNewRoute
   '/projects/new': typeof AuthedProjectsNewRoute
   '/tasks/$taskId': typeof AuthedTasksTaskIdRoute
   '/tasks/new': typeof AuthedTasksNewRoute
@@ -394,17 +436,20 @@ export interface FileRoutesByFullPath {
   '/inbox/': typeof AuthedInboxIndexRoute
   '/interactions/': typeof AuthedInteractionsIndexRoute
   '/organizations/': typeof AuthedOrganizationsIndexRoute
+  '/profiles/': typeof AuthedProfilesIndexRoute
   '/projects/': typeof AuthedProjectsIndexRoute
   '/tasks/': typeof AuthedTasksIndexRoute
   '/watches/': typeof AuthedWatchesIndexRoute
   '/contacts/$contactId/edit': typeof AuthedContactsContactIdEditRoute
   '/deals/$dealId/edit': typeof AuthedDealsDealIdEditRoute
   '/organizations/$organizationId/edit': typeof AuthedOrganizationsOrganizationIdEditRoute
+  '/profiles/$profileId/edit': typeof AuthedProfilesProfileIdEditRoute
   '/projects/$projectId/edit': typeof AuthedProjectsProjectIdEditRoute
   '/watches/$watchId/edit': typeof AuthedWatchesWatchIdEditRoute
   '/contacts/$contactId/': typeof AuthedContactsContactIdIndexRoute
   '/deals/$dealId/': typeof AuthedDealsDealIdIndexRoute
   '/organizations/$organizationId/': typeof AuthedOrganizationsOrganizationIdIndexRoute
+  '/profiles/$profileId/': typeof AuthedProfilesProfileIdIndexRoute
   '/projects/$projectId/': typeof AuthedProjectsProjectIdIndexRoute
   '/watches/$watchId/': typeof AuthedWatchesWatchIdIndexRoute
 }
@@ -420,6 +465,7 @@ export interface FileRoutesByTo {
   '/account/api-tokens': typeof AuthedAccountApiTokensRoute
   '/account/mfa': typeof AuthedAccountMfaRoute
   '/account/password': typeof AuthedAccountPasswordRoute
+  '/account/stage-probabilities': typeof AuthedAccountStageProbabilitiesRoute
   '/contacts/new': typeof AuthedContactsNewRoute
   '/contacts/scan': typeof AuthedContactsScanRoute
   '/deals/new': typeof AuthedDealsNewRoute
@@ -429,6 +475,7 @@ export interface FileRoutesByTo {
   '/interactions/$interactionId': typeof AuthedInteractionsInteractionIdRoute
   '/interactions/new': typeof AuthedInteractionsNewRoute
   '/organizations/new': typeof AuthedOrganizationsNewRoute
+  '/profiles/new': typeof AuthedProfilesNewRoute
   '/projects/new': typeof AuthedProjectsNewRoute
   '/tasks/$taskId': typeof AuthedTasksTaskIdRoute
   '/tasks/new': typeof AuthedTasksNewRoute
@@ -441,17 +488,20 @@ export interface FileRoutesByTo {
   '/inbox': typeof AuthedInboxIndexRoute
   '/interactions': typeof AuthedInteractionsIndexRoute
   '/organizations': typeof AuthedOrganizationsIndexRoute
+  '/profiles': typeof AuthedProfilesIndexRoute
   '/projects': typeof AuthedProjectsIndexRoute
   '/tasks': typeof AuthedTasksIndexRoute
   '/watches': typeof AuthedWatchesIndexRoute
   '/contacts/$contactId/edit': typeof AuthedContactsContactIdEditRoute
   '/deals/$dealId/edit': typeof AuthedDealsDealIdEditRoute
   '/organizations/$organizationId/edit': typeof AuthedOrganizationsOrganizationIdEditRoute
+  '/profiles/$profileId/edit': typeof AuthedProfilesProfileIdEditRoute
   '/projects/$projectId/edit': typeof AuthedProjectsProjectIdEditRoute
   '/watches/$watchId/edit': typeof AuthedWatchesWatchIdEditRoute
   '/contacts/$contactId': typeof AuthedContactsContactIdIndexRoute
   '/deals/$dealId': typeof AuthedDealsDealIdIndexRoute
   '/organizations/$organizationId': typeof AuthedOrganizationsOrganizationIdIndexRoute
+  '/profiles/$profileId': typeof AuthedProfilesProfileIdIndexRoute
   '/projects/$projectId': typeof AuthedProjectsProjectIdIndexRoute
   '/watches/$watchId': typeof AuthedWatchesWatchIdIndexRoute
 }
@@ -467,6 +517,7 @@ export interface FileRoutesById {
   '/_authed/inbox': typeof AuthedInboxRouteRouteWithChildren
   '/_authed/interactions': typeof AuthedInteractionsRouteRouteWithChildren
   '/_authed/organizations': typeof AuthedOrganizationsRouteRouteWithChildren
+  '/_authed/profiles': typeof AuthedProfilesRouteRouteWithChildren
   '/_authed/projects': typeof AuthedProjectsRouteRouteWithChildren
   '/_authed/tasks': typeof AuthedTasksRouteRouteWithChildren
   '/_authed/watches': typeof AuthedWatchesRouteRouteWithChildren
@@ -478,6 +529,7 @@ export interface FileRoutesById {
   '/_authed/account/api-tokens': typeof AuthedAccountApiTokensRoute
   '/_authed/account/mfa': typeof AuthedAccountMfaRoute
   '/_authed/account/password': typeof AuthedAccountPasswordRoute
+  '/_authed/account/stage-probabilities': typeof AuthedAccountStageProbabilitiesRoute
   '/_authed/contacts/new': typeof AuthedContactsNewRoute
   '/_authed/contacts/scan': typeof AuthedContactsScanRoute
   '/_authed/deals/new': typeof AuthedDealsNewRoute
@@ -487,6 +539,7 @@ export interface FileRoutesById {
   '/_authed/interactions/$interactionId': typeof AuthedInteractionsInteractionIdRoute
   '/_authed/interactions/new': typeof AuthedInteractionsNewRoute
   '/_authed/organizations/new': typeof AuthedOrganizationsNewRoute
+  '/_authed/profiles/new': typeof AuthedProfilesNewRoute
   '/_authed/projects/new': typeof AuthedProjectsNewRoute
   '/_authed/tasks/$taskId': typeof AuthedTasksTaskIdRoute
   '/_authed/tasks/new': typeof AuthedTasksNewRoute
@@ -499,17 +552,20 @@ export interface FileRoutesById {
   '/_authed/inbox/': typeof AuthedInboxIndexRoute
   '/_authed/interactions/': typeof AuthedInteractionsIndexRoute
   '/_authed/organizations/': typeof AuthedOrganizationsIndexRoute
+  '/_authed/profiles/': typeof AuthedProfilesIndexRoute
   '/_authed/projects/': typeof AuthedProjectsIndexRoute
   '/_authed/tasks/': typeof AuthedTasksIndexRoute
   '/_authed/watches/': typeof AuthedWatchesIndexRoute
   '/_authed/contacts/$contactId/edit': typeof AuthedContactsContactIdEditRoute
   '/_authed/deals/$dealId/edit': typeof AuthedDealsDealIdEditRoute
   '/_authed/organizations/$organizationId/edit': typeof AuthedOrganizationsOrganizationIdEditRoute
+  '/_authed/profiles/$profileId/edit': typeof AuthedProfilesProfileIdEditRoute
   '/_authed/projects/$projectId/edit': typeof AuthedProjectsProjectIdEditRoute
   '/_authed/watches/$watchId/edit': typeof AuthedWatchesWatchIdEditRoute
   '/_authed/contacts/$contactId/': typeof AuthedContactsContactIdIndexRoute
   '/_authed/deals/$dealId/': typeof AuthedDealsDealIdIndexRoute
   '/_authed/organizations/$organizationId/': typeof AuthedOrganizationsOrganizationIdIndexRoute
+  '/_authed/profiles/$profileId/': typeof AuthedProfilesProfileIdIndexRoute
   '/_authed/projects/$projectId/': typeof AuthedProjectsProjectIdIndexRoute
   '/_authed/watches/$watchId/': typeof AuthedWatchesWatchIdIndexRoute
 }
@@ -526,6 +582,7 @@ export interface FileRouteTypes {
     | '/inbox'
     | '/interactions'
     | '/organizations'
+    | '/profiles'
     | '/projects'
     | '/tasks'
     | '/watches'
@@ -536,6 +593,7 @@ export interface FileRouteTypes {
     | '/account/api-tokens'
     | '/account/mfa'
     | '/account/password'
+    | '/account/stage-probabilities'
     | '/contacts/new'
     | '/contacts/scan'
     | '/deals/new'
@@ -545,6 +603,7 @@ export interface FileRouteTypes {
     | '/interactions/$interactionId'
     | '/interactions/new'
     | '/organizations/new'
+    | '/profiles/new'
     | '/projects/new'
     | '/tasks/$taskId'
     | '/tasks/new'
@@ -557,17 +616,20 @@ export interface FileRouteTypes {
     | '/inbox/'
     | '/interactions/'
     | '/organizations/'
+    | '/profiles/'
     | '/projects/'
     | '/tasks/'
     | '/watches/'
     | '/contacts/$contactId/edit'
     | '/deals/$dealId/edit'
     | '/organizations/$organizationId/edit'
+    | '/profiles/$profileId/edit'
     | '/projects/$projectId/edit'
     | '/watches/$watchId/edit'
     | '/contacts/$contactId/'
     | '/deals/$dealId/'
     | '/organizations/$organizationId/'
+    | '/profiles/$profileId/'
     | '/projects/$projectId/'
     | '/watches/$watchId/'
   fileRoutesByTo: FileRoutesByTo
@@ -583,6 +645,7 @@ export interface FileRouteTypes {
     | '/account/api-tokens'
     | '/account/mfa'
     | '/account/password'
+    | '/account/stage-probabilities'
     | '/contacts/new'
     | '/contacts/scan'
     | '/deals/new'
@@ -592,6 +655,7 @@ export interface FileRouteTypes {
     | '/interactions/$interactionId'
     | '/interactions/new'
     | '/organizations/new'
+    | '/profiles/new'
     | '/projects/new'
     | '/tasks/$taskId'
     | '/tasks/new'
@@ -604,17 +668,20 @@ export interface FileRouteTypes {
     | '/inbox'
     | '/interactions'
     | '/organizations'
+    | '/profiles'
     | '/projects'
     | '/tasks'
     | '/watches'
     | '/contacts/$contactId/edit'
     | '/deals/$dealId/edit'
     | '/organizations/$organizationId/edit'
+    | '/profiles/$profileId/edit'
     | '/projects/$projectId/edit'
     | '/watches/$watchId/edit'
     | '/contacts/$contactId'
     | '/deals/$dealId'
     | '/organizations/$organizationId'
+    | '/profiles/$profileId'
     | '/projects/$projectId'
     | '/watches/$watchId'
   id:
@@ -629,6 +696,7 @@ export interface FileRouteTypes {
     | '/_authed/inbox'
     | '/_authed/interactions'
     | '/_authed/organizations'
+    | '/_authed/profiles'
     | '/_authed/projects'
     | '/_authed/tasks'
     | '/_authed/watches'
@@ -640,6 +708,7 @@ export interface FileRouteTypes {
     | '/_authed/account/api-tokens'
     | '/_authed/account/mfa'
     | '/_authed/account/password'
+    | '/_authed/account/stage-probabilities'
     | '/_authed/contacts/new'
     | '/_authed/contacts/scan'
     | '/_authed/deals/new'
@@ -649,6 +718,7 @@ export interface FileRouteTypes {
     | '/_authed/interactions/$interactionId'
     | '/_authed/interactions/new'
     | '/_authed/organizations/new'
+    | '/_authed/profiles/new'
     | '/_authed/projects/new'
     | '/_authed/tasks/$taskId'
     | '/_authed/tasks/new'
@@ -661,17 +731,20 @@ export interface FileRouteTypes {
     | '/_authed/inbox/'
     | '/_authed/interactions/'
     | '/_authed/organizations/'
+    | '/_authed/profiles/'
     | '/_authed/projects/'
     | '/_authed/tasks/'
     | '/_authed/watches/'
     | '/_authed/contacts/$contactId/edit'
     | '/_authed/deals/$dealId/edit'
     | '/_authed/organizations/$organizationId/edit'
+    | '/_authed/profiles/$profileId/edit'
     | '/_authed/projects/$projectId/edit'
     | '/_authed/watches/$watchId/edit'
     | '/_authed/contacts/$contactId/'
     | '/_authed/deals/$dealId/'
     | '/_authed/organizations/$organizationId/'
+    | '/_authed/profiles/$profileId/'
     | '/_authed/projects/$projectId/'
     | '/_authed/watches/$watchId/'
   fileRoutesById: FileRoutesById
@@ -776,6 +849,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedOrganizationsRouteRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/profiles': {
+      id: '/_authed/profiles'
+      path: '/profiles'
+      fullPath: '/profiles'
+      preLoaderRoute: typeof AuthedProfilesRouteRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/_authed/projects': {
       id: '/_authed/projects'
       path: '/projects'
@@ -837,6 +917,13 @@ declare module '@tanstack/react-router' {
       path: '/account/password'
       fullPath: '/account/password'
       preLoaderRoute: typeof AuthedAccountPasswordRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/account/stage-probabilities': {
+      id: '/_authed/account/stage-probabilities'
+      path: '/account/stage-probabilities'
+      fullPath: '/account/stage-probabilities'
+      preLoaderRoute: typeof AuthedAccountStageProbabilitiesRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/approvals/': {
@@ -951,6 +1038,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedOrganizationsNewRouteImport
       parentRoute: typeof AuthedOrganizationsRouteRoute
     }
+    '/_authed/profiles/': {
+      id: '/_authed/profiles/'
+      path: '/'
+      fullPath: '/profiles/'
+      preLoaderRoute: typeof AuthedProfilesIndexRouteImport
+      parentRoute: typeof AuthedProfilesRouteRoute
+    }
+    '/_authed/profiles/new': {
+      id: '/_authed/profiles/new'
+      path: '/new'
+      fullPath: '/profiles/new'
+      preLoaderRoute: typeof AuthedProfilesNewRouteImport
+      parentRoute: typeof AuthedProfilesRouteRoute
+    }
     '/_authed/projects/': {
       id: '/_authed/projects/'
       path: '/'
@@ -1041,6 +1142,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/organizations/$organizationId/edit'
       preLoaderRoute: typeof AuthedOrganizationsOrganizationIdEditRouteImport
       parentRoute: typeof AuthedOrganizationsRouteRoute
+    }
+    '/_authed/profiles/$profileId/': {
+      id: '/_authed/profiles/$profileId/'
+      path: '/$profileId'
+      fullPath: '/profiles/$profileId/'
+      preLoaderRoute: typeof AuthedProfilesProfileIdIndexRouteImport
+      parentRoute: typeof AuthedProfilesRouteRoute
+    }
+    '/_authed/profiles/$profileId/edit': {
+      id: '/_authed/profiles/$profileId/edit'
+      path: '/$profileId/edit'
+      fullPath: '/profiles/$profileId/edit'
+      preLoaderRoute: typeof AuthedProfilesProfileIdEditRouteImport
+      parentRoute: typeof AuthedProfilesRouteRoute
     }
     '/_authed/projects/$projectId/': {
       id: '/_authed/projects/$projectId/'
@@ -1177,6 +1292,23 @@ const AuthedOrganizationsRouteRouteWithChildren =
     AuthedOrganizationsRouteRouteChildren,
   )
 
+interface AuthedProfilesRouteRouteChildren {
+  AuthedProfilesNewRoute: typeof AuthedProfilesNewRoute
+  AuthedProfilesIndexRoute: typeof AuthedProfilesIndexRoute
+  AuthedProfilesProfileIdEditRoute: typeof AuthedProfilesProfileIdEditRoute
+  AuthedProfilesProfileIdIndexRoute: typeof AuthedProfilesProfileIdIndexRoute
+}
+
+const AuthedProfilesRouteRouteChildren: AuthedProfilesRouteRouteChildren = {
+  AuthedProfilesNewRoute: AuthedProfilesNewRoute,
+  AuthedProfilesIndexRoute: AuthedProfilesIndexRoute,
+  AuthedProfilesProfileIdEditRoute: AuthedProfilesProfileIdEditRoute,
+  AuthedProfilesProfileIdIndexRoute: AuthedProfilesProfileIdIndexRoute,
+}
+
+const AuthedProfilesRouteRouteWithChildren =
+  AuthedProfilesRouteRoute._addFileChildren(AuthedProfilesRouteRouteChildren)
+
 interface AuthedProjectsRouteRouteChildren {
   AuthedProjectsNewRoute: typeof AuthedProjectsNewRoute
   AuthedProjectsIndexRoute: typeof AuthedProjectsIndexRoute
@@ -1233,6 +1365,7 @@ interface AuthedRouteChildren {
   AuthedInboxRouteRoute: typeof AuthedInboxRouteRouteWithChildren
   AuthedInteractionsRouteRoute: typeof AuthedInteractionsRouteRouteWithChildren
   AuthedOrganizationsRouteRoute: typeof AuthedOrganizationsRouteRouteWithChildren
+  AuthedProfilesRouteRoute: typeof AuthedProfilesRouteRouteWithChildren
   AuthedProjectsRouteRoute: typeof AuthedProjectsRouteRouteWithChildren
   AuthedTasksRouteRoute: typeof AuthedTasksRouteRouteWithChildren
   AuthedWatchesRouteRoute: typeof AuthedWatchesRouteRouteWithChildren
@@ -1244,6 +1377,7 @@ interface AuthedRouteChildren {
   AuthedAccountApiTokensRoute: typeof AuthedAccountApiTokensRoute
   AuthedAccountMfaRoute: typeof AuthedAccountMfaRoute
   AuthedAccountPasswordRoute: typeof AuthedAccountPasswordRoute
+  AuthedAccountStageProbabilitiesRoute: typeof AuthedAccountStageProbabilitiesRoute
   AuthedAccountIndexRoute: typeof AuthedAccountIndexRoute
   AuthedApprovalsIndexRoute: typeof AuthedApprovalsIndexRoute
 }
@@ -1255,6 +1389,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedInboxRouteRoute: AuthedInboxRouteRouteWithChildren,
   AuthedInteractionsRouteRoute: AuthedInteractionsRouteRouteWithChildren,
   AuthedOrganizationsRouteRoute: AuthedOrganizationsRouteRouteWithChildren,
+  AuthedProfilesRouteRoute: AuthedProfilesRouteRouteWithChildren,
   AuthedProjectsRouteRoute: AuthedProjectsRouteRouteWithChildren,
   AuthedTasksRouteRoute: AuthedTasksRouteRouteWithChildren,
   AuthedWatchesRouteRoute: AuthedWatchesRouteRouteWithChildren,
@@ -1266,6 +1401,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedAccountApiTokensRoute: AuthedAccountApiTokensRoute,
   AuthedAccountMfaRoute: AuthedAccountMfaRoute,
   AuthedAccountPasswordRoute: AuthedAccountPasswordRoute,
+  AuthedAccountStageProbabilitiesRoute: AuthedAccountStageProbabilitiesRoute,
   AuthedAccountIndexRoute: AuthedAccountIndexRoute,
   AuthedApprovalsIndexRoute: AuthedApprovalsIndexRoute,
 }

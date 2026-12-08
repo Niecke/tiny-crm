@@ -178,6 +178,15 @@
   --focus-ring: 0 0 0 2px var(--color-sidebar), 0 0 0 4px var(--color-accent);
 }
 
+/* The same for the places that sit on the page background rather than a panel:
+ * kanban columns (and the cards in them), table headers and the page header. */
+:root[data-theme='new'] .board-column,
+:root[data-theme='new'] .table th,
+:root[data-theme='new'] .page-header,
+:root[data-theme='new'] .page-header-row {
+  --focus-ring: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-accent);
+}
+
 *,
 *::before,
 *::after {
@@ -2090,6 +2099,16 @@ textarea.input {
   flex: 0 1 12rem;
 }
 
+/* The tag filter: its combobox sized like the other filters, the picked tags
+   as chips beside it. */
+.tag-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 /* A Select's trigger looks like an input, with the chevron on the right. */
 .select-button {
   display: flex;
@@ -2423,7 +2442,7 @@ textarea.input {
 }
 
 .markdown code {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: 0.9em;
   padding: 0 3px;
   border-radius: 3px;
@@ -2501,6 +2520,11 @@ textarea.input {
 
 .kind-badge {
   vertical-align: 1px;
+}
+
+/* Who started an interaction: → outbound, ← inbound, ↔ internal (#135). */
+.direction-arrow {
+  color: var(--color-text-muted);
 }
 
 /* Linked records in a form: a search to add, chips to remove. */
@@ -2954,6 +2978,23 @@ textarea.input {
 
 .table-row[data-paused] .cell-title {
   color: var(--color-text-muted);
+}
+
+/* A profile past its review date (#110): the same warning tone as a due sweep. */
+.table-row[data-overdue] td {
+  background: var(--color-warning-soft);
+}
+
+.table-row[data-overdue] td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-warning);
+}
+
+.sortable {
+  white-space: nowrap;
+}
+
+.linked-profiles .rows {
+  margin: 0;
 }
 
 /* ---------- Narrow screens ---------- */
@@ -3420,6 +3461,112 @@ textarea.input {
   margin-top: var(--space-3);
 }
 
+/* ---------- Interactions: calendar mode (#132) ---------- */
+
+.interactions-month {
+  max-width: 40rem;
+}
+
+.interaction-week .calendar-header {
+  margin-bottom: var(--space-3);
+}
+
+.interaction-week .calendar-heading {
+  font-size: inherit;
+  margin: 0;
+}
+
+/* Seven columns on a desktop, one day under the other on a phone. */
+.week-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.week-day {
+  min-height: 8rem;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.week-day[data-today] {
+  border-color: var(--color-accent);
+}
+
+.week-day-heading {
+  margin: 0 0 var(--space-2);
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.week-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.week-item {
+  display: flex;
+  gap: var(--space-1);
+  align-items: baseline;
+}
+
+.week-item .calendar-dot {
+  flex: none;
+}
+
+.week-item .row-link {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.week-item-meta {
+  color: var(--color-text-muted);
+  font-size: 0.85em;
+}
+
+@media (max-width: 767px) {
+  .week-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .week-day {
+    min-height: 0;
+  }
+}
+
+/* ---------- Calendar feed (account page) ---------- */
+
+.calendar-feed {
+  margin-top: var(--space-5);
+}
+
+.calendar-feed .panel-body>*+* {
+  margin-top: var(--space-4);
+}
+
+.calendar-feed-copy {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin-top: var(--space-2);
+}
+
+.calendar-feed-copy .input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+
 /* ---------- Google Contacts sync (account page) ---------- */
 
 /* The theme switch on /account (#462): the switch, its hint, an error. */
@@ -3560,4 +3707,48 @@ textarea.input {
 [data-theme='new'] .segment[data-selected] {
   background: var(--color-accent-soft);
   color: var(--color-accent);
+
+/* ---------- Email without a basis for an unsolicited approach (#125) ---------- */
+
+/* The address stays readable — it may still go on a letter — but it is not a
+   link, and the reason sits right next to it. */
+.email-blocked {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.email-blocked-address {
+  color: var(--color-text-muted);
+  text-decoration: line-through;
+  cursor: not-allowed;
+}
+
+.email-blocked-reason {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+.email-blocked-reason[data-tone='warning'] {
+  color: var(--color-warning);
+}
+
+.email-blocked-reason[data-tone='danger'] {
+  color: var(--color-danger);
+}
+
+/* "Possibly already a contact" (#141): one line per match, its action at the end. */
+.duplicate-warning ul {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.duplicate-warning li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
 }

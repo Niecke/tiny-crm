@@ -9,6 +9,7 @@ import {
   largest,
   moneyPair,
   percent,
+  probabilitySources,
   share,
   totalsByCurrency,
   weeklySummary,
@@ -139,5 +140,11 @@ describe('weeklySummary', () => {
 
   test('has no average without a complete week', () => {
     expect(weeklySummary([{ start: '2026-08-31', count: 3, complete: false }]).average).toBeNull()
+  })
+})
+
+describe('probabilitySources', () => {
+  test('says how many deals carry a typed estimate and how many the stage default', () => {
+    expect(probabilitySources({ typed: 2, defaulted: 5 })).toBe('2 typed · 5 stage default')
   })
 })

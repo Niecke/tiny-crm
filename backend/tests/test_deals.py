@@ -21,7 +21,10 @@ history depends on which button was pressed.
 from typing import Any
 
 from httpx2 import AsyncClient
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.models.deal import WON_STAGES, Deal
 from tests.conftest import Account, create_resource, erase
 
 
@@ -779,3 +782,438 @@ async def test_the_stage_endpoint_is_owner_only(
     assert (await client.get(f"/deals/{deal['id']}", headers=alice.headers)).json()[
         "stage"
     ] == "lead"
+
+
+# --- Public tenders (#129) ---------------------------------------------------
+
+_TENDER: dict[str, Any] = {
+    "deal_kind": "tender",
+    "cpv_type": "service",
+    "procedure": "open",
+    "submission_deadline": "2026-12-15T10:00:00Z",
+    "sme_suitable": True,
+    "consortium_allowed": False,
+    "multi_role": True,
+    "fit": "solo",
+    "fit_reason": "Exactly our stack, and the volume fits one person.",
+}
+
+
+async def test_a_deal_is_direct_with_no_tender_facts_by_default(
+    client: AsyncClient, alice: Account
+) -> None:
+    created = await _deal(client, alice)
+
+    assert created["deal_kind"] == "direct"
+    for field in _TENDER:
+        if field != "deal_kind":
+            assert created[field] is None, field
+
+
+async def test_a_tender_keeps_all_of_its_facts(client: AsyncClient, alice: Account) -> None:
+    authority = await create_resource(client, alice, "/organizations/", {"name": "BBG"})
+    created = await _deal(client, alice, organization_id=authority["id"], **_TENDER)
+
+    fetched = (await client.get(f"/deals/{created['id']}", headers=alice.headers)).json()
+    for field, value in _TENDER.items():
+        if field == "submission_deadline":
+            assert fetched[field].startswith("2026-12-15T10:00:00"), fetched[field]
+        else:
+            assert fetched[field] == value, field
+    # On a tender the organization is the contracting authority.
+    assert fetched["organization_name"] == "BBG"
+
+
+async def test_an_unknown_tender_value_is_rejected(client: AsyncClient, alice: Account) -> None:
+    for field, value in (
+        ("deal_kind", "framework"),
+        ("cpv_type", "works"),
+        ("procedure", "auction"),
+        ("fit", "maybe"),
+    ):
+        body = {**_TENDER, field: value, "title": "Tender"}
+        response = await client.post("/deals/", json=body, headers=alice.headers)
+        assert response.status_code == 422, field
+
+
+async def test_a_verdict_needs_its_reason_and_a_reason_its_verdict(
+    client: AsyncClient, alice: Account
+) -> None:
+    for body in (
+        {"deal_kind": "tender", "fit": "no"},
+        {"deal_kind": "tender", "fit": "no", "fit_reason": "   "},
+        {"deal_kind": "tender", "fit_reason": "Too big for us."},
+    ):
+        response = await client.post(
+            "/deals/", json={"title": "Tender", **body}, headers=alice.headers
+        )
+        assert response.status_code == 422, body
+
+
+async def test_a_verdict_patched_on_alone_is_checked_against_the_whole_row(
+    client: AsyncClient, alice: Account
+) -> None:
+    tender = await _deal(client, alice, deal_kind="tender")
+
+    refused = await client.patch(
+        f"/deals/{tender['id']}", json={"fit": "solo"}, headers=alice.headers
+    )
+    assert refused.status_code == 422
+    assert "fit_reason" in refused.json()["detail"]
+
+    given = await client.patch(
+        f"/deals/{tender['id']}",
+        json={"fit": "consortium_only", "fit_reason": "Needs a second firm for the ops role."},
+        headers=alice.headers,
+    )
+    assert given.status_code == 200, given.text
+    # And the reason cannot be taken away from the verdict afterwards.
+    orphaned = await client.patch(
+        f"/deals/{tender['id']}", json={"fit_reason": None}, headers=alice.headers
+    )
+    assert orphaned.status_code == 422
+
+
+async def test_tender_facts_on_a_direct_deal_are_refused(
+    client: AsyncClient, alice: Account
+) -> None:
+    response = await client.post(
+        "/deals/",
+        json={"title": "Relaunch", "submission_deadline": "2026-12-15T10:00:00Z"},
+        headers=alice.headers,
+    )
+    assert response.status_code == 422
+    assert "submission_deadline" in response.json()["detail"]
+
+    direct = await _deal(client, alice)
+    patched = await client.patch(
+        f"/deals/{direct['id']}", json={"procedure": "open"}, headers=alice.headers
+    )
+    assert patched.status_code == 422
+
+
+async def test_turning_a_tender_into_a_direct_deal_drops_its_tender_facts(
+    client: AsyncClient, alice: Account
+) -> None:
+    tender = await _deal(client, alice, **_TENDER)
+
+    patched = await client.patch(
+        f"/deals/{tender['id']}", json={"deal_kind": "direct"}, headers=alice.headers
+    )
+    assert patched.status_code == 200, patched.text
+    body = patched.json()
+    assert body["deal_kind"] == "direct"
+    for field in _TENDER:
+        if field != "deal_kind":
+            assert body[field] is None, field
+
+    # Sending a tender fact alongside the switch is still a contradiction.
+    again = await _deal(client, alice, **_TENDER)
+    refused = await client.patch(
+        f"/deals/{again['id']}",
+        json={"deal_kind": "direct", "procedure": "open"},
+        headers=alice.headers,
+    )
+    assert refused.status_code == 422
+
+
+async def test_the_kind_cannot_be_cleared(client: AsyncClient, alice: Account) -> None:
+    deal = await _deal(client, alice)
+    response = await client.patch(
+        f"/deals/{deal['id']}", json={"deal_kind": None}, headers=alice.headers
+    )
+    assert response.status_code == 422
+
+
+async def test_the_list_can_be_narrowed_to_tenders(client: AsyncClient, alice: Account) -> None:
+    await _deal(client, alice, title="Relaunch")
+    await _deal(client, alice, title="BBG IT-DL", deal_kind="tender")
+
+    tenders = await client.get("/deals/?kind=tender", headers=alice.headers)
+    assert [d["title"] for d in tenders.json()["items"]] == ["BBG IT-DL"]
+    direct = await client.get("/deals/?kind=direct", headers=alice.headers)
+    assert [d["title"] for d in direct.json()["items"]] == ["Relaunch"]
+    assert (await client.get("/deals/?kind=other", headers=alice.headers)).status_code == 422
+
+
+async def test_an_edited_tender_fact_is_in_the_history(client: AsyncClient, alice: Account) -> None:
+    tender = await _deal(client, alice, deal_kind="tender")
+
+    patched = await client.patch(
+        f"/deals/{tender['id']}",
+        json={"submission_deadline": "2026-12-15T10:00:00Z"},
+        headers=alice.headers,
+    )
+    assert patched.status_code == 200, patched.text
+
+    history = await client.get(f"/history/deal/{tender['id']}", headers=alice.headers)
+    assert history.status_code == 200, history.text
+    [entry] = history.json()["items"]
+    change = entry["changes"]["submission_deadline"]
+    assert change["old"] is None
+    assert change["new"].startswith("2026-12-15T10:00:00")
+
+
+# --- The projects it paid for (#119) -------------------------------------------
+
+
+async def test_a_new_deal_has_paid_for_no_projects(client: AsyncClient, alice: Account) -> None:
+    created = await _deal(client, alice)
+    assert created["project_ids"] == []
+
+
+async def test_a_deal_lists_the_projects_it_paid_for(client: AsyncClient, alice: Account) -> None:
+    deal = await _deal(client, alice, stage="won")
+    project = await create_resource(
+        client,
+        alice,
+        "/projects/",
+        {"name": "Build", "start_date": "2026-08-01", "deal_id": deal["id"]},
+    )
+
+    got = await client.get(f"/deals/{deal['id']}", headers=alice.headers)
+    assert got.json()["project_ids"] == [project["id"]]
+
+    listed = await client.get("/deals/", headers=alice.headers)
+    assert listed.json()["items"][0]["project_ids"] == [project["id"]]
+
+    # The responses that come back after a refresh have to load them too.
+    staged = await client.post(
+        f"/deals/{deal['id']}/stage", json={"stage": "running"}, headers=alice.headers
+    )
+    assert staged.status_code == 200, staged.text
+    assert staged.json()["project_ids"] == [project["id"]]
+
+    patched = await client.patch(
+        f"/deals/{deal['id']}", json={"title": "Relaunch"}, headers=alice.headers
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["project_ids"] == [project["id"]]
+
+
+async def test_an_archived_project_is_left_out_of_the_deal(
+    client: AsyncClient, alice: Account
+) -> None:
+    deal = await _deal(client, alice, stage="won")
+    kept = await create_resource(
+        client,
+        alice,
+        "/projects/",
+        {"name": "Build", "start_date": "2026-08-01", "deal_id": deal["id"]},
+    )
+    shelved = await create_resource(
+        client,
+        alice,
+        "/projects/",
+        {"name": "Abandoned", "start_date": "2026-08-01", "deal_id": deal["id"]},
+    )
+    archived = await client.post(f"/projects/{shelved['id']}/archive", headers=alice.headers)
+    assert archived.status_code == 200
+
+    got = await client.get(f"/deals/{deal['id']}", headers=alice.headers)
+    assert got.json()["project_ids"] == [kept["id"]]
+
+
+# --- Lost category, revisit date and source (#118) --------------------------
+
+
+async def test_a_loss_can_be_filed_under_a_category_with_a_revisit_date(
+    client: AsyncClient, alice: Account
+) -> None:
+    created = await _deal(
+        client, alice, stage="lost", lost_category="price", revisit_at="2027-03-01"
+    )
+    assert created["lost_category"] == "price"
+    assert created["revisit_at"] == "2027-03-01"
+
+    deal = await _deal(client, alice)
+    moved = await client.post(
+        f"/deals/{deal['id']}/stage",
+        json={"stage": "lost", "lost_category": "timing", "revisit_at": "2027-01-15"},
+        headers=alice.headers,
+    )
+    assert moved.status_code == 200
+    assert moved.json()["lost_category"] == "timing"
+    assert moved.json()["revisit_at"] == "2027-01-15"
+
+    other = await _deal(client, alice)
+    patched = await client.patch(
+        f"/deals/{other['id']}",
+        json={"stage": "lost", "lost_category": "no_response", "revisit_at": "2027-02-01"},
+        headers=alice.headers,
+    )
+    assert patched.status_code == 200
+    assert patched.json()["lost_category"] == "no_response"
+    assert patched.json()["revisit_at"] == "2027-02-01"
+
+
+async def test_a_category_or_revisit_date_without_a_loss_is_refused(
+    client: AsyncClient, alice: Account
+) -> None:
+    deal = await _deal(client, alice)
+    for field, value in (("lost_category", "price"), ("revisit_at", "2027-03-01")):
+        created = await client.post(
+            "/deals/", json={"title": "X", "stage": "proposal", field: value}, headers=alice.headers
+        )
+        assert created.status_code == 422
+        assert field in created.json()["detail"]
+
+        patched = await client.patch(
+            f"/deals/{deal['id']}", json={field: value}, headers=alice.headers
+        )
+        assert patched.status_code == 422
+        assert field in patched.json()["detail"]
+
+        moved = await client.post(
+            f"/deals/{deal['id']}/stage", json={"stage": "won", field: value}, headers=alice.headers
+        )
+        assert moved.status_code == 422
+        assert field in moved.json()["detail"]
+
+
+async def test_an_unknown_lost_category_or_source_is_refused(
+    client: AsyncClient, alice: Account
+) -> None:
+    category = await client.post(
+        "/deals/",
+        json={"title": "X", "stage": "lost", "lost_category": "bad_luck"},
+        headers=alice.headers,
+    )
+    assert category.status_code == 422
+
+    source = await client.post(
+        "/deals/", json={"title": "X", "source": "carrier_pigeon"}, headers=alice.headers
+    )
+    assert source.status_code == 422
+
+
+async def test_reopening_a_lost_deal_clears_its_category_and_revisit_date(
+    client: AsyncClient, alice: Account
+) -> None:
+    deal = await _deal(client, alice, stage="lost", lost_category="timing", revisit_at="2027-03-01")
+
+    reopened = await client.post(
+        f"/deals/{deal['id']}/stage", json={"stage": "negotiation"}, headers=alice.headers
+    )
+
+    assert reopened.status_code == 200
+    # Live again, so there is nothing to revisit.
+    assert reopened.json()["lost_category"] is None
+    assert reopened.json()["revisit_at"] is None
+
+
+async def test_marking_a_lost_deal_lost_again_keeps_what_the_body_leaves_out(
+    client: AsyncClient, alice: Account
+) -> None:
+    deal = await _deal(client, alice, stage="lost", lost_category="timing", revisit_at="2027-03-01")
+
+    moved = await client.post(
+        f"/deals/{deal['id']}/stage",
+        json={"stage": "lost", "lost_reason": "Budget"},
+        headers=alice.headers,
+    )
+
+    assert moved.status_code == 200
+    # Re-sending only a reason must not drop the reminder on the floor.
+    assert moved.json()["lost_reason"] == "Budget"
+    assert moved.json()["lost_category"] == "timing"
+    assert moved.json()["revisit_at"] == "2027-03-01"
+
+    cleared = await client.post(
+        f"/deals/{deal['id']}/stage",
+        json={"stage": "lost", "revisit_at": None},
+        headers=alice.headers,
+    )
+
+    # An explicit null still clears.
+    assert cleared.json()["revisit_at"] is None
+    assert cleared.json()["lost_category"] == "timing"
+
+
+async def test_editing_a_lost_deal_keeps_its_category_and_revisit_date(
+    client: AsyncClient, alice: Account
+) -> None:
+    deal = await _deal(
+        client,
+        alice,
+        stage="lost",
+        lost_reason="Not this quarter",
+        lost_category="timing",
+        revisit_at="2027-03-01",
+    )
+
+    patched = await client.patch(
+        f"/deals/{deal['id']}", json={"title": "Relaunch, phase 2"}, headers=alice.headers
+    )
+
+    assert patched.status_code == 200
+    assert patched.json()["lost_reason"] == "Not this quarter"
+    assert patched.json()["lost_category"] == "timing"
+    assert patched.json()["revisit_at"] == "2027-03-01"
+
+    # One of them can change without dropping the others.
+    moved_date = await client.patch(
+        f"/deals/{deal['id']}", json={"revisit_at": "2027-06-01"}, headers=alice.headers
+    )
+    assert moved_date.json()["revisit_at"] == "2027-06-01"
+    assert moved_date.json()["lost_category"] == "timing"
+
+
+async def test_a_deal_takes_its_source_from_its_contact_unless_told_otherwise(
+    client: AsyncClient, alice: Account
+) -> None:
+    contact = await create_resource(
+        client, alice, "/contacts/", {"name": "Ada", "source": "referral"}
+    )
+
+    inherited = await _deal(client, alice, contact_id=contact["id"])
+    assert inherited["source"] == "referral"
+
+    explicit = await _deal(client, alice, contact_id=contact["id"], source="event")
+    assert explicit["source"] == "event"
+
+    # Sent as null is an answer too: "no source", not "ask the contact".
+    cleared = await _deal(client, alice, contact_id=contact["id"], source=None)
+    assert cleared["source"] is None
+
+    alone = await _deal(client, alice)
+    assert alone["source"] is None
+
+
+async def test_why_we_lost_and_where_wins_came_from_are_one_group_by_each(
+    client: AsyncClient, alice: Account, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    # The "done when" of #118, asked of the database directly.
+    await _deal(client, alice, stage="lost", lost_category="price", source="inbound")
+    await _deal(client, alice, stage="lost", lost_category="price", source="referral")
+    await _deal(client, alice, stage="lost", lost_category="timing", source="referral")
+    await _deal(client, alice, stage="won", source="referral")
+    await _deal(client, alice, stage="won", source="referral")
+    await _deal(client, alice, stage="won", source="inbound")
+
+    async with session_factory() as session:
+        lost_by_category = dict(
+            (
+                await session.execute(
+                    select(Deal.lost_category, func.count())
+                    .where(Deal.stage == "lost")
+                    .group_by(Deal.lost_category)
+                )
+            )
+            .tuples()
+            .all()
+        )
+        won_by_source = dict(
+            (
+                await session.execute(
+                    select(Deal.source, func.count())
+                    .where(Deal.stage.in_(WON_STAGES))
+                    .group_by(Deal.source)
+                )
+            )
+            .tuples()
+            .all()
+        )
+
+    assert lost_by_category == {"price": 2, "timing": 1}
+    assert won_by_source == {"referral": 2, "inbound": 1}

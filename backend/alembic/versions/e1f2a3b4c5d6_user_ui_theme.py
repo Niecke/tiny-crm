@@ -7,8 +7,8 @@ The server default backfills every existing account as "classic". Expand
 only: the previous release neither reads nor writes the column, and its
 inserts get the default too.
 
-Revision ID: c9d0e1f2a3b4
-Revises: b8c9d0e1f2a3
+Revision ID: e1f2a3b4c5d6
+Revises: 0366b3dd68e8
 Create Date: 2026-12-04 12:00:00.000000
 
 """
@@ -20,8 +20,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "c9d0e1f2a3b4"
-down_revision: str | Sequence[str] | None = "b8c9d0e1f2a3"
+revision: str = "e1f2a3b4c5d6"
+down_revision: str | Sequence[str] | None = "0366b3dd68e8"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

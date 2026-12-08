@@ -29,13 +29,13 @@ def fake_storage(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, bytes]]:
     async def get_object_stream(key: str) -> AsyncIterator[bytes]:
         yield store[key]
 
-    async def delete_object(key: str) -> None:
+    async def delete_object_all_versions(key: str) -> None:
         store.pop(key, None)
 
     monkeypatch.setattr(documents, "put_object", put_object)
     monkeypatch.setattr(documents, "put_object_stream", put_object_stream)
     monkeypatch.setattr(documents, "get_object_stream", get_object_stream)
-    monkeypatch.setattr(documents, "delete_object", delete_object)
+    monkeypatch.setattr(documents, "delete_object_all_versions", delete_object_all_versions)
     yield store
 
 
@@ -139,7 +139,13 @@ async def test_timeline_filtering_by_types(
         client,
         alice,
         "/interactions/",
-        {"kind": "email", "subject": "Email sent", "occurred_at": now, "contact_ids": [contact_id]},
+        {
+            "kind": "email",
+            "direction": "inbound",
+            "subject": "Email received",
+            "occurred_at": now,
+            "contact_ids": [contact_id],
+        },
     )
     await create_resource(
         client,
@@ -156,6 +162,7 @@ async def test_timeline_filtering_by_types(
     data = res.json()
     assert data["total"] == 1
     assert data["items"][0]["item_type"] == "interaction"
+    assert data["items"][0]["metadata"]["direction"] == "inbound"
 
     # Filter for multiple types (multi-param)
     res_multi = await client.get(
