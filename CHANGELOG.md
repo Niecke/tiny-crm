@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.8.0](https://github.com/Niecke/tiny-crm/compare/v0.7.0...v0.8.0) (2026-12-08)
+
+
+### Features
+
+* add profiles & listings module with recurring review tasks ([#464](https://github.com/Niecke/tiny-crm/issues/464)) ([c0d0bd3](https://github.com/Niecke/tiny-crm/commit/c0d0bd3309a8fbe001f7eff895d33bbbe0f49c7a))
+* calendar view and private .ics feed for interactions ([#470](https://github.com/Niecke/tiny-crm/issues/470)) ([f839227](https://github.com/Niecke/tiny-crm/commit/f839227d0c8ca57be03c764c456c45328cb81d82))
+* link a project to the deal that paid for it ([#472](https://github.com/Niecke/tiny-crm/issues/472)) ([86dc4aa](https://github.com/Niecke/tiny-crm/commit/86dc4aa2abe3ca27c4834cff8c1503549a43a01a))
+* record direction on interactions ([#471](https://github.com/Niecke/tiny-crm/issues/471)) ([b27a2c0](https://github.com/Niecke/tiny-crm/commit/b27a2c0c117d4463d3d870e9d89047cdb5ebc5df))
+* record first-contact basis and gate email links (T36) ([#467](https://github.com/Niecke/tiny-crm/issues/467)) ([9cb1f4d](https://github.com/Niecke/tiny-crm/commit/9cb1f4d4c42f90dc6ee87a7e9645d6eb1be7ce2b))
+* **ui:** optional new look and feel, switchable per user in account settings ([#474](https://github.com/Niecke/tiny-crm/issues/474)) ([3315f9b](https://github.com/Niecke/tiny-crm/commit/3315f9b0c05170bfbfac2fe5f5412e6f7f704bb8))
+
+
+### Bug Fixes
+
+* **db:** duplicate Alembic revision d0e1f2a3b4c5 after [#467](https://github.com/Niecke/tiny-crm/issues/467)/[#469](https://github.com/Niecke/tiny-crm/issues/469) merge ([#490](https://github.com/Niecke/tiny-crm/issues/490)) ([e0e48d4](https://github.com/Niecke/tiny-crm/commit/e0e48d4b81380ae33a46e1798a42ef6b12d7e894)), closes [#489](https://github.com/Niecke/tiny-crm/issues/489)
+* **db:** rechain link-projects-to-deals migration after interaction direction ([#483](https://github.com/Niecke/tiny-crm/issues/483)) ([#484](https://github.com/Niecke/tiny-crm/issues/484)) ([129096f](https://github.com/Niecke/tiny-crm/commit/129096fa057816516071d37057b6fe6484432b5d))
+
 ## [0.7.0](https://github.com/Niecke/tiny-crm/compare/v0.6.0...v0.7.0) (2026-12-05)
 
 
