@@ -1745,6 +1745,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users/me/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Preferences
+         * @description Store the account's display preferences; every device signed in gets them.
+         *
+         *     Not a credential: no password, no rate limit, and every session stays open.
+         */
+        put: operations["update_preferences_users_me_preferences_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users/me/export": {
         parameters: {
             query?: never;
@@ -5425,6 +5447,17 @@ export interface components {
             /** Deals Opened Weekly */
             deals_opened_weekly: components["schemas"]["WeekCount"][];
         };
+        /**
+         * UserPreferences
+         * @description What PUT /users/me/preferences may change: display settings, no credentials.
+         */
+        UserPreferences: {
+            /**
+             * Ui Theme
+             * @enum {string}
+             */
+            ui_theme: "classic" | "new";
+        };
         /** UserRead */
         UserRead: {
             /**
@@ -5458,6 +5491,12 @@ export interface components {
             password_changed_at?: string | null;
             /** Mfa Enabled At */
             mfa_enabled_at?: string | null;
+            /**
+             * Ui Theme
+             * @default classic
+             * @enum {string}
+             */
+            ui_theme: "classic" | "new";
         };
         /**
          * VCardImportSummary
@@ -9407,6 +9446,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserRead"];
+                };
+            };
+        };
+    };
+    update_preferences_users_me_preferences_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserPreferences"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

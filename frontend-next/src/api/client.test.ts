@@ -6,7 +6,14 @@ import { http, server, testApi } from '../test/server'
 import { getRefreshToken, getToken, setTokens } from '../token'
 import { ApiError, unwrap } from './client'
 
-const user = { id: 'user-1', email: 'me@example.com', is_active: true, is_superuser: false, is_verified: true }
+const user = {
+  id: 'user-1',
+  email: 'me@example.com',
+  is_active: true,
+  is_superuser: false,
+  is_verified: true,
+  ui_theme: 'classic' as const,
+}
 
 const pair = (access_token: string, refresh_token: string) => ({
   access_token,

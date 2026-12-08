@@ -19,18 +19,34 @@ from app.schemas.user import (
     MfaRecoveryCodes,
     MfaSetup,
     PasswordChange,
+    UserPreferences,
     UserRead,
 )
 
 # The account's own endpoints. Deliberately no PATCH /users/me: nothing about an
 # account is editable except the password, and that needs the old one — and
-# two-factor sign-in, which needs the password or a code to change.
+# two-factor sign-in, which needs the password or a code to change. Display
+# preferences (#462) have their own PUT /users/me/preferences with a schema
+# that holds nothing else, so they cannot reopen that door.
 router = APIRouter(prefix="/users", tags=["users"])
 
 
 @router.get("/me", response_model=UserRead)
 async def read_me(user: User = Depends(current_active_user)) -> User:
     return user
+
+
+@router.put("/me/preferences", response_model=UserRead)
+async def update_preferences(
+    body: UserPreferences,
+    user: User = Depends(current_active_user),
+    user_manager: UserManager = Depends(get_user_manager),
+) -> User:
+    """Store the account's display preferences; every device signed in gets them.
+
+    Not a credential: no password, no rate limit, and every session stays open.
+    """
+    return await user_manager.user_db.update(user, {"ui_theme": body.ui_theme})
 
 
 @router.get(

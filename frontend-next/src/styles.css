@@ -50,7 +50,18 @@
   --sidebar-width: 224px;
   --content-max: 1120px;
 
+  /* Overlays: hover tints, the dimmed page behind a modal or the drawer. */
+  --color-hover: rgb(58 51 42 / 0.05);
+  --color-hover-strong: rgb(58 51 42 / 0.08);
+  --color-scrim: rgb(58 51 42 / 0.3);
+
   --shadow-panel: 0 1px 2px rgb(58 51 42 / 0.04);
+  --shadow-segment: 0 1px 2px rgb(58 51 42 / 0.1);
+  --shadow-raised: 0 2px 6px rgb(58 51 42 / 0.08);
+  --shadow-popover: 0 8px 24px rgb(58 51 42 / 0.14);
+  --shadow-modal: 0 12px 32px rgb(58 51 42 / 0.18);
+  --shadow-drawer: 4px 0 24px rgb(58 51 42 / 0.18);
+  --shadow-fab: 0 6px 16px rgb(58 51 42 / 0.25);
   --focus-ring: 0 0 0 3px rgb(79 104 70 / 0.35);
 
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -63,6 +74,117 @@
   color: var(--color-text);
   background: var(--color-bg);
   -webkit-font-smoothing: antialiased;
+}
+
+/*
+ * The "New" look (#462), chosen per account on /account. Same token names,
+ * other values: cool neutral surfaces, an indigo accent, Inter. It follows the
+ * system's light or dark mode; classic above stays light-only. Colour literals
+ * live only in these :root blocks (and the white "paper" behind the MFA QR
+ * code). Every text colour clears 4.5:1 and
+ * --color-border-strong 3:1 on all three surfaces; --color-border is a
+ * decorative hairline and never the only outline of a control.
+ */
+:root[data-theme='new'] {
+  --color-sidebar: #eef0f4;
+  --color-bg: #f6f7f9;
+  --color-surface: #ffffff;
+
+  --color-border: #e2e5ea;
+  --color-border-strong: #7b8493;
+
+  --color-text: #1a1f29;
+  --color-text-muted: #566070;
+
+  --color-accent: #3b4fd8;
+  --color-accent-hover: #2f40b8;
+  --color-accent-soft: #e6e9fb;
+  --color-on-accent: #ffffff;
+
+  --color-danger: #b3261e;
+  --color-danger-soft: #fbe9e7;
+  --color-warning: #855600;
+  --color-warning-soft: #fbf0d4;
+  --color-success: #17703e;
+  --color-success-soft: #e0f3e7;
+
+  --color-hover: rgb(26 31 41 / 0.05);
+  --color-hover-strong: rgb(26 31 41 / 0.09);
+  --color-scrim: rgb(15 18 24 / 0.45);
+
+  --radius-sm: 8px;
+  --radius: 12px;
+
+  --shadow-panel: 0 1px 2px rgb(16 24 40 / 0.06), 0 1px 3px rgb(16 24 40 / 0.04);
+  --shadow-segment: 0 1px 2px rgb(16 24 40 / 0.1);
+  --shadow-raised: 0 2px 6px rgb(16 24 40 / 0.08);
+  --shadow-popover: 0 8px 24px rgb(16 24 40 / 0.12);
+  --shadow-modal: 0 16px 40px rgb(16 24 40 / 0.18);
+  --shadow-drawer: 4px 0 24px rgb(16 24 40 / 0.18);
+  --shadow-fab: 0 6px 16px rgb(16 24 40 / 0.25);
+  --focus-ring: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-accent);
+
+  --font-sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  color-scheme: light;
+  line-height: 1.5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='new'] {
+    --color-sidebar: #12151b;
+    --color-bg: #171a21;
+    --color-surface: #1f232c;
+
+    --color-border: #2c323d;
+    --color-border-strong: #737c8d;
+
+    --color-text: #e6e9ef;
+    --color-text-muted: #a3acba;
+
+    --color-accent: #9aa7ff;
+    --color-accent-hover: #b3bdff;
+    --color-accent-soft: #2a3160;
+    --color-on-accent: #10131a;
+
+    --color-danger: #ff8a80;
+    --color-danger-soft: #4a2320;
+    --color-warning: #f0c060;
+    --color-warning-soft: #45361a;
+    --color-success: #6fd39a;
+    --color-success-soft: #1d3d2b;
+
+    --color-hover: rgb(230 233 239 / 0.07);
+    --color-hover-strong: rgb(230 233 239 / 0.12);
+    --color-scrim: rgb(0 0 0 / 0.6);
+
+    --shadow-panel: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-segment: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-raised: 0 2px 6px rgb(0 0 0 / 0.45);
+    --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.55);
+    --shadow-modal: 0 16px 40px rgb(0 0 0 / 0.65);
+    --shadow-drawer: 4px 0 24px rgb(0 0 0 / 0.6);
+    --shadow-fab: 0 6px 16px rgb(0 0 0 / 0.6);
+
+    color-scheme: dark;
+  }
+}
+
+/* The ring's gap is the colour behind the control. --focus-ring is resolved on
+ * :root, where the gap is the panel surface, so the sidebar and the menu
+ * drawer restate it with their own tone. */
+:root[data-theme='new'] .sidebar,
+:root[data-theme='new'] .drawer {
+  --focus-ring: 0 0 0 2px var(--color-sidebar), 0 0 0 4px var(--color-accent);
+}
+
+/* The same for the places that sit on the page background rather than a panel:
+ * kanban columns (and the cards in them), table headers and the page header. */
+:root[data-theme='new'] .board-column,
+:root[data-theme='new'] .table th,
+:root[data-theme='new'] .page-header,
+:root[data-theme='new'] .page-header-row {
+  --focus-ring: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-accent);
 }
 
 *,
@@ -151,7 +273,7 @@ a {
 }
 
 .nav-link:hover {
-  background: rgb(58 51 42 / 0.05);
+  background: var(--color-hover);
   color: var(--color-text);
 }
 
@@ -265,7 +387,7 @@ a {
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgb(58 51 42 / 0.3);
+  background: var(--color-scrim);
 }
 
 .drawer {
@@ -276,7 +398,7 @@ a {
   width: min(82vw, 300px);
   overflow-y: auto;
   background: var(--color-sidebar);
-  box-shadow: 4px 0 24px rgb(58 51 42 / 0.18);
+  box-shadow: var(--shadow-drawer);
 }
 
 .drawer-dialog {
@@ -961,7 +1083,7 @@ a {
 }
 
 .search-clear:hover {
-  background: rgb(58 51 42 / 0.08);
+  background: var(--color-hover-strong);
   color: var(--color-text);
 }
 
@@ -1018,7 +1140,7 @@ a {
 }
 
 .table-row[data-hovered] td {
-  background: rgb(58 51 42 / 0.05);
+  background: var(--color-hover);
 }
 
 .table-row[data-focus-visible] {
@@ -1337,7 +1459,7 @@ a {
 }
 
 .capture-item[data-hovered] {
-  background: rgb(58 51 42 / 0.05);
+  background: var(--color-hover);
 }
 
 .capture-item[data-focus-visible] {
@@ -1384,7 +1506,7 @@ a {
   place-items: start center;
   padding: 12vh var(--space-4) var(--space-4);
   overflow-y: auto;
-  background: rgb(58 51 42 / 0.3);
+  background: var(--color-scrim);
 }
 
 .modal {
@@ -1393,7 +1515,7 @@ a {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
-  box-shadow: 0 12px 32px rgb(58 51 42 / 0.18);
+  box-shadow: var(--shadow-modal);
 }
 
 .dialog {
@@ -1465,7 +1587,7 @@ a {
   background: var(--color-surface);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
-  box-shadow: 0 8px 24px rgb(58 51 42 / 0.14);
+  box-shadow: var(--shadow-popover);
 }
 
 .listbox {
@@ -1564,7 +1686,7 @@ a {
   background: var(--color-surface);
   color: var(--color-text);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgb(58 51 42 / 0.1);
+  box-shadow: var(--shadow-segment);
 }
 
 .segment[data-focus-visible] {
@@ -1823,7 +1945,7 @@ a {
 }
 
 .button-quiet:hover {
-  background: rgb(58 51 42 / 0.05);
+  background: var(--color-hover);
   color: var(--color-text);
 }
 
@@ -2604,7 +2726,7 @@ textarea.input {
   display: block;
   max-width: 100%;
   border: 1px solid var(--color-border);
-  box-shadow: 0 2px 6px rgb(58 51 42 / 0.08);
+  box-shadow: var(--shadow-raised);
 }
 
 /* Record pages use the width of a large monitor: facts and notes in a wide
@@ -3001,7 +3123,7 @@ textarea.input {
     margin: 0;
     padding: 0;
     border-radius: 999px;
-    box-shadow: 0 6px 16px rgb(58 51 42 / 0.25);
+    box-shadow: var(--shadow-fab);
   }
 
   .quick-note-fab>span[aria-hidden] {
@@ -3133,7 +3255,7 @@ textarea.input {
 }
 
 .search-hit:hover {
-  background: rgb(58 51 42 / 0.05);
+  background: var(--color-hover);
 }
 
 .search-group .pagination {
@@ -3447,6 +3569,11 @@ textarea.input {
 
 /* ---------- Google Contacts sync (account page) ---------- */
 
+/* The theme switch on /account (#462): the switch, its hint, an error. */
+.appearance .panel-body>*+* {
+  margin-top: var(--space-3);
+}
+
 .google-sync {
   margin-top: var(--space-5);
 }
@@ -3498,6 +3625,88 @@ textarea.input {
   background: var(--color-danger-soft);
   color: var(--color-danger);
 }
+
+/* ---------- New theme: component refinements (#462) ----------
+   Only what the tokens cannot express. Every selector starts with
+   [data-theme='new'], so classic is untouched. No layout changes here. */
+
+[data-theme='new'] body {
+  letter-spacing: -0.006em;
+}
+
+[data-theme='new'] h1,
+[data-theme='new'] h2,
+[data-theme='new'] h3 {
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+[data-theme='new'] .table,
+[data-theme='new'] .summary-value,
+[data-theme='new'] .tab-count {
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme='new'] .table th {
+  background: var(--color-bg);
+  font-size: 0.8rem;
+  text-transform: none;
+  color: var(--color-text-muted);
+}
+
+[data-theme='new'] .table th:first-child {
+  border-top-left-radius: var(--radius-sm);
+  border-bottom-left-radius: var(--radius-sm);
+}
+
+[data-theme='new'] .table th:last-child {
+  border-top-right-radius: var(--radius-sm);
+  border-bottom-right-radius: var(--radius-sm);
+}
+
+[data-theme='new'] .board-column {
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+}
+
+[data-theme='new'] .board-card {
+  background: var(--color-surface);
+  box-shadow: var(--shadow-panel);
+  transition: box-shadow 120ms ease;
+}
+
+[data-theme='new'] .board-card:hover,
+[data-theme='new'] .board-card[data-hovered],
+[data-theme='new'] .board-card[data-dragging] {
+  box-shadow: var(--shadow-raised);
+}
+
+[data-theme='new'] .board-card[data-focus-visible] {
+  box-shadow: var(--focus-ring);
+}
+
+[data-theme='new'] .input:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+/* An invalid field keeps its red when focused: the ring follows the border. */
+[data-theme='new'] .input[aria-invalid='true']:focus-visible,
+[data-theme='new'] .input[data-invalid]:focus-visible {
+  box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-danger);
+}
+
+[data-theme='new'] .button {
+  font-weight: 550;
+}
+
+[data-theme='new'] .button-quiet {
+  font-weight: 500;
+}
+
+/* Selected segments carry the accent, like selected nav. */
+[data-theme='new'] .segment[data-selected] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
 
 /* ---------- Email without a basis for an unsolicited approach (#125) ---------- */
 

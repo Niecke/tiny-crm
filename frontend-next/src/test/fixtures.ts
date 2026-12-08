@@ -1,3 +1,4 @@
+import type { components } from '../api/schema'
 import type { ContactRead, DealRead, ProfileRead, WatchRead } from '../api/types'
 
 // Complete records as the API returns them, with only the fields a test is
@@ -109,5 +110,18 @@ export const profile = (overrides: Partial<ProfileRead> = {}): ProfileRead => ({
   created_at: '2026-09-01T08:00:00Z',
   updated_at: '2026-09-01T08:00:00Z',
   version: 1,
+  ...overrides,
+})
+
+export const me = (overrides: Partial<components['schemas']['UserRead']> = {}): components['schemas']['UserRead'] => ({
+  id: 'user-1',
+  email: 'alice@example.com',
+  is_active: true,
+  is_superuser: false,
+  is_verified: false,
+  name: 'Alice',
+  password_changed_at: null,
+  mfa_enabled_at: null,
+  ui_theme: 'classic',
   ...overrides,
 })

@@ -45,6 +45,10 @@ class User(SQLAlchemyBaseUserTableUUID, Base):
     mfa_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # The TOTP time step last accepted, so a code is good once.
     mfa_last_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Look of the React client, "classic" or "new" (#462); see app/schemas/user.py.
+    ui_theme: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="classic", server_default="classic"
+    )
 
 
 async def get_user_db(

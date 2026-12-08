@@ -2,6 +2,7 @@ import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
 import { ApiError } from '../api/client'
 import { meQuery } from '../auth'
 import { AppShell } from '../components/AppShell'
+import { useAppliedTheme } from '../theme'
 import { clearTokens, getToken } from '../token'
 
 // Pathless layout: every route under src/routes/_authed/ is behind the login
@@ -27,6 +28,7 @@ export const Route = createFileRoute('/_authed')({
 })
 
 function AuthedLayout() {
+  useAppliedTheme(Route.useRouteContext().api)
   return (
     <AppShell>
       <Outlet />
