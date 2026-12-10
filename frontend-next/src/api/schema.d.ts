@@ -1399,6 +1399,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/jobs/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Jobs Summary
+         * @description Counts per queue and the workers' heartbeats.
+         *
+         *     A queue is listed once it has a job waiting, running or failed, or one that
+         *     succeeded in the last 24 hours.
+         */
+        get: operations["get_jobs_summary_admin_jobs_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Jobs
+         * @description Jobs in one status, the most recently finished first. Never their arguments.
+         */
+        get: operations["get_jobs_admin_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tags": {
         parameters: {
             query?: never;
@@ -3586,6 +3629,26 @@ export interface components {
             /** Project Ids */
             project_ids?: string[] | null;
         };
+        /** JobRead */
+        JobRead: {
+            /** Id */
+            id: number;
+            /** Task Name */
+            task_name: string;
+            /** Queue */
+            queue: string;
+            /** Attempts */
+            attempts: number;
+            /** Finished At */
+            finished_at: string | null;
+        };
+        /** JobsSummary */
+        JobsSummary: {
+            /** Queues */
+            queues: components["schemas"]["QueueSummary"][];
+            /** Workers */
+            workers: components["schemas"]["WorkerRead"][];
+        };
         /**
          * ListQuery
          * @description The request that lists what a count counted, so a client links to it
@@ -4206,6 +4269,21 @@ export interface components {
              */
             status: "pending" | "approved" | "rejected";
         };
+        /** QueueSummary */
+        QueueSummary: {
+            /** Queue */
+            queue: string;
+            /** Todo */
+            todo: number;
+            /** Doing */
+            doing: number;
+            /** Failed */
+            failed: number;
+            /** Succeeded */
+            succeeded: number;
+            /** Oldest Todo Age Seconds */
+            oldest_todo_age_seconds: number | null;
+        };
         /** RefreshTokenBody */
         RefreshTokenBody: {
             /** Refresh Token */
@@ -4349,6 +4427,12 @@ export interface components {
             median_days_in_stage: number | null;
             oldest: components["schemas"]["OldestDeal"];
         };
+        /**
+         * Status
+         * @description An enumeration with all the possible job statuses.
+         * @enum {string}
+         */
+        Status: "todo" | "doing" | "succeeded" | "failed" | "cancelled" | "aborting" | "aborted";
         /**
          * SyncAmbiguous
          * @description A CRM contact that matches more than one Google contact, or shares its
@@ -5011,6 +5095,18 @@ export interface components {
             currency: string;
             /** Rate */
             rate: number | null;
+        };
+        /** WorkerRead */
+        WorkerRead: {
+            /** Id */
+            id: number;
+            /**
+             * Last Heartbeat
+             * Format: date-time
+             */
+            last_heartbeat: string;
+            /** Stale */
+            stale: boolean;
         };
     };
     responses: never;
@@ -7933,6 +8029,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DashboardMetrics"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_jobs_summary_admin_jobs_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobsSummary"];
+                };
+            };
+        };
+    };
+    get_jobs_admin_jobs_get: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["Status"];
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobRead"][];
                 };
             };
             /** @description Validation Error */

@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { type Api, unwrap } from '../../api/client'
 import { Button } from '../../components/ui/Button'
+import { WorkerJobs } from '../../components/WorkerJobs'
 import { formatDateTime, formatTimeAgo } from '../../format'
 import { useMediaQuery } from '../../useMediaQuery'
 
@@ -80,7 +81,8 @@ function SystemPage() {
   const version = useQuery(versionQuery(api))
   const health = useQuery(healthQuery(api))
   const deployed = useQuery(deployedQuery)
-  const checking = useIsFetching({ queryKey: ['system'] }) > 0
+  // The job queries poll every few seconds; the button would blink with them.
+  const checking = useIsFetching({ queryKey: ['system'], predicate: (query) => query.queryKey[1] !== 'jobs' }) > 0
   const installed = useMediaQuery('(display-mode: standalone)')
 
   const backendCommit = version.data?.version
@@ -246,6 +248,8 @@ function SystemPage() {
           </div>
         </section>
       </div>
+
+      <WorkerJobs api={api} />
     </div>
   )
 }

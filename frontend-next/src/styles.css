@@ -1736,6 +1736,45 @@ a {
   align-items: start;
 }
 
+.jobs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.jobs h3 {
+  margin: 0 0 var(--space-1);
+  font-size: 0.9rem;
+}
+
+.jobs-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.jobs-table th,
+.jobs-table td {
+  padding-inline: 0 var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.jobs-table th.col-num,
+.jobs-table td.col-num {
+  width: 5rem;
+  text-align: left;
+}
+
+.jobs-table th.col-optional:not(.col-num) {
+  width: 20%;
+}
+
+.jobs-table tbody td {
+  border-top: 1px solid var(--color-border);
+}
+
 /* ---------- Forms ---------- */
 
 .field {

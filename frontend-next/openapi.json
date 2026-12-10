@@ -5568,6 +5568,97 @@
         }
       }
     },
+    "/admin/jobs/summary": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Jobs Summary",
+        "description": "Counts per queue and the workers' heartbeats.\n\nA queue is listed once it has a job waiting, running or failed, or one that\nsucceeded in the last 24 hours.",
+        "operationId": "get_jobs_summary_admin_jobs_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobsSummary"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/admin/jobs": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Jobs",
+        "description": "Jobs in one status, the most recently finished first. Never their arguments.",
+        "operationId": "get_jobs_admin_jobs_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Status",
+              "default": "failed"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JobRead"
+                  },
+                  "title": "Response Get Jobs Admin Jobs Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tags": {
       "get": {
         "tags": [
@@ -12380,6 +12471,71 @@
         "type": "object",
         "title": "InteractionUpdate"
       },
+      "JobRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "task_name": {
+            "type": "string",
+            "title": "Task Name"
+          },
+          "queue": {
+            "type": "string",
+            "title": "Queue"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "task_name",
+          "queue",
+          "attempts",
+          "finished_at"
+        ],
+        "title": "JobRead"
+      },
+      "JobsSummary": {
+        "properties": {
+          "queues": {
+            "items": {
+              "$ref": "#/components/schemas/QueueSummary"
+            },
+            "type": "array",
+            "title": "Queues"
+          },
+          "workers": {
+            "items": {
+              "$ref": "#/components/schemas/WorkerRead"
+            },
+            "type": "array",
+            "title": "Workers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "queues",
+          "workers"
+        ],
+        "title": "JobsSummary"
+      },
       "ListQuery": {
         "properties": {
           "path": {
@@ -14027,6 +14183,51 @@
         "title": "ProposalSubmitted",
         "description": "The compact answer an agent gets back."
       },
+      "QueueSummary": {
+        "properties": {
+          "queue": {
+            "type": "string",
+            "title": "Queue"
+          },
+          "todo": {
+            "type": "integer",
+            "title": "Todo"
+          },
+          "doing": {
+            "type": "integer",
+            "title": "Doing"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "succeeded": {
+            "type": "integer",
+            "title": "Succeeded"
+          },
+          "oldest_todo_age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Todo Age Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "queue",
+          "todo",
+          "doing",
+          "failed",
+          "succeeded",
+          "oldest_todo_age_seconds"
+        ],
+        "title": "QueueSummary"
+      },
       "RefreshTokenBody": {
         "properties": {
           "refresh_token": {
@@ -14407,6 +14608,20 @@
         ],
         "title": "StageVelocity",
         "description": "Now, one stage in play."
+      },
+      "Status": {
+        "type": "string",
+        "enum": [
+          "todo",
+          "doing",
+          "succeeded",
+          "failed",
+          "cancelled",
+          "aborting",
+          "aborted"
+        ],
+        "title": "Status",
+        "description": "An enumeration with all the possible job statuses."
       },
       "SyncAmbiguous": {
         "properties": {
@@ -16272,6 +16487,30 @@
           "rate"
         ],
         "title": "WinRateByValue"
+      },
+      "WorkerRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "last_heartbeat": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Heartbeat"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "last_heartbeat",
+          "stale"
+        ],
+        "title": "WorkerRead"
       }
     },
     "securitySchemes": {
