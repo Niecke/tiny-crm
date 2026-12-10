@@ -18,8 +18,8 @@ spec:
   # An unavailable Kyverno must not block deploys or the migration Job.
   failurePolicy: Ignore
   webhookConfiguration:
-    # Fetching a signature from GHCR takes longer than the default 10s allows
-    # for comfortably, and with Ignore a timeout admits the pod unchecked.
+    # Verification calls GHCR and Sigstore. The maximum, because with Ignore a
+    # timeout admits the Pod unchecked.
     timeoutSeconds: 30
   matchConstraints:
     namespaceSelector:
