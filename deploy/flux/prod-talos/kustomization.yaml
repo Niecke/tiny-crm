@@ -16,6 +16,8 @@ resources:
   - sync.yaml
   # The OCIRepository and the HelmRelease, both written by release.yml.
   - ../prod
+  # Image signature policy. Needs Kyverno's CRDs on the cluster.
+  - ../policy/prod
 patches:
   - path: helmrelease-patch.yaml
     target:
