@@ -66,6 +66,14 @@ describe('WorkerJobs', () => {
     expect(await screen.findByText('No worker running')).toHaveAttribute('data-tone', 'danger')
   })
 
+  test('counts a heartbeat under a minute old in seconds', async () => {
+    serve([{ id: 8, last_heartbeat: ago(45), stale: true }])
+    renderAs(true)
+
+    const row = (await screen.findByText('Worker 8')).closest('li') as HTMLElement
+    expect(row).toHaveTextContent(/last seen 4[5-9] s ago/)
+  })
+
   test('shows nobody else a section, and asks the API nothing', async () => {
     const requests: string[] = []
     const record = ({ request }: { request: Request }) => requests.push(request.url)

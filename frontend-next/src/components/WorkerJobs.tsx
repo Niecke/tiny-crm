@@ -28,6 +28,13 @@ function formatWait(seconds: number): string {
   return `${Math.floor(seconds / 86_400)} d`
 }
 
+// A worker is stale after 30 s, so "now" for anything under a minute would sit
+// next to the badge: those count in seconds.
+function formatSeen(iso: string, now: number): string {
+  const seconds = Math.max(0, Math.floor((now - Date.parse(iso)) / 1000))
+  return seconds < 60 ? `${seconds} s ago` : formatTimeAgo(iso, new Date(now))
+}
+
 // The background worker and its queues (#207). The endpoints are for
 // superusers, so for anyone else there is no section and no request.
 export function WorkerJobs({ api }: { api: Api }) {
@@ -57,7 +64,7 @@ function Panel({ api }: { api: Api }) {
         {summary.isPending && <p className="muted">Checking…</p>}
         {summary.data && (
           <>
-            <Workers workers={summary.data.workers} />
+            <Workers workers={summary.data.workers} asOf={summary.dataUpdatedAt} />
             <Queues queues={summary.data.queues} />
           </>
         )}
@@ -69,7 +76,9 @@ function Panel({ api }: { api: Api }) {
 
 type Summary = Awaited<ReturnType<NonNullable<ReturnType<typeof summaryQuery>['queryFn']>>>
 
-function Workers({ workers }: { workers: Summary['workers'] }) {
+// `asOf` is when the summary arrived. It moves with every poll, so the ages do
+// too, even when a dead worker leaves the data itself unchanged.
+function Workers({ workers, asOf }: { workers: Summary['workers']; asOf: number }) {
   return (
     <div>
       <h3>Workers</h3>
@@ -86,7 +95,7 @@ function Workers({ workers }: { workers: Summary['workers'] }) {
             <span className="label">Worker {worker.id}</span>
             <span>
               <span title={formatDateTime(worker.last_heartbeat)}>
-                last seen {formatTimeAgo(worker.last_heartbeat)}
+                last seen {formatSeen(worker.last_heartbeat, asOf)}
               </span>
               {worker.stale && (
                 <>
@@ -150,7 +159,7 @@ function FailedJobs({ jobs }: { jobs: Jobs }) {
               <th>Task</th>
               <th className="col-optional">Queue</th>
               <th className="col-num col-optional">Attempts</th>
-              <th>Finished</th>
+              <th className="col-finished">Finished</th>
             </tr>
           </thead>
           <tbody>

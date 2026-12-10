@@ -3146,6 +3146,18 @@ textarea.input {
     display: none;
   }
 
+  /* Narrow id and time columns, so a task name does not break mid-word. */
+  .jobs-table th.col-num,
+  .jobs-table td.col-num {
+    width: 4.5rem;
+    /* An id never breaks; a long one may use the cell's padding. */
+    overflow-wrap: normal;
+  }
+
+  .jobs-table th.col-finished {
+    width: 6.5rem;
+  }
+
   .quick-note-sidebar {
     display: none;
   }
