@@ -1156,7 +1156,7 @@ list reaches no further back.
 The API behind it, superusers only (403 for anyone else):
 `GET /admin/jobs/summary`, and `GET /admin/jobs?status=failed&limit=50`
 (any job status; `limit` up to 200). The queries read procrastinate's tables
-directly (`app/jobs/status.py`) — check them when upgrading it.
+directly (`app/job_status.py`) — check them when upgrading it.
 
 ---
 

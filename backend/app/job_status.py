@@ -5,6 +5,8 @@ know nothing of when a job ended, so these are our own queries against its
 tables. Every column is named and `args`, `lock` and `queueing_lock` are never
 selected: what is not read cannot leak.
 
+Not in app/jobs: every module there is one that defines tasks for the worker.
+
 The table layout is procrastinate's, not ours: an upgrade of the pinned version
 has to be checked against this module.
 """

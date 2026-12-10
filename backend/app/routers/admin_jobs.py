@@ -1,7 +1,7 @@
 """GET /admin/jobs — is the worker alive, and what failed (#207).
 
 Read-only and for superusers: the queue belongs to the installation, not to one
-user's rows. The queries live in app/jobs/status.py.
+user's rows. The queries live in app/job_status.py.
 """
 
 from fastapi import APIRouter, Depends, Query
@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import current_superuser
 from app.db import get_session
-from app.jobs.status import jobs_summary, list_jobs
+from app.job_status import jobs_summary, list_jobs
 from app.schemas.admin_jobs import JobRead, JobsSummary
 
 router = APIRouter(prefix="/admin/jobs", tags=["admin"], dependencies=[Depends(current_superuser)])

@@ -2,17 +2,10 @@ import { render, screen, within } from '@testing-library/react'
 import { HttpResponse } from 'msw'
 import { describe, expect, test } from 'vitest'
 import { meQuery } from '../auth'
+import { me } from '../test/fixtures'
 import { withQueryClient } from '../test/query'
 import { API_URL, http, server, testApi } from '../test/server'
 import { WorkerJobs } from './WorkerJobs'
-
-const user = {
-  id: '5f0c2b1e-0000-4000-8000-000000000001',
-  email: 'root@example.com',
-  is_active: true,
-  is_superuser: true,
-  is_verified: true,
-}
 
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString()
 
@@ -35,7 +28,7 @@ function serve(workers: { id: number; last_heartbeat: string; stale: boolean }[]
 function renderAs(is_superuser: boolean) {
   const api = testApi()
   const { queryClient, wrapper } = withQueryClient()
-  queryClient.setQueryData(meQuery(api).queryKey, { ...user, is_superuser })
+  queryClient.setQueryData(meQuery(api).queryKey, me({ is_superuser }))
   return render(<WorkerJobs api={api} />, { wrapper })
 }
 
