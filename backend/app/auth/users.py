@@ -239,6 +239,9 @@ auth_backend = AuthenticationBackend(
 fastapi_users = FastAPIUsers[User, UUID](get_user_manager, [auth_backend])
 
 current_active_user = fastapi_users.current_user(active=True)
+# For what is about the installation rather than the caller's own rows: a
+# signed-in user who is not a superuser gets 403.
+current_superuser = fastapi_users.current_user(active=True, superuser=True)
 
 
 async def current_session_id(

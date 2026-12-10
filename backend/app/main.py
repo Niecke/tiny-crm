@@ -19,6 +19,7 @@ from app.jobs import jobs_app
 from app.logging_config import configure_logging
 from app.ratelimit import count_failed_logins
 from app.routers import (
+    admin_jobs,
     agent,
     api_tokens,
     auth,
@@ -170,6 +171,7 @@ app.include_router(history.router)
 app.include_router(search.router)
 app.include_router(briefing.router)
 app.include_router(metrics.router)
+app.include_router(admin_jobs.router)
 app.include_router(tags.router)
 # /auth/jwt/login, /refresh and /logout. The throttle covers logout as well as
 # login. That is deliberate: both are the credential surface, and the budget is
