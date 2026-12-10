@@ -85,6 +85,9 @@ class WatchFindDeal(BaseModel):
     # Defaults to the watch's own organization when it has one.
     organization_id: UUID | None = None
     notes: str | None = None
+    # Only on a tender_portal watch, whose find becomes a tender: the one date a
+    # tender cannot be allowed to lose between the portal and the briefing.
+    submission_deadline: datetime | None = None
 
 
 class WatchFindTask(BaseModel):

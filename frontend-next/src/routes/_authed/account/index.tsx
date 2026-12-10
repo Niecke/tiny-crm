@@ -3,9 +3,13 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { z } from 'zod'
 import { meQuery } from '../../../auth'
+import { CalendarFeedCard } from '../../../components/CalendarFeedCard'
+import { DataExportCard } from '../../../components/DataExportCard'
 import { GoogleSyncCard } from '../../../components/GoogleSyncCard'
+import { Segmented } from '../../../components/ui/Segmented'
 import { formatDateTime, formatTimeAgo } from '../../../format'
 import { connectOutcome } from '../../../googleSync'
+import { type UiTheme, useSetTheme } from '../../../theme'
 
 // Google's consent screen comes back here (backend/app/routers/google.py).
 const searchSchema = z.object({
@@ -17,12 +21,18 @@ export const Route = createFileRoute('/_authed/account/')({
   component: AccountPage,
 })
 
-// Who is signed in, and the two things they can change about it. The guard has
+const THEMES: { value: UiTheme; label: string }[] = [
+  { value: 'classic', label: 'Classic' },
+  { value: 'new', label: 'New' },
+]
+
+// Who is signed in, and the things they can change about it. The guard has
 // already loaded /users/me, so this renders from the cache without a request.
 function AccountPage() {
   const { api } = Route.useRouteContext()
   const { data: me, error, isPending } = useQuery(meQuery(api))
   const outcome = connectOutcome(Route.useSearch().google)
+  const setTheme = useSetTheme(api)
 
   return (
     <div className="page page-narrow">
@@ -65,9 +75,32 @@ function AccountPage() {
         </section>
       )}
 
+      {me && (
+        <section className="panel appearance">
+          <div className="panel-header">
+            <h2>Appearance</h2>
+          </div>
+          <div className="panel-body">
+            {/* Applies at once: the cached account changes before the save returns. */}
+            <Segmented label="Theme" options={THEMES} value={me.ui_theme} onChange={(t) => setTheme.mutate(t)} />
+            <p className="muted">
+              New follows your system's light or dark mode. Saved to your account, so it applies on every device.
+            </p>
+            {setTheme.error && (
+              <p className="form-error" role="alert">
+                {setTheme.error.message}
+              </p>
+            )}
+          </div>
+        </section>
+      )}
+
       <div className="form-actions account-actions">
         <Link to="/system" className="button button-quiet">
           System status
+        </Link>
+        <Link to="/account/stage-probabilities" className="button button-quiet">
+          Stage probabilities
         </Link>
         <Link to="/account/api-tokens" className="button button-quiet">
           API tokens
@@ -86,6 +119,8 @@ function AccountPage() {
         </p>
       )}
       <GoogleSyncCard />
+      <CalendarFeedCard />
+      <DataExportCard api={api} />
     </div>
   )
 }

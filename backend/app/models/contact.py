@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, Date, ForeignKey, Numeric, String, func
+from sqlalchemy import Boolean, Date, ForeignKey, Numeric, String, false, func
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -48,7 +48,7 @@ class Contact(Record, Base):
     city: Mapped[str | None]
     # ISO 3166-1 alpha-2, upper-cased by the schema, so filtering by country
     # cannot split "AT", "at" and "Austria" into three countries.
-    country: Mapped[str | None] = mapped_column(String(2))
+    country: Mapped[str | None] = mapped_column(String(2), index=True)
 
     # --- Who they are to me ------------------------------------------------
     # Two columns, not one. Status is *how far along we are* (lead → prospect →
@@ -56,13 +56,13 @@ class Contact(Record, Base):
     # partner, subcontracting target, contracting authority). Collapsing them
     # loses "partner we have not approached yet", which is the row worth acting
     # on. Both are indexed like Deal.stage, because they are what the contact
-    # list is scoped by; the remaining filter columns stay unindexed until T31
-    # measures which ones are worth it on a table this size.
+    # list is scoped by; so are source, country and works_with_freelancers,
+    # the list's other filters (T31).
     lifecycle_status: Mapped[str | None] = mapped_column(String, index=True)
     relation_type: Mapped[str | None] = mapped_column(String, index=True)
     # Where they came from. job_board and tender_portal mirror T40's watch
     # kinds: a sweep that turns into a person is how those contacts arrive.
-    source: Mapped[str | None] = mapped_column(String)
+    source: Mapped[str | None] = mapped_column(String, index=True)
     # ISO 639-1, lower-cased by the schema. Which language to write the letter
     # in — not a locale, so no region subtag.
     preferred_language: Mapped[str | None] = mapped_column(String(2))
@@ -79,7 +79,24 @@ class Contact(Record, Base):
     # "asked, and they don't", None is "never asked". A NOT NULL default would
     # answer the question for every contact that has never been approached, and
     # the never-asked ones are exactly the list worth working through.
-    works_with_freelancers: Mapped[bool | None] = mapped_column(Boolean)
+    works_with_freelancers: Mapped[bool | None] = mapped_column(Boolean, index=True)
+
+    # --- May I write to them at all ----------------------------------------
+    # §174 TKG 2021: an unsolicited email or call for direct marketing needs a
+    # basis. The default is the safe assumption — nothing recorded is no basis,
+    # so post or in person only — and the client disables every mailto: link
+    # until one is set. Consent is kept with its date and source, because "we
+    # have consent" without provenance is not a defence. A judgement the
+    # operator made, not one the app makes: no ECG-list lookup. String, not an
+    # enum, like the classification columns above. Server defaults as well, so
+    # a release that predates the columns can still insert rows.
+    first_contact_basis: Mapped[str] = mapped_column(
+        String, default="postal_or_in_person_only", server_default="postal_or_in_person_only"
+    )
+    consent_since: Mapped[date | None] = mapped_column(Date)
+    consent_source: Mapped[str | None]
+    # Overrides every basis.
+    do_not_contact: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # PostgreSQL native array — stored as text[], queried as a Python list
     tags: Mapped[list[str]] = mapped_column(ARRAY(String), server_default="{}")

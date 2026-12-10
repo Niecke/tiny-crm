@@ -1,10 +1,14 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { ReactNode } from 'react'
-import { useForm } from 'react-hook-form'
+import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
 import type { OrganizationCreate, OrganizationRead } from '../api/types'
+import { firstContactBasisOptions } from '../contacts'
 import { Button } from './ui/Button'
+import { Checkbox } from './ui/Checkbox'
+import { DatePicker } from './ui/DatePicker'
 import { FormTextField } from './ui/FormTextField'
+import { Select } from './ui/Select'
 
 // Every field is text in the form; the empty string is how an input says
 // "nothing", and it goes to the API as null — the same as the Flutter form.
@@ -21,6 +25,10 @@ const formSchema = z.object({
   phone: optional,
   address: optional,
   notes: optional,
+  first_contact_basis: z.enum(firstContactBasisOptions.map((o) => o.value)),
+  consent_since: z.string(),
+  consent_source: optional,
+  do_not_contact: z.boolean(),
 })
 
 type FormInput = z.input<typeof formSchema>
@@ -34,6 +42,10 @@ const toBody = (values: FormOutput): OrganizationCreate => ({
   phone: values.phone || null,
   address: values.address || null,
   notes: values.notes || null,
+  first_contact_basis: values.first_contact_basis,
+  consent_since: values.consent_since || null,
+  consent_source: values.consent_source || null,
+  do_not_contact: values.do_not_contact,
 })
 
 const toDefaults = (org?: OrganizationRead): FormInput => ({
@@ -44,6 +56,10 @@ const toDefaults = (org?: OrganizationRead): FormInput => ({
   phone: org?.phone ?? '',
   address: org?.address ?? '',
   notes: org?.notes ?? '',
+  first_contact_basis: org?.first_contact_basis ?? 'postal_or_in_person_only',
+  consent_since: org?.consent_since ?? '',
+  consent_source: org?.consent_source ?? '',
+  do_not_contact: org?.do_not_contact ?? false,
 })
 
 export function OrganizationForm({
@@ -89,6 +105,54 @@ export function OrganizationForm({
       </div>
 
       <FormTextField control={control} name="address" label="Address" rows={2} />
+
+      <fieldset className="form-section">
+        <legend>First contact</legend>
+        <p className="row-meta">
+          May an unsolicited email go out at all (§174 TKG)? Without a recorded basis, its email link stays
+          disabled. This records your judgement; nothing is looked up.
+        </p>
+        <Controller
+          control={control}
+          name="first_contact_basis"
+          render={({ field }) => (
+            <Select
+              label="Basis"
+              options={firstContactBasisOptions}
+              value={field.value}
+              onChange={(v) => field.onChange(v || 'postal_or_in_person_only')}
+            />
+          )}
+        />
+        <div className="form-row">
+          <Controller
+            control={control}
+            name="consent_since"
+            render={({ field }) => (
+              <DatePicker label="Consent since" value={field.value} onChange={field.onChange} maxValue={today()} />
+            )}
+          />
+          <FormTextField
+            control={control}
+            name="consent_source"
+            label="Consent source"
+            placeholder="Where it came from"
+          />
+        </div>
+        <Controller
+          control={control}
+          name="do_not_contact"
+          render={({ field }) => (
+            <Checkbox
+              isSelected={field.value}
+              onChange={field.onChange}
+              description="Overrides the basis: no email link."
+            >
+              Do not contact
+            </Checkbox>
+          )}
+        />
+      </fieldset>
       <FormTextField control={control} name="notes" label="Notes" rows={10} />
 
       {error && (
@@ -105,4 +169,9 @@ export function OrganizationForm({
       </div>
     </form>
   )
+}
+
+const today = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }

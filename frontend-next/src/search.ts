@@ -48,6 +48,7 @@ export const typeLabels: Record<SearchType, string> = {
   projects: 'Projects',
   documents: 'Documents',
   watches: 'Watches',
+  profiles: 'Profiles',
   captures: 'Inbox',
 }
 
@@ -73,6 +74,8 @@ export function hitLink(hit: Pick<SearchHit, 'type' | 'id'>) {
       return linkOptions({ to: '/documents/$documentId', params: { documentId: id } })
     case 'watches':
       return linkOptions({ to: '/watches/$watchId', params: { watchId: id } })
+    case 'profiles':
+      return linkOptions({ to: '/profiles/$profileId', params: { profileId: id } })
     case 'captures':
       return linkOptions({ to: '/inbox/$captureId', params: { captureId: id } })
   }

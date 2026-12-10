@@ -416,6 +416,31 @@ async def test_approving_a_deal_update_runs_the_stage_rules(
         assert [e.to_stage for e in events] == ["lead", "won"]
 
 
+async def test_approving_a_tender_create_keeps_its_tender_facts(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    payload = {
+        "title": "BBG IT-DL",
+        "deal_kind": "tender",
+        "procedure": "open",
+        "submission_deadline": "2026-12-15T10:00:00Z",
+        "fit": "solo",
+        "fit_reason": "Our stack.",
+    }
+    proposal_id = await staged(client, agent, "deal", "create", payload)
+    response = await client.post(f"{INBOX}{proposal_id}/approve", headers=alice.headers)
+    assert response.status_code == 200, response.text
+    deal_id = response.json()["target_id"]
+    deal = (await client.get(f"/deals/{deal_id}", headers=alice.headers)).json()
+    assert (deal["deal_kind"], deal["procedure"], deal["fit"], deal["fit_reason"]) == (
+        "tender",
+        "open",
+        "solo",
+        "Our stack.",
+    )
+    assert deal["submission_deadline"].startswith("2026-12-15T10:00:00")
+
+
 async def test_approving_a_task_create(
     client: AsyncClient, alice: Account, agent: dict[str, str]
 ) -> None:
@@ -454,6 +479,54 @@ async def test_approving_an_interaction_links_its_contacts(
         await client.get(f"/interactions/{body['target_id']}", headers=alice.headers)
     ).json()
     assert interaction["contact_ids"] == [contact["id"]]
+
+
+async def test_approving_an_outreach_letter_schedules_its_follow_up(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    contact = await create_resource(client, alice, "/contacts/", {"name": "Maria"})
+    proposal_id = await staged(
+        client,
+        agent,
+        "interaction",
+        "create",
+        {
+            "kind": "letter",
+            "subject": "Intro letter",
+            "occurred_at": "2026-11-10T10:00:00Z",
+            "contact_ids": [contact["id"]],
+            "follow_up_days": 10,
+        },
+    )
+    body = (await client.post(f"{INBOX}{proposal_id}/approve", headers=alice.headers)).json()
+
+    tasks = (
+        await client.get(f"/tasks/?interaction_id={body['target_id']}", headers=alice.headers)
+    ).json()["items"]
+    assert [t["title"] for t in tasks] == ["Follow up on outreach letter to Maria"]
+    assert tasks[0]["contact_id"] == contact["id"]
+
+
+async def test_a_follow_up_on_a_call_is_refused_when_it_is_proposed(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    contact_id = await contact(client, alice)
+    response = await submit(
+        client,
+        agent,
+        "interaction",
+        "create",
+        {
+            "kind": "call",
+            "subject": "Call",
+            "occurred_at": "2026-11-10T10:00:00Z",
+            "contact_ids": [contact_id],
+            "follow_up_days": 5,
+        },
+    )
+
+    assert response.status_code == 422
+    assert "follow_up_days" in response.json()["detail"][0]["msg"]
 
 
 async def test_approving_an_archive_archives_the_record(

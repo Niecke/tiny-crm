@@ -1,11 +1,11 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, StringConstraints, model_validator
 
-from app.schemas.common import Currency, Money, VersionedUpdate
+from app.schemas.common import Currency, Money, VersionedUpdate, reject_explicit_null
 
 # How far along we are with this party.
 LifecycleStatus = Literal["lead", "prospect", "customer", "former"]
@@ -30,6 +30,20 @@ ContactSource = Literal[
     "other",
 ]
 
+# On what grounds an unsolicited electronic first approach is lawful (§174 TKG
+# 2021 in Austria, which covers legal entities too). The default,
+# postal_or_in_person_only, is the safe assumption: nothing recorded means no
+# basis. This records a judgement the operator made; the app makes none.
+FirstContactBasis = Literal[
+    "postal_or_in_person_only",
+    "public_tender",
+    "consent_given",
+    "existing_relationship",
+]
+
+# The two channel fields stored NOT NULL: a PATCH may change them, not blank them.
+CHANNEL_NOT_NULL = ("first_contact_basis", "do_not_contact")
+
 # ISO 3166-1 alpha-2, upper-cased so "at" and "AT" are one country.
 CountryCode = Annotated[str, StringConstraints(to_upper=True, pattern=r"^[A-Za-z]{2}$")]
 # ISO 639-1, lower-cased. A language to write in, not a locale.
@@ -39,6 +53,10 @@ LanguageCode = Annotated[str, StringConstraints(to_lower=True, pattern=r"^[A-Za-
 # parameter could only ask two of the three questions, and "never asked" is the
 # one that produces the next approach.
 FreelancerAnswer = Literal["yes", "no", "unknown"]
+
+# How the list is ordered. Name is the address book; last contact puts the
+# people most recently spoken to first and the never-contacted last (#15).
+ContactSort = Literal["name", "last_contact"]
 
 
 class ContactCreate(BaseModel):
@@ -71,6 +89,14 @@ class ContactCreate(BaseModel):
     # None means never asked, which is not the same answer as False.
     works_with_freelancers: bool | None = None
 
+    # May I write to this party at all? See FirstContactBasis. Consent without
+    # its date and source is not a defence, so both are kept next to it.
+    first_contact_basis: FirstContactBasis = "postal_or_in_person_only"
+    consent_since: date | None = None
+    consent_source: str | None = None
+    # Overrides every basis.
+    do_not_contact: bool = False
+
     tags: list[str] = []
     notes: str | None = None
 
@@ -101,8 +127,18 @@ class ContactUpdate(VersionedUpdate):
     rate_currency: Currency | None = None
     works_with_freelancers: bool | None = None
 
+    first_contact_basis: FirstContactBasis | None = None
+    consent_since: date | None = None
+    consent_source: str | None = None
+    do_not_contact: bool | None = None
+
     tags: list[str] | None = None
     notes: str | None = None
+
+    @model_validator(mode="after")
+    def _channel_fields_are_not_blanked(self) -> Self:
+        reject_explicit_null(self, CHANNEL_NOT_NULL)
+        return self
 
 
 # ContactRead is what the API returns — includes server-generated fields
@@ -125,3 +161,13 @@ class ContactRead(ContactCreate):
     version: int
 
     model_config = {"from_attributes": True}  # lets Pydantic read SQLAlchemy model instances
+
+
+class ContactMerge(BaseModel):
+    """Which contact to fold into the one named in the path (#141).
+
+    The path names the survivor, the body the duplicate: the contact page a
+    merge is started from is the one being kept.
+    """
+
+    duplicate_id: UUID

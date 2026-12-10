@@ -1,8 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod'
+import { useQuery } from '@tanstack/react-query'
+import { useRouteContext } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
 import type { ProjectRead } from '../api/types'
+import { dealQuery } from '../deals'
+import { DealPicker } from './RecordPickers'
 import { Button } from './ui/Button'
 import { DatePicker } from './ui/DatePicker'
 import { FormTextField } from './ui/FormTextField'
@@ -14,6 +18,7 @@ const formSchema = z
     description: z.string().trim(),
     start_date: z.string().min(1, 'When does it start?'),
     end_date: z.string(),
+    deal_id: z.string().nullable(),
   })
   .refine((v) => !v.end_date || !v.start_date || v.end_date >= v.start_date, {
     path: ['end_date'],
@@ -22,12 +27,20 @@ const formSchema = z
 
 type FormValues = z.infer<typeof formSchema>
 
-// Name, description and dates. What is linked to the project is managed on
-// its page, not here, so saving the form never touches the links.
-export type ProjectFields = { name: string; description: string | null; start_date: string; end_date: string | null }
+// Name, description, dates and the deal that paid for it (#119). The link
+// lists (contacts, tasks, documents) are managed on the project's page, not
+// here, so saving the form never touches them.
+export type ProjectFields = {
+  name: string
+  description: string | null
+  start_date: string
+  end_date: string | null
+  deal_id: string | null
+}
 
 export function ProjectForm({
   initial,
+  prefill,
   onSubmit,
   submitLabel,
   pending,
@@ -35,19 +48,27 @@ export function ProjectForm({
   cancel,
 }: {
   initial?: ProjectRead
+  // A new project started from a deal: the deal, and its title as the name.
+  prefill?: { name?: string; deal_id?: string }
   onSubmit: (fields: ProjectFields) => void
   submitLabel: string
   pending: boolean
   error: Error | null
   cancel: ReactNode
 }) {
+  const { api } = useRouteContext({ from: '/_authed' })
+  const initialDealId = initial ? (initial.deal_id ?? null) : (prefill?.deal_id ?? null)
+  // The picker shows the chosen deal by its title, which the project does not
+  // carry. It waits for it, so it never starts out naming the wrong deal.
+  const initialDeal = useQuery({ ...dealQuery(api, initialDealId ?? ''), enabled: initialDealId != null })
   const { control, handleSubmit } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: {
-      name: initial?.name ?? '',
+      name: initial?.name ?? prefill?.name ?? '',
       description: initial?.description ?? '',
       start_date: initial?.start_date ?? '',
       end_date: initial?.end_date ?? '',
+      deal_id: initialDealId,
     },
   })
 
@@ -62,6 +83,7 @@ export function ProjectForm({
           description: v.description || null,
           start_date: v.start_date,
           end_date: v.end_date || null,
+          deal_id: v.deal_id,
         }),
       )}
       noValidate
@@ -103,6 +125,23 @@ export function ProjectForm({
           )}
         />
       </div>
+      {initialDealId == null || !initialDeal.isPending ? (
+        <Controller
+          control={control}
+          name="deal_id"
+          render={({ field }) => (
+            <DealPicker
+              value={field.value}
+              onChange={field.onChange}
+              initialLabel={initialDeal.data?.title}
+              label="Deal"
+              placeholder="The deal that paid for it, if any"
+            />
+          )}
+        />
+      ) : (
+        <p className="muted">Loading the deal…</p>
+      )}
 
       {error && (
         <p className="form-error" role="alert">

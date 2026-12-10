@@ -2,11 +2,15 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import current_active_user, mfa
 from app.auth.sessions import close_sessions
 from app.auth.throttle import claim_login_attempt, clear_login
 from app.auth.users import User, UserManager, current_session_id, get_user_manager
+from app.db import get_session
+from app.export import build_export, iter_file
 from app.ratelimit import enforce_login_rate_limit, locked_out
 from app.schemas.user import (
     MfaCode,
@@ -15,18 +19,63 @@ from app.schemas.user import (
     MfaRecoveryCodes,
     MfaSetup,
     PasswordChange,
+    UserPreferences,
     UserRead,
 )
 
 # The account's own endpoints. Deliberately no PATCH /users/me: nothing about an
 # account is editable except the password, and that needs the old one — and
-# two-factor sign-in, which needs the password or a code to change.
+# two-factor sign-in, which needs the password or a code to change. Display
+# preferences (#462) have their own PUT /users/me/preferences with a schema
+# that holds nothing else, so they cannot reopen that door.
 router = APIRouter(prefix="/users", tags=["users"])
 
 
 @router.get("/me", response_model=UserRead)
 async def read_me(user: User = Depends(current_active_user)) -> User:
     return user
+
+
+@router.put("/me/preferences", response_model=UserRead)
+async def update_preferences(
+    body: UserPreferences,
+    user: User = Depends(current_active_user),
+    user_manager: UserManager = Depends(get_user_manager),
+) -> User:
+    """Store the account's display preferences; every device signed in gets them.
+
+    Not a credential: no password, no rate limit, and every session stays open.
+    """
+    return await user_manager.user_db.update(user, {"ui_theme": body.ui_theme})
+
+
+@router.get(
+    "/me/export",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}},
+            "description": "Everything the account has stored, as a ZIP.",
+        }
+    },
+)
+async def export_my_data(
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> StreamingResponse:
+    """Download all of your data: every record, archived ones included, its
+    change history, and the current file of every document (#143).
+
+    No credentials or sessions are included; app/export.py lists what is left
+    out and why.
+    """
+    archive = await build_export(session, user)
+    filename = f"tinycrm-export-{datetime.now(UTC).date().isoformat()}.zip"
+    return StreamingResponse(
+        iter_file(archive),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.post("/me/password", status_code=status.HTTP_204_NO_CONTENT)

@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { AttentionRow, DashboardMetrics, MoneyByCurrency } from '../../api/types'
 import { Segmented } from '../../components/ui/Segmented'
 import { WeeklyDeals } from '../../components/WeeklyDeals'
+import { WeightedPipeline } from '../../components/WeightedPipeline'
 import { IN_PLAY, stageLabel } from '../../deals'
 import {
   byCurrency,
@@ -135,7 +136,7 @@ function Pending({ what, why, issue, lines = 2 }: { what: string; why: string; i
 
 function Pipeline({ data }: { data: DashboardMetrics }) {
   const blocks = byCurrency(data.pipeline.by_stage)
-  const { committed } = data.pipeline
+  const { committed, weighted } = data.pipeline
 
   return (
     <Panel title="What is in play" when="Now">
@@ -216,13 +217,8 @@ function Pipeline({ data }: { data: DashboardMetrics }) {
             )}
           </span>
         </li>
+        <WeightedPipeline weighted={weighted} />
       </ul>
-      <Pending
-        what="Weighted pipeline"
-        why="Needs a default probability per stage; today it would be a sum over whichever deals happen to have one."
-        issue={120}
-        lines={1}
-      />
     </Panel>
   )
 }

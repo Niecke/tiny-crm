@@ -12,7 +12,7 @@ import {
   useDragAndDrop,
 } from 'react-aria-components'
 import type { DealRead } from '../api/types'
-import { type Stage, stageLabel, stageOptions, valueSummary } from '../deals'
+import { type Stage, stageLabel, stageOptions, tenderChip, valueSummary } from '../deals'
 import { formatDay } from '../format'
 
 const DEAL_TYPE = 'application/x-tinycrm-deal'
@@ -109,6 +109,7 @@ function Column({
 function DealCard({ deal: d, onMove }: { deal: DealRead; onMove: (deal: DealRead, stage: Stage) => void }) {
   const value = valueSummary(d)
   const who = d.organization_name ?? d.contact_name
+  const tender = tenderChip(d)
   return (
     <div className="board-card-body">
       <AriaButton slot="drag" className="board-grip" aria-label={`Drag ${d.title}`}>
@@ -119,6 +120,11 @@ function DealCard({ deal: d, onMove }: { deal: DealRead; onMove: (deal: DealRead
           {d.title}
         </Link>
         {who && <span className="row-meta">{who}</span>}
+        {tender && (
+          <span className="badge" data-tone={tender.tone}>
+            {tender.label}
+          </span>
+        )}
         {value && <span className="board-value">{value}</span>}
         {d.expected_close_date && <span className="row-meta">by {formatDay(d.expected_close_date)}</span>}
       </div>

@@ -23,6 +23,7 @@ from app.models import (
     Document,
     Interaction,
     Organization,
+    Profile,
     Project,
     Task,
     Watch,
@@ -41,6 +42,7 @@ MODELS: dict[str, type[Record]] = {
     "project": Project,
     "document": Document,
     "watch": Watch,
+    "profile": Profile,
     "capture": Capture,
 }
 

@@ -1,7 +1,12 @@
 """Contacts: full CRUD round-trip, list paging and input validation."""
 
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
 from httpx2 import AsyncClient
 
+from app.main import app
+from app.routers.briefing import current_time
 from tests.conftest import Account, create_resource, erase
 
 
@@ -96,3 +101,120 @@ async def test_a_bad_page_size_is_rejected(client: AsyncClient, alice: Account) 
     assert (await client.get("/contacts/?limit=0", headers=alice.headers)).status_code == 422
     assert (await client.get("/contacts/?limit=500", headers=alice.headers)).status_code == 422
     assert (await client.get("/contacts/?skip=-1", headers=alice.headers)).status_code == 422
+
+
+async def test_the_tag_filter_keeps_contacts_carrying_every_given_tag(
+    client: AsyncClient, alice: Account
+) -> None:
+    await create_resource(client, alice, "/contacts/", {"name": "Ada", "tags": ["vip", "berlin"]})
+    await create_resource(client, alice, "/contacts/", {"name": "Grace", "tags": ["vip"]})
+    await create_resource(client, alice, "/contacts/", {"name": "Linus", "tags": []})
+
+    one = await client.get("/contacts/?tag=vip", headers=alice.headers)
+    both = await client.get("/contacts/?tag=vip&tag=berlin", headers=alice.headers)
+
+    assert one.status_code == 200
+    assert [c["name"] for c in one.json()["items"]] == ["Ada", "Grace"]
+    assert one.json()["total"] == 2
+    assert [c["name"] for c in both.json()["items"]] == ["Ada"]
+    assert both.json()["total"] == 1
+
+
+async def test_an_unknown_tag_is_an_empty_page_not_an_error(
+    client: AsyncClient, alice: Account
+) -> None:
+    await create_resource(client, alice, "/contacts/", {"name": "Ada", "tags": ["vip"]})
+
+    response = await client.get("/contacts/?tag=nobody-uses-this", headers=alice.headers)
+
+    assert response.status_code == 200
+    assert response.json()["items"] == []
+    assert response.json()["total"] == 0
+
+
+async def test_the_tag_filter_matches_exactly(client: AsyncClient, alice: Account) -> None:
+    await create_resource(client, alice, "/contacts/", {"name": "Ada", "tags": ["Client"]})
+
+    response = await client.get("/contacts/?tag=client", headers=alice.headers)
+
+    assert response.json()["total"] == 0
+
+
+async def test_the_tag_filter_narrows_the_other_filters(
+    client: AsyncClient, alice: Account
+) -> None:
+    await create_resource(
+        client, alice, "/contacts/", {"name": "Ada", "tags": ["vip"], "lifecycle_status": "lead"}
+    )
+    await create_resource(
+        client,
+        alice,
+        "/contacts/",
+        {"name": "Grace", "tags": ["vip"], "lifecycle_status": "customer"},
+    )
+    await create_resource(
+        client, alice, "/contacts/", {"name": "Linus", "lifecycle_status": "lead"}
+    )
+
+    response = await client.get("/contacts/?tag=vip&lifecycle_status=lead", headers=alice.headers)
+
+    assert [c["name"] for c in response.json()["items"]] == ["Ada"]
+    assert response.json()["total"] == 1
+
+
+async def test_sorting_by_last_contact_puts_the_most_recently_spoken_to_first(
+    client: AsyncClient, alice: Account
+) -> None:
+    now = datetime(2026, 6, 1, 12, tzinfo=UTC)
+    app.dependency_overrides[current_time] = lambda: now
+    names = ["Anna", "Bert", "Carl", "Dora", "Emil"]
+    ids = {
+        name: (await create_resource(client, alice, "/contacts/", {"name": name}))["id"]
+        for name in names
+    }
+
+    async def interaction(when: datetime, *who: str, done: bool = True) -> dict[str, Any]:
+        return await create_resource(
+            client,
+            alice,
+            "/interactions/",
+            {
+                "subject": "Call",
+                "occurred_at": when.isoformat(),
+                "done": done,
+                "contact_ids": [ids[w] for w in who],
+            },
+        )
+
+    # Bert: spoken to yesterday, logged without `done` the way the agent and
+    # API clients log it, which still counts. Dora: last week, and again with
+    # Anna long ago.
+    await interaction(now - timedelta(days=1), "Bert", done=False)
+    await interaction(now - timedelta(days=7), "Dora")
+    await interaction(now - timedelta(days=60), "Anna", "Dora")
+    # Carl: only a planned call — that is not contact yet.
+    await interaction(now + timedelta(days=1), "Carl", done=False)
+    # Emil: the most recent one was archived, so it does not count either.
+    archived = await interaction(now - timedelta(hours=1), "Emil")
+    response = await client.post(f"/interactions/{archived['id']}/archive", headers=alice.headers)
+    assert response.status_code == 200, response.text
+
+    by_contact = await client.get("/contacts/?sort=last_contact", headers=alice.headers)
+    by_name = await client.get("/contacts/", headers=alice.headers)
+
+    assert by_contact.status_code == 200
+    # Never contacted (Carl, Emil) last, by name among themselves.
+    assert [c["name"] for c in by_contact.json()["items"]] == [
+        "Bert",
+        "Dora",
+        "Anna",
+        "Carl",
+        "Emil",
+    ]
+    assert [c["name"] for c in by_name.json()["items"]] == names
+
+
+async def test_an_unknown_contact_sort_is_refused(client: AsyncClient, alice: Account) -> None:
+    response = await client.get("/contacts/?sort=priority", headers=alice.headers)
+
+    assert response.status_code == 422

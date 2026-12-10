@@ -21,6 +21,9 @@ A draft is not in play (#255): the pipeline, its velocity and what needs
 attention all start counting at `lead`, when the letter has gone out. Only the
 activity group counts a draft, because preparing one is work done.
 
+A weighted figure uses each deal's effective probability: the one typed on
+it, else its stage's default (#120), so it covers every deal in play.
+
 And nothing archived is counted, in any number (#140). Every figure links to
 the list behind it, and no list shows an archived row; a won deal that was
 archived leaves the conversion rate until it is restored.
@@ -75,8 +78,10 @@ from app.schemas.metrics import (
     TrendMetrics,
     VelocityMetrics,
     WeekCount,
+    WeightedMoney,
     WinRateByValue,
 )
+from app.stage_probabilities import effective_probability_sql
 
 PeriodKind = Literal["week", "month", "quarter", "year"]
 
@@ -201,6 +206,23 @@ async def pipeline_metrics(session: AsyncSession, user_id: UUID) -> PipelineMetr
     by_stage = await session.execute(money_query(Deal.stage).where(Deal.stage.in_(IN_PLAY_STAGES)))
     committed = await session.execute(money_query().where(Deal.stage.in_(COMMITTED_STAGES)))
 
+    # Every deal in play has an effective probability, so this covers them
+    # all; `typed` and `defaulted` say which ones carry an estimate of their own.
+    effective = effective_probability_sql(user_id)
+    weighted = await session.execute(
+        select(
+            Deal.currency,
+            func.count(),
+            func.sum(Deal.expected_value * effective / 100),
+            func.count().filter(Deal.expected_value.is_(None)),
+            func.count().filter(Deal.probability.is_not(None)),
+            func.count().filter(Deal.probability.is_(None)),
+        )
+        .where(Deal.user_id == user_id, live(Deal), Deal.stage.in_(IN_PLAY_STAGES))
+        .group_by(Deal.currency)
+        .order_by(Deal.currency)
+    )
+
     stages = [
         StageMoney(stage=stage, currency=currency, count=n, value=_money(total), open_ended=oe)
         for stage, currency, n, total, oe in by_stage
@@ -215,6 +237,17 @@ async def pipeline_metrics(session: AsyncSession, user_id: UUID) -> PipelineMetr
             ),
             key=lambda m: m.currency,
         ),
+        weighted=[
+            WeightedMoney(
+                currency=currency,
+                count=n,
+                value=_money(total),
+                open_ended=oe,
+                typed=typed,
+                defaulted=defaulted,
+            )
+            for currency, n, total, oe, typed, defaulted in weighted
+        ],
     )
 
 

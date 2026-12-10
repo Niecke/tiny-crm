@@ -337,3 +337,113 @@ async def test_an_unknown_filter_value_is_refused_rather_than_ignored(
     assert (
         await client.get("/contacts/?works_with_freelancers=maybe", headers=alice.headers)
     ).status_code == 422
+
+
+# --- May I write to them at all (#125) -------------------------------------
+
+
+async def test_a_new_contact_has_no_basis_for_unsolicited_email(
+    client: AsyncClient, alice: Account
+) -> None:
+    """Nothing recorded is no basis: post or in person only, until set."""
+    contact = await _contact(client, alice)
+
+    assert contact["first_contact_basis"] == "postal_or_in_person_only"
+    assert contact["do_not_contact"] is False
+    assert contact["consent_since"] is None
+    assert contact["consent_source"] is None
+
+
+async def test_the_channel_fields_survive_a_round_trip(client: AsyncClient, alice: Account) -> None:
+    contact = await _contact(
+        client,
+        alice,
+        first_contact_basis="consent_given",
+        consent_since="2026-11-02",
+        consent_source="Asked at the Vienna meetup, card in the folder",
+        do_not_contact=True,
+    )
+
+    body = (await client.get(f"/contacts/{contact['id']}", headers=alice.headers)).json()
+    assert body["first_contact_basis"] == "consent_given"
+    assert body["consent_since"] == "2026-11-02"
+    assert body["consent_source"] == "Asked at the Vienna meetup, card in the folder"
+    assert body["do_not_contact"] is True
+
+
+@pytest.mark.parametrize(
+    "basis", ["postal_or_in_person_only", "public_tender", "consent_given", "existing_relationship"]
+)
+async def test_every_basis_can_be_set_by_patch(
+    client: AsyncClient, alice: Account, basis: str
+) -> None:
+    contact = await _contact(client, alice)
+
+    patched = await client.patch(
+        f"/contacts/{contact['id']}", json={"first_contact_basis": basis}, headers=alice.headers
+    )
+
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["first_contact_basis"] == basis
+
+
+async def test_an_unknown_basis_is_refused(client: AsyncClient, alice: Account) -> None:
+    created = await client.post(
+        "/contacts/",
+        json={"name": "Wrong", "first_contact_basis": "cold_call"},
+        headers=alice.headers,
+    )
+    assert created.status_code == 422
+
+    contact = await _contact(client, alice)
+    patched = await client.patch(
+        f"/contacts/{contact['id']}",
+        json={"first_contact_basis": "cold_call"},
+        headers=alice.headers,
+    )
+    assert patched.status_code == 422
+
+
+async def test_consent_details_can_be_cleared_and_the_flag_lifted(
+    client: AsyncClient, alice: Account
+) -> None:
+    contact = await _contact(
+        client,
+        alice,
+        first_contact_basis="consent_given",
+        consent_since="2026-11-02",
+        consent_source="Web form",
+        do_not_contact=True,
+    )
+
+    patched = await client.patch(
+        f"/contacts/{contact['id']}",
+        json={
+            "first_contact_basis": "postal_or_in_person_only",
+            "consent_since": None,
+            "consent_source": None,
+            "do_not_contact": False,
+        },
+        headers=alice.headers,
+    )
+
+    assert patched.status_code == 200, patched.text
+    body = patched.json()
+    assert body["first_contact_basis"] == "postal_or_in_person_only"
+    assert body["consent_since"] is None
+    assert body["consent_source"] is None
+    assert body["do_not_contact"] is False
+
+
+@pytest.mark.parametrize("field", ["first_contact_basis", "do_not_contact"])
+async def test_a_channel_field_cannot_be_blanked(
+    client: AsyncClient, alice: Account, field: str
+) -> None:
+    """Changed, yes; null, no — "unknown" is already spelled postal only."""
+    contact = await _contact(client, alice)
+
+    patched = await client.patch(
+        f"/contacts/{contact['id']}", json={field: None}, headers=alice.headers
+    )
+
+    assert patched.status_code == 422

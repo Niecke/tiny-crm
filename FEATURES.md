@@ -18,16 +18,17 @@ deploy it is in
 
 | Entity | What it is | Links to |
 |---|---|---|
-| **Contact** | A person. Address book + the fields that decide whether an approach is worth making. | organization (FK), interactions, projects, documents, tasks, deals |
-| **Organization** | A company. Where a switchboard number and `office@` address belong. | contacts (FK), deals, interactions, documents, watches |
-| **Deal** | An opportunity, from first sniff to finished engagement. | contact + organization (FK), interactions, documents, tasks |
-| **Task** | A to-do, optionally repeating. | contact, deal, interaction (FKs), projects |
+| **Contact** | A person. Address book + the fields that decide whether an approach is worth making. | organization (FK), interactions, projects, documents, tasks, deals, profiles |
+| **Organization** | A company. Where a switchboard number and `office@` address belong. | contacts (FK), deals, interactions, documents, watches, profiles |
+| **Deal** | An opportunity, from first sniff to finished engagement — direct, or a public tender. | contact + organization (FK), interactions, documents, tasks, projects |
+| **Task** | A to-do, optionally repeating. | contact, deal, interaction, profile (FKs), projects |
 | **Interaction** | One touchpoint: call, meeting, email, note. Past = log, future = plan. | contacts, organizations, deals, projects |
-| **Project** | A named piece of work with a start and end. | contacts, tasks, documents, interactions |
+| **Project** | A named piece of work with a start and end. | deal (FK), contacts, tasks, documents, interactions |
 | **Document** | A file in S3 with metadata and a preview. | contacts, organizations, deals, projects |
 | **Capture** | A name or a link parked in seconds, waiting to be worked into a lead. | contact + deal (FK, once worked) |
 | **Watch** | A source you check on a cadence: job board, careers page, tender portal. | organization (FK), watch checks |
 | **WatchCheck** | One append-only sweep of one watch. | watch, created deal / task |
+| **Profile** | A platform profile or agency listing, reviewed on a cadence. | organization + contact (FK), review tasks |
 
 ---
 
@@ -38,7 +39,8 @@ deploy it is in
 **Fields.** name, job_title, organization_id · email, email_secondary, phone,
 phone_secondary, website · street, postal_code, city, country · birthday,
 preferred_language · lifecycle_status, relation_type, source ·
-known_day_rate + rate_currency, works_with_freelancers · tags, notes.
+known_day_rate + rate_currency, works_with_freelancers · first_contact_basis,
+consent_since, consent_source, do_not_contact · tags, notes.
 
 **Two axes, not one.** `relation_type` (`customer` / `partner` /
 `subcontracting_target` / `contracting_authority`) is *what this party is to
@@ -54,13 +56,57 @@ approach; the UI shows "never asked" as grey, not red.
 in either direction, checked against the *merged* row on PATCH. Money is
 `Numeric(14,2)` and a decimal string over the wire, never a float.
 
+**May I write to them at all? (#125)** `first_contact_basis` records on what
+grounds an unsolicited electronic first approach is lawful (§174 TKG 2021,
+which covers legal entities too): `postal_or_in_person_only` (the default, and
+what every existing record reads as — nothing recorded is no basis) /
+`public_tender` (they invited offers) / `consent_given` / `existing_relationship`
+(§174(4)). `consent_since` and `consent_source` keep where consent came from,
+because "we have consent" without provenance is not a defence.
+`do_not_contact` overrides every basis. An unknown basis is a 422; so is
+`null` for the basis or the flag on PATCH. The rule, applied in the client
+(`channelState` in `frontend-next/src/contacts.ts`): a `mailto:` link is only
+offered when `do_not_contact` is false and the basis is not
+`postal_or_in_person_only`; otherwise the address is shown as text with the
+reason next to it. The contact list shows the state as a chip on every row,
+the record page as a badge. This records a judgement the operator made — no
+ECG-list lookup, no legal advice; `tel:` links are not gated.
+
 **Codes are normalised.** `country` is ISO 3166-1 alpha-2 upper-cased,
 `preferred_language` ISO 639-1 lower-cased, so a filter cannot split "AT",
 "at" and "Austria" into three countries.
 
 **Filters.** `?search` (name, job title, organization name — #269) · `?organization_id` · `?lifecycle_status` ·
-`?relation_type` · `?source` · `?country` · `?works_with_freelancers=yes|no|unknown`.
+`?relation_type` · `?source` · `?country` · `?works_with_freelancers=yes|no|unknown` · `?tag` (see Tags).
 An unknown filter value is a 422, never silently ignored.
+`?sort=name` (default) or `?sort=last_contact` (#15): most recent *past*,
+non-archived interaction linked to the contact first; never-contacted contacts
+last, then by name. The **Sort** selector on `/contacts` sets it.
+
+**Duplicates and merge (#141).** Warn, never block: there is no unique
+constraint, and nothing refuses a second copy of a person.
+`GET /contacts/duplicates?name=…&email=…[&exclude_id=…]` returns up to ten of
+the caller's live contacts that may be the same person — the same email (either
+address, ignoring case and surrounding spaces) or a similar name (pg_trgm
+`similarity() ≥ 0.5`, `NAME_SIMILARITY` in `routers/contacts.py`) — email
+matches first. Neither parameter is a 422. The inbox triage panel and the new
+contact form ask it as you type (the second email when the first is empty) and show "Possibly already a contact"; triage
+offers **Use this contact**, which switches to "Already a contact" with it
+picked, the new-contact form a link to each match. `POST /contacts/{id}/merge`
+with `{"duplicate_id": …}` folds the duplicate into `{id}`, the contact kept,
+in one transaction: its deals, tasks and captures and its interaction, document
+and project links move over (a record linked to both ends up linked once), the
+kept contact's empty fields are filled from the duplicate (the rate only as a
+pair; the two email and the two phone slots as a set, so an address is neither
+doubled nor lost while a slot is free), tags are unioned (except Google sync's
+`google-deleted` marker), and the duplicate is archived. Each moved record gets
+a new version, so a form opened on it before the merge is refused (409), and an
+`update` entry in its own history. History records an `update` on the kept
+contact and an `archive` on the duplicate; neither's past history moves. Same id twice is a 422, an archived contact on either side a
+409. Restoring the duplicate later brings the contact back, not its records.
+Its Google link stays with it: an archived contact is not synced, and erasing it
+queues the Google delete as usual. The contact page's **Merge duplicate…**
+picks the duplicate and says what will happen before it does.
 
 ---
 
@@ -68,7 +114,11 @@ An unknown filter value is a 422, never silently ignored.
 
 `GET|POST /organizations/` · `GET|PATCH|DELETE /organizations/{id}`
 
-name, domain, email, phone, address, industry, notes. `?search` matches name
+name, domain, email, phone, address, industry, notes, and the same
+first_contact_basis, consent_since, consent_source, do_not_contact as a contact,
+with the same default and rule: the organization's own email is gated by the
+organization's fields, each listed contact's email by that contact's — there is
+no inheritance between the two. `?search` matches name
 **or** domain — an email signature often gives the domain and nothing else.
 Reads carry `contact_count`, computed as one correlated subquery on the list
 query rather than a request per row.
@@ -198,7 +248,8 @@ the `GOOGLE_*` settings every route but `/status` is a **503** naming them.
 
 ## Deals
 
-`GET|POST /deals/` · `GET|PATCH|DELETE /deals/{id}` · `POST /deals/{id}/stage`
+`GET|POST /deals/` · `GET|PATCH|DELETE /deals/{id}` · `POST /deals/{id}/stage` ·
+`GET|PUT /deals/stage-probabilities`
 
 **Stages.** `draft → lead → qualified → proposal → negotiation → won →
 running → completed`, plus `lost`. Won ≠ finished: a long engagement stays on
@@ -211,6 +262,13 @@ starts the clock a lead is chased by. A draft is on the board and in
 pipeline: `?stalled`, `?overdue`, the briefing's stalled and overdue deals, and
 the dashboard's pipeline, velocity and attention figures. A new deal still
 starts at `lead` unless `draft` is asked for.
+
+**Sending the outreach moves the draft** (#254). An interaction of kind
+`letter` or `email` with `done=true` moves every linked deal in `draft` to
+`lead`, through the same path as the stage endpoint (stage event,
+`stage_changed_at`). That happens when it is logged as done, and when a planned
+one is marked done or becomes a letter or email while done. Deals in any other
+stage are left alone; a planned letter moves nothing.
 
 **`?status=` is the coarse question** the UI actually asks — `open` (not
 decided yet: drafts and what is still being competed for), `active` (on my
@@ -238,7 +296,42 @@ stage endpoint and PATCH route through it): arriving in a decided stage stamps
 `closed_at`, pins `probability` to 100 or 0, and decides whether `lost_reason`
 may exist. Sending a `lost_reason` with any stage but `lost` is a 422; one
 already stored on a deal being won or reopened is cleared. Deals created from a
-capture or a watch sweep go through it too.
+capture or a watch sweep go through it too. Reopening a decided deal clears
+the pinned 100/0, so it falls back to its stage default; a probability sent
+with the reopen is kept as typed.
+
+**Probability: typed, or the stage default** (#120). `probability` is what
+the operator typed and is mostly empty, so each stage in play has a default
+win probability: lead 10, qualified 25, proposal 50, negotiation 75 to start
+with (`DEFAULT_STAGE_PROBABILITIES` in `app/models/deal.py`), changed per user
+under Account → Stage probabilities (`GET|PUT /deals/stage-probabilities`,
+stored in `stage_probabilities`; a stage without a row uses the repo's value,
+and saving a stage at its repo value removes its row, so it follows the repo again).
+The default is **applied when read, never written into the deal**, so a typed
+estimate stays distinguishable from a default and changing a default moves
+every deal relying on it. `DealRead` carries `effective_probability` and
+`probability_source` (`typed`, `stage_default`, or null for a draft and an old
+decided deal with none); the deal page shows "25% (stage default)". Arithmetic
+on numbers the operator chose, not a scoring model.
+
+**Why it was lost, and when to look again** (#118). Next to the free-text
+`lost_reason`, a lost deal can carry a `lost_category` — `price` · `timing` ·
+`scope` · `competitor` · `no_response` · `other`, any other value a 422 — and a
+`revisit_at` date. Both follow `lost_reason`'s rules exactly: sent with any
+stage but `lost` (POST, PATCH or the stage endpoint) is a 422, both are cleared
+when the deal leaves `lost`, and both are kept when a lost deal is edited
+without a stage change. From `revisit_at` on, the deal is in the morning
+briefing. "Why do we lose?" is `GROUP BY lost_category`; deals lost before this
+have NULL there rather than a category guessed from their free text.
+
+**Where it came from.** `source` is the same closed set as `Contact.source`
+(`referral` · `inbound` · `outbound` · `event` · `job_board` · `tender_portal`
+· `other`). A deal converted from a capture takes the capture's source, or the
+contact's when the capture has none; `POST /deals` with a `contact_id` and no
+`source` takes the contact's (a `source` in the body, `null` included, wins).
+Watch sweeps and the CSV import leave it empty. "Where did the wins come from?"
+is `GROUP BY source`. The deal form, the Lost dialog and the deal page carry
+all three fields.
 
 **Stage history.** `stage_changed_at` is when the deal entered its current
 stage, stamped **only when the stage actually changes** — a PATCH of the title
@@ -252,9 +345,33 @@ their `stage_changed_at` — a floor, not the real move — and have no events.
 is not urgent. `?sort=stage_changed_at` puts the longest-waiting deal first.
 
 **Filters.** `?search` (title, organization name, contact name — #269) · `?stage` · `?status` · `?contact_id` ·
-`?organization_id` · `?stalled=true` (in play, no next step) · `?overdue=true`
+`?organization_id` · `?kind` (`direct` / `tender`) · `?stalled=true` (in play, no next step) · `?overdue=true`
 (in play, `expected_close_date` before today — today in `BRIEFING_TIMEZONE`, as
 the briefing has it).
+
+**A public tender is a deal flavour, not an entity** (#129). `deal_kind` is
+`direct` (the default, and what every older deal reads as) or `tender`. A
+tender keeps the same pipeline, contacts and documents, and its
+`organization_id` **is the contracting authority** — the buyer is never typed in
+twice. The tender facts, all nullable:
+
+| field | values |
+|---|---|
+| `cpv_type` | `service` / `supply` / `labour_leasing` |
+| `procedure` | `open` / `restricted` / `negotiated` / `direct_award` / `competitive_dialogue` / `framework_call_off` / `other` |
+| `submission_deadline` | a moment with its time of day — portals close at 10:00, not midnight |
+| `sme_suitable`, `consortium_allowed` (ARGE), `multi_role` | true / false / null for "not known yet" |
+| `fit` + `fit_reason` | `solo` / `consortium_only` / `no`, and why (one sentence, at most 500 characters) |
+
+Any tender fact on a `direct` deal is a 422. `fit` without a non-blank
+`fit_reason`, or a reason without a `fit`, is a 422 — checked against the row as
+it will be after a PATCH, like the pricing fields. Switching a tender to
+`direct` clears its tender facts in the same request. The form has a "Public
+tender" box that shows the tender section and relabels the organization
+"Contracting authority"; the deal page shows the facts with the days left; a
+board card shows "Tender · due …", in the warning tone for the last three days;
+the list has a kind filter. Every open tender's deadline is in the morning
+briefing.
 
 ---
 
@@ -288,8 +405,11 @@ inherits description, priority, tags, project links and all three record links.
 The PATCH response is `TaskCompletionRead` — it carries `next_occurrence` only
 when the server actually created one, so the UI never guesses.
 
-**Filters.** `?search` (title, contact name — #269) · `?include_done` · the three link filters.
+**Filters.** `?search` (title, contact name — #269) · `?include_done` · the three link filters ·
+`?due_before` (exclusive) · `?due_after` (inclusive; after `due_before` is a 422) — both with a UTC offset, a naive time is a 422 · `?tag` (see Tags).
 Ordering is due date ascending NULLs last, so overdue floats to the top.
+`?sort=priority` (#15) orders by priority descending, then due date ascending
+NULLs last; the **Sort** selector on `/tasks` sets it.
 
 ---
 
@@ -297,8 +417,14 @@ Ordering is due date ascending NULLs last, so overdue floats to the top.
 
 `GET|POST /interactions/` · `GET|PATCH|DELETE /interactions/{id}`
 
-kind (`call` / `meeting` / `email` / `note` / `other`), subject, notes,
-`occurred_at`, `duration_minutes`, `done`, tags.
+kind (`call` / `meeting` / `event` / `email` / `letter` / `note` / `other`), direction,
+subject, notes, `occurred_at`, `duration_minutes`, `done`, tags.
+
+**Direction** (#135) says who started it: `outbound` (I reached out), `inbound`
+(they did) or `internal` (no outside party). Defaults to `outbound`, and every
+entry logged before the field existed reads as `outbound`. Set in the form, shown
+as an arrow (→ / ← / ↔) beside the kind badge on `/interactions` and in the
+contact timeline (where it travels in the item's `metadata.direction`).
 
 **`occurred_at` does double duty**: past = activity log, future = planned mail
 or meeting, `done` closes the loop. One table serves both history and calendar.
@@ -307,13 +433,48 @@ top); `?upcoming=false` the past log newest-first.
 
 Attaches many-to-many to **contacts, organizations, deals and projects**.
 
-**Filters.** `?search` (subject) · `?kind` · `?upcoming` · `?contact_id` ·
+**Follow-up for outreach** (#254). `POST` takes an optional `follow_up_days`
+(1–365) for a `letter` or `email` (422 for any other kind; not stored, not on
+PATCH). It files one open task in the same transaction: due on the local day of
+`occurred_at` in `BRIEFING_TIMEZONE` plus that many days, at 23:59 local; linked
+to the interaction, its first contact and its first deal; titled `Follow up on
+outreach letter to Maria Muster (ACME)` — the organization is the first linked
+one, else the contact's, and whatever is unknown is left out. It then shows on
+`/tasks`, the record pages, the dashboard and the briefing of its day. A
+planned letter gets its task too, dated from the planned day; rescheduling the
+letter later does not move the task. Agent
+proposals approved with it do the same. The form offers **Schedule follow-up**
+(ticked) and **Follow up in (days)** (10) for a new Letter or Mail. Sending one
+also moves linked draft deals to lead (see Deals).
+
+**Filters.** `?search` (subject) · `?kind` · `?direction` · `?upcoming` · `?contact_id` ·
 `?organization_id` · `?deal_id` · `?project_id` · `?occurred_after` ·
-`?occurred_before`. The last two bound `occurred_at` inclusively (ISO datetimes),
+`?occurred_before` · `?tag` (see Tags). `?occurred_after` and `?occurred_before` bound `occurred_at` inclusively (ISO datetimes),
 for fetching one window such as a calendar month. `?unlinked=true` (#417) lists
 only interactions linked to no contact, organization, deal or project — they
 show up on no record page; the **Unlinked** checkbox on `/interactions` sets it
-(kept in the URL, combines with search, kind and Archived).
+(kept in the URL, combines with search, kind and Archived). The **All
+directions** select next to the kind filter sets `?direction` the same way.
+
+**Calendar view** (#132). `/interactions` switches between **List** and
+**Calendar** (`?view=calendar`). Calendar mode shows **Month** — the dashboard's
+month grid — or **Week** (`?span=week`): seven Monday-first day columns (stacked
+on a phone), each listing that day's interactions as time · kind · subject with
+a link to the interaction, planned ones marked with the grid's ring. Both have
+previous / next / Today, read one window through `?occurred_after` /
+`?occurred_before`, and file entries by day in the briefing's timezone. The
+list's search and filters belong to the list and are hidden in calendar mode.
+
+**Calendar feed** (#132). `GET /calendar/{token}.ics` serves the owner's live
+(not archived) interactions from 90 days ago to 365 days ahead as an iCalendar
+feed (`text/calendar`, `Cache-Control: private, max-age=300`) for Google
+Calendar, Apple Calendar or Thunderbird to subscribe to. One VEVENT per
+interaction: `UID` `<id>@tinycrm`, `DTSTAMP` = `updated_at`, `DTSTART`/`DTEND`
+in UTC (end = start + `duration_minutes`, 30 minutes when unset), `SUMMARY`
+`<Kind>: <subject>`, `DESCRIPTION` with the linked contacts, organizations and
+the notes. RFC 5545 text escaping, lines folded at 75 octets, CRLF. Written by
+hand in `app/calendar_feed.py`, no library. Turned on, reset and off on the
+account page; see "Auth and hardening" for the token.
 
 ---
 
@@ -323,6 +484,16 @@ show up on no record page; the **Unlinked** checkbox on `/interactions` sets it
 
 name, description, start_date, end_date. M2M with contacts, tasks, documents;
 interactions attach to it. `?search` on name.
+
+**The deal that paid for it** (#119). `deal_id` is an optional FK to the deal,
+set on create or PATCH (`null` unlinks); a deal that is missing or someone
+else's is a 404 `Deal not found`. Deleting the deal keeps the project with
+`deal_id` NULL. `?deal_id=` lists one deal's projects and combines with
+`?search` and `?archived`. `DealRead.project_ids` carries the ids of the live
+(not archived) projects the deal paid for, `[]` when none. A won or running
+deal's page offers **Start project**, which opens the new-project form with the
+deal preselected and its title as the name; nothing is created automatically.
+The deal page lists its projects, and a project's page links to its deal.
 
 ---
 
@@ -349,7 +520,7 @@ framework agreement covers two deals, and the same NDA is filed against both
 the person and their company without being uploaded twice.
 
 **Filters.** `?search` (title) · `?contact_id` · `?organization_id` ·
-`?deal_id` · `?project_id`. Two at once narrow rather than widen.
+`?deal_id` · `?project_id` · `?tag` (see Tags). Two at once narrow rather than widen.
 
 ---
 
@@ -413,7 +584,7 @@ the list to what has already been worked; `?search=` matches `raw` as well as
 
 **No unique constraint on anything.** The same person may well be captured twice
 from two places, and refusing the second at the moment of capture is the opposite
-of frictionless. De-duplication belongs at triage (#141).
+of frictionless. Triage warns instead: see "Duplicates and merge" under Contacts.
 
 ---
 
@@ -442,6 +613,9 @@ cadence of a never-swept source leaves it due.
 cadence, and optionally creates a deal or a task from the find. Outcome is
 `nothing` or `found`; `create_deal` / `create_task` with `outcome: "nothing"`
 is a 422. A refused find leaves no check, no deal and an unmoved cadence.
+A find on a `tender_portal` watch becomes a **tender** (#129) and may carry its
+`submission_deadline`, so the deadline is in the briefing from the first sweep;
+a deadline on any other kind of watch is a 422.
 
 **"Nothing found" is a valuable answer** — it is what makes a year of diligence
 on a quiet portal provable. `found_count` / `check_count` on every read answer
@@ -458,10 +632,55 @@ well, and an archived source cannot be swept.
 
 ---
 
+## Profiles & listings — where you are listed, and at what rate
+
+`GET|POST /profiles/` · `GET|PATCH|DELETE /profiles/{id}` ·
+`POST /profiles/{id}/archive` · `POST /profiles/{id}/restore`
+
+Every platform profile and agency listing in one list (#110): GULP,
+freelancermap, Randstad, SOLCOM, LinkedIn, a partner directory. name, type
+(`agency` / `job_board` / `directory` / `social` / `partner_program`), status
+(`registered` / `cv_submitted` / `framework_contract` / `active_in_project` /
+`paused` / `outdated` / `deleted`), `profile_url`, `login` (the email or
+username used — never a password), `day_rate` + `currency`, `availability`
+(free text: "from 01/2027, part-time, remote/Vienna"), `last_reviewed_on`,
+`last_contact_on` (entered by hand), the review cadence (`recurrence_rule` +
+`recurrence_interval`, every 3 months by default), notes, and optional
+`organization_id` / `contact_id` for the agency and the recruiter there.
+Status `deleted` says the profile was removed *on the platform*; erasing the
+CRM record is the usual archive-then-delete.
+
+**The review is a task, unlike a watch's sweep.** Creating a profile creates
+one recurring task, "Review profile: {name}", tagged `profile-review`, linked
+through `tasks.profile_id`, due on `review_due_on` at 09:00 UTC. Watches avoid
+tasks because one per source would bury the real follow-ups under identical
+"check X" rows; a profile's review is one series with one open task at a
+time, which is what you want on the task list and in the briefing. Ticking
+the task done sets the profile's `last_reviewed_on` to today in the same
+transaction, and the next occurrence keeps the link. Renaming the profile or
+changing its cadence updates the open task's title and recurrence. The link
+is set by the server only: `TaskRead` carries `profile_id` / `profile_name`,
+the task API cannot change it.
+
+**Overdue.** `review_due_on` is `last_reviewed_on` (or the day the profile was
+filed) plus one cadence step; `overdue` is true once that day has passed. The
+list highlights overdue rows.
+
+**Filters.** `?type` · `?status` · `?organization_id` · `?contact_id` ·
+`?search` · `?archived`. `?sort=last_reviewed` (default, never reviewed
+first) or `-last_reviewed`. Organization and contact pages list their linked
+profiles.
+
+**Archiving leaves the open review task alone** — nothing cascades. Completing
+it then leaves the archived profile untouched. Erasing a profile keeps its
+review tasks, unlinked.
+
+---
+
 ## Search — one box over everything
 
 `GET /search/?q=` looks through contacts, organizations, deals, tasks,
-interactions, projects, documents, watches and captures at once (#126), and
+interactions, projects, documents, watches, profiles and captures at once (#126), and
 answers with one group per type: the best few hits and how many there are.
 `?type=` with `skip`/`limit` pages through one type. A query needs at least
 two characters: one matches most of every table and no index helps it look.
@@ -490,12 +709,12 @@ picking one opens it, and Enter (or "See all results") opens `/search?q=`.
 ## Archive instead of delete
 
 Every record type — contact, organization, deal, task, interaction, project,
-document, watch, capture — is put away rather than removed (#140).
+document, watch, profile, capture — is put away rather than removed (#140).
 `POST /{type}/{id}/archive` stamps `archived_at`; `POST /{type}/{id}/restore`
 clears it. Both can be repeated without harm, and archiving twice keeps the
 first date.
 
-**What archived means**, the same for all nine (`app/archive.py`):
+**What archived means**, the same for all of them (`app/archive.py`):
 
 - **Out of everything that lists or counts.** Every list, the search, the
   morning briefing and every dashboard number leave it out. `?archived=true` on
@@ -518,10 +737,11 @@ deal can show up as stalled.
 
 **Archiving is not erasing.** `DELETE` still removes the row for good, exactly
 as before — links become `SET NULL` or lose their join row — and it is the
-erase path for #143. It answers **409 unless the record was archived first**:
-two steps, because it is the one that cannot be undone. The exception is a
-capture nobody has worked yet (Captures, above). There is no automatic purge of
-the archive; a retention period is #143's to decide.
+erase path (Personal data, below). It answers **409 unless the record was
+archived first**: two steps, because it is the one that cannot be undone. The
+exception is a capture nobody has worked yet (Captures, above). There is no
+automatic purge of the archive; how long data is kept is written down under
+Personal data (GDPR).
 
 In the app, a record page offers **Archive** where Delete used to be. An
 archived record shows a notice with **Restore** and **Delete permanently** in
@@ -567,6 +787,59 @@ never recorded.
 
 ---
 
+## Personal data (GDPR)
+
+The CRM holds data on named people, so the operator has to be able to hand all
+of it over and to erase it (#143). Both are built from what is already there:
+the export reads every table, and the erase is archive-then-`DELETE`.
+
+**Export.** `GET /users/me/export`, or **Export all data** on the Account page,
+downloads `tinycrm-export-<date>.zip`. It holds one JSON file per record type —
+`contacts`, `organizations`, `deals`, `deal_stage_events`, `tasks`,
+`interactions`, `projects`, `profiles`, `documents`, `watches`, `watch_checks`, `captures`,
+`proposals`, `history` (the change log) — each a list of rows in the shape the
+API returns them in, links as id lists. **Archived records are included.**
+`profile.json` has the account's id, email and name; `manifest.json` the export
+time, the app version and a count per file. Every document's current file is
+under `documents/<id>/<title>.<ext>`. A document whose file cannot be read from
+the bucket is still in `documents.json` and is named in the manifest's
+`documents_missing_file`, so a gap is visible rather than silent.
+
+Left out on purpose: the password hash, the MFA secret and recovery codes, API
+token hashes, refresh sessions, and the Google connection (OAuth tokens and the
+sync's bookkeeping). They are credentials, not data about anyone, and a copy in
+a downloaded file is a copy that can leak. Earlier versions of a replaced
+document file are not exported either: the export is the current state plus
+the change history.
+
+**Erase.** Archive the record, then **Delete permanently** (`DELETE`). That
+removes the row and its change history (Change history, above). For a document
+it also removes **every stored version of its file and of its preview image** —
+the versions `PUT /documents/{id}/content` keeps on purpose included — by
+listing them and deleting each by version id, delete markers too. If the
+object store refuses, the `DELETE` answers **502** and the row stays, so the
+erase can be run again; it is never half-reported as done.
+
+Erasing is per record. Deleting a contact does not delete the documents filed
+under them (the links are `SET NULL`); a person's documents have to be deleted
+one by one, and so do the interactions and tasks that name them in free text.
+
+**Retention.** Nothing is purged automatically. A record stays until it is
+deleted by hand, archived or not: archiving takes it out of the lists, it does
+not start a clock. Once erased, it is gone from the database and the bucket at
+once, but copies remain in backups until those expire:
+
+- **Off-site backup** (`backup` in `charts/tinycrm/values.yaml`): a daily
+  database dump plus the documents, in a GCS bucket whose lifecycle rule keeps
+  **14 days**. That rule is set on the bucket by hand, outside this repository.
+- **Hetzner server snapshots** hold the database as well. Their retention is
+  set in Hetzner, not here, and is not recorded in this repository.
+
+So erased data is fully gone at most 14 days later from the off-site backup,
+and when the last server snapshot taken before the erase is rotated out.
+
+---
+
 ## Cross-cutting rules
 
 **Tenant scoping.** Every list, read, write and link is filtered by
@@ -588,12 +861,23 @@ silent bug in a smaller box. A picker finds a record by anything its row shows
 contact, a task by contact.
 
 **Tags.** `GET /tags` returns the caller's distinct tags, sorted, across their
-non-archived contacts, tasks, interactions and documents. The Contact, Task,
+non-archived contacts, tasks, interactions and documents; `?archived=true`
+returns those of the archived ones instead (#15). The Contact, Task,
 Interaction and Document forms edit tags with `components/TagPicker`: existing
 tags drop down on focus and while typing, a typed one is added with Enter,
 comma, the "Add" row or on leaving the field, and Backspace in an empty field
 removes the last chip. Tags stay a plain list on each record; the picker only
 suggests.
+
+**Filter by tag** (#15). The contacts, tasks, interactions and documents lists
+take a repeatable `?tag=a&tag=b`: only records carrying **every** given tag,
+matched exactly (case included) as `GET /tags` returns them; an unknown tag is an
+empty page, not an error. Each of those list pages has a tag filter
+(`components/TagFilter`) that offers only existing tags — in the archive view,
+those of archived records, and switching to or from the archive clears the
+picked ones; nothing typed becomes a filter — shows the picked ones
+as removable chips, keeps them in the URL (a single `?tag=vip` in a hand-written
+link works too) and starts again at page one.
 
 **Deletes preserve history — detached.** Every link between records is
 `SET NULL` or drops only the join row. Deleting a company keeps its people;
@@ -620,15 +904,27 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/` | Dashboard: four headline numbers from `GET /metrics/dashboard` (open pipeline and committed work per currency with their open-ended counts, deals won this quarter, stalled and overdue deals), each linking to the page that explains it, above today's tasks and plans from `GET /briefing` and the waiting queues, with a month calendar under the queues (Monday first, previous / next / Today; a solid dot on days with logged interactions, a ring on days with planned ones, the neighbouring months' days in the grid shown muted with their dots, and a day opens a popover listing its interactions with time (in the briefing's timezone, like today's list), kind, subject and links to the contacts and organizations); new deals per week for the last ten weeks run across the full width between the two. Task titles and interaction subjects link to their pages. The numbers fail on their own: today's list never waits for them. |
 | `/numbers` | The dashboard's aggregates from `GET /metrics/dashboard`, with a Week / Month / Quarter / Year switch (`?period=`). One panel per question in DASHBOARD.md, each marked "Now" or the period. Attention counts link to the list behind them (`/deals` scoped "No next step" or "Past expected close", the inbox, today's briefing). Anything not measurable yet is a dashed skeleton naming the issue it waits on, never a zero. |
 | `/search` | Every type's hits for `?q=`, ten each, with "Show all" paging through one type. |
-| `/inbox` | The inbox: captures oldest-first beside a triage panel. **Open link** opens the profile in a new tab; one form files the person, opens a deal at stage Lead and logs that you wrote to them, then advances to the next capture. Nav badge counts what is waiting. |
+| `/inbox` | The inbox: captures oldest-first beside a triage panel. **Open link** opens the profile in a new tab; one form files the person, opens a deal at stage Lead and logs that you wrote to them, then advances to the next capture. Filing a new person warns about contacts with the same email or a similar name, with **Use this contact** to file under one of them instead. Nav badge counts what is waiting. |
 | `/capture` | Where Android's share sheet lands. Saves what was shared, then offers "Add another" or the inbox. Outside the app shell — arrived at from outside, not navigated to. |
 | `/watches` | Sources: "Due now" / "All active" / "Everything", filter by kind. **Open & sweep** opens the source in a new tab, then offers the check dialog. Nav badge counts what is due. |
+| `/profiles` | Profiles & listings: type, status, agency, day rate, availability and last reviewed side by side, so differences between agencies show at a glance. Filter by type and status, sort by last reviewed; overdue rows are highlighted. Organization and contact pages list their linked profiles. |
 | `/deals` | List beside detail, scoped "On my plate" / "Still competing" / "No next step" / "Past expected close" / "Won" / "Finished" / one stage. Detail moves the deal with stage chips. |
 | `/organizations` | List beside detail: contacts at the company, add-someone-here, attached documents and interactions. |
 | `/projects` | Project list and detail with its contacts, tasks, documents and interactions. |
 | `/documents` | Upload, pdf.js viewer, markdown render, replace content, attach anywhere. |
-| `/interactions` | "Planned" vs. "Activity log". "Follow up" on a tile creates a task carrying the interaction and the person. |
-| `/account`, `/account/password`, `/health`, `/login` | Profile, password change, health, sign-in. |
+| `/interactions` | "Planned" vs. "Activity log". "Follow up" on a tile creates a task carrying the interaction and the person. A List / Calendar switch (`?view=calendar`) shows them by month (the dashboard's grid) or by week (`?span=week`, seven Monday-first columns). |
+| `/account`, `/account/password`, `/account/stage-probabilities`, `/health`, `/login` | Profile with the Appearance switch (Classic / New, see below), password change, the default win probability per stage in play, health, sign-in. The account page's *Calendar feed* panel turns the private `.ics` link on, shows it once with a copy button, resets it or turns it off (both with a confirm), and shows when it was made and last fetched. |
+
+**Two looks** (#462). *Classic*, the warm beige design, is every account's
+default; *New* has cool neutral surfaces, an indigo accent and the Inter
+typeface, and follows the system's light or dark mode (classic stays light).
+The switch on `/account` applies at once, without a reload, and is saved to
+the account (`ui_theme` on `user`, `PUT /users/me/preferences`), so every
+device that signs in gets it — a device already open picks it up on its next
+load. A failed save puts the old look back. The browser remembers the last
+look it showed, so a reload does not flash the other one and the signed-out
+pages (`/login`, password reset) use it too. Both looks share every component:
+only the design tokens differ (FRONTEND.md, "Styling").
 
 Contact detail is a pushed page: fields, chips for status / type / freelancer,
 the address as an envelope, that contact's interactions, documents and open
@@ -653,7 +949,8 @@ Shared components worth knowing (`frontend-next/src/components/`):
 Weekday mornings, 07:00, one Slack message: overdue tasks, what is due today,
 today's planned interactions, planned interactions never confirmed, the sources
 due to be swept, the people still waiting to be written to, the deals with no
-next step, and the deals past their expected close date.
+next step, the deals past their expected close date, the tender deadlines
+coming up and the lost deals due to be revisited.
 
 `app/briefing.py` gathers and renders, `scripts/send_briefing.py` runs it,
 `charts/tinycrm/templates/briefing-cronjob.yaml` schedules it on the backend
@@ -687,6 +984,22 @@ dashboard's count. A deal can be listed here and under "no next step" at once �
 one asks whether anybody is working it, the other whether its forecast still
 holds.
 
+**Tender deadlines** (#129) come **first** in the message: a missed one cannot
+be made up with a phone call. Listed are live tenders in an open stage (drafts
+included — a bid being written is exactly the one with a deadline), not judged
+`fit = no`, with a `submission_deadline` from the start of today up to
+`TENDER_HORIZON_DAYS` (14) ahead, soonest first. Each line has the title, the
+contracting authority, the deadline with its time in `BRIEFING_TIMEZONE`, how
+many days are left and the verdict. A deadline that has passed is not listed:
+after it, the tender is a won-or-lost question for its stage. `GET /briefing`
+returns them as `tender_deadlines`.
+
+**Lost deals to revisit** (#118): lost, not archived, with a `revisit_at` on or
+before today (the operator's day, like everything else here), oldest date
+first. Each line has who it was with, the lost category when there is one, and
+since when it has been due. `revisit_due_on` is the one predicate, so the
+dashboard can count the same rows; reopening a deal clears its revisit date.
+
 ```bash
 cd backend
 uv run python scripts/send_briefing.py --dry-run   # print it, send nothing
@@ -716,7 +1029,7 @@ resolved. One response, one model per group from [DASHBOARD.md](DASHBOARD.md)
 
 | Group | Now / period | What |
 |---|---|---|
-| `pipeline` (A) | now | deals in play (`lead` to `negotiation`, never `draft`) per stage and currency: count, value, open-ended count; won + running per currency |
+| `pipeline` (A) | now | deals in play (`lead` to `negotiation`, never `draft`) per stage and currency: count, value, open-ended count; won + running per currency; the weighted pipeline per currency — each deal in play times its typed probability, else its stage default — with how many were `typed` and how many `defaulted` |
 | `velocity` (B) | both | per stage in play the median calendar days in stage and the oldest deal; deals entering each stage in the period (`draft` included); all-time conversion to a later stage; median days from opening to first win for deals won in the period |
 | `outcomes` (C) | period | deals decided in the period — moved into won or into lost — as they stand now, per currency: count, value, open-ended count; win rate by count across currencies and by value per currency, null when nothing was decided |
 | `attention` (D) | now | stalled deals, overdue deals, overdue tasks, unconfirmed interactions, waiting captures (with the oldest's age), each with the list request behind it |
@@ -726,8 +1039,7 @@ resolved. One response, one model per group from [DASHBOARD.md](DASHBOARD.md)
 **Money is a pair and never crosses currencies:** every amount is a `Decimal`
 string beside the count of deals with no derivable amount, grouped by
 currency. **A group that cannot be computed yet is absent, not zero** —
-`delivery` (F), and within the groups the weighted pipeline (#120), lost
-reasons, win rate by source and revisits (#118) and reply direction (#135).
+`delivery` (F), and within the groups lost reasons, win rate by source and revisits (#118) and reply direction (#135).
 The attention counts run the briefing's own queries
 (`briefing_queries`), so the two cannot disagree about what is late. **Nothing
 archived is counted**, in any group: every number links to a list, and no list
@@ -853,7 +1165,9 @@ directly (`app/jobs/status.py`) — check them when upgrading it.
 - **JWT bearer** via fastapi-users. No register router; accounts come from
   `python -m app.cli create-user` (`app/cli.py`), which mails an invite.
   `/auth/jwt/login`, `/auth/jwt/mfa`, `/auth/jwt/refresh`, `/auth/jwt/logout`,
-  `/users/me`, `/users/me/password`, `/users/me/mfa/*`.
+  `/users/me`, `/users/me/password`, `/users/me/mfa/*`, `/users/me/export`, and
+  `/users/me/preferences` (the look, #462; no credentials, so no password and
+  no session ends). There is still no `PATCH /users/me` (#150).
 - **Sessions** (#133, `app/auth/sessions.py`): a login opens a row in
   `auth_sessions` and returns a 15-minute access token plus a refresh token.
   The access token names its session (`sid`), and every request checks that
@@ -905,6 +1219,17 @@ directly (`app/jobs/status.py`) — check them when upgrading it.
   never writes to the CRM), accepted on `/v1/agent/*` and nowhere else
   (a session JWT is refused there, a token everywhere else). Revoked by a
   password *reset*; a password *change* leaves them.
+- **Calendar feed token** (#132, `app/auth/calendar_feed.py`, table
+  `calendar_feeds`): one per user, `secrets.token_urlsafe(32)` in the feed URL's
+  path, stored as its SHA-256 only and shown once. Accepted by
+  `GET /calendar/{token}.ics` alone, never as a bearer (401 everywhere else);
+  read-only, as that route serves the feed and nothing else. An unknown,
+  replaced or deleted token, or an inactive user, gets 404. Managed with
+  `GET|POST|DELETE /users/me/calendar-feed`, session login only: `POST` makes the
+  token or replaces it (the old URL is dead at once), `DELETE` turns the feed off.
+  A password *reset* deletes it; a password *change* leaves it. `last_used_at`
+  is written at most once a minute. The access log writes the path as
+  `/calendar/***`; a reverse proxy in front logs its own copy unless told not to.
 - **Login throttle** (`app/ratelimit.py`): sliding window of *failed* logins per
   client address, `LOGIN_MAX_FAILURES` (10) per `LOGIN_FAILURE_WINDOW_SECONDS`
   (300). Over budget → 429 with `Retry-After`. Counted in middleware, because a

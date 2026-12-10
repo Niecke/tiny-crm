@@ -5,6 +5,8 @@ import { createRoot } from 'react-dom/client'
 import { ApiError, createApi } from './api/client'
 import { loadConfig } from './config'
 import { routeTree } from './routeTree.gen'
+// The new look's typeface (#462), bundled: the CSP allows fonts from 'self' only.
+import '@fontsource-variable/inter'
 import './styles.css'
 
 const config = await loadConfig()

@@ -1,7 +1,8 @@
-import { keepPreviousData, type QueryClient, queryOptions } from '@tanstack/react-query'
+import { keepPreviousData, type QueryClient, queryOptions, useQuery } from '@tanstack/react-query'
 import { type Api, unwrap } from './api/client'
-import type { ContactCreate, TimelineItemType, VCardImportSummary } from './api/types'
+import type { ContactCreate, ContactRead, TimelineItemType, VCardImportSummary } from './api/types'
 import { saveBlob } from './download'
+import { useDebounced } from './useDebounced'
 
 // Rows per page on every paged list (FRONTEND.md, "Paging").
 export const PAGE_SIZE = 25
@@ -57,19 +58,84 @@ export function freelancerAnswer(value: boolean | null | undefined): { label: st
   return { label: 'Never asked about freelancers', tone: 'accent' }
 }
 
+// On what grounds an unsolicited email may go out (§174 TKG 2021). The values
+// are the API's; contacts and organizations share the set.
+type FirstContactBasis = NonNullable<ContactCreate['first_contact_basis']>
+
+export const firstContactBasisOptions: { value: FirstContactBasis; label: string }[] = [
+  { value: 'postal_or_in_person_only', label: 'Postal or in person only' },
+  { value: 'public_tender', label: 'Public tender — they invited offers' },
+  { value: 'consent_given', label: 'Consent given' },
+  { value: 'existing_relationship', label: 'Existing relationship' },
+]
+
+// What a record starts with when nothing has been recorded: the safe
+// assumption, and the server's default. For bodies built outside the forms.
+export const NO_CHANNEL_BASIS = { first_contact_basis: 'postal_or_in_person_only', do_not_contact: false } as const
+
+export type ChannelState = {
+  emailAllowed: boolean
+  // The chip.
+  label: string
+  tone: 'danger' | 'warning' | undefined
+  // Why the email link is disabled; null when it is not.
+  reason: string | null
+}
+
+// May I write to them? The one place the rule lives, so the list chip and every
+// mailto: link agree. "Do not contact" overrides every basis; postal or in
+// person only — the default, nothing recorded — allows no email; every other
+// basis is the operator's recorded judgement that it may go out.
+export function channelState({
+  first_contact_basis,
+  do_not_contact,
+}: {
+  first_contact_basis?: string | null
+  do_not_contact?: boolean | null
+}): ChannelState {
+  if (do_not_contact) {
+    return { emailAllowed: false, label: 'Do not contact', tone: 'danger', reason: 'Do not contact' }
+  }
+  switch (first_contact_basis) {
+    case 'public_tender':
+      return { emailAllowed: true, label: 'Tender', tone: undefined, reason: null }
+    case 'consent_given':
+      return { emailAllowed: true, label: 'Consent', tone: undefined, reason: null }
+    case 'existing_relationship':
+      return { emailAllowed: true, label: 'Existing relationship', tone: undefined, reason: null }
+    default:
+      return {
+        emailAllowed: false,
+        label: 'Postal only',
+        tone: 'warning',
+        reason: 'No basis for unsolicited email — postal or in person only',
+      }
+  }
+}
+
 export type ContactFilters = {
   q?: string
   status?: Lifecycle
   relation?: Relation
+  // Only contacts carrying every one of these, picked from GET /tags (#15).
+  tags?: string[]
+  sort?: ContactSort
   // The archive instead of the list (#140).
   archived?: boolean
   page?: number
 }
 
-// Sorted by name on the server.
-export const contactsQuery = (api: Api, { q, status, relation, archived, page = 1 }: ContactFilters) =>
+export type ContactSort = 'name' | 'last_contact'
+
+export const contactSortOptions: { value: ContactSort; label: string }[] = [
+  { value: 'name', label: 'Name' },
+  { value: 'last_contact', label: 'Last contact' },
+]
+
+// Sorted by name on the server unless `sort` says otherwise.
+export const contactsQuery = (api: Api, { q, status, relation, tags, sort, archived, page = 1 }: ContactFilters) =>
   queryOptions({
-    queryKey: ['contacts', 'list', { q, status, relation, archived, page }],
+    queryKey: ['contacts', 'list', { q, status, relation, tags, sort, archived, page }],
     queryFn: () =>
       unwrap(
         api.GET('/contacts/', {
@@ -78,6 +144,8 @@ export const contactsQuery = (api: Api, { q, status, relation, archived, page = 
               search: q || undefined,
               lifecycle_status: status,
               relation_type: relation,
+              tag: tags?.length ? tags : undefined,
+              sort,
               archived: archived || undefined,
               skip: (page - 1) * PAGE_SIZE,
               limit: PAGE_SIZE,
@@ -131,6 +199,46 @@ export const contactOptionsQuery = (api: Api, search: string) =>
     queryFn: () => unwrap(api.GET('/contacts/', { params: { query: { search: search || undefined, limit: PICKER_LIMIT } } })),
     placeholderData: keepPreviousData,
   })
+
+// Who may already be the person being filed: same email, or a similar name
+// (#141). A warning only — nothing refuses the save.
+export type DuplicateQuestion = { name?: string; email?: string; excludeId?: string }
+
+export const findDuplicateContacts = (api: Api, { name, email, excludeId }: DuplicateQuestion) =>
+  unwrap(
+    api.GET('/contacts/duplicates', {
+      params: { query: { name: name || undefined, email: email || undefined, exclude_id: excludeId } },
+    }),
+  )
+
+// Worth asking about: two letters match half the address book, and a half-typed
+// email matches nobody.
+export const worthCheckingForDuplicates = (name: string, email: string) =>
+  name.trim().length >= 3 || email.includes('@')
+
+// The matches for what is being typed, asked once the typing pauses. Empty
+// while there is too little to go on.
+export function useDuplicateContacts(api: Api, name: string, email: string, excludeId?: string): ContactRead[] {
+  const debouncedName = useDebounced(name.trim())
+  const debouncedEmail = useDebounced(email.trim())
+  const enabled = worthCheckingForDuplicates(debouncedName, debouncedEmail)
+  const { data } = useQuery({
+    queryKey: ['contacts', 'duplicates', { name: debouncedName, email: debouncedEmail, excludeId }],
+    queryFn: () => findDuplicateContacts(api, { name: debouncedName, email: debouncedEmail, excludeId }),
+    enabled,
+  })
+  return enabled ? (data ?? []) : []
+}
+
+// Fold the duplicate into the survivor; the duplicate is archived. Returns the
+// survivor as it is now.
+export const mergeContact = (api: Api, survivorId: string, duplicateId: string) =>
+  unwrap(
+    api.POST('/contacts/{contact_id}/merge', {
+      params: { path: { contact_id: survivorId } },
+      body: { duplicate_id: duplicateId },
+    }),
+  )
 
 export const createContact = (api: Api, body: ContactCreate) => unwrap(api.POST('/contacts/', { body }))
 

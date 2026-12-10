@@ -16,24 +16,35 @@ import { Checkbox } from '../../../../components/ui/Checkbox'
 import { Select } from '../../../../components/ui/Select'
 import {
   archiveDeal,
+  cpvTypeOptions,
+  deadlineDistance,
+  canStartProject,
   dealQuery,
   dealValue,
   deleteDeal,
+  fitOptions,
   isDecided,
+  lostCategoryOptions,
+  optionLabel,
+  probabilityFact,
+  procedureOptions,
   restoreDeal,
   type Stage,
   stageLabel,
   stageOptions,
   stageTone,
+  triStateLabel,
 } from '../../../../deals'
+import { labelOf, sourceOptions } from '../../../../contacts'
 import { linkedDocumentsQuery } from '../../../../documents'
 import { formatDateTime, formatDay, localDay } from '../../../../format'
 import { linkedInteractionsQuery, useToggleHappened } from '../../../../interactions'
+import { dealProjectsQuery } from '../../../../projects'
 import { linkedTasksQuery, useToggleDone } from '../../../../tasks'
 import { useMoveDeal } from '../../../../useMoveDeal'
 import { useSelectedTabInView } from '../../../../useSelectedTabInView'
 
-const tabs = ['tasks', 'interactions', 'documents'] as const
+const tabs = ['tasks', 'interactions', 'documents', 'projects'] as const
 type TabId = (typeof tabs)[number]
 
 const searchSchema = z.object({
@@ -55,6 +66,7 @@ function DealDetail() {
   const tasks = useQuery(linkedTasksQuery(api, { deal_id: dealId }, showDone))
   const interactions = useQuery(linkedInteractionsQuery(api, { deal_id: dealId }))
   const documents = useQuery(linkedDocumentsQuery(api, { deal_id: dealId }))
+  const projects = useQuery(dealProjectsQuery(api, dealId))
   const taskToggle = useToggleDone(api)
   const happened = useToggleHappened(api)
   const mover = useMoveDeal(api)
@@ -97,6 +109,7 @@ function DealDetail() {
     tasks: tasks.data?.total,
     interactions: interactions.data?.total,
     documents: documents.data?.total,
+    projects: projects.data?.total,
   }
 
   return (
@@ -127,6 +140,12 @@ function DealDetail() {
         {!d.archived_at && (
           <div className="header-actions">
             <ArchiveButton archiving={archiving} />
+            {/* Won or running: open the project it pays for, already linked. */}
+            {canStartProject(d) && (
+              <Link to="/projects/new" search={{ deal_id: dealId, name: d.title }} className="button button-quiet">
+                Start project
+              </Link>
+            )}
             <Link to="/deals/$dealId/edit" params={{ dealId }} search={filters} className="button button-quiet">
               Edit
             </Link>
@@ -143,6 +162,7 @@ function DealDetail() {
       <div className="profile">
         <ProfileMain>
           <DealFacts deal={d} onMove={(stage) => mover.move(d, stage)} moving={mover.pendingId === d.id} />
+          {d.deal_kind === 'tender' && <TenderFacts deal={d} now={now} />}
           {d.notes && <Notes>{d.notes}</Notes>}
         </ProfileMain>
 
@@ -151,7 +171,11 @@ function DealDetail() {
           selectedKey={tab}
           onSelectionChange={(key) => {
             const next = tabs.find((t) => t === key) ?? 'tasks'
-            void navigate({ to: '.', search: { ...filters, tab: next === 'tasks' ? undefined : next }, replace: true })
+            void navigate({
+              to: '.',
+              search: { ...filters, tab: next === 'tasks' ? undefined : next },
+              replace: true,
+            })
           }}
         >
           <TabList className="tabs" aria-label="Linked records" ref={tabsRef}>
@@ -174,8 +198,7 @@ function DealDetail() {
             </div>
             {taskToggle.repeated && (
               <p className="notice" role="status">
-                Repeated: “{taskToggle.repeated.title}” is due again{' '}
-                {formatDay(localDay(taskToggle.repeated.due))}.
+                Repeated: “{taskToggle.repeated.title}” is due again {formatDay(localDay(taskToggle.repeated.due))}.
               </p>
             )}
             {tasks.isPending ? (
@@ -234,6 +257,33 @@ function DealDetail() {
               <DocumentRows items={documents.data.items} />
             )}
           </TabPanel>
+
+          <TabPanel id="projects" className="panel-body">
+            {projects.isPending ? (
+              <p className="muted">Loading…</p>
+            ) : projects.error ? (
+              <p className="form-error">{projects.error.message}</p>
+            ) : projects.data.items.length === 0 ? (
+              <p className="muted">No project for this deal yet.</p>
+            ) : (
+              <ul className="rows">
+                {projects.data.items.map((p) => (
+                  <li key={p.id}>
+                    <span className="row-main">
+                      <Link to="/projects/$projectId" params={{ projectId: p.id }} className="row-link cell-title">
+                        {p.name}
+                      </Link>
+                      <span className="row-meta">
+                        {p.end_date
+                          ? `${formatDay(p.start_date)} – ${formatDay(p.end_date)}`
+                          : `From ${formatDay(p.start_date)}`}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </TabPanel>
         </Tabs>
       </div>
 
@@ -245,6 +295,7 @@ function DealDetail() {
 function DealFacts({ deal: d, onMove, moving }: { deal: DealRead; onMove: (stage: Stage) => void; moving: boolean }) {
   const { headline, detail } = dealValue(d)
   const decided = isDecided(d.stage)
+  const probability = probabilityFact(d)
   return (
     <Facts
       before={
@@ -277,8 +328,51 @@ function DealFacts({ deal: d, onMove, moving }: { deal: DealRead; onMove: (stage
         <Fact label={decided ? 'Was expected to close' : 'Expected close'}>{formatDay(d.expected_close_date)}</Fact>
       )}
       {d.closed_at && <Fact label="Decided">{formatDateTime(d.closed_at)}</Fact>}
-      {d.probability != null && <Fact label="Probability">{d.probability}%</Fact>}
+      {probability && (
+        <Fact label="Probability">
+          {probability.value}
+          {probability.stageDefault && <span className="muted"> (stage default)</span>}
+        </Fact>
+      )}
+      {d.lost_category && <Fact label="Lost category">{labelOf(lostCategoryOptions, d.lost_category)}</Fact>}
       {d.lost_reason && <Fact label="Lost because">{d.lost_reason}</Fact>}
+      {d.revisit_at && <Fact label="Revisit on">{formatDay(d.revisit_at)}</Fact>}
+      {d.source && <Fact label="Source">{labelOf(sourceOptions, d.source)}</Fact>}
+    </Facts>
+  )
+}
+
+// The tender half of a deal (#129): the deadline first, because it is the one
+// fact that cannot be fixed later; then the facts the bid/no-bid rests on.
+function TenderFacts({ deal: d, now }: { deal: DealRead; now: number }) {
+  return (
+    <Facts label="Public tender" before={<h2 className="record-notes-title">Public tender</h2>}>
+      <Fact label="Submission deadline">
+        {d.submission_deadline ? (
+          <>
+            {formatDateTime(d.submission_deadline)}{' '}
+            <span className="row-meta">({deadlineDistance(d.submission_deadline, new Date(now))})</span>
+          </>
+        ) : (
+          <span className="muted">Not known yet</span>
+        )}
+      </Fact>
+      {d.organization_name && <Fact label="Contracting authority">{d.organization_name}</Fact>}
+      {d.procedure && <Fact label="Procedure">{optionLabel(procedureOptions, d.procedure)}</Fact>}
+      {d.cpv_type && <Fact label="Type">{optionLabel(cpvTypeOptions, d.cpv_type)}</Fact>}
+      <Fact label="SME suitable">{triStateLabel(d.sme_suitable)}</Fact>
+      <Fact label="Consortium (ARGE) allowed">{triStateLabel(d.consortium_allowed)}</Fact>
+      <Fact label="Several roles">{triStateLabel(d.multi_role)}</Fact>
+      <Fact label="Fit">
+        {d.fit ? (
+          <>
+            {optionLabel(fitOptions, d.fit)}
+            {d.fit_reason && <span className="row-meta"> — {d.fit_reason}</span>}
+          </>
+        ) : (
+          <span className="muted">Not decided</span>
+        )}
+      </Fact>
     </Facts>
   )
 }

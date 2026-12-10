@@ -19,6 +19,7 @@ A pure ASGI middleware rather than `app.middleware("http")`, because it has to
 from __future__ import annotations
 
 import logging
+import re
 import time
 import urllib.parse
 from typing import Any
@@ -31,6 +32,18 @@ logger = logging.getLogger("app.access")
 # The header is whatever the client sends. JSON escaping already keeps it on one
 # line; this keeps one request from writing an arbitrarily long one.
 MAX_USER_AGENT_LENGTH = 512
+
+# The calendar feed's token is its URL (app/routers/calendar.py): a path that
+# reached the log would be a working credential in it. Everything after
+# /calendar/ is replaced, a mistyped token included.
+_SECRET_PATH = re.compile(r"^/calendar/.+")
+REDACTED_CALENDAR_PATH = "/calendar/***"
+
+
+def _loggable_path(path: str) -> str:
+    if _SECRET_PATH.match(path):
+        return REDACTED_CALENDAR_PATH
+    return path
 
 
 def _user_agent(scope: Scope) -> str | None:
@@ -54,7 +67,7 @@ def access_fields(scope: Scope, status: int, duration_ms: float) -> dict[str, An
             fields["source_port"] = port
     fields["http_method"] = scope["method"]
     # Quoted the way uvicorn's access line quoted it.
-    fields["http_path"] = urllib.parse.quote(scope["path"])
+    fields["http_path"] = _loggable_path(urllib.parse.quote(scope["path"]))
     query = scope.get("query_string", b"")
     if query:
         fields["http_query"] = query.decode("latin-1")

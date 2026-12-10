@@ -25,6 +25,8 @@ from app.routers import (
     auth,
     briefing,
     business_cards,
+    calendar,
+    calendar_feed,
     captures,
     contacts,
     deals,
@@ -34,6 +36,7 @@ from app.routers import (
     interactions,
     metrics,
     organizations,
+    profiles,
     projects,
     proposals,
     search,
@@ -167,6 +170,7 @@ app.include_router(documents.router)
 app.include_router(projects.router)
 app.include_router(interactions.router)
 app.include_router(watches.router)
+app.include_router(profiles.router)
 app.include_router(history.router)
 app.include_router(search.router)
 app.include_router(briefing.router)
@@ -195,7 +199,10 @@ app.include_router(
 # address — which, with password reset, redirected every reset link (#150).
 app.include_router(users.router)
 app.include_router(api_tokens.router)
+app.include_router(calendar_feed.router)
 app.include_router(agent.router)
+# GET /calendar/{token}.ics: the feed token in the path is its only credential.
+app.include_router(calendar.router)
 
 
 @app.get(

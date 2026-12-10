@@ -96,3 +96,69 @@ async def test_changing_a_password_needs_a_token(client: AsyncClient) -> None:
     )
 
     assert response.status_code == 401
+
+
+async def test_the_profile_reports_the_classic_theme_by_default(
+    client: AsyncClient, alice: Account
+) -> None:
+    response = await client.get("/users/me", headers=alice.headers)
+
+    assert response.json()["ui_theme"] == "classic"
+
+
+async def test_the_theme_can_be_changed_and_is_remembered(
+    client: AsyncClient, alice: Account
+) -> None:
+    response = await client.put(
+        "/users/me/preferences", json={"ui_theme": "new"}, headers=alice.headers
+    )
+    assert response.status_code == 200
+    assert response.json()["ui_theme"] == "new"
+    assert response.json()["email"] == alice.email
+
+    profile = await client.get("/users/me", headers=alice.headers)
+    assert profile.json()["ui_theme"] == "new"
+
+    back = await client.put(
+        "/users/me/preferences", json={"ui_theme": "classic"}, headers=alice.headers
+    )
+    assert back.status_code == 200
+    profile = await client.get("/users/me", headers=alice.headers)
+    assert profile.json()["ui_theme"] == "classic"
+
+
+async def test_the_theme_is_per_account(client: AsyncClient, alice: Account, bob: Account) -> None:
+    await client.put("/users/me/preferences", json={"ui_theme": "new"}, headers=alice.headers)
+
+    profile = await client.get("/users/me", headers=bob.headers)
+    assert profile.json()["ui_theme"] == "classic"
+
+
+async def test_an_unknown_theme_is_rejected(client: AsyncClient, alice: Account) -> None:
+    response = await client.put(
+        "/users/me/preferences", json={"ui_theme": "neon"}, headers=alice.headers
+    )
+    assert response.status_code == 422
+
+    profile = await client.get("/users/me", headers=alice.headers)
+    assert profile.json()["ui_theme"] == "classic"
+
+
+async def test_changing_the_theme_needs_a_token(client: AsyncClient) -> None:
+    response = await client.put("/users/me/preferences", json={"ui_theme": "new"})
+
+    assert response.status_code == 401
+
+
+async def test_changing_the_theme_keeps_other_sessions(client: AsyncClient, alice: Account) -> None:
+    """Not a credential change: another device stays signed in and sees the choice."""
+    login = await client.post(
+        "/auth/jwt/login", data={"username": alice.email, "password": alice.password}
+    )
+    other_device = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    await client.put("/users/me/preferences", json={"ui_theme": "new"}, headers=alice.headers)
+
+    profile = await client.get("/users/me", headers=other_device)
+    assert profile.status_code == 200
+    assert profile.json()["ui_theme"] == "new"
