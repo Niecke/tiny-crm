@@ -213,13 +213,15 @@ class Account:
     refresh_token: str
 
 
-async def _create_account(session_factory: async_sessionmaker[AsyncSession], email: str) -> Account:
+async def _create_account(
+    session_factory: async_sessionmaker[AsyncSession], email: str, *, is_superuser: bool = False
+) -> Account:
     user = User(
         id=uuid.uuid4(),
         email=email,
         hashed_password=_PASSWORD_HASH,
         is_active=True,
-        is_superuser=False,
+        is_superuser=is_superuser,
         is_verified=True,
     )
     async with session_factory() as session:
@@ -246,6 +248,12 @@ async def alice(session_factory: async_sessionmaker[AsyncSession]) -> Account:
 async def bob(session_factory: async_sessionmaker[AsyncSession]) -> Account:
     """A second tenant. Every ownership check is tested from Bob's side."""
     return await _create_account(session_factory, "bob@example.com")
+
+
+@pytest.fixture
+async def root(session_factory: async_sessionmaker[AsyncSession]) -> Account:
+    """The installation's superuser, for the /admin routes."""
+    return await _create_account(session_factory, "root@example.com", is_superuser=True)
 
 
 async def create_resource(
