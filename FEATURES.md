@@ -826,6 +826,28 @@ proposals they stage for approval, #321.
 
 ---
 
+## Worker and job status
+
+The System page (`/next/system`, #207) shows a superuser a **Worker and jobs**
+section, refreshed every 10 seconds: each worker with its last heartbeat (stale
+after 30 s without one, "No worker running" when none is live), per queue the
+jobs waiting, running and failed, those that succeeded in the last 24 hours and
+how long the oldest due job has waited, and the 50 most recently failed jobs.
+It answers "is the worker alive?" and "did the reset mail go out?" without a
+shell on the cluster.
+
+It is **read-only** (no retry, no cancel) and never shows job arguments or
+locks. Why a job failed is only in the worker's log: the queue does not store
+it. Finished jobs are kept 7 days (succeeded) and 30 days (the rest), so the
+list reaches no further back.
+
+The API behind it, superusers only (403 for anyone else):
+`GET /admin/jobs/summary`, and `GET /admin/jobs?status=failed&limit=50`
+(any job status; `limit` up to 200). The queries read procrastinate's tables
+directly (`app/jobs/status.py`) — check them when upgrading it.
+
+---
+
 ## Auth and hardening
 
 - **JWT bearer** via fastapi-users. No register router; accounts come from
