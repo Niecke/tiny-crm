@@ -212,8 +212,9 @@ right after the first merge — the HelmRelease reports not-ready until they exi
 
 The staging stack has no backup and no briefing CronJob, runs at a negative
 priority so the kubelet evicts it before production, and is sized to about
-370 Mi of real memory, the worker's 115 Mi included. Its first admin comes from `python -m app.cli create-user`
-exactly as in production, with `-n tinycrm-staging`.
+370 Mi of real memory, the worker's 115 Mi included. Its first admin comes from `create-user`
+exactly as in production, with `deploy/admin-cli.sh tinycrm-staging …` (see
+[Running admin CLI commands](#running-admin-cli-commands)).
 
 ### The frontend image
 
@@ -399,7 +400,7 @@ backup with everything else. Its tables come from the migration Job.
 kubectl -n tinycrm get deploy tinycrm-worker
 kubectl -n tinycrm logs deploy/tinycrm-worker            # one JSON line per job start and end
 # Is it taking jobs? Queues a no-op on every queue and waits for the answers.
-kubectl -n tinycrm exec deploy/tinycrm-backend -- python -m app.cli ping-worker
+deploy/admin-cli.sh tinycrm ping-worker
 ```
 
 The log names a job by `task`, `job_id`, `queue` and `attempts`, never by its
@@ -604,25 +605,50 @@ Links point at `https://<ingress.host>/reset-password`: the page exists only
 in the React client, so rolling `frontend` back to a `sha-` tag from before
 the cutover lands invites on an app that has no such page.
 
+### Running admin CLI commands
+
+`deploy/admin-cli.sh <namespace> <cli args>` runs `python -m app.cli` against
+`tinycrm` or `tinycrm-staging`, from the root of this repository:
+
+```bash
+deploy/admin-cli.sh tinycrm --help
+deploy/admin-cli.sh tinycrm-staging unlock you@niecke-it.de
+```
+
+Do not `kubectl exec` into the backend for this: the container has no memory to
+spare for a second Python process that loads the whole app, so the command is
+OOM-killed (exit 137). The script starts a separate pod instead, with the image,
+env, secrets and volumes it reads from the backend Deployment and its own 512Mi
+limit (`ADMIN_CLI_MEMORY` overrides it). The pod is deleted when the command
+ends, and the script exits with the command's exit code.
+
+It needs `kubectl` and `jq` locally and acts on `kubectl`'s current context.
+`ADMIN_CLI_DRY_RUN=1` prints the pod spec and creates nothing. On staging the
+pod runs at the same negative priority as the rest, so on a full node it can
+stay Pending or be evicted.
+
 ### Creating a user
 
 No signup flow; accounts come from the CLI, which mails an invite with a
 single-use link to choose a password (valid 12 hours):
 
 ```bash
-kubectl -n tinycrm exec deploy/tinycrm-backend -- \
-  python -m app.cli create-user you@niecke-it.de --name "You" --superuser
-kubectl -n tinycrm exec deploy/tinycrm-backend -- \
-  python -m app.cli invite you@niecke-it.de      # expired or lost invite
+deploy/admin-cli.sh tinycrm create-user you@niecke-it.de --name "You" --superuser
+deploy/admin-cli.sh tinycrm invite you@niecke-it.de      # expired or lost invite
 ```
 
-Before mail is set up, set the password directly. It is read from stdin, never
-passed as an argument:
+Before mail is set up, set the password directly. It is never passed as an
+argument; the command prompts for it:
+
+```bash
+deploy/admin-cli.sh tinycrm create-user you@niecke-it.de --superuser --set-password
+```
+
+Without a terminal it reads one line from stdin instead:
 
 ```bash
 read -rsp 'password: ' PW && echo
-printf '%s\n' "$PW" | kubectl -n tinycrm exec -i deploy/tinycrm-backend -- \
-  python -m app.cli create-user you@niecke-it.de --superuser --set-password
+printf '%s\n' "$PW" | deploy/admin-cli.sh tinycrm create-user you@niecke-it.de --superuser --set-password
 unset PW
 ```
 
