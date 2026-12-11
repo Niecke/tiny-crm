@@ -200,6 +200,15 @@ jobs:
           expect_count prod-talos '.kind == "Kustomization" and (.spec | has("dependsOn"))' 0
           expect_value prod-talos ingress.className traefik-public
 
+          # One image policy per Talos entry point, each for its own namespace.
+          # None on the VM, which has no Kyverno: the apply would fail.
+          expect_count k3s '.kind == "ImageValidatingPolicy"' 0
+          for pair in staging-talos:tinycrm-staging prod-talos:tinycrm; do
+            env=${pair%%:*} ns=${pair#*:}
+            expect_count $env '.kind == "ImageValidatingPolicy"' 1
+            expect_count $env '.kind == "ImageValidatingPolicy" and .spec.matchConstraints.namespaceSelector.matchLabels["kubernetes.io/metadata.name"] == "'$ns'"' 1
+          done
+
           # The patches never carry an image tag: promote.yml and release.yml
           # write only deploy/flux/{staging,prod}/, so the Talos tags must be
           # exactly the k3s ones.
