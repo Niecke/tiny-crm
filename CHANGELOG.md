@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.9.0](https://github.com/Niecke/tiny-crm/compare/v0.8.0...v0.9.0) (2026-12-11)
+
+
+### Features
+
+* **deploy:** run admin CLI commands in a one-off pod via deploy/admin-cli.sh ([#512](https://github.com/Niecke/tiny-crm/issues/512)) ([a2ced0b](https://github.com/Niecke/tiny-crm/commit/a2ced0badb69b9fbea93a2c9b6eba067e48ce02e))
+* worker and job status on the System page ([#504](https://github.com/Niecke/tiny-crm/issues/504)) ([740466c](https://github.com/Niecke/tiny-crm/commit/740466c2ddb62d4d961ae7a0e41ffd294d63c946))
+
+
+### Bug Fixes
+
+* **deps:** update docker.io/library/python:3.14-slim docker digest to 3825212 ([#498](https://github.com/Niecke/tiny-crm/issues/498)) ([fc74713](https://github.com/Niecke/tiny-crm/commit/fc747134254581708e056ee050d04aa05044154a))
+
 ## [0.8.0](https://github.com/Niecke/tiny-crm/compare/v0.7.0...v0.8.0) (2026-12-08)
 
 
