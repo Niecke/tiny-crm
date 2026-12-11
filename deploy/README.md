@@ -404,8 +404,8 @@ deploy/admin-cli.sh tinycrm ping-worker
 ```
 
 The log names a job by `task`, `job_id`, `queue` and `attempts`, never by its
-arguments. To look into the queue itself, procrastinate's own shell runs in
-either pod:
+arguments. To look into the queue itself, run procrastinate's own shell in the
+worker pod:
 
 ```bash
 kubectl -n tinycrm exec -it deploy/tinycrm-worker -- \
