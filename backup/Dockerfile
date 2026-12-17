@@ -11,7 +11,7 @@ FROM ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie@sha256:48a0038fdd9672d
 #
 # rclone replaced mc once MinIO withdrew its images from Docker Hub and then
 # quay.io (#112).
-COPY --from=docker.io/rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466 /usr/local/bin/rclone /usr/local/bin/rclone
+COPY --from=docker.io/rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134 /usr/local/bin/rclone /usr/local/bin/rclone
 
 # The upgrade takes Debian security updates that landed after the CNPG image was
 # last rebuilt, the same as the backend image does.
