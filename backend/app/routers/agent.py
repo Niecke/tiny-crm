@@ -21,7 +21,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import case, func, select
+from sqlalchemy import ColumnElement, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import raiseload, selectinload
 
@@ -73,6 +73,7 @@ EXCERPT_LENGTH = 280
 MAX_ORG_CONTACTS = 25
 MAX_PIPELINE_DEALS = 200
 RECENT_STAGE_EVENTS = 10
+MAX_OPEN_TASKS = 20
 
 # Searched in this order; the value is the hit's `type`.
 _SEARCH_TYPES: dict[str, HitType] = {
@@ -131,6 +132,27 @@ async def _recent_interactions(
     return _interactions(list(rows))
 
 
+async def _open_tasks(
+    session: AsyncSession, user: User, now: datetime, about: ColumnElement[bool]
+) -> tuple[list[AgentTask] | None, bool | None]:
+    """The caller's open tasks matching `about`, soonest due first, and whether more exist."""
+    window = DayWindow.containing(now, ZoneInfo(settings.briefing_timezone))
+    rows = list(
+        await session.scalars(
+            select(Task)
+            .where(Task.user_id == user.id, Task.done.is_(False), live(Task), about)
+            .order_by(Task.due_date.asc().nulls_last(), Task.created.asc(), Task.id.asc())
+            .limit(MAX_OPEN_TASKS + 1)
+            .options(selectinload(Task.contact), selectinload(Task.deal), raiseload("*"))
+        )
+    )
+    tasks = [
+        _task(t, window, late=t.due_date is not None and t.due_date < window.start)
+        for t in rows[:MAX_OPEN_TASKS]
+    ]
+    return _or_none(tasks), True if len(rows) > MAX_OPEN_TASKS else None
+
+
 @router.get("/search", response_model=AgentSearch, response_model_exclude_none=True)
 async def search(
     q: str = Query(min_length=MIN_QUERY_LENGTH, max_length=200),
@@ -162,11 +184,22 @@ async def get_contact(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_token_user),
 ) -> AgentContact:
-    """A contact's profile and their last interactions. Archived ones are flagged."""
+    """A contact's profile, last interactions and open tasks. Archived ones are flagged.
+
+    `open_tasks` are the open tasks about the contact or one of their deals, any due
+    date, soonest first, at most 20 (`open_tasks_truncated` when there are more).
+    """
     contact = await session.get(Contact, contact_id)
     if contact is None or contact.user_id != user.id:
         raise HTTPException(status_code=404, detail="Contact not found")
     organization = contact.organization
+    their_deals = select(Deal.id).where(Deal.user_id == user.id, Deal.contact_id == contact.id)
+    open_tasks, open_tasks_truncated = await _open_tasks(
+        session,
+        user,
+        now,
+        or_(Task.contact_id == contact.id, Task.deal_id.in_(their_deals)),
+    )
     return AgentContact(
         id=contact.id,
         name=contact.name,
@@ -186,6 +219,8 @@ async def get_contact(
         recent_interactions=await _recent_interactions(
             session, user, now, interaction_contacts, interaction_contacts.c.contact_id, contact.id
         ),
+        open_tasks=open_tasks,
+        open_tasks_truncated=open_tasks_truncated,
     )
 
 
@@ -200,7 +235,11 @@ async def get_organization(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_token_user),
 ) -> AgentOrganization:
-    """An organization with its people, open deals and last interactions."""
+    """An organization with its people, open deals, last interactions and open tasks.
+
+    `open_tasks` are the open tasks about its people, its deals or deals of its people,
+    any due date, soonest first, at most 20 (`open_tasks_truncated` when there are more).
+    """
     organization = await session.get(Organization, organization_id)
     if organization is None or organization.user_id != user.id:
         raise HTTPException(status_code=404, detail="Organization not found")
@@ -223,6 +262,18 @@ async def get_organization(
         )
         .order_by(Deal.stage_changed_at.desc(), Deal.id)
         .options(selectinload(Deal.contact), raiseload("*"))
+    )
+    # Not the lists above: those are capped, and open and live only. An open task on a
+    # won deal or an archived person is still work that must not be proposed twice.
+    all_people = select(Contact.id).where(
+        Contact.user_id == user.id, Contact.organization_id == organization.id
+    )
+    all_deals = select(Deal.id).where(
+        Deal.user_id == user.id,
+        or_(Deal.organization_id == organization.id, Deal.contact_id.in_(all_people)),
+    )
+    open_tasks, open_tasks_truncated = await _open_tasks(
+        session, user, now, or_(Task.contact_id.in_(all_people), Task.deal_id.in_(all_deals))
     )
     return AgentOrganization(
         id=organization.id,
@@ -259,6 +310,8 @@ async def get_organization(
             interaction_organizations.c.organization_id,
             organization.id,
         ),
+        open_tasks=open_tasks,
+        open_tasks_truncated=open_tasks_truncated,
     )
 
 
@@ -325,9 +378,10 @@ async def get_deal(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_token_user),
 ) -> AgentDealDetail:
-    """One deal in any stage, with who it is with and its latest stage moves.
+    """One deal in any stage, with who it is with, its latest stage moves and open tasks.
 
-    Archived ones are flagged.
+    Archived ones are flagged. `open_tasks` are the open tasks about the deal, any due
+    date, soonest first, at most 20 (`open_tasks_truncated` when there are more).
     """
     deal = await session.get(Deal, deal_id)
     if deal is None or deal.user_id != user.id:
@@ -342,6 +396,9 @@ async def get_deal(
     )
     contact = deal.contact
     organization = deal.organization
+    open_tasks, open_tasks_truncated = await _open_tasks(
+        session, user, now, Task.deal_id == deal.id
+    )
     return AgentDealDetail(
         id=deal.id,
         title=deal.title,
@@ -376,6 +433,8 @@ async def get_deal(
                 for e in events
             ]
         ),
+        open_tasks=open_tasks,
+        open_tasks_truncated=open_tasks_truncated,
     )
 
 
@@ -386,7 +445,9 @@ def _task(task: Task, window: DayWindow, *, late: bool) -> AgentTask:
         priority=task.priority,
         due_date=task.due_date,
         days_late=window.days_late(task.due_date) if late and task.due_date else None,
+        contact_id=task.contact_id,
         contact_name=task.contact_name,
+        deal_id=task.deal_id,
         deal_title=task.deal_title,
     )
 
