@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.9.0](https://github.com/Niecke/tiny-crm/compare/v0.8.0...v0.9.0) (2026-12-17)
+
+
+### Features
+
+* **deploy:** run admin CLI commands in a one-off pod via deploy/admin-cli.sh ([#512](https://github.com/Niecke/tiny-crm/issues/512)) ([a2ced0b](https://github.com/Niecke/tiny-crm/commit/a2ced0badb69b9fbea93a2c9b6eba067e48ce02e))
+* show open tasks on contact, organization and deal in the agent API ([#522](https://github.com/Niecke/tiny-crm/issues/522)) ([e7979a7](https://github.com/Niecke/tiny-crm/commit/e7979a7e9d84db1e73dd637637442caed5c64c4a))
+* worker and job status on the System page ([#504](https://github.com/Niecke/tiny-crm/issues/504)) ([740466c](https://github.com/Niecke/tiny-crm/commit/740466c2ddb62d4d961ae7a0e41ffd294d63c946))
+
+
+### Bug Fixes
+
+* **deps:** update docker.io/library/python:3.14-slim docker digest to 03d49e0 ([#513](https://github.com/Niecke/tiny-crm/issues/513)) ([b927d20](https://github.com/Niecke/tiny-crm/commit/b927d20563a8745f5ecd848614ad56d57be863b4))
+* **deps:** update docker.io/library/python:3.14-slim docker digest to 3825212 ([#498](https://github.com/Niecke/tiny-crm/issues/498)) ([fc74713](https://github.com/Niecke/tiny-crm/commit/fc747134254581708e056ee050d04aa05044154a))
+* **deps:** update docker.io/rclone/rclone docker tag to v1.76.1 ([#518](https://github.com/Niecke/tiny-crm/issues/518)) ([4030da5](https://github.com/Niecke/tiny-crm/commit/4030da5e01b5b73d1e3d7d231088ecf78c363d77))
+* **deps:** update node.js to deb5d66 ([#525](https://github.com/Niecke/tiny-crm/issues/525)) ([243a68e](https://github.com/Niecke/tiny-crm/commit/243a68e138d74a5e7536ecb953a60d5ecd447998))
+* **deps:** update node.js to v24.24.0 ([#519](https://github.com/Niecke/tiny-crm/issues/519)) ([595ca22](https://github.com/Niecke/tiny-crm/commit/595ca225d865051aed8a0b80dc9344d9e29fa0b9))
+
 ## [0.8.0](https://github.com/Niecke/tiny-crm/compare/v0.7.0...v0.8.0) (2026-12-08)
 
 
