@@ -144,7 +144,9 @@ async def tinycrm_search(query: str, limit: int = 5) -> dict[str, Any]:
 @server.tool()
 async def tinycrm_get_contact(contact_id: str) -> dict[str, Any]:
     """A contact's profile (job title, organization, email, phone, tags, notes) and
-    their five most recent interactions. `contact_id` is an id from tinycrm_search."""
+    their five most recent interactions. `open_tasks` lists up to 20 open tasks about
+    the contact or one of their deals, future ones included, soonest due first (check
+    it before proposing a follow-up). `contact_id` is an id from tinycrm_search."""
     return await _get(f"/contacts/{quote(contact_id, safe='')}")
 
 
@@ -153,7 +155,9 @@ async def tinycrm_get_organization(organization_id: str) -> dict[str, Any]:
     """An organization (domain, email, phone, address, industry, notes) with its
     contacts, open deals and five most recent interactions. Each deal carries its
     `contact_id` / `contact_name` when it is linked to a contact, plus
-    `expected_value` and `currency`. `organization_id` is an id from tinycrm_search."""
+    `expected_value` and `currency`. `open_tasks` lists up to 20 open tasks about its
+    people or deals, future ones included, soonest due first (check it before proposing
+    a follow-up). `organization_id` is an id from tinycrm_search."""
     return await _get(f"/organizations/{quote(organization_id, safe='')}")
 
 
@@ -171,7 +175,8 @@ async def tinycrm_get_deal(deal_id: str) -> dict[str, Any]:
     fixed value or rate and volume, expected value, currency), stage, days in stage,
     probability, expected close and closed dates, lost reason, notes excerpt, the
     `contact` and `organization` it is linked to as `{id, name}`, and its latest stage
-    moves. Archived deals carry `archived: true`. `deal_id` is an id from
+    moves, and `open_tasks`: up to 20 open tasks about the deal, future ones included,
+    soonest due first. Archived deals carry `archived: true`. `deal_id` is an id from
     tinycrm_search, tinycrm_get_pipeline or tinycrm_get_organization."""
     return await _get(f"/deals/{quote(deal_id, safe='')}")
 
