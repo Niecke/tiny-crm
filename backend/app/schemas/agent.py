@@ -41,6 +41,18 @@ class AgentRef(BaseModel):
     name: str
 
 
+class AgentTask(BaseModel):
+    id: UUID
+    title: str
+    priority: int
+    due_date: datetime | None = None
+    days_late: int | None = None
+    contact_id: UUID | None = None
+    contact_name: str | None = None
+    deal_id: UUID | None = None
+    deal_title: str | None = None
+
+
 class AgentContact(BaseModel):
     id: UUID
     name: str
@@ -56,6 +68,8 @@ class AgentContact(BaseModel):
     tags: list[str] | None = None
     notes: str | None = None
     recent_interactions: list[AgentInteraction] | None = None
+    open_tasks: list[AgentTask] | None = None
+    open_tasks_truncated: bool | None = None
 
 
 class AgentOrgContact(BaseModel):
@@ -87,6 +101,8 @@ class AgentOrganization(BaseModel):
     contacts: list[AgentOrgContact] | None = None
     open_deals: list[AgentOrgDeal] | None = None
     recent_interactions: list[AgentInteraction] | None = None
+    open_tasks: list[AgentTask] | None = None
+    open_tasks_truncated: bool | None = None
 
 
 class AgentDeal(BaseModel):
@@ -133,6 +149,8 @@ class AgentDealDetail(BaseModel):
     organization: AgentRef | None = None
     notes: str | None = None
     stage_events: list[AgentStageEvent] | None = None
+    open_tasks: list[AgentTask] | None = None
+    open_tasks_truncated: bool | None = None
 
 
 class AgentPipeline(BaseModel):
@@ -141,16 +159,6 @@ class AgentPipeline(BaseModel):
     # rows listed. Adding two currencies would be a lie.
     totals: dict[str, Decimal]
     truncated: bool | None = None
-
-
-class AgentTask(BaseModel):
-    id: UUID
-    title: str
-    priority: int
-    due_date: datetime | None = None
-    days_late: int | None = None
-    contact_name: str | None = None
-    deal_title: str | None = None
 
 
 class AgentTasks(BaseModel):

@@ -1070,10 +1070,13 @@ proposals they stage for approval, #321.
   - `GET /search?q=&limit=` — contacts, organizations and *open* deals; `limit`
     is per type (default 5, max 20).
   - `GET /contacts/{id}` — profile and the five latest interactions (archived
-    contacts are returned with `archived: true`).
+    contacts are returned with `archived: true`), and `open_tasks` (#521): open
+    tasks about the contact or one of their deals, any due date, soonest first
+    and undated last, max 20 (`open_tasks_truncated`).
   - `GET /organizations/{id}` — profile (with `address`), people (max 25), open
     deals (each with `currency`, `expected_value`, and `contact_id` /
-    `contact_name` when linked), latest interactions. Not in the issue's list;
+    `contact_name` when linked), latest interactions, and `open_tasks` about its
+    people, deals or deals of its people (#521, as on contacts). Not in the issue's list;
     the MCP tool `tinycrm_get_organization` needs it.
   - `GET /deals/open` — open deals in stage order with `days_in_stage`, and
     `totals` of expected value per currency; capped at 200 (`truncated`). Each
@@ -1082,9 +1085,11 @@ proposals they stage for approval, #321.
   - `GET /deals/{id}` — one deal in any stage, won and lost included (#410):
     value fields, stage, `days_in_stage`, probability, dates, `lost_reason`,
     notes excerpt, `contact` and `organization` as `{id, name}`, and the ten
-    latest `stage_events` (newest first). Archived deals are returned with
+    latest `stage_events` (newest first), and `open_tasks` about the deal (#521).
+    Archived deals are returned with
     `archived: true`; another user's or an unknown id is 404.
-  - `GET /tasks/today` — open `overdue` and `today` tasks in `BRIEFING_TIMEZONE`.
+  - `GET /tasks/today` — open `overdue` and `today` tasks in `BRIEFING_TIMEZONE`;
+    each task carries `contact_id` / `deal_id` next to the names when linked.
   - `POST /proposals` — stage a create, update or archive (below); needs the
     `propose` scope (403 without), the only non-GET route here.
 - **MCP server** (`mcp/`, own uv project, stdio): tools `tinycrm_search`,

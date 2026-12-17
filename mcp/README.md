@@ -102,12 +102,22 @@ archived ones).
  "recent_interactions": [
    {"id": "…", "kind": "call", "subject": "Call about rollout",
     "occurred_at": "2026-11-03T09:00:00Z", "done": true,
-    "notes_excerpt": "Wants a proposal by the end of the month…"}]}
+    "notes_excerpt": "Wants a proposal by the end of the month…"}],
+ "open_tasks": [
+   {"id": "…", "title": "Check reply", "priority": 1,
+    "due_date": "2026-12-28T09:00:00Z", "contact_id": "…", "contact_name": "Anna Berger"}]}
 ```
+
+`open_tasks` are the open (not done, not archived) tasks about the contact or one of
+their deals, whatever their due date: soonest first, undated last, at most 20.
+`days_late` is added to a task due before today. `open_tasks_truncated: true` is added
+when there are more than 20. Read it before proposing a follow-up task.
 
 `tinycrm_get_organization` — `{id, name, domain?, email?, phone?, address?, industry?,
 notes?, contacts?: [{id, name, job_title?}], open_deals?: [{id, title, stage, currency,
-expected_value?, contact_id?, contact_name?}], recent_interactions?: […]}`.
+expected_value?, contact_id?, contact_name?}], recent_interactions?: […],
+open_tasks?: […], open_tasks_truncated?}`. `open_tasks` has the contact's shape above and
+covers tasks about the organization's people, its deals, and deals of its people.
 
 `tinycrm_get_pipeline`:
 
@@ -138,7 +148,9 @@ always covers all of them.
 ```
 
 `archived: true` is added for an archived deal; `stage_events` holds the ten
-latest moves, newest first.
+latest moves, newest first. `open_tasks` (same shape as on a contact, with `deal_id` /
+`deal_title`) lists the open tasks about the deal; `open_tasks_truncated: true` is
+added past 20.
 
 `tinycrm_get_today_tasks`:
 

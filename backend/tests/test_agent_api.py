@@ -673,6 +673,8 @@ async def test_tasks_split_into_overdue_and_today(
     assert [t["title"] for t in body["overdue"]] == ["Slipped"]
     assert body["overdue"][0]["days_late"] == 2
     assert body["overdue"][0]["contact_name"] == "Anna"
+    assert body["overdue"][0]["contact_id"] == str(contact.id)
+    assert "deal_id" not in body["overdue"][0]
     assert body["overdue"][0]["priority"] == 2
     assert [t["title"] for t in body["today"]] == ["Due tonight"]
     assert "days_late" not in body["today"][0]
@@ -737,3 +739,188 @@ async def test_a_proposing_token_can_still_read(client: AsyncClient, alice: Acco
     )
     bearer = {"Authorization": f"Bearer {response.json()['token']}"}
     assert (await client.get("/v1/agent/tasks/today", headers=bearer)).status_code == 200
+
+
+# --- Open tasks on contact, organization and deal (#521) ----------------------
+
+DAYS = timedelta(days=1)
+
+
+def titles(body: dict[str, Any]) -> list[str]:
+    return [t["title"] for t in body.get("open_tasks", [])]
+
+
+async def test_a_contact_lists_its_open_tasks_whatever_the_due_date(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    alice_token: dict[str, str],
+    pinned_clock: Callable[[datetime], None],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    anna = Contact(user_id=alice.id, name="Anna")
+    other = Contact(user_id=alice.id, name="Other")
+    proposal = deal(alice, "Proposal", contact=anna)
+    await seed(
+        session_factory,
+        task(alice, "Undated", None, contact=anna),
+        task(alice, "Via deal", NOW + 9 * DAYS, deal=proposal),
+        task(alice, "Future", NOW + 24 * DAYS, contact=anna),
+        task(alice, "Overdue", NOW - 2 * DAYS, contact=anna, priority=2),
+        task(alice, "Done", NOW + DAYS, contact=anna, done=True),
+        task(alice, "Archived", NOW + DAYS, contact=anna, archived_at=NOW),
+        task(alice, "Someone else's", NOW + DAYS, contact=other),
+        task(bob, "Bob's", NOW + DAYS),
+    )
+
+    body = (await client.get(f"/v1/agent/contacts/{anna.id}", headers=alice_token)).json()
+
+    assert titles(body) == ["Overdue", "Via deal", "Future", "Undated"]
+    overdue, via_deal, future, undated = body["open_tasks"]
+    assert overdue["days_late"] == 2
+    assert overdue["priority"] == 2
+    assert overdue["contact_id"] == str(anna.id)
+    assert overdue["contact_name"] == "Anna"
+    assert "deal_id" not in overdue
+    assert via_deal["deal_id"] == str(proposal.id)
+    assert via_deal["deal_title"] == "Proposal"
+    assert "days_late" not in future
+    assert "due_date" not in undated
+    assert "days_late" not in undated
+    assert "open_tasks_truncated" not in body
+
+
+async def test_a_task_on_the_contact_and_their_deal_is_listed_once(
+    client: AsyncClient,
+    alice: Account,
+    alice_token: dict[str, str],
+    pinned_clock: Callable[[datetime], None],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    anna = Contact(user_id=alice.id, name="Anna")
+    proposal = deal(alice, "Proposal", contact=anna)
+    await seed(session_factory, task(alice, "Both", NOW + DAYS, contact=anna, deal=proposal))
+
+    body = (await client.get(f"/v1/agent/contacts/{anna.id}", headers=alice_token)).json()
+
+    assert titles(body) == ["Both"]
+
+
+async def test_an_organization_lists_tasks_of_its_people_and_deals(
+    client: AsyncClient,
+    alice: Account,
+    alice_token: dict[str, str],
+    pinned_clock: Callable[[datetime], None],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    org = Organization(user_id=alice.id, name="Acme")
+    beta = Contact(user_id=alice.id, name="Beta", organization=org)
+    stranger = Contact(user_id=alice.id, name="Stranger")
+    await seed(
+        session_factory,
+        task(alice, "Person", NOW + 1 * DAYS, contact=beta),
+        task(alice, "Org deal", NOW + 2 * DAYS, deal=deal(alice, "D1", organization=org)),
+        task(alice, "People's deal", NOW + 3 * DAYS, deal=deal(alice, "D2", contact=beta)),
+        task(alice, "Unrelated", NOW + 4 * DAYS, contact=stranger),
+        task(alice, "Plain", NOW + 5 * DAYS),
+    )
+
+    body = (await client.get(f"/v1/agent/organizations/{org.id}", headers=alice_token)).json()
+
+    assert titles(body) == ["Person", "Org deal", "People's deal"]
+
+
+async def test_an_organization_keeps_tasks_of_won_deals_and_archived_people(
+    client: AsyncClient,
+    alice: Account,
+    alice_token: dict[str, str],
+    pinned_clock: Callable[[datetime], None],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    org = Organization(user_id=alice.id, name="Acme")
+    gone = Contact(user_id=alice.id, name="Gone", organization=org, archived_at=NOW)
+    won = deal(alice, "Won", "won", organization=org)
+    await seed(
+        session_factory,
+        task(alice, "On archived person", NOW + DAYS, contact=gone),
+        task(alice, "On won deal", NOW + 2 * DAYS, deal=won),
+    )
+
+    body = (await client.get(f"/v1/agent/organizations/{org.id}", headers=alice_token)).json()
+
+    assert titles(body) == ["On archived person", "On won deal"]
+
+
+async def test_a_deal_lists_its_open_tasks(
+    client: AsyncClient,
+    alice: Account,
+    alice_token: dict[str, str],
+    pinned_clock: Callable[[datetime], None],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    proposal = deal(alice, "Proposal")
+    other = deal(alice, "Other")
+    await seed(
+        session_factory,
+        task(alice, "Future", NOW + 20 * DAYS, deal=proposal),
+        task(alice, "Done", NOW + DAYS, deal=proposal, done=True),
+        task(alice, "Other deal's", NOW + DAYS, deal=other),
+    )
+
+    body = (await client.get(f"/v1/agent/deals/{proposal.id}", headers=alice_token)).json()
+
+    assert titles(body) == ["Future"]
+    assert body["open_tasks"][0]["deal_id"] == str(proposal.id)
+    assert "days_late" not in body["open_tasks"][0]
+
+
+async def test_open_tasks_are_capped_at_twenty(
+    client: AsyncClient,
+    alice: Account,
+    alice_token: dict[str, str],
+    pinned_clock: Callable[[datetime], None],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    anna = Contact(user_id=alice.id, name="Anna")
+    await seed(
+        session_factory,
+        *(task(alice, f"T{i:02}", NOW + (i + 1) * DAYS, contact=anna) for i in range(20)),
+    )
+    url = f"/v1/agent/contacts/{anna.id}"
+
+    exact = (await client.get(url, headers=alice_token)).json()
+    assert len(exact["open_tasks"]) == 20
+    assert "open_tasks_truncated" not in exact
+
+    await seed(session_factory, task(alice, "T20", NOW + 30 * DAYS, contact=anna))
+    more = (await client.get(url, headers=alice_token)).json()
+    assert len(more["open_tasks"]) == 20
+    assert more["open_tasks"][-1]["title"] == "T19"
+    assert more["open_tasks_truncated"] is True
+
+
+async def test_another_tenants_tasks_never_show_as_open_tasks(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    alice_token: dict[str, str],
+    pinned_clock: Callable[[datetime], None],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    org = Organization(user_id=alice.id, name="Acme")
+    anna = Contact(user_id=alice.id, name="Anna", organization=org)
+    proposal = deal(alice, "Proposal", contact=anna, organization=org)
+    # The API refuses these links; as rows they stand for a bug or a bad import.
+    await seed(
+        session_factory,
+        task(bob, "Bob on contact", NOW + DAYS, contact=anna),
+        task(bob, "Bob on deal", NOW + DAYS, deal=proposal),
+    )
+
+    for path in (
+        f"/v1/agent/contacts/{anna.id}",
+        f"/v1/agent/organizations/{org.id}",
+        f"/v1/agent/deals/{proposal.id}",
+    ):
+        body = (await client.get(path, headers=alice_token)).json()
+        assert "open_tasks" not in body, path
