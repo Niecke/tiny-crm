@@ -17,7 +17,7 @@ name: tinycrm-test
 services:
   db:
     # Same image as compose.yml and the CI service, so tests see the same server.
-    image: docker.io/library/postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
+    image: docker.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
     container_name: tinycrm-test-db
     environment:
       POSTGRES_USER: crm
