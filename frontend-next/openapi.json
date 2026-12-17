@@ -7609,7 +7609,7 @@
           "agent"
         ],
         "summary": "Get Contact",
-        "description": "A contact's profile and their last interactions. Archived ones are flagged.",
+        "description": "A contact's profile, last interactions and open tasks. Archived ones are flagged.\n\n`open_tasks` are the open tasks about the contact or one of their deals, any due\ndate, soonest first, at most 20 (`open_tasks_truncated` when there are more).",
         "operationId": "get_contact_v1_agent_contacts__contact_id__get",
         "security": [
           {
@@ -7661,7 +7661,7 @@
           "agent"
         ],
         "summary": "Get Organization",
-        "description": "An organization with its people, open deals and last interactions.",
+        "description": "An organization with its people, open deals, last interactions and open tasks.\n\n`open_tasks` are the open tasks about its people, its deals or deals of its people,\nany due date, soonest first, at most 20 (`open_tasks_truncated` when there are more).",
         "operationId": "get_organization_v1_agent_organizations__organization_id__get",
         "security": [
           {
@@ -7743,7 +7743,7 @@
           "agent"
         ],
         "summary": "Get Deal",
-        "description": "One deal in any stage, with who it is with and its latest stage moves.\n\nArchived ones are flagged.",
+        "description": "One deal in any stage, with who it is with, its latest stage moves and open tasks.\n\nArchived ones are flagged. `open_tasks` are the open tasks about the deal, any due\ndate, soonest first, at most 20 (`open_tasks_truncated` when there are more).",
         "operationId": "get_deal_v1_agent_deals__deal_id__get",
         "security": [
           {
@@ -8129,6 +8129,31 @@
               }
             ],
             "title": "Recent Interactions"
+          },
+          "open_tasks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AgentTask"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Tasks"
+          },
+          "open_tasks_truncated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Tasks Truncated"
           }
         },
         "type": "object",
@@ -8451,6 +8476,31 @@
               }
             ],
             "title": "Stage Events"
+          },
+          "open_tasks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AgentTask"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Tasks"
+          },
+          "open_tasks_truncated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Tasks Truncated"
           }
         },
         "type": "object",
@@ -8773,6 +8823,31 @@
               }
             ],
             "title": "Recent Interactions"
+          },
+          "open_tasks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AgentTask"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Tasks"
+          },
+          "open_tasks_truncated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Tasks Truncated"
           }
         },
         "type": "object",
@@ -8937,6 +9012,18 @@
             ],
             "title": "Days Late"
           },
+          "contact_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Id"
+          },
           "contact_name": {
             "anyOf": [
               {
@@ -8947,6 +9034,18 @@
               }
             ],
             "title": "Contact Name"
+          },
+          "deal_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deal Id"
           },
           "deal_title": {
             "anyOf": [

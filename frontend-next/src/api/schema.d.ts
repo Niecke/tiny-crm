@@ -2041,7 +2041,10 @@ export interface paths {
         };
         /**
          * Get Contact
-         * @description A contact's profile and their last interactions. Archived ones are flagged.
+         * @description A contact's profile, last interactions and open tasks. Archived ones are flagged.
+         *
+         *     `open_tasks` are the open tasks about the contact or one of their deals, any due
+         *     date, soonest first, at most 20 (`open_tasks_truncated` when there are more).
          */
         get: operations["get_contact_v1_agent_contacts__contact_id__get"];
         put?: never;
@@ -2061,7 +2064,10 @@ export interface paths {
         };
         /**
          * Get Organization
-         * @description An organization with its people, open deals and last interactions.
+         * @description An organization with its people, open deals, last interactions and open tasks.
+         *
+         *     `open_tasks` are the open tasks about its people, its deals or deals of its people,
+         *     any due date, soonest first, at most 20 (`open_tasks_truncated` when there are more).
          */
         get: operations["get_organization_v1_agent_organizations__organization_id__get"];
         put?: never;
@@ -2101,9 +2107,10 @@ export interface paths {
         };
         /**
          * Get Deal
-         * @description One deal in any stage, with who it is with and its latest stage moves.
+         * @description One deal in any stage, with who it is with, its latest stage moves and open tasks.
          *
-         *     Archived ones are flagged.
+         *     Archived ones are flagged. `open_tasks` are the open tasks about the deal, any due
+         *     date, soonest first, at most 20 (`open_tasks_truncated` when there are more).
          */
         get: operations["get_deal_v1_agent_deals__deal_id__get"];
         put?: never;
@@ -2255,6 +2262,10 @@ export interface components {
             notes?: string | null;
             /** Recent Interactions */
             recent_interactions?: components["schemas"]["AgentInteraction"][] | null;
+            /** Open Tasks */
+            open_tasks?: components["schemas"]["AgentTask"][] | null;
+            /** Open Tasks Truncated */
+            open_tasks_truncated?: boolean | null;
         };
         /** AgentDeal */
         AgentDeal: {
@@ -2331,6 +2342,10 @@ export interface components {
             notes?: string | null;
             /** Stage Events */
             stage_events?: components["schemas"]["AgentStageEvent"][] | null;
+            /** Open Tasks */
+            open_tasks?: components["schemas"]["AgentTask"][] | null;
+            /** Open Tasks Truncated */
+            open_tasks_truncated?: boolean | null;
         };
         /** AgentHit */
         AgentHit: {
@@ -2431,6 +2446,10 @@ export interface components {
             open_deals?: components["schemas"]["AgentOrgDeal"][] | null;
             /** Recent Interactions */
             recent_interactions?: components["schemas"]["AgentInteraction"][] | null;
+            /** Open Tasks */
+            open_tasks?: components["schemas"]["AgentTask"][] | null;
+            /** Open Tasks Truncated */
+            open_tasks_truncated?: boolean | null;
         };
         /** AgentPipeline */
         AgentPipeline: {
@@ -2489,8 +2508,12 @@ export interface components {
             due_date?: string | null;
             /** Days Late */
             days_late?: number | null;
+            /** Contact Id */
+            contact_id?: string | null;
             /** Contact Name */
             contact_name?: string | null;
+            /** Deal Id */
+            deal_id?: string | null;
             /** Deal Title */
             deal_title?: string | null;
         };
