@@ -160,13 +160,19 @@ added past 20.
  "today": [{"id": "…", "title": "Call Anna", "priority": 1, "contact_name": "Anna Berger"}]}
 ```
 
-A propose tool returns `{id, status, hint}` — the proposal is `pending` until you
-approve it in tinyCRM → **Approvals**:
+A propose tool returns `{id, status, entity_id, hint}` — the proposal is `pending`
+until you approve it in tinyCRM → **Approvals**:
 
 ```json
-{"id": "…", "status": "pending",
+{"id": "…", "status": "pending", "entity_id": "…",
  "hint": "pending until the operator approves it in tinyCRM → Approvals"}
 ```
+
+For a creation, `entity_id` is the id the record will get once approved. Later
+proposals may use it before then — a task's `contact_id`, an interaction's
+`contact_ids` — so a whole chain can be proposed in one run. Approving a proposal
+that builds on pending ones approves those first, in one step; rejecting one marks
+everything built on it `invalid`. `entity_id` is null for updates and archives.
 
 The server checks the proposal against the same rules as the web app, so a
 proposal that could never be applied is refused at once (`invalid proposal: …`).

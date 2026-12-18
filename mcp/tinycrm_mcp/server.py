@@ -118,7 +118,12 @@ async def _propose(
         reason=reason,
     )
     answer = await _post("/proposals", body)
-    return {"id": answer.get("id"), "status": answer.get("status"), "hint": PROPOSAL_HINT}
+    return {
+        "id": answer.get("id"),
+        "status": answer.get("status"),
+        "entity_id": answer.get("entity_id"),
+        "hint": PROPOSAL_HINT,
+    }
 
 
 def _detail(response: httpx2.Response) -> str:
@@ -204,7 +209,10 @@ async def tinycrm_propose_contact_creation(
 
     `reason` is why — shown to the operator next to the proposal (e.g. "Met at the
     Vienna meetup, asked for an intro"). `organization_id` is an id from
-    tinycrm_search; `country` is a two-letter code. Returns `{id, status, hint}`.
+    tinycrm_search, or the `entity_id` of a pending organization proposal; `country`
+    is a two-letter code. Returns `{id, status, entity_id, hint}`; `entity_id` is the
+    id the contact gets once approved, usable in later proposals (e.g. as
+    `contact_id` of a task or in `contact_ids` of an interaction).
     """
     payload = _given(
         name=name,
@@ -229,7 +237,7 @@ async def tinycrm_propose_contact_update(
     `changes` holds only the fields to change, under the contact's field names:
     name, job_title, organization_id, email, phone, city, country, tags, notes.
     `contact_id` is an id from tinycrm_search. `reason` is why. Returns
-    `{id, status, hint}`.
+    `{id, status, entity_id, hint}` (`entity_id` is null for an update).
     """
     return await _propose("contact", "update", changes, reason, target_id=contact_id)
 
@@ -244,7 +252,7 @@ async def tinycrm_propose_deal_update(
     title, stage (draft, lead, qualified, proposal, negotiation, won, running,
     completed, lost), lost_reason, probability, expected_close_date, notes. `deal_id` is an id from
     tinycrm_search or tinycrm_get_pipeline. `reason` is why. Returns
-    `{id, status, hint}`.
+    `{id, status, entity_id, hint}` (`entity_id` is null for an update).
     """
     return await _propose("deal", "update", changes, reason, target_id=deal_id)
 
@@ -264,7 +272,8 @@ async def tinycrm_propose_task_creation(
     `due_date` is ISO 8601 (`2026-12-01`); `priority` an integer; `contact_id` and
     `deal_id` ids from tinycrm_search. At least one of `contact_id` or `deal_id` is
     required: a task linked to nothing is refused. Unknown fields are refused too.
-    `reason` is why. Returns `{id, status, hint}`.
+    `contact_id` may also be the `entity_id` of a pending contact proposal.
+    `reason` is why. Returns `{id, status, entity_id, hint}`.
     """
     payload = _given(
         title=title,
@@ -298,7 +307,9 @@ async def tinycrm_propose_interaction_log(
     `deal_ids` is required: an interaction linked to nothing is refused. Unknown
     fields are refused too. `follow_up_days` (1–365, letter or email only) also
     files a follow-up task due that many days after `occurred_at` once approved.
-    `reason` is why. Returns `{id, status, hint}`.
+    The id lists may also hold the `entity_id` of a pending contact proposal:
+    approving this interaction then approves that contact first. `reason` is why.
+    Returns `{id, status, entity_id, hint}`.
     """
     payload = _given(
         subject=subject,
