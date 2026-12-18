@@ -9,7 +9,7 @@ import { PROPOSALS_LIMIT, proposalsQuery } from '../../../proposals'
 import { useProposalDecision } from '../../../useProposalDecision'
 
 const searchSchema = z.object({
-  status: z.enum(['pending', 'approved', 'rejected']).optional().catch(undefined),
+  status: z.enum(['pending', 'approved', 'rejected', 'invalid']).optional().catch(undefined),
 })
 
 export const Route = createFileRoute('/_authed/approvals/')({
@@ -21,6 +21,7 @@ const statuses: { value: ProposalStatus; label: string }[] = [
   { value: 'pending', label: 'Pending' },
   { value: 'approved', label: 'Approved' },
   { value: 'rejected', label: 'Rejected' },
+  { value: 'invalid', label: 'Invalid' },
 ]
 
 // What agents propose (backend/app/routers/proposals.py): nothing reaches the

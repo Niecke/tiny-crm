@@ -59,6 +59,8 @@ export function ProposalCard({
           via <strong>{proposal.token_name ?? 'a deleted token'}</strong>
         </p>
 
+        {proposal.depends_on.length > 0 && <Dependencies proposal={proposal} labels={labels} />}
+
         <ProposalBody proposal={proposal} labels={labels} />
 
         {error && (
@@ -69,6 +71,12 @@ export function ProposalCard({
 
         {pending ? (
           <div className="form-actions proposal-actions">
+            {proposal.depends_on.length > 0 && (
+              <span className="muted small">
+                Also approves {proposal.depends_on.length} pending{' '}
+                {proposal.depends_on.length === 1 ? 'proposal' : 'proposals'}
+              </span>
+            )}
             <Button onPress={() => onApprove(proposal, approvedAs)}>Approve</Button>
             {proposal.action !== 'archive' && (
               <Button variant="quiet" onPress={() => setEditing(true)}>
@@ -104,6 +112,22 @@ export function ProposalCard({
         }}
       />
     </li>
+  )
+}
+
+// The records this one builds on, which exist only as pending proposals: the
+// ids in the payload that the labels name "(pending)".
+function Dependencies({ proposal, labels }: { proposal: ProposalRead; labels: Labels }) {
+  const payload = proposal.applied_payload ?? proposal.proposed_payload
+  const names = Object.entries(payload)
+    .filter(([field]) => /_ids?$/.test(field))
+    .flatMap(([, value]) => (Array.isArray(value) ? value : [value]))
+    .filter((id): id is string => typeof id === 'string' && labels[id]?.endsWith('(pending)'))
+    .map((id) => labels[id])
+  return (
+    <p className="muted small proposal-depends">
+      Depends on: {names.length ? names.join(', ') : `${proposal.depends_on.length} pending proposal(s)`}
+    </p>
   )
 }
 
@@ -188,7 +212,7 @@ function Outcome({ proposal }: { proposal: ProposalRead }) {
   return (
     <p className="proposal-outcome">
       <span className="badge" data-tone="danger">
-        Rejected
+        {proposal.status === 'invalid' ? 'Invalid' : 'Rejected'}
       </span>{' '}
       {proposal.rejection_reason && <span className="muted">“{proposal.rejection_reason}”</span>}
     </p>

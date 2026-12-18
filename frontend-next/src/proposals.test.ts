@@ -7,6 +7,8 @@ const proposal = (over: Partial<ProposalRead>): ProposalRead => ({
   entity_type: 'contact',
   action: 'update',
   target_id: 'c1',
+  entity_id: null,
+  depends_on: [],
   proposed_payload: {},
   applied_payload: null,
   reason: 'why',

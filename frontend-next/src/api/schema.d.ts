@@ -4938,6 +4938,13 @@ export interface components {
             action: "create" | "update" | "archive";
             /** Target Id */
             target_id?: string | null;
+            /** Entity Id */
+            entity_id?: string | null;
+            /**
+             * Depends On
+             * @default []
+             */
+            depends_on: string[];
             /** Proposed Payload */
             proposed_payload: {
                 [key: string]: unknown;
@@ -4952,7 +4959,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "pending" | "approved" | "rejected";
+            status: "pending" | "approved" | "rejected" | "invalid";
             /** Rejection Reason */
             rejection_reason?: string | null;
             /**
@@ -4990,7 +4997,9 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "pending" | "approved" | "rejected";
+            status: "pending" | "approved" | "rejected" | "invalid";
+            /** Entity Id */
+            entity_id?: string | null;
         };
         /** QueueSummary */
         QueueSummary: {
@@ -6661,7 +6670,7 @@ export interface operations {
     list_proposals_proposals__get: {
         parameters: {
             query?: {
-                status?: "pending" | "approved" | "rejected";
+                status?: "pending" | "approved" | "rejected" | "invalid";
                 entity_type?: ("contact" | "organization" | "deal" | "task" | "interaction") | null;
                 skip?: number;
                 limit?: number;
