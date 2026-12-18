@@ -1128,7 +1128,7 @@ proposals they stage for approval, #321.
     `field: message` for each problem). **Edit** opens the entity's
     normal form prefilled, and saving it approves with the edited payload (kept
     in `applied_payload`; the agent's original stays in `proposed_payload`).
-    Tabs Pending / Approved / Rejected; a decided card links to the record.
+    Tabs Pending / Approved / Rejected / Invalid; a decided card links to the record.
   - API, session login only (a token gets 401): `GET /proposals/` (`status`,
     default `pending`; `entity_type`; oldest first; paged, with `current` values
     for updates, `token_name` and a `labels` map of ids to names),
@@ -1140,6 +1140,29 @@ proposals they stage for approval, #321.
     history, deal stage events, task recurrence) in one transaction with
     marking the proposal approved: an error leaves the CRM unchanged and the
     proposal pending. After a create, `target_id` holds the new record.
+  - **Chained proposals** (#539). A create returns `{id, status, entity_id}`:
+    `entity_id` is the id the record will get once approved. A later proposal
+    may use it in any payload id field (`organization_id`, `contact_id`,
+    `contact_ids`, `deal_id`, `deal_ids`, `organization_ids`, `interaction_id`),
+    so an agent can propose organization → contact → deal → interaction in one
+    run. The id must be a pending create of the caller's, of the matching entity
+    type; anything else (wrong type, unknown, another user's, rejected) is the
+    usual 404 `Unknown id in <field>`. Reserved ids are never update or archive
+    targets. The proposal stores the proposals it builds on in `depends_on`, and
+    the submission dry run applies them first, in a rolled-back savepoint, so
+    the router rules still hold.
+  - Approving a proposal first approves its pending ancestors, parents before
+    children, in the same transaction: each record is created with its reserved
+    id, and if any step fails nothing changes and every proposal stays pending.
+    Approving a parent alone leaves its children pending. **Rejecting** a
+    proposal sets everything pending that depends on it, transitively, to the
+    new status `invalid` ("Depends on a rejected proposal"); no CRM data
+    changes and an invalid proposal can no longer be decided (409). Creates
+    submitted before this release have no `entity_id` and approve as before.
+    On the card, a dependent shows "Depends on: <name> (pending)" and, by
+    Approve, "Also approves N pending proposal(s)"; payload previews name
+    pending records "<name> (pending)". A fourth tab, **Invalid**, lists the
+    invalidated ones. The MCP propose tools return `entity_id` too.
 
 ---
 
