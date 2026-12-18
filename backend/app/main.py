@@ -34,6 +34,7 @@ from app.routers import (
     google,
     history,
     interactions,
+    leads,
     metrics,
     organizations,
     profiles,
@@ -160,6 +161,7 @@ async def stale_write(request: Request, exc: StaleDataError) -> JSONResponse:
 
 app.include_router(contacts.router)
 app.include_router(captures.router)
+app.include_router(leads.router)
 app.include_router(proposals.router)
 app.include_router(business_cards.router)
 app.include_router(google.router)

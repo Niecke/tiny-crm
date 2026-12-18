@@ -38,6 +38,7 @@ from app.models.contact import Contact
 from app.models.deal import Deal, DealStageEvent
 from app.models.document import Document
 from app.models.interaction import Interaction
+from app.models.lead import LeadBlock, LeadCandidate
 from app.models.organization import Organization
 from app.models.profile import Profile
 from app.models.project import Project
@@ -52,6 +53,7 @@ from app.schemas.contact import ContactRead
 from app.schemas.deal import DealRead
 from app.schemas.document import DocumentRead
 from app.schemas.interaction import InteractionRead
+from app.schemas.lead import LeadBlockRead, LeadCandidateRead
 from app.schemas.profile import ProfileRead
 from app.schemas.task import TaskRead
 from app.schemas.watch import WatchCheckRead
@@ -140,6 +142,10 @@ async def _records(session: AsyncSession, user: User) -> dict[str, list[Row]]:
         ),
         "watch_checks": _dump([WatchCheckRead.model_validate(r) for r in await rows(WatchCheck)]),
         "captures": _dump([CaptureRead.model_validate(r) for r in await rows(Capture)]),
+        "lead_candidates": _dump(
+            [LeadCandidateRead.model_validate(r) for r in await rows(LeadCandidate)]
+        ),
+        "lead_blocks": _dump([LeadBlockRead.model_validate(r) for r in await rows(LeadBlock)]),
         "proposals": _dump([proposals._read(p, name, {}) for p, name in proposal_rows.all()]),
         "history": _dump([AuditEventRead.model_validate(r) for r in await rows(AuditEvent)]),
     }
