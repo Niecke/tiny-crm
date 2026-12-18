@@ -1,5 +1,6 @@
 from collections.abc import AsyncGenerator
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import ColumnElement, Select, SQLColumnExpression, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -70,3 +71,12 @@ def escape_like(text: str) -> str:
 def contains(column: SQLColumnExpression[Any], text: str) -> ColumnElement[bool]:
     """`column` holds `text` somewhere, whatever its case — the search boxes' match."""
     return column.ilike(f"%{escape_like(text)}%", escape="\\")
+
+
+def reserved_id(id: UUID | None) -> dict[str, UUID]:
+    """Constructor keyword for a record that takes an id promised earlier (#539).
+
+    An approved agent proposal creates its record under the `entity_id` the agent
+    was given at submission; everything else lets the model pick one.
+    """
+    return {} if id is None else {"id": id}

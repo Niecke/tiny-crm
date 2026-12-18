@@ -20,7 +20,14 @@ from app.auth.api_tokens import ApiToken
 from app.auth.users import User
 from app.db import count_rows, get_session
 from app.models.proposal import AgentProposal
-from app.proposals import apply, current_values, reference_labels, validate_payload
+from app.proposals import (
+    ancestors_in_order,
+    apply,
+    check_references,
+    current_values,
+    reference_labels,
+    validate_payload,
+)
 from app.schemas.proposal import (
     EntityType,
     ProposalAction,
@@ -46,6 +53,8 @@ def _read(
         entity_type=cast(EntityType, proposal.entity_type),
         action=cast(ProposalAction, proposal.action),
         target_id=proposal.target_id,
+        entity_id=proposal.entity_id,
+        depends_on=proposal.depends_on or [],
         proposed_payload=proposal.proposed_payload,
         applied_payload=proposal.applied_payload,
         reason=proposal.reason,
@@ -157,6 +166,16 @@ async def approve_proposal(
     payload = proposal.proposed_payload
     if body.payload is not None:
         payload = validate_payload(entity_type, cast(ProposalAction, proposal.action), body.payload)
+    # What this payload refers to that is still only proposed (#539): approving
+    # applies those first, parents before children, in this same transaction.
+    parents = await check_references(session, payload, user)
+    for ancestor in await ancestors_in_order(session, parents, user, lock=True):
+        ancestor_id = await apply(session, ancestor, ancestor.proposed_payload, user, None)
+        ancestor.status = "approved"
+        ancestor.reviewed_at = datetime.now(UTC)
+        ancestor.target_id = ancestor_id
+    if parents != proposal.depends_on:
+        proposal.depends_on = parents
     target_id = await apply(session, proposal, payload, user, body.version)
     proposal.status = "approved"
     proposal.reviewed_at = datetime.now(UTC)
@@ -183,6 +202,26 @@ async def reject_proposal(
     proposal.status = "rejected"
     proposal.rejection_reason = body.rejection_reason
     proposal.reviewed_at = datetime.now(UTC)
+    # What was built on this can no longer be applied (#539): its references
+    # would name a record that will never exist. Transitively.
+    dependents = [proposal.id]
+    while dependents:
+        found = list(
+            await session.scalars(
+                select(AgentProposal)
+                .where(
+                    AgentProposal.user_id == user.id,
+                    AgentProposal.status == "pending",
+                    AgentProposal.depends_on.overlap(dependents),
+                )
+                .with_for_update()
+            )
+        )
+        for child in found:
+            child.status = "invalid"
+            child.rejection_reason = "Depends on a rejected proposal"
+            child.reviewed_at = proposal.reviewed_at
+        dependents = [child.id for child in found]
     token_name = await _token_name(session, proposal)
     await session.commit()
     await session.refresh(proposal)

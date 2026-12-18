@@ -2,8 +2,9 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func, text
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -15,7 +16,8 @@ ENTITY_TYPES = ("contact", "organization", "deal", "task", "interaction")
 ACTIONS = ("create", "update", "archive")
 # `pending` is the only state anything can still happen to; the other two are
 # endings, like a capture that is converted or dismissed.
-STATUSES = ("pending", "approved", "rejected")
+# `invalid` is an ending too: a proposal that depended on one that was rejected.
+STATUSES = ("pending", "approved", "rejected", "invalid")
 
 
 class AgentProposal(Base):
@@ -36,6 +38,14 @@ class AgentProposal(Base):
         # The inbox and the nav badge both ask "this user's proposals in this
         # status, oldest first".
         Index("ix_agent_proposals_user_status", "user_id", "status", "created_at"),
+        # A reserved id names one future record, so it is handed out once; also
+        # how a later proposal's reference to it is looked up.
+        Index(
+            "ix_agent_proposals_entity_id",
+            "entity_id",
+            unique=True,
+            postgresql_where=text("entity_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -55,6 +65,17 @@ class AgentProposal(Base):
     # approval made. No foreign key: it points at one of five tables, like
     # AuditEvent.entity_id.
     target_id: Mapped[UUID | None]
+
+    # For a create: the id the record will get when approved, handed to the agent
+    # at submission so later proposals can refer to it (#539). No foreign key,
+    # for the same reason as `target_id`. NULL for updates, archives, and creates
+    # submitted before reserved ids existed.
+    entity_id: Mapped[UUID | None]
+    # The proposals this one builds on: those whose `entity_id` its payload
+    # refers to. Proposal ids, not record ids.
+    depends_on: Mapped[list[UUID]] = mapped_column(
+        ARRAY(PgUUID(as_uuid=True)), default=list, server_default="{}"
+    )
 
     # Exactly what the agent sent (normalised), never rewritten: it is the
     # provenance. What the reviewer actually applied after editing, if they

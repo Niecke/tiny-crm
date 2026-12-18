@@ -31,7 +31,7 @@ from app.archive import (
 from app.audit import AuditEvent, check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
 from app.auth.users import User
-from app.db import contains, count_rows, get_session
+from app.db import contains, count_rows, get_session, reserved_id
 from app.google_sync import DELETED_TAG
 from app.importers.vcard import contact_to_vcard, contacts_to_vcards, import_vcards
 from app.models.capture import Capture
@@ -556,7 +556,9 @@ async def get_contact_timeline(
     return Page[TimelineItemRead](items=items, total=total, skip=skip, limit=limit)
 
 
-async def apply_create(session: AsyncSession, body: ContactCreate, user: User) -> Contact:
+async def apply_create(
+    session: AsyncSession, body: ContactCreate, user: User, *, id: UUID | None = None
+) -> Contact:
     """Validate and add a contact without committing.
 
     Split from the route so that approving an agent proposal (#321) runs exactly
@@ -564,7 +566,7 @@ async def apply_create(session: AsyncSession, body: ContactCreate, user: User) -
     """
     await _check_organization(session, body.organization_id, user)
     _reject_orphan_rate(body.known_day_rate, body.rate_currency)
-    contact = Contact(**body.model_dump(), user_id=user.id)
+    contact = Contact(**body.model_dump(), user_id=user.id, **reserved_id(id))
     session.add(contact)
     await session.flush()
     return contact

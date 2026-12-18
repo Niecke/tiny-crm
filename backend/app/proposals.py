@@ -70,6 +70,14 @@ _REFERENCE_MODELS: dict[str, Any] = {
     "interaction": Interaction,
     "project": Project,
 }
+# The entity type of a proposal that can reserve an id for each model. Projects
+# cannot be proposed, so no reserved id is ever one.
+_REFERENCE_ENTITY_TYPES: dict[Any, EntityType] = {
+    Organization: "organization",
+    Contact: "contact",
+    Deal: "deal",
+    Interaction: "interaction",
+}
 _REFERENCE_LABELS = {
     Organization: "name",
     Contact: "name",
@@ -181,13 +189,20 @@ def label_of(entity_type: EntityType, row: Any) -> str:
     return str(getattr(row, MODELS[entity_type][1]))
 
 
-async def check_references(session: AsyncSession, payload: dict[str, Any], user: User) -> None:
+async def check_references(
+    session: AsyncSession, payload: dict[str, Any], user: User
+) -> list[UUID]:
     """404 for any id in the payload that is missing or belongs to someone else.
 
     Run at submission so another tenant's id is never stored, and so the
     operator is never shown a name it should not see. The routers check again
     on approval, since things change in between.
+
+    An id that names no record may be the reserved `entity_id` of one of the
+    caller's pending create proposals of the matching type (#539). Returns the
+    ids of those proposals — what the payload depends on.
     """
+    parents: set[UUID] = set()
     for field, value in payload.items():
         model = _reference_model(field)
         if model is None or value is None:
@@ -198,8 +213,83 @@ async def check_references(session: AsyncSession, payload: dict[str, Any], user:
         rows = await session.execute(
             select(model.id).where(model.id.in_(ids), model.user_id == user.id)
         )
-        if len(set(rows.scalars().all())) != len(ids):
-            raise HTTPException(status_code=404, detail=f"Unknown id in {field}")
+        missing = ids - set(rows.scalars().all())
+        if missing:
+            reserved = await pending_reservations(session, missing, user)
+            wanted_type = _REFERENCE_ENTITY_TYPES.get(model)
+            if (
+                any(p.entity_type != wanted_type or wanted_type is None for p in reserved.values())
+                or set(reserved) != missing
+            ):
+                raise HTTPException(status_code=404, detail=f"Unknown id in {field}")
+            parents.update(p.id for p in reserved.values())
+    return sorted(parents)
+
+
+async def pending_reservations(
+    session: AsyncSession, entity_ids: set[UUID], user: User
+) -> dict[UUID, AgentProposal]:
+    """The caller's pending create proposals that reserved any of `entity_ids`."""
+    if not entity_ids:
+        return {}
+    rows = await session.scalars(
+        select(AgentProposal).where(
+            AgentProposal.user_id == user.id,
+            AgentProposal.status == "pending",
+            AgentProposal.action == "create",
+            AgentProposal.entity_id.in_(entity_ids),
+        )
+    )
+    return {cast(UUID, p.entity_id): p for p in rows}
+
+
+async def ancestors_in_order(
+    session: AsyncSession, proposal_ids: list[UUID], user: User, *, lock: bool
+) -> list[AgentProposal]:
+    """The pending proposals `proposal_ids` build on, parents before children.
+
+    Walks `depends_on` transitively and keeps the ones still pending: an
+    approved parent's record exists already, and a rejected one would have made
+    its children invalid. With `lock`, the rows are locked for the transaction.
+    A proposal can only depend on one that existed before it, so there are no
+    cycles.
+    """
+    found: dict[UUID, AgentProposal] = {}
+    queue = list(proposal_ids)
+    while queue:
+        batch = [pid for pid in dict.fromkeys(queue) if pid not in found]
+        queue = []
+        if not batch:
+            break
+        q = (
+            select(AgentProposal)
+            .where(
+                AgentProposal.id.in_(batch),
+                AgentProposal.user_id == user.id,
+                AgentProposal.status == "pending",
+            )
+            .order_by(AgentProposal.id)
+        )
+        if lock:
+            q = q.with_for_update()
+        for proposal in await session.scalars(q):
+            found[proposal.id] = proposal
+            queue.extend(proposal.depends_on)
+    ordered: list[AgentProposal] = []
+    seen: set[UUID] = set()
+
+    def visit(proposal: AgentProposal) -> None:
+        if proposal.id in seen:
+            return
+        seen.add(proposal.id)
+        for parent_id in proposal.depends_on:
+            if parent_id in found:
+                visit(found[parent_id])
+        ordered.append(proposal)
+
+    for proposal in sorted(found.values(), key=lambda p: p.created_at):
+        visit(proposal)
+    return ordered
 
 
 class _DryRunDone(Exception):
@@ -213,6 +303,7 @@ async def check_applies(
     target_id: UUID | None,
     payload: dict[str, Any],
     user: User,
+    parents: list[UUID] | None = None,
 ) -> None:
     """Run the change through the routers' own checks, then undo it.
 
@@ -221,12 +312,19 @@ async def check_applies(
     and Update schemas. Running the real apply inside a savepoint that is always
     rolled back lets submission refuse what approval would refuse, without
     keeping a second copy of those rules here. Raises the router's HTTPException.
+
+    `parents` are the pending proposals the payload depends on (#539): they are
+    applied first, inside the same savepoint, so the records the payload refers
+    to exist and the router's rules about them (a contact's organization must
+    match the deal's) still hold.
     """
     if action == "archive":
         return
     probe = AgentProposal(entity_type=entity_type, action=action, target_id=target_id)
     try:
         async with session.begin_nested():
+            for ancestor in await ancestors_in_order(session, parents or [], user, lock=False):
+                await apply(session, ancestor, ancestor.proposed_payload, user, None)
             await apply(session, probe, payload, user, None)
             raise _DryRunDone
     except _DryRunDone:
@@ -252,18 +350,24 @@ async def apply(
         created: Any
         match entity_type:
             case "contact":
-                created = await contacts.apply_create(session, cast(ContactCreate, body), user)
+                created = await contacts.apply_create(
+                    session, cast(ContactCreate, body), user, id=proposal.entity_id
+                )
             case "organization":
                 created = await organizations.apply_create(
-                    session, cast(OrganizationCreate, body), user
+                    session, cast(OrganizationCreate, body), user, id=proposal.entity_id
                 )
             case "deal":
-                created = await deals.apply_create(session, cast(DealCreate, body), user)
+                created = await deals.apply_create(
+                    session, cast(DealCreate, body), user, id=proposal.entity_id
+                )
             case "task":
-                created = await tasks.apply_create(session, cast(TaskCreate, body), user)
+                created = await tasks.apply_create(
+                    session, cast(TaskCreate, body), user, id=proposal.entity_id
+                )
             case "interaction":
                 created = await interactions.apply_create(
-                    session, cast(InteractionCreate, body), user
+                    session, cast(InteractionCreate, body), user, id=proposal.entity_id
                 )
         return cast(UUID, created.id)
 
@@ -368,4 +472,12 @@ async def reference_labels(
         )
         for row_id, name in rows.all():
             labels[str(row_id)] = str(name)
+    # Ids that are not records yet: a pending create proposal reserved them.
+    unresolved = {i for ids in wanted.values() for i in ids if str(i) not in labels}
+    for entity_id, reserved in (await pending_reservations(session, unresolved, user)).items():
+        entity_type = cast(EntityType, reserved.entity_type)
+        name = reserved.proposed_payload.get(MODELS[entity_type][1])
+        labels[str(entity_id)] = (
+            f"{name} (pending)" if name else f"{entity_label(entity_type)} (pending)"
+        )
     return labels

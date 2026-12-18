@@ -13,7 +13,7 @@ from app.audit import check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
 from app.auth.users import User
 from app.config import settings
-from app.db import contains, count_rows, get_session
+from app.db import contains, count_rows, get_session, reserved_id
 from app.links import filter_by_link, load_scoped
 from app.models.contact import Contact
 from app.models.deal import Deal
@@ -243,7 +243,9 @@ def _advance_draft_deals(session: AsyncSession, user: User, interaction: Interac
         record_update(session, user, deal, before)
 
 
-async def apply_create(session: AsyncSession, body: InteractionCreate, user: User) -> Interaction:
+async def apply_create(
+    session: AsyncSession, body: InteractionCreate, user: User, *, id: UUID | None = None
+) -> Interaction:
     """Validate and add an interaction without committing.
 
     Split from the route so that approving an agent proposal (#321) runs exactly
@@ -252,7 +254,9 @@ async def apply_create(session: AsyncSession, body: InteractionCreate, user: Use
     # InteractionCreate itself refuses follow_up_days on any other kind.
     link_fields = {field for field, *_ in LINKS}
     interaction = Interaction(
-        **body.model_dump(exclude=link_fields | {"follow_up_days"}), user_id=user.id
+        **body.model_dump(exclude=link_fields | {"follow_up_days"}),
+        user_id=user.id,
+        **reserved_id(id),
     )
     await _apply_links(session, interaction, body.model_dump(), user.id)
     session.add(interaction)

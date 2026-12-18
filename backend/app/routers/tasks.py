@@ -11,7 +11,7 @@ from app.archive import archived_is, require_archived, require_live, set_archive
 from app.audit import check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
 from app.auth.users import User
-from app.db import contains, count_rows, get_session
+from app.db import contains, count_rows, get_session, reserved_id
 from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.interaction import Interaction
@@ -223,14 +223,16 @@ async def get_task(
     return await _get_owned(session, task_id, user)
 
 
-async def apply_create(session: AsyncSession, body: TaskCreate, user: User) -> Task:
+async def apply_create(
+    session: AsyncSession, body: TaskCreate, user: User, *, id: UUID | None = None
+) -> Task:
     """Validate and add a task without committing.
 
     Split from the route so that approving an agent proposal (#321) runs exactly
     this, in the same transaction that marks the proposal approved.
     """
     await _check_links(session, body.model_dump(), user)
-    task = Task(**body.model_dump(), user_id=user.id)
+    task = Task(**body.model_dump(), user_id=user.id, **reserved_id(id))
     # Entered as already done: it was completed as far as anyone can say now.
     if task.done:
         task.completed_at = datetime.now(UTC)

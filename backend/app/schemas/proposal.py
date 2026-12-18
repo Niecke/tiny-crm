@@ -10,7 +10,7 @@ from app.schemas.page import Page
 # definition of each set that the API can enforce.
 EntityType = Literal["contact", "organization", "deal", "task", "interaction"]
 ProposalAction = Literal["create", "update", "archive"]
-ProposalStatus = Literal["pending", "approved", "rejected"]
+ProposalStatus = Literal["pending", "approved", "rejected", "invalid"]
 
 REASON_MAX_LENGTH = 2000
 
@@ -46,6 +46,9 @@ class ProposalSubmitted(BaseModel):
 
     id: UUID
     status: ProposalStatus
+    # For a create: the id the record gets once approved. Other proposals may
+    # use it in their payloads before then. None for an update or archive.
+    entity_id: UUID | None = None
 
 
 class ProposalRead(BaseModel):
@@ -55,6 +58,9 @@ class ProposalRead(BaseModel):
     # The record an update or archive is about; after a create is approved, the
     # record that approval made.
     target_id: UUID | None = None
+    # See ProposalSubmitted; and the proposals this one builds on.
+    entity_id: UUID | None = None
+    depends_on: list[UUID] = []
     proposed_payload: dict[str, Any]
     # What was applied, when the reviewer edited the proposal before approving.
     applied_payload: dict[str, Any] | None = None

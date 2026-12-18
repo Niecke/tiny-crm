@@ -8,7 +8,7 @@ from app.archive import archived_is, live, require_archived, require_live, set_a
 from app.audit import check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
 from app.auth.users import User
-from app.db import contains, count_rows, get_session
+from app.db import contains, count_rows, get_session, reserved_id
 from app.models.contact import Contact
 from app.models.organization import Organization
 from app.schemas.organization import OrganizationCreate, OrganizationRead, OrganizationUpdate
@@ -119,13 +119,15 @@ async def get_organization(
     return _to_read(organization, await _count_contacts(session, organization.id))
 
 
-async def apply_create(session: AsyncSession, body: OrganizationCreate, user: User) -> Organization:
+async def apply_create(
+    session: AsyncSession, body: OrganizationCreate, user: User, *, id: UUID | None = None
+) -> Organization:
     """Add an organization without committing.
 
     Split from the route so that approving an agent proposal (#321) runs exactly
     this, in the same transaction that marks the proposal approved.
     """
-    organization = Organization(**body.model_dump(), user_id=user.id)
+    organization = Organization(**body.model_dump(), user_id=user.id, **reserved_id(id))
     session.add(organization)
     await session.flush()
     return organization
