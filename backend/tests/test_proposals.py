@@ -1142,6 +1142,29 @@ async def test_the_dry_run_still_checks_the_routers_rules_for_a_chain(
     assert await count(session_factory, Contact) == 0
 
 
+async def test_one_submission_cannot_pull_in_unbounded_pending_ancestors(
+    client: AsyncClient, agent: dict[str, str]
+) -> None:
+    ids = [(await reserve(client, agent, "contact", {"name": f"C{i}"}))[1] for i in range(51)]
+    refused = await submit(
+        client,
+        agent,
+        "interaction",
+        "create",
+        {"subject": "S", "occurred_at": "2026-11-10T10:00:00Z", "contact_ids": ids},
+    )
+    assert refused.status_code == 422, refused.text
+    assert "more than 50 pending proposals" in refused.json()["detail"]
+    ok = await submit(
+        client,
+        agent,
+        "interaction",
+        "create",
+        {"subject": "S", "occurred_at": "2026-11-10T10:00:00Z", "contact_ids": ids[:50]},
+    )
+    assert ok.status_code == 201, ok.text
+
+
 async def test_approving_the_last_link_approves_the_whole_chain(
     client: AsyncClient,
     alice: Account,

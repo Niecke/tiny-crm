@@ -259,6 +259,11 @@ async def _unresolved_labels(
     return {cast(UUID, p.entity_id): p for p in rows}
 
 
+# One submission or approval may pull in at most this many pending ancestors, so a
+# single request cannot turn into thousands of inserts.
+MAX_PENDING_ANCESTORS = 50
+
+
 async def ancestors_in_order(
     session: AsyncSession, proposal_ids: list[UUID], user: User, *, lock: bool
 ) -> list[AgentProposal]:
@@ -277,6 +282,14 @@ async def ancestors_in_order(
         queue = []
         if not batch:
             break
+        if len(found) + len(batch) > MAX_PENDING_ANCESTORS:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"This depends on more than {MAX_PENDING_ANCESTORS} pending proposals; "
+                    "approve or reject some of them first"
+                ),
+            )
         q = (
             select(AgentProposal)
             .where(
