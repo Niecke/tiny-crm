@@ -118,7 +118,7 @@ async def test_every_entity_type_can_be_proposed_as_a_create(
         client, agent, entity_type, "create", linked(entity_type, payload, contact_id)
     )
     assert response.status_code == 201, response.text
-    assert set(response.json()) == {"id", "status"}
+    assert set(response.json()) == {"id", "status", "entity_id"}
     assert await count(session_factory, AgentProposal) == 1
     # Staged, not written: the one contact is the link target made above.
     assert await count(session_factory, Contact) == 1
@@ -983,3 +983,295 @@ async def test_the_session_routes_still_take_unlinked_records_and_extra_fields(
     )
     task = await client.post("/tasks/", json={"title": "Todo"}, headers=alice.headers)
     assert (interaction.status_code, task.status_code) == (201, 201)
+
+
+# ---- chained proposals: reserved ids (#539) ----
+
+
+async def reserve(
+    client: AsyncClient, agent: dict[str, str], entity_type: str, payload: dict[str, Any]
+) -> tuple[str, str]:
+    """(proposal id, reserved entity id) of a staged create."""
+    response = await submit(client, agent, entity_type, "create", payload)
+    assert response.status_code == 201, response.text
+    return str(response.json()["id"]), str(response.json()["entity_id"])
+
+
+async def chain(client: AsyncClient, agent: dict[str, str]) -> dict[str, tuple[str, str]]:
+    """organization -> contact -> deal -> interaction, all pending."""
+    org = await reserve(client, agent, "organization", {"name": "ACME GmbH"})
+    person = await reserve(client, agent, "contact", {"name": "Maria", "organization_id": org[1]})
+    deal = await reserve(
+        client,
+        agent,
+        "deal",
+        {"title": "Rollout", "contact_id": person[1], "organization_id": org[1]},
+    )
+    call = await reserve(
+        client,
+        agent,
+        "interaction",
+        {
+            "subject": "Intro call",
+            "occurred_at": "2026-11-10T10:00:00Z",
+            "contact_ids": [person[1]],
+            "deal_ids": [deal[1]],
+        },
+    )
+    return {"org": org, "contact": person, "deal": deal, "interaction": call}
+
+
+async def status_of(
+    session_factory: async_sessionmaker[AsyncSession], proposal_id: str
+) -> AgentProposal:
+    async with session_factory() as session:
+        row = await session.get(AgentProposal, uuid.UUID(proposal_id))
+        assert row is not None
+        return row
+
+
+async def test_a_create_returns_a_reserved_id_and_an_update_does_not(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    created = await submit(client, agent, "organization", "create", {"name": "ACME"})
+    assert created.status_code == 201
+    assert uuid.UUID(created.json()["entity_id"])
+    org_id = await organization(client, alice)
+    updated = await submit(client, agent, "organization", "update", {"name": "New"}, org_id)
+    assert updated.json()["entity_id"] is None
+
+
+async def test_a_proposal_may_refer_to_a_pending_create(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    org_proposal, org_entity = await reserve(client, agent, "organization", {"name": "ACME"})
+    response = await submit(
+        client, agent, "contact", "create", {"name": "Maria", "organization_id": org_entity}
+    )
+    assert response.status_code == 201, response.text
+    listing = (await client.get(INBOX, headers=alice.headers)).json()
+    child = next(p for p in listing["items"] if p["id"] == response.json()["id"])
+    assert child["depends_on"] == [org_proposal]
+    assert listing["labels"][org_entity] == "ACME (pending)"
+
+
+async def test_a_reserved_id_must_be_of_the_right_type_and_the_callers_and_pending(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    agent: dict[str, str],
+) -> None:
+    contact_proposal, contact_entity = await reserve(client, agent, "contact", {"name": "Maria"})
+    wrong_type = await submit(
+        client, agent, "deal", "create", {"title": "D", "organization_id": contact_entity}
+    )
+    assert wrong_type.status_code == 404
+    assert wrong_type.json()["detail"] == "Unknown id in organization_id"
+
+    unknown = await submit(
+        client, agent, "deal", "create", {"title": "D", "contact_id": str(uuid.uuid4())}
+    )
+    assert unknown.status_code == 404
+
+    bobs_agent = await propose_token(client, bob)
+    _bobs, bobs_entity = await reserve(client, bobs_agent, "contact", {"name": "Bob's"})
+    foreign = await submit(
+        client, agent, "deal", "create", {"title": "D", "contact_id": bobs_entity}
+    )
+    assert foreign.status_code == 404
+
+    rejected = await client.post(f"{INBOX}{contact_proposal}/reject", headers=alice.headers)
+    assert rejected.status_code == 200
+    stale = await submit(
+        client, agent, "deal", "create", {"title": "D", "contact_id": contact_entity}
+    )
+    assert stale.status_code == 404
+
+
+async def test_a_reserved_id_cannot_be_an_update_target(
+    client: AsyncClient, agent: dict[str, str]
+) -> None:
+    _proposal, entity = await reserve(client, agent, "organization", {"name": "ACME"})
+    response = await submit(client, agent, "organization", "update", {"name": "X"}, entity)
+    assert response.status_code == 404
+
+
+async def test_the_dry_run_still_checks_the_routers_rules_for_a_chain(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """The parent is applied in the savepoint (or the link would 404), then rolled back."""
+    person = await reserve(client, agent, "contact", {"name": "Maria"})
+    refused = await submit(
+        client,
+        agent,
+        "deal",
+        "create",
+        {"title": "D", "contact_id": person[1], "lost_reason": "too dear"},
+    )
+    assert refused.status_code == 422, refused.text
+    ok = await submit(client, agent, "deal", "create", {"title": "D", "contact_id": person[1]})
+    assert ok.status_code == 201, ok.text
+    assert await count(session_factory, Contact) == 0
+
+
+async def test_approving_the_last_link_approves_the_whole_chain(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    links = await chain(client, agent)
+    assert (await client.get(f"{INBOX}count", headers=alice.headers)).json() == {"pending": 4}
+
+    response = await client.post(f"{INBOX}{links['interaction'][0]}/approve", headers=alice.headers)
+    assert response.status_code == 200, response.text
+    assert (await client.get(f"{INBOX}count", headers=alice.headers)).json() == {"pending": 0}
+    for proposal_id, entity_id in links.values():
+        row = await status_of(session_factory, proposal_id)
+        assert (row.status, str(row.target_id)) == ("approved", entity_id)
+        assert row.reviewed_at is not None
+
+    org = (await client.get(f"/organizations/{links['org'][1]}", headers=alice.headers)).json()
+    person = (await client.get(f"/contacts/{links['contact'][1]}", headers=alice.headers)).json()
+    deal = (await client.get(f"/deals/{links['deal'][1]}", headers=alice.headers)).json()
+    call = (
+        await client.get(f"/interactions/{links['interaction'][1]}", headers=alice.headers)
+    ).json()
+    assert person["organization_id"] == org["id"]
+    assert (deal["contact_id"], deal["organization_id"]) == (person["id"], org["id"])
+    assert call["contact_ids"] == [person["id"]]
+    assert call["deal_ids"] == [deal["id"]]
+
+
+async def test_a_chain_approves_in_any_order(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    links = await chain(client, agent)
+    for name in ("contact", "deal", "interaction"):
+        response = await client.post(f"{INBOX}{links[name][0]}/approve", headers=alice.headers)
+        assert response.status_code == 200, response.text
+    assert (await client.get(f"{INBOX}count", headers=alice.headers)).json() == {"pending": 0}
+    assert (
+        await client.get(f"/deals/{links['deal'][1]}", headers=alice.headers)
+    ).status_code == 200
+
+
+async def test_approving_a_parent_alone_leaves_the_child_pending(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    org = await reserve(client, agent, "organization", {"name": "ACME"})
+    person = await reserve(client, agent, "contact", {"name": "Maria", "organization_id": org[1]})
+    assert (await client.post(f"{INBOX}{org[0]}/approve", headers=alice.headers)).status_code == 200
+    assert (await status_of(session_factory, person[0])).status == "pending"
+
+    approved = await client.post(f"{INBOX}{person[0]}/approve", headers=alice.headers)
+    assert approved.status_code == 200, approved.text
+    contact_row = (await client.get(f"/contacts/{person[1]}", headers=alice.headers)).json()
+    assert contact_row["organization_id"] == org[1]
+
+
+async def test_rejecting_a_parent_invalidates_everything_built_on_it(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    links = await chain(client, agent)
+    response = await client.post(f"{INBOX}{links['org'][0]}/reject", headers=alice.headers)
+    assert response.status_code == 200
+    assert response.json()["status"] == "rejected"
+    for name in ("contact", "deal", "interaction"):
+        row = await status_of(session_factory, links[name][0])
+        assert row.status == "invalid"
+        assert row.rejection_reason == "Depends on a rejected proposal"
+        assert row.reviewed_at is not None
+        again = await client.post(f"{INBOX}{links[name][0]}/approve", headers=alice.headers)
+        assert again.status_code == 409
+    assert await count(session_factory, Organization) == 0
+    assert await count(session_factory, Contact) == 0
+    assert await count(session_factory, Deal) == 0
+    invalid = await client.get(f"{INBOX}?status=invalid", headers=alice.headers)
+    assert invalid.json()["total"] == 3
+
+
+async def test_rejecting_a_child_leaves_its_parent_alone(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    links = await chain(client, agent)
+    await client.post(f"{INBOX}{links['deal'][0]}/reject", headers=alice.headers)
+    assert (await status_of(session_factory, links["interaction"][0])).status == "invalid"
+    assert (await status_of(session_factory, links["contact"][0])).status == "pending"
+    assert (await status_of(session_factory, links["org"][0])).status == "pending"
+
+
+async def test_a_chain_that_fails_part_way_changes_nothing(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    existing = await organization(client, alice, "Existing")
+    parent = await reserve(client, agent, "contact", {"name": "Maria", "organization_id": existing})
+    child = await reserve(client, agent, "deal", {"title": "Rollout", "contact_id": parent[1]})
+    await client.post(f"/organizations/{existing}/archive", headers=alice.headers)
+    erased = await client.delete(f"/organizations/{existing}", headers=alice.headers)
+    assert erased.status_code == 204
+
+    response = await client.post(f"{INBOX}{child[0]}/approve", headers=alice.headers)
+    assert 400 <= response.status_code < 500
+    assert await count(session_factory, Contact) == 0
+    assert await count(session_factory, Deal) == 0
+    for proposal_id in (parent[0], child[0]):
+        row = await status_of(session_factory, proposal_id)
+        assert (row.status, row.reviewed_at, row.target_id) == ("pending", None, None)
+
+
+async def test_a_create_from_before_reserved_ids_still_approves(
+    client: AsyncClient,
+    alice: Account,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory() as session:
+        legacy = AgentProposal(
+            user_id=alice.id,
+            entity_type="organization",
+            action="create",
+            proposed_payload={"name": "Old"},
+            reason="from the previous release",
+        )
+        session.add(legacy)
+        await session.commit()
+        legacy_id = str(legacy.id)
+    response = await client.post(f"{INBOX}{legacy_id}/approve", headers=alice.headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["entity_id"] is None
+    assert response.json()["target_id"] is not None
+
+
+async def test_an_edit_that_adds_a_pending_reference_pulls_that_parent_in(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    org = await reserve(client, agent, "organization", {"name": "ACME"})
+    person = await reserve(client, agent, "contact", {"name": "Maria"})
+    response = await client.post(
+        f"{INBOX}{person[0]}/approve",
+        json={"payload": {"name": "Maria", "organization_id": org[1]}},
+        headers=alice.headers,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["depends_on"] == [org[0]]
+    assert (await status_of(session_factory, org[0])).status == "approved"
+    contact_row = (await client.get(f"/contacts/{person[1]}", headers=alice.headers)).json()
+    assert contact_row["organization_id"] == org[1]
