@@ -72,11 +72,15 @@ describe('ProposalCard chains', () => {
   test('names the pending record it builds on and what approving does', () => {
     render(
       <ul>
-        <ProposalCard proposal={child} labels={{ e1: 'ACME (pending)' }} onApprove={() => {}} onReject={() => {}} />
+        <ProposalCard
+          proposal={child}
+          labels={{ e1: 'ACME (pending)' }}
+          pendingIds={new Set(['e1'])}
+          onApprove={() => {}} onReject={() => {}} />
       </ul>,
     )
     expect(screen.getByText(/Depends on: ACME \(pending\)/)).toBeInTheDocument()
-    expect(screen.getByText('Also approves 1 pending proposal')).toBeInTheDocument()
+    expect(screen.getByText('Also approves at least 1 pending proposal')).toBeInTheDocument()
   })
 
   test('says nothing about dependencies for a proposal that has none', () => {

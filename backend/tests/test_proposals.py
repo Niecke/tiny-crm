@@ -1055,6 +1055,31 @@ async def test_a_proposal_may_refer_to_a_pending_create(
     assert listing["labels"][org_entity] == "ACME (pending)"
 
 
+async def test_a_rejected_parent_is_still_labelled_on_the_invalid_child(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    org_proposal, org_entity = await reserve(client, agent, "organization", {"name": "ACME"})
+    child = await submit(
+        client, agent, "contact", "create", {"name": "Maria", "organization_id": org_entity}
+    )
+    await client.post(f"{INBOX}{org_proposal}/reject", headers=alice.headers)
+    invalid = (await client.get(f"{INBOX}?status=invalid", headers=alice.headers)).json()
+    assert [i["id"] for i in invalid["items"]] == [child.json()["id"]]
+    assert invalid["labels"][org_entity] == "ACME (rejected)"
+
+
+async def test_decision_responses_keep_depends_on(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    org_proposal, org_entity = await reserve(client, agent, "organization", {"name": "ACME"})
+    child = await submit(
+        client, agent, "contact", "create", {"name": "Maria", "organization_id": org_entity}
+    )
+    approved = await client.post(f"{INBOX}{child.json()['id']}/approve", headers=alice.headers)
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["depends_on"] == [org_proposal]
+
+
 async def test_a_reserved_id_must_be_of_the_right_type_and_the_callers_and_pending(
     client: AsyncClient,
     alice: Account,
@@ -1287,7 +1312,7 @@ async def test_an_edit_that_adds_a_pending_reference_pulls_that_parent_in(
         headers=alice.headers,
     )
     assert response.status_code == 200, response.text
-    assert response.json()["depends_on"] == []
+    assert response.json()["depends_on"] == [org[0]]
     assert (await status_of(session_factory, org[0])).status == "approved"
     contact_row = (await client.get(f"/contacts/{person[1]}", headers=alice.headers)).json()
     assert contact_row["organization_id"] == org[1]

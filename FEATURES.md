@@ -1160,7 +1160,7 @@ proposals they stage for approval, #321.
     changes and an invalid proposal can no longer be decided (409). Creates
     submitted before this release have no `entity_id` and approve as before.
     On the card, a dependent shows "Depends on: <name> (pending)" and, by
-    Approve, "Also approves N pending proposal(s)"; payload previews name
+    Approve, "Also approves at least N pending proposal(s)"; payload previews name
     pending records "<name> (pending)". A fourth tab, **Invalid**, lists the
     invalidated ones. The MCP propose tools return `entity_id` too.
 

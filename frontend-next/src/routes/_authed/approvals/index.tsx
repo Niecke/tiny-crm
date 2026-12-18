@@ -35,6 +35,9 @@ function Approvals() {
   const limit = limits[status] ?? PROPOSALS_LIMIT
   const { data, error, isPending } = useQuery(proposalsQuery(api, status, limit))
   const { approve, reject, errors } = useProposalDecision(api)
+  const pendingIds = new Set(
+    (data?.items ?? []).filter((p) => p.status === 'pending' && p.entity_id).map((p) => p.entity_id as string),
+  )
 
   return (
     <div className="page page-approvals">
@@ -72,6 +75,7 @@ function Approvals() {
                 key={proposal.id}
                 proposal={proposal}
                 labels={data.labels}
+                pendingIds={pendingIds}
                 error={errors[proposal.id]}
                 onApprove={approve}
                 onReject={reject}

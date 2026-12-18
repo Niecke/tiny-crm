@@ -170,14 +170,26 @@ async def test_watch_checks_proposals_and_profile_are_exported(
         headers={"Authorization": f"Bearer {token.json()['token']}"},
     )
     assert proposal.status_code == 201, proposal.text
+    child = await client.post(
+        "/v1/agent/proposals",
+        json={
+            "entity_type": "task",
+            "action": "create",
+            "payload": {"title": "Call", "contact_id": proposal.json()["entity_id"]},
+            "reason": "Follow up",
+        },
+        headers={"Authorization": f"Bearer {token.json()['token']}"},
+    )
+    assert child.status_code == 201, child.text
 
     archive = await _download(client, alice)
 
     assert _ids(archive, "watch_checks.json") == {check.json()["check"]["id"]}
     (watch_row,) = _read(archive, "watches.json")
     assert watch_row["check_count"] == 1
-    (proposal_row,) = _read(archive, "proposals.json")
-    assert proposal_row["id"] == proposal.json()["id"]
+    rows = {row["id"]: row for row in _read(archive, "proposals.json")}
+    proposal_row = rows[proposal.json()["id"]]
+    assert rows[child.json()["id"]]["depends_on"] == [proposal.json()["id"]]
     assert proposal_row["token_name"] == "claude-code"
     assert _read(archive, "profile.json") == {
         "id": str(alice.id),

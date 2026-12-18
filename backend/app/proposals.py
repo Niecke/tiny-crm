@@ -243,6 +243,22 @@ async def pending_reservations(
     return {cast(UUID, p.entity_id): p for p in rows}
 
 
+async def _unresolved_labels(
+    session: AsyncSession, entity_ids: set[UUID], user: User
+) -> dict[UUID, AgentProposal]:
+    """Create proposals (any status) that reserved `entity_ids`, for labelling only."""
+    if not entity_ids:
+        return {}
+    rows = await session.scalars(
+        select(AgentProposal).where(
+            AgentProposal.user_id == user.id,
+            AgentProposal.action == "create",
+            AgentProposal.entity_id.in_(entity_ids),
+        )
+    )
+    return {cast(UUID, p.entity_id): p for p in rows}
+
+
 async def ancestors_in_order(
     session: AsyncSession, proposal_ids: list[UUID], user: User, *, lock: bool
 ) -> list[AgentProposal]:
@@ -474,10 +490,9 @@ async def reference_labels(
             labels[str(row_id)] = str(name)
     # Ids that are not records yet: a pending create proposal reserved them.
     unresolved = {i for ids in wanted.values() for i in ids if str(i) not in labels}
-    for entity_id, reserved in (await pending_reservations(session, unresolved, user)).items():
+    for entity_id, reserved in (await _unresolved_labels(session, unresolved, user)).items():
         entity_type = cast(EntityType, reserved.entity_type)
         name = reserved.proposed_payload.get(MODELS[entity_type][1])
-        labels[str(entity_id)] = (
-            f"{name} (pending)" if name else f"{entity_label(entity_type)} (pending)"
-        )
+        state = "pending" if reserved.status == "pending" else reserved.status
+        labels[str(entity_id)] = f"{name or entity_label(entity_type)} ({state})"
     return labels

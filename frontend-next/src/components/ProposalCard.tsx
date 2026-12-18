@@ -22,12 +22,15 @@ type Labels = Record<string, string>
 export function ProposalCard({
   proposal,
   labels,
+  pendingIds,
   error,
   onApprove,
   onReject,
 }: {
   proposal: ProposalRead
   labels: Labels
+  // entity_ids reserved by the pending creates in view; tells a pending parent from a real record.
+  pendingIds?: ReadonlySet<string>
   error?: string
   onApprove: (proposal: ProposalRead, approval?: Approval) => void
   onReject: (proposal: ProposalRead, reason: string) => void
@@ -59,7 +62,7 @@ export function ProposalCard({
           via <strong>{proposal.token_name ?? 'a deleted token'}</strong>
         </p>
 
-        {proposal.depends_on.length > 0 && <Dependencies proposal={proposal} labels={labels} />}
+        {proposal.depends_on.length > 0 && <Dependencies proposal={proposal} labels={labels} pendingIds={pendingIds} />}
 
         <ProposalBody proposal={proposal} labels={labels} />
 
@@ -73,7 +76,7 @@ export function ProposalCard({
           <div className="form-actions proposal-actions">
             {proposal.depends_on.length > 0 && (
               <span className="muted small">
-                Also approves {proposal.depends_on.length} pending{' '}
+                Also approves at least {proposal.depends_on.length} pending{' '}
                 {proposal.depends_on.length === 1 ? 'proposal' : 'proposals'}
               </span>
             )}
@@ -116,13 +119,21 @@ export function ProposalCard({
 }
 
 // The records this one builds on, which exist only as pending proposals: the
-// ids in the payload that the labels name "(pending)".
-function Dependencies({ proposal, labels }: { proposal: ProposalRead; labels: Labels }) {
+// ids in the payload that a pending create in view reserved.
+function Dependencies({
+  proposal,
+  labels,
+  pendingIds,
+}: {
+  proposal: ProposalRead
+  labels: Labels
+  pendingIds?: ReadonlySet<string>
+}) {
   const payload = proposal.applied_payload ?? proposal.proposed_payload
   const names = Object.entries(payload)
     .filter(([field]) => /_ids?$/.test(field))
     .flatMap(([, value]) => (Array.isArray(value) ? value : [value]))
-    .filter((id): id is string => typeof id === 'string' && labels[id]?.endsWith('(pending)'))
+    .filter((id): id is string => typeof id === 'string' && !!pendingIds?.has(id) && id in labels)
     .map((id) => labels[id])
   return (
     <p className="muted small proposal-depends">

@@ -209,7 +209,7 @@ async def tinycrm_propose_contact_creation(
 
     `reason` is why — shown to the operator next to the proposal (e.g. "Met at the
     Vienna meetup, asked for an intro"). `organization_id` is an id from
-    tinycrm_search, or the `entity_id` of a pending organization proposal; `country`
+    tinycrm_search; `country`
     is a two-letter code. Returns `{id, status, entity_id, hint}`; `entity_id` is the
     id the contact gets once approved, usable in later proposals (e.g. as
     `contact_id` of a task or in `contact_ids` of an interaction).

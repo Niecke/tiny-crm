@@ -48,7 +48,10 @@ def _read(
     current: dict[UUID, tuple[str, dict[str, object]]],
     pending_parents: set[UUID] | None = None,
 ) -> ProposalRead:
-    """``depends_on`` lists only the parents still pending; an approved one is no dependency."""
+    """With ``pending_parents``, ``depends_on`` keeps only parents still pending (list view).
+
+    Without it (export, approve/reject responses) the stored list is returned whole.
+    """
     label, values = current.get(proposal.id, (None, None))
     return ProposalRead(
         id=proposal.id,
@@ -56,7 +59,11 @@ def _read(
         action=cast(ProposalAction, proposal.action),
         target_id=proposal.target_id,
         entity_id=proposal.entity_id,
-        depends_on=[pid for pid in proposal.depends_on or [] if pid in (pending_parents or set())],
+        depends_on=[
+            pid
+            for pid in proposal.depends_on or []
+            if pending_parents is None or pid in pending_parents
+        ],
         proposed_payload=proposal.proposed_payload,
         applied_payload=proposal.applied_payload,
         reason=proposal.reason,
