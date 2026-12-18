@@ -46,7 +46,9 @@ def _read(
     proposal: AgentProposal,
     token_name: str | None,
     current: dict[UUID, tuple[str, dict[str, object]]],
+    pending_parents: set[UUID] | None = None,
 ) -> ProposalRead:
+    """``depends_on`` lists only the parents still pending; an approved one is no dependency."""
     label, values = current.get(proposal.id, (None, None))
     return ProposalRead(
         id=proposal.id,
@@ -54,7 +56,7 @@ def _read(
         action=cast(ProposalAction, proposal.action),
         target_id=proposal.target_id,
         entity_id=proposal.entity_id,
-        depends_on=proposal.depends_on or [],
+        depends_on=[pid for pid in proposal.depends_on or [] if pid in (pending_parents or set())],
         proposed_payload=proposal.proposed_payload,
         applied_payload=proposal.applied_payload,
         reason=proposal.reason,
@@ -122,8 +124,18 @@ async def list_proposals(
     proposals = [proposal for proposal, _name in rows]
     current = await current_values(session, proposals)
     labels = await reference_labels(session, proposals, current, user)
+    parent_ids = {pid for proposal in proposals for pid in proposal.depends_on or []}
+    pending_parents: set[UUID] = set()
+    if parent_ids:
+        pending_parents = set(
+            await session.scalars(
+                select(AgentProposal.id).where(
+                    AgentProposal.id.in_(parent_ids), AgentProposal.status == "pending"
+                )
+            )
+        )
     return ProposalPage(
-        items=[_read(proposal, name, current) for proposal, name in rows],
+        items=[_read(proposal, name, current, pending_parents) for proposal, name in rows],
         total=total,
         skip=skip,
         limit=limit,

@@ -1176,6 +1176,22 @@ async def test_approving_a_parent_alone_leaves_the_child_pending(
     assert contact_row["organization_id"] == org[1]
 
 
+async def test_list_shows_only_pending_parents_as_dependencies(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+) -> None:
+    org = await reserve(client, agent, "organization", {"name": "ACME"})
+    person = await reserve(client, agent, "contact", {"name": "Maria", "organization_id": org[1]})
+    listed = (await client.get(INBOX, headers=alice.headers)).json()["items"]
+    child = next(item for item in listed if item["id"] == person[0])
+    assert child["depends_on"] == [org[0]]
+
+    assert (await client.post(f"{INBOX}{org[0]}/approve", headers=alice.headers)).status_code == 200
+    listed = (await client.get(INBOX, headers=alice.headers)).json()["items"]
+    assert [item["depends_on"] for item in listed if item["id"] == person[0]] == [[]]
+
+
 async def test_rejecting_a_parent_invalidates_everything_built_on_it(
     client: AsyncClient,
     alice: Account,
@@ -1271,7 +1287,7 @@ async def test_an_edit_that_adds_a_pending_reference_pulls_that_parent_in(
         headers=alice.headers,
     )
     assert response.status_code == 200, response.text
-    assert response.json()["depends_on"] == [org[0]]
+    assert response.json()["depends_on"] == []
     assert (await status_of(session_factory, org[0])).status == "approved"
     contact_row = (await client.get(f"/contacts/{person[1]}", headers=alice.headers)).json()
     assert contact_row["organization_id"] == org[1]

@@ -103,3 +103,12 @@ describe('actionTitle', () => {
     expect(actionTitle({ action: 'archive', entity_type: 'task' })).toBe('Archive task')
   })
 })
+
+describe('approvals route', () => {
+  test('accepts the invalid status as a filter', async () => {
+    const { Route } = await import('./routes/_authed/approvals/index')
+    const validate = Route.options.validateSearch as unknown as { parse: (s: unknown) => { status?: string } }
+    expect(validate.parse({ status: 'invalid' }).status).toBe('invalid')
+    expect(validate.parse({ status: 'bogus' }).status).toBeUndefined()
+  })
+})
