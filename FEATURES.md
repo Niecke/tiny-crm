@@ -632,6 +632,39 @@ well, and an archived source cannot be swept.
 
 ---
 
+## Lead candidates — companies found, not yet known
+
+`GET /leads/` · `GET /leads/{id}` · `GET /leads/blocks`
+
+Where companies found by research or a lead-gen agent are kept before they are a
+relationship (#531). They are deliberately **not** organizations: a candidate is
+somebody you have read about, not somebody you deal with. **Read-only for now —
+there is no UI and no write endpoint**; import and agent proposals build on this.
+
+A candidate has the company name, address, postal code, city, industry, a
+mandatory `source` and `collected_on` (where and when the data came from, GDPR
+Art. 14), optional `source_url`, `score` (0–10, checked by the database and the
+schema), `verdict` (`hot` / `warm` / `watch` / `not_a_fit`), `category`
+(`client` / `partner`), the `entry_angle` report, `status` (`checked` /
+`contacted` / `dnc`) with the objection date and note, and
+`promoted_organization_id` once it became an organization (cleared, not
+deleted, if that organization is deleted).
+
+`GET /leads/` lists the caller's candidates, best score first (unscored last),
+then by name, filtered by `status`, `verdict`, `category`, `min_score`, `city`,
+`industry` and `search` (company name). Another user's candidate is a 404.
+
+**Block list.** `lead_blocks` holds companies that must never become a
+candidate again, with a reason (`objection` / `deleted` / `other`), the date and
+a note; `GET /leads/blocks` lists them. Names are compared by
+`app.leads.company_key`: case, whitespace, punctuation and a trailing legal form
+(GmbH, e.U., OG, KG, AG, SE, "GmbH & Co KG") do not count. The database does not
+enforce the list — every write path must call `is_blocked` before inserting.
+
+Candidates are not archived, versioned, searched or in the change history yet.
+
+---
+
 ## Profiles & listings — where you are listed, and at what rate
 
 `GET|POST /profiles/` · `GET|PATCH|DELETE /profiles/{id}` ·
@@ -797,7 +830,7 @@ the export reads every table, and the erase is archive-then-`DELETE`.
 downloads `tinycrm-export-<date>.zip`. It holds one JSON file per record type —
 `contacts`, `organizations`, `deals`, `deal_stage_events`, `tasks`,
 `interactions`, `projects`, `profiles`, `documents`, `watches`, `watch_checks`, `captures`,
-`proposals`, `history` (the change log) — each a list of rows in the shape the
+`lead_candidates`, `lead_blocks`, `proposals`, `history` (the change log) — each a list of rows in the shape the
 API returns them in, links as id lists. **Archived records are included.**
 `profile.json` has the account's id, email and name; `manifest.json` the export
 time, the app version and a count per file. Every document's current file is
