@@ -9,7 +9,7 @@ import { PROPOSALS_LIMIT, proposalsQuery } from '../../../proposals'
 import { useProposalDecision } from '../../../useProposalDecision'
 
 const searchSchema = z.object({
-  status: z.enum(['pending', 'approved', 'rejected']).optional().catch(undefined),
+  status: z.enum(['pending', 'approved', 'rejected', 'invalid']).optional().catch(undefined),
 })
 
 export const Route = createFileRoute('/_authed/approvals/')({
@@ -21,6 +21,7 @@ const statuses: { value: ProposalStatus; label: string }[] = [
   { value: 'pending', label: 'Pending' },
   { value: 'approved', label: 'Approved' },
   { value: 'rejected', label: 'Rejected' },
+  { value: 'invalid', label: 'Invalid' },
 ]
 
 // What agents propose (backend/app/routers/proposals.py): nothing reaches the
@@ -34,6 +35,9 @@ function Approvals() {
   const limit = limits[status] ?? PROPOSALS_LIMIT
   const { data, error, isPending } = useQuery(proposalsQuery(api, status, limit))
   const { approve, reject, errors } = useProposalDecision(api)
+  const pendingIds = new Set(
+    (data?.items ?? []).filter((p) => p.status === 'pending' && p.entity_id).map((p) => p.entity_id as string),
+  )
 
   return (
     <div className="page page-approvals">
@@ -71,6 +75,7 @@ function Approvals() {
                 key={proposal.id}
                 proposal={proposal}
                 labels={data.labels}
+                pendingIds={pendingIds}
                 error={errors[proposal.id]}
                 onApprove={approve}
                 onReject={reject}

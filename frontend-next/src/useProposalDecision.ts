@@ -74,7 +74,7 @@ export function decisionMessage(error: ApiError): string {
 // helpers the entity's own pages use after a write, so tag suggestions,
 // organization counts, the briefing and timelines are not left stale.
 async function invalidateAfterDecision(queryClient: QueryClient, proposal: ProposalRead) {
-  const entity = {
+  const kinds = {
     contact: invalidateContacts,
     organization: (qc: QueryClient) =>
       Promise.all([qc.invalidateQueries({ queryKey: ['organizations'] }), qc.invalidateQueries({ queryKey: ['contacts'] })]),
@@ -83,10 +83,13 @@ async function invalidateAfterDecision(queryClient: QueryClient, proposal: Propo
     // A letter or email can also file its follow-up task and move a draft deal.
     interaction: (qc: QueryClient) =>
       Promise.all([invalidateInteractions(qc), invalidateTasks(qc), invalidateDeals(qc)]),
-  }[proposal.entity_type]
+  }
+  // Approving a proposal that builds on others approves those too (#539), and
+  // they can be of any type: refresh every kind of record then.
+  const touched = proposal.depends_on.length ? Object.values(kinds) : [kinds[proposal.entity_type]]
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: ['proposals'] }),
     queryClient.invalidateQueries({ queryKey: ['count'] }),
-    entity(queryClient),
+    ...touched.map((invalidate) => invalidate(queryClient)),
   ])
 }

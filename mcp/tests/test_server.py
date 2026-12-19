@@ -159,13 +159,14 @@ def sent(mock: Mock) -> dict[str, Any]:
 
 async def test_a_contact_creation_leaves_out_what_was_not_given(mock: Mock) -> None:
     mock.status = 201
-    mock.body = {"id": "p1", "status": "pending"}
+    mock.body = {"id": "p1", "status": "pending", "entity_id": "e1"}
 
     result = await server.tinycrm_propose_contact_creation(
         "Maria Huber", "Met at the meetup", email="maria@example.com"
     )
 
     assert result["id"] == "p1"
+    assert result["entity_id"] == "e1"
     assert result["status"] == "pending"
     assert "Approvals" in result["hint"]
     assert sent(mock) == {

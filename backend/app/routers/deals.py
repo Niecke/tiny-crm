@@ -15,7 +15,7 @@ from app.auth import current_active_user
 from app.auth.users import User
 from app.briefing import DayWindow
 from app.config import settings
-from app.db import contains, count_rows, get_session
+from app.db import contains, count_rows, get_session, reserved_id
 from app.importers.lead_generation import import_lead_generation_deals
 from app.models.contact import Contact
 from app.models.deal import (
@@ -493,7 +493,9 @@ async def get_deal(
     return await _read(session, await _get_owned(session, deal_id, user), user)
 
 
-async def apply_create(session: AsyncSession, body: DealCreate, user: User) -> Deal:
+async def apply_create(
+    session: AsyncSession, body: DealCreate, user: User, *, id: UUID | None = None
+) -> Deal:
     """Validate and add a deal without committing.
 
     Split from the route so that approving an agent proposal (#321) runs exactly
@@ -513,7 +515,9 @@ async def apply_create(session: AsyncSession, body: DealCreate, user: User) -> D
 
     # stage and the lost fields are left for apply_stage, so the deal starts with
     # no stage and entering its first one is recorded like any later move.
-    deal = Deal(**body.model_dump(exclude={"stage", *LOST_FIELDS}), user_id=user.id)
+    deal = Deal(
+        **body.model_dump(exclude={"stage", *LOST_FIELDS}), user_id=user.id, **reserved_id(id)
+    )
     # A deal made for a contact came from wherever the contact did, unless the
     # caller says otherwise — the operator is not asked twice (#118).
     if "source" not in body.model_fields_set and contact is not None:

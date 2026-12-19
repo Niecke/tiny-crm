@@ -17,7 +17,7 @@ read-only token away from everything a session can do.
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -488,8 +488,10 @@ async def submit_proposal(
     if body.target_id is not None:
         target = await load_target(session, body.entity_type, body.target_id, user)
         require_live(target, entity_label(body.entity_type))
-    await check_references(session, payload, user)
-    await check_applies(session, body.entity_type, body.action, body.target_id, payload, user)
+    parents = await check_references(session, payload, user)
+    await check_applies(
+        session, body.entity_type, body.action, body.target_id, payload, user, parents
+    )
     proposal = AgentProposal(
         user_id=user.id,
         api_token_id=request.state.api_token_id,
@@ -498,6 +500,9 @@ async def submit_proposal(
         target_id=body.target_id,
         proposed_payload=payload,
         reason=body.reason,
+        # The id the record will get on approval; other proposals may use it.
+        entity_id=uuid4() if body.action == "create" else None,
+        depends_on=parents,
     )
     session.add(proposal)
     await session.commit()

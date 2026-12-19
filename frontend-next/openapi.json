@@ -1501,7 +1501,8 @@
               "enum": [
                 "pending",
                 "approved",
-                "rejected"
+                "rejected",
+                "invalid"
               ],
               "type": "string",
               "default": "pending",
@@ -17057,6 +17058,27 @@
             ],
             "title": "Target Id"
           },
+          "entity_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "depends_on": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Depends On",
+            "default": []
+          },
           "proposed_payload": {
             "additionalProperties": true,
             "type": "object",
@@ -17083,7 +17105,8 @@
             "enum": [
               "pending",
               "approved",
-              "rejected"
+              "rejected",
+              "invalid"
             ],
             "title": "Status"
           },
@@ -17191,9 +17214,22 @@
             "enum": [
               "pending",
               "approved",
-              "rejected"
+              "rejected",
+              "invalid"
             ],
             "title": "Status"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
           }
         },
         "type": "object",

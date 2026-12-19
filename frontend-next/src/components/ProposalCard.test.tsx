@@ -15,6 +15,8 @@ const update: ProposalRead = {
   entity_type: 'organization',
   action: 'update',
   target_id: 'o1',
+  entity_id: null,
+  depends_on: [],
   proposed_payload: { notes: `${notes}\n\nAdded.`, city: 'Vienna' },
   reason: 'Refresh the notes',
   status: 'pending',
@@ -50,5 +52,56 @@ describe('ProposalCard update diff', () => {
     expect(notesRow).toHaveAttribute('data-changed')
     expect(cityRow).not.toHaveAttribute('data-changed')
     expect(within(notesRow).getAllByRole('cell')[1]).toHaveTextContent('Added.')
+  })
+})
+
+describe('ProposalCard chains', () => {
+  const child = {
+    ...update,
+    id: 'p2',
+    entity_type: 'contact',
+    action: 'create',
+    target_id: null,
+    entity_id: 'e2',
+    depends_on: ['p1'],
+    proposed_payload: { name: 'Maria', organization_id: 'e1' },
+    current: null,
+    target_label: null,
+  } as ProposalRead
+
+  test('names the pending record it builds on and what approving does', () => {
+    render(
+      <ul>
+        <ProposalCard
+          proposal={child}
+          labels={{ e1: 'ACME (pending)' }}
+          pendingIds={new Set(['e1'])}
+          onApprove={() => {}} onReject={() => {}} />
+      </ul>,
+    )
+    expect(screen.getByText(/Depends on: ACME \(pending\)/)).toBeInTheDocument()
+    expect(screen.getByText('Also approves at least 1 pending proposal')).toBeInTheDocument()
+  })
+
+  test('says nothing about dependencies for a proposal that has none', () => {
+    render(
+      <ul>
+        <ProposalCard proposal={update} labels={{}} onApprove={() => {}} onReject={() => {}} />
+      </ul>,
+    )
+    expect(screen.queryByText(/Depends on/)).toBeNull()
+    expect(screen.queryByText(/Also approves/)).toBeNull()
+  })
+
+  test('an invalid proposal shows its reason, not the buttons', () => {
+    const invalid = { ...child, status: 'invalid', rejection_reason: 'Depends on a rejected proposal' } as ProposalRead
+    render(
+      <ul>
+        <ProposalCard proposal={invalid} labels={{}} onApprove={() => {}} onReject={() => {}} />
+      </ul>,
+    )
+    expect(screen.getByText('Invalid')).toBeInTheDocument()
+    expect(screen.getByText(/Depends on a rejected proposal/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
   })
 })

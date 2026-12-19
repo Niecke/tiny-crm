@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { HttpResponse } from 'msw'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { ApiError } from './api/client'
 import type { ProposalRead } from './api/types'
 import { withQueryClient } from './test/query'
@@ -12,6 +12,8 @@ const proposal: ProposalRead = {
   entity_type: 'task',
   action: 'create',
   target_id: null,
+  entity_id: 'e1',
+  depends_on: [],
   proposed_payload: { title: 'Call back', contact_id: 'c1' },
   applied_payload: null,
   reason: 'why',
@@ -56,6 +58,23 @@ describe('decisionMessage', () => {
 })
 
 describe('useProposalDecision', () => {
+  test('approving one that builds on others refetches the whole inbox', async () => {
+    server.use(
+      http.post('/proposals/{proposal_id}/approve', ({ response }) =>
+        response.untyped(HttpResponse.json({ ...proposal, status: 'approved', depends_on: ['p0'] })),
+      ),
+    )
+    const { wrapper, queryClient } = withQueryClient()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    const { result } = renderHook(() => useProposalDecision(testApi()), { wrapper })
+
+    act(() => result.current.approve({ ...proposal, depends_on: ['p0'] }))
+
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['proposals'] }))
+    // A parent can be of any type: organizations too, for a task.
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['organizations'] }))
+  })
+
   test('a refused approval shows what the backend said', async () => {
     server.use(
       http.post('/proposals/{proposal_id}/approve', ({ response }) =>

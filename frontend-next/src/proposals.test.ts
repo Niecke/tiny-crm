@@ -7,6 +7,8 @@ const proposal = (over: Partial<ProposalRead>): ProposalRead => ({
   entity_type: 'contact',
   action: 'update',
   target_id: 'c1',
+  entity_id: null,
+  depends_on: [],
   proposed_payload: {},
   applied_payload: null,
   reason: 'why',
@@ -99,5 +101,14 @@ describe('actionTitle', () => {
     expect(actionTitle({ action: 'create', entity_type: 'contact' })).toBe('New contact')
     expect(actionTitle({ action: 'update', entity_type: 'deal' })).toBe('Update deal')
     expect(actionTitle({ action: 'archive', entity_type: 'task' })).toBe('Archive task')
+  })
+})
+
+describe('approvals route', () => {
+  test('accepts the invalid status as a filter', async () => {
+    const { Route } = await import('./routes/_authed/approvals/index')
+    const validate = Route.options.validateSearch as unknown as { parse: (s: unknown) => { status?: string } }
+    expect(validate.parse({ status: 'invalid' }).status).toBe('invalid')
+    expect(validate.parse({ status: 'bogus' }).status).toBeUndefined()
   })
 })

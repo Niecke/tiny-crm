@@ -22,12 +22,15 @@ type Labels = Record<string, string>
 export function ProposalCard({
   proposal,
   labels,
+  pendingIds,
   error,
   onApprove,
   onReject,
 }: {
   proposal: ProposalRead
   labels: Labels
+  // entity_ids reserved by the pending creates in view; tells a pending parent from a real record.
+  pendingIds?: ReadonlySet<string>
   error?: string
   onApprove: (proposal: ProposalRead, approval?: Approval) => void
   onReject: (proposal: ProposalRead, reason: string) => void
@@ -59,6 +62,8 @@ export function ProposalCard({
           via <strong>{proposal.token_name ?? 'a deleted token'}</strong>
         </p>
 
+        {proposal.depends_on.length > 0 && <Dependencies proposal={proposal} labels={labels} pendingIds={pendingIds} />}
+
         <ProposalBody proposal={proposal} labels={labels} />
 
         {error && (
@@ -69,6 +74,12 @@ export function ProposalCard({
 
         {pending ? (
           <div className="form-actions proposal-actions">
+            {proposal.depends_on.length > 0 && (
+              <span className="muted small">
+                Also approves at least {proposal.depends_on.length} pending{' '}
+                {proposal.depends_on.length === 1 ? 'proposal' : 'proposals'}
+              </span>
+            )}
             <Button onPress={() => onApprove(proposal, approvedAs)}>Approve</Button>
             {proposal.action !== 'archive' && (
               <Button variant="quiet" onPress={() => setEditing(true)}>
@@ -104,6 +115,30 @@ export function ProposalCard({
         }}
       />
     </li>
+  )
+}
+
+// The records this one builds on, which exist only as pending proposals: the
+// ids in the payload that a pending create in view reserved.
+function Dependencies({
+  proposal,
+  labels,
+  pendingIds,
+}: {
+  proposal: ProposalRead
+  labels: Labels
+  pendingIds?: ReadonlySet<string>
+}) {
+  const payload = proposal.applied_payload ?? proposal.proposed_payload
+  const names = Object.entries(payload)
+    .filter(([field]) => /_ids?$/.test(field))
+    .flatMap(([, value]) => (Array.isArray(value) ? value : [value]))
+    .filter((id): id is string => typeof id === 'string' && !!pendingIds?.has(id) && id in labels)
+    .map((id) => labels[id])
+  return (
+    <p className="muted small proposal-depends">
+      Depends on: {names.length ? names.join(', ') : `${proposal.depends_on.length} pending proposal(s)`}
+    </p>
   )
 }
 
@@ -188,7 +223,7 @@ function Outcome({ proposal }: { proposal: ProposalRead }) {
   return (
     <p className="proposal-outcome">
       <span className="badge" data-tone="danger">
-        Rejected
+        {proposal.status === 'invalid' ? 'Invalid' : 'Rejected'}
       </span>{' '}
       {proposal.rejection_reason && <span className="muted">“{proposal.rejection_reason}”</span>}
     </p>
