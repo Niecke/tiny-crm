@@ -220,9 +220,14 @@ def _source_lead(row: sqlite3.Row) -> SourceLead:
     else:
         status = "checked"
 
+    raw_fn = _text(row["fn"])
+    firmenbuch_number = normalize_fn(raw_fn)
+    if raw_fn and firmenbuch_number is None:
+        warnings.append(f"{name}: unreadable Firmenbuch number {raw_fn!r}, imported empty")
+
     return SourceLead(
         name=name,
-        firmenbuch_number=normalize_fn(_text(row["fn"])),
+        firmenbuch_number=firmenbuch_number,
         domain=_text(row["domain"]),
         postal_code=_text(row["plz"]),
         collected_on=created.date() if created else None,
@@ -332,6 +337,9 @@ async def import_leads(
         )
         for lead in leads:
             report.warnings.extend(lead.warnings)
+            if not lead.name:
+                report.warnings.append("a row without a company name was skipped")
+                continue
             if not lead.has_check:
                 report.without_check += 1
             if lead.status == "contacted":

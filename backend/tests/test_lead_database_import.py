@@ -177,14 +177,30 @@ async def test_the_highest_id_check_wins(
 async def test_bad_values_are_imported_empty_with_a_warning(
     source: Source, session_factory: async_sessionmaker[AsyncSession], alice: Account
 ) -> None:
-    c = source.company("Odd GmbH")
+    c = source.company("Odd GmbH", fn="n/a")
     source.check(c, verdict="Lukewarm", category="Friend", score=11)
 
     report = await _run(session_factory, alice, source.leads(), apply=True)
 
     row = (await _candidates(session_factory, alice))["Odd GmbH"]
     assert (row.verdict, row.category, row.score) == (None, None, None)
-    assert len(report.warnings) == 3
+    assert row.firmenbuch_number is None
+    assert len(report.warnings) == 4
+    assert any("unreadable Firmenbuch number" in w for w in report.warnings)
+
+
+async def test_a_row_without_a_name_is_skipped_with_a_warning(
+    source: Source, session_factory: async_sessionmaker[AsyncSession], alice: Account
+) -> None:
+    source.company("  ")
+    source.company("")
+    source.company("Named GmbH")
+
+    report = await _run(session_factory, alice, source.leads(), apply=True)
+
+    assert list(await _candidates(session_factory, alice)) == ["Named GmbH"]
+    assert report.inserted == 1
+    assert len([w for w in report.warnings if "without a company name" in w]) == 2
 
 
 async def test_dry_run_writes_nothing_and_reports_what_apply_reports(
@@ -263,7 +279,7 @@ async def test_a_reimport_raises_the_status_and_never_lowers_it(
     to_contacted = source.company("Up1 GmbH", fn="1a")
     to_dnc = source.company("Up2 GmbH", fn="2b")
     lowered = source.company("Down1 GmbH", fn="3c")
-    lowered_dnc = source.company("Down2 GmbH", fn="4d", contacted_at="2026-12-01 10:00:00")
+    source.company("Down2 GmbH", fn="4d", contacted_at="2026-12-01 10:00:00")
     await _run(session_factory, alice, source.leads(), apply=True)
     async with session_factory() as session:
         for row in await session.scalars(select(LeadCandidate)):
@@ -282,7 +298,6 @@ async def test_a_reimport_raises_the_status_and_never_lowers_it(
         "UPDATE companies SET contacted_at='2026-12-02 10:00:00' WHERE id=?", (lowered,)
     )
     source.conn.commit()
-    assert lowered_dnc
 
     report = await _run(session_factory, alice, source.leads(), apply=True)
 
