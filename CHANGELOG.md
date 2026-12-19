@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.10.0](https://github.com/Niecke/tiny-crm/compare/v0.9.0...v0.10.0) (2026-12-19)
+
+
+### Features
+
+* agent proposals reserve entity ids so dependent proposals can chain ([#540](https://github.com/Niecke/tiny-crm/issues/540)) ([e4690da](https://github.com/Niecke/tiny-crm/commit/e4690da73aa29029e744339be12e76444faf5985))
+* import the existing lead database into lead candidates ([#546](https://github.com/Niecke/tiny-crm/issues/546)) ([f68877b](https://github.com/Niecke/tiny-crm/commit/f68877b52f9acf2d1011f2371c8f9e6567dffac1))
+* lead candidate data model with block list and read API ([#538](https://github.com/Niecke/tiny-crm/issues/538)) ([18b102f](https://github.com/Niecke/tiny-crm/commit/18b102fb6a871484de47bd6789ef9ce5f1ec4151))
+
+
+### Bug Fixes
+
+* **deps:** update docker.io/library/python:3.14-slim docker digest to f184ac0 ([#542](https://github.com/Niecke/tiny-crm/issues/542)) ([aacccb9](https://github.com/Niecke/tiny-crm/commit/aacccb999c5b0557d7e8dffcd531ec56c451fc89))
+
 ## [0.9.0](https://github.com/Niecke/tiny-crm/compare/v0.8.0...v0.9.0) (2026-12-17)
 
 
