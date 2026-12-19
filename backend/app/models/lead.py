@@ -6,10 +6,12 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -36,6 +38,17 @@ class LeadCandidate(Base):
     """
 
     __tablename__ = "lead_candidates"
+    __table_args__ = (
+        # The import's dedup key. Partial: most candidates have no number, and
+        # NULLs must not collide.
+        Index(
+            "uq_lead_candidates_user_fn",
+            "user_id",
+            "firmenbuch_number",
+            unique=True,
+            postgresql_where=text("firmenbuch_number IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), index=True)
@@ -45,6 +58,9 @@ class LeadCandidate(Base):
     postal_code: Mapped[str | None]
     city: Mapped[str | None] = mapped_column(index=True)
     industry: Mapped[str | None] = mapped_column(index=True)
+    # Normalised by `app.leads.normalize_fn` ("299732h"); unique per user.
+    firmenbuch_number: Mapped[str | None]
+    domain: Mapped[str | None]
 
     # Provenance is mandatory: GDPR Art. 14 requires saying where the data of a
     # person or company came from.
@@ -64,6 +80,8 @@ class LeadCandidate(Base):
     status: Mapped[str] = mapped_column(
         String, default="checked", server_default="checked", index=True
     )
+    # When the company was first written to; set by the import.
+    contacted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     dnc_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     dnc_note: Mapped[str | None]
 
@@ -90,8 +108,9 @@ class LeadBlock(Base):
     """A company that must never become a candidate again.
 
     Keyed by `app.leads.company_key`, so spelling and legal-form variants of a
-    blocked name are blocked too. Not enforced by the database: write paths must
-    call `app.leads.is_blocked` first.
+    blocked name are blocked too. Not enforced by the database: write paths (the
+    lead-database import, `app.importers.lead_database`) must call
+    `app.leads.is_blocked` first.
     """
 
     __tablename__ = "lead_blocks"

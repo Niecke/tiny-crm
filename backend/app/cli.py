@@ -8,6 +8,8 @@
     python -m app.cli disable-mfa you@example.com                  # lost authenticator
     python -m app.cli ping-worker                                  # is the worker running?
     python -m app.cli google-sync                                  # sync Google Contacts
+    python -m app.cli import-leads you@example.com lead-gen.db     # dry run
+    python -m app.cli import-leads you@example.com - --apply < lead-gen.db
 
 Run from the backend directory (/app in the image), so `app` is importable.
 Reads the same environment as the API: DATABASE_URL, and for mail
@@ -21,10 +23,13 @@ from __future__ import annotations
 
 import asyncio
 import secrets
+import shutil
 import sys
+import tempfile
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -43,6 +48,7 @@ from app.config import settings
 from app.db import _session_factory
 from app.google_client import http_client
 from app.google_sync import sync_all
+from app.importers.lead_database import LeadDatabaseError, import_leads, read_leads
 from app.jobs import jobs_app, ping
 from app.logging_config import configure_logging
 from app.mail import MailDeliveryError, get_mail_sender
@@ -133,6 +139,21 @@ async def _disable_mfa(email: str) -> None:
             typer.echo(f"Two-factor sign-in turned off for {user.email}.")
         else:
             typer.echo(f"{user.email} has no two-factor sign-in to turn off.")
+
+
+async def _import_leads(email: str, path: Path, apply: bool) -> None:
+    # The file is read before the database is touched: a bad file writes nothing.
+    try:
+        leads = read_leads(path)
+    except LeadDatabaseError as exc:
+        raise _fail(str(exc)) from None
+    async with _user_manager() as manager:
+        user = await manager.user_db.get_by_email(email)
+        if user is None:
+            raise _fail(f"no user with the address {email}")
+        report = await import_leads(manager.db, user.id, leads, apply=apply)
+    for line in report.lines(apply=apply):
+        typer.echo(line)
 
 
 async def _ping_worker(queues: list[str], timeout: float) -> None:
@@ -231,6 +252,34 @@ def disable_mfa(email: str) -> None:
     password still applies; they can set MFA up again from the account page.
     """
     asyncio.run(_disable_mfa(email))
+
+
+@cli.command("import-leads")
+def import_leads_command(
+    email: str,
+    path: Annotated[
+        str, typer.Argument(help="The lead-gen SQLite file, or - to read it from stdin.")
+    ],
+    apply: Annotated[
+        bool, typer.Option("--apply", help="Write. Without it: a dry run that only reports.")
+    ] = False,
+) -> None:
+    """Import the lead-gen database into this account's lead candidates.
+
+    Run it twice: without --apply to read the report, then with. Safe to repeat:
+    companies are found again by Firmenbuch number or name, only their status
+    goes up, and do-not-contact companies also land on the block list. Take a
+    snapshot of a live file first (sqlite3 db "VACUUM INTO 'snapshot.db'").
+    """
+    if path != "-":
+        asyncio.run(_import_leads(email, Path(path), apply))
+        return
+    # The admin pod has stdin but not the operator's files.
+    with tempfile.TemporaryDirectory() as directory:
+        copy = Path(directory) / "lead-gen.db"
+        with copy.open("wb") as out:
+            shutil.copyfileobj(sys.stdin.buffer, out)
+        asyncio.run(_import_leads(email, copy, apply))
 
 
 @cli.command("ping-worker")

@@ -17,6 +17,8 @@ class LeadCandidateRead(BaseModel):
     postal_code: str | None
     city: str | None
     industry: str | None
+    firmenbuch_number: str | None
+    domain: str | None
     source: str
     source_url: str | None
     collected_on: date
@@ -25,6 +27,7 @@ class LeadCandidateRead(BaseModel):
     category: LeadCategory | None
     entry_angle: str | None
     status: LeadStatus
+    contacted_at: datetime | None
     dnc_at: datetime | None
     dnc_note: str | None
     promoted_organization_id: UUID | None

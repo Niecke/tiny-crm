@@ -15135,6 +15135,28 @@
             ],
             "title": "Industry"
           },
+          "firmenbuch_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firmenbuch Number"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
           "source": {
             "type": "string",
             "title": "Source"
@@ -15220,6 +15242,18 @@
             ],
             "title": "Status"
           },
+          "contacted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contacted At"
+          },
           "dnc_at": {
             "anyOf": [
               {
@@ -15285,6 +15319,8 @@
           "postal_code",
           "city",
           "industry",
+          "firmenbuch_number",
+          "domain",
           "source",
           "source_url",
           "collected_on",
@@ -15293,6 +15329,7 @@
           "category",
           "entry_angle",
           "status",
+          "contacted_at",
           "dnc_at",
           "dnc_note",
           "promoted_organization_id",

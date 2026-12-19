@@ -638,14 +638,15 @@ well, and an archived source cannot be swept.
 
 Where companies found by research or a lead-gen agent are kept before they are a
 relationship (#531). They are deliberately **not** organizations: a candidate is
-somebody you have read about, not somebody you deal with. **Read-only for now —
-there is no UI and no write endpoint**; import and agent proposals build on this.
+somebody you have read about, not somebody you deal with. **No UI and no write
+endpoint yet**; the only way in is the import below, agent proposals build on this.
 
 A candidate has the company name, address, postal code, city, industry, a
 mandatory `source` and `collected_on` (where and when the data came from, GDPR
 Art. 14), optional `source_url`, `score` (0–10, checked by the database and the
 schema), `verdict` (`hot` / `warm` / `watch` / `not_a_fit`), `category`
-(`client` / `partner`), the `entry_angle` report, `status` (`checked` /
+(`client` / `partner`), the `entry_angle` report, the `firmenbuch_number` (unique per user while set),
+`domain`, `contacted_at`, `status` (`checked` /
 `contacted` / `dnc`) with the objection date and note, and
 `promoted_organization_id` once it became an organization (cleared, not
 deleted, if that organization is deleted).
@@ -658,8 +659,23 @@ then by name, filtered by `status`, `verdict`, `category`, `min_score`, `city`,
 candidate again, with a reason (`objection` / `deleted` / `other`), the date and
 a note; `GET /leads/blocks` lists them. Names are compared by
 `app.leads.company_key`: case, whitespace, punctuation and a trailing legal form
-(GmbH, e.U., OG, KG, AG, SE, "GmbH & Co KG") do not count. The database does not
+(GmbH, e.U., OG, KG, AG, SE, FlexCo, "GmbH & Co KG", the spellings of
+"Gesellschaft m.b.H.") do not count. The database does not
 enforce the list — every write path must call `is_blocked` before inserting.
+
+**Import of the lead-gen database** (#532).
+`python -m app.cli import-leads EMAIL PATH [--apply]` loads the companies of the
+separate lead-gen SQLite database as the user's candidates (`PATH` may be `-` for
+stdin; see `deploy/README.md`). Without `--apply` it is a dry run: the same code,
+rolled back, so the report's counts are the real ones. It lists the contacted and
+do-not-contact companies, rows without a check and values it had to drop.
+A company is found again by Firmenbuch number, else by `company_key` of its name
+when the postcodes agree or one is missing; two different numbers never match.
+A match only has its status raised (`checked` < `contacted` < `dnc`) and empty
+dates filled — edits made here survive, and a second run changes nothing. A
+do-not-contact company becomes `dnc` and gets a block (`reason: other`); a
+blocked company that is not a candidate yet is skipped and counted. The source
+stores no date for do-not-contact, so `dnc_at` is the last update of its row.
 
 Candidates are not archived, versioned, searched or in the change history yet.
 

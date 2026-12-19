@@ -4,18 +4,26 @@ The commands' async bodies are driven directly — asyncio.run() cannot nest in
 the test's event loop — with the CLI's database and sender pointed at the test's.
 """
 
+import io
+import sqlite3
+import sys
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 import typer
 from fastapi_users.db import SQLAlchemyUserDatabase
 from httpx2 import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import cli
 from app.auth.users import User
+from app.importers.lead_database import read_leads
+from app.models.lead import LeadCandidate
 from tests.conftest import Account, Outbox, create_resource
 from tests.fake_google import FakeGoogle, connect_and_confirm, invalid_grant
+from tests.test_lead_database_import import SCHEMA
 from tests.test_password_reset import token_from
 
 
@@ -184,3 +192,97 @@ async def test_google_sync_refuses_to_run_unconfigured(
         await cli._google_sync()
 
     assert exited.value.exit_code == 1
+
+
+def _lead_db(path: Path) -> Path:
+    conn = sqlite3.connect(path)
+    conn.executescript(SCHEMA)
+    conn.execute("INSERT INTO companies (name, fn) VALUES ('Alpha GmbH', '1a')")
+    conn.execute("INSERT INTO companies (name, do_not_contact) VALUES ('Beta GmbH', 1)")
+    conn.commit()
+    conn.close()
+    return path
+
+
+async def _lead_count(session_factory: async_sessionmaker[AsyncSession]) -> int:
+    async with session_factory() as session:
+        return len((await session.scalars(select(LeadCandidate))).all())
+
+
+async def test_import_leads_dry_run_reports_and_writes_nothing(
+    cli_outbox: Outbox,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    await cli._import_leads(alice.email, _lead_db(tmp_path / "l.db"), apply=False)
+
+    out = capsys.readouterr().out
+    assert "To insert: 2" in out and "Do not contact: Beta GmbH" in out
+    assert "Dry run: nothing written. Repeat with --apply." in out
+    assert await _lead_count(session_factory) == 0
+
+
+async def test_import_leads_apply_writes(
+    cli_outbox: Outbox,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    await cli._import_leads(alice.email, _lead_db(tmp_path / "l.db"), apply=True)
+
+    assert "Inserted: 2" in capsys.readouterr().out
+    assert await _lead_count(session_factory) == 2
+
+
+async def test_import_leads_refuses_an_unknown_user(
+    cli_outbox: Outbox,
+    session_factory: async_sessionmaker[AsyncSession],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(typer.Exit) as exit_info:
+        await cli._import_leads("nobody@example.com", _lead_db(tmp_path / "l.db"), apply=True)
+
+    assert exit_info.value.exit_code == 1
+    assert "no user with the address nobody@example.com" in capsys.readouterr().err
+    assert await _lead_count(session_factory) == 0
+
+
+async def test_import_leads_refuses_a_missing_file_and_a_foreign_database(
+    cli_outbox: Outbox,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(typer.Exit) as exit_info:
+        await cli._import_leads(alice.email, tmp_path / "nope.db", apply=True)
+    assert exit_info.value.exit_code == 1
+    assert "not a file" in capsys.readouterr().err
+
+    other = tmp_path / "other.db"
+    sqlite3.connect(other).execute("CREATE TABLE t (id INTEGER)").connection.commit()
+    with pytest.raises(typer.Exit):
+        await cli._import_leads(alice.email, other, apply=True)
+    assert "not a lead-gen database" in capsys.readouterr().err
+    assert await _lead_count(session_factory) == 0
+
+
+def test_import_leads_reads_the_file_from_stdin(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    db = _lead_db(tmp_path / "l.db")
+    seen: list[tuple[str, int, bool]] = []
+
+    async def fake(email: str, path: Path, apply: bool) -> None:
+        seen.append((email, len(read_leads(path)), apply))
+
+    monkeypatch.setattr(cli, "_import_leads", fake)
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(db.read_bytes())))
+
+    cli.import_leads_command("a@example.com", "-", True)
+
+    assert seen == [("a@example.com", 2, True)]
