@@ -627,6 +627,21 @@ It needs `kubectl` and `jq` locally and acts on `kubectl`'s current context.
 pod runs at the same negative priority as the rest, so on a full node it can
 stay Pending or be evicted.
 
+#### Importing the lead-gen database
+
+`import-leads EMAIL PATH` loads the lead-gen SQLite database into that
+account's lead candidates (#532). The pod cannot see your files, so pass the
+file on stdin (`-`). Snapshot a live file first, because it is in WAL mode:
+
+```bash
+sqlite3 companies.db "VACUUM INTO 'snapshot.db'"
+deploy/admin-cli.sh tinycrm import-leads you@example.com - < snapshot.db           # dry run
+deploy/admin-cli.sh tinycrm import-leads you@example.com - --apply < snapshot.db   # write
+```
+
+Read the dry-run report, then repeat with `--apply`. It is safe to repeat: run
+it again right before the old database is retired to carry over newer contacts.
+
 ### Creating a user
 
 No signup flow; accounts come from the CLI, which mails an invite with a

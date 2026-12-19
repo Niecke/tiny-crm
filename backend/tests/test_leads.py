@@ -1,6 +1,6 @@
 """Lead candidates and the block list (#531): read-only API, normalisation, constraints."""
 
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -10,7 +10,7 @@ from sqlalchemy import delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.leads import company_key, is_blocked
+from app.leads import company_key, is_blocked, normalize_fn
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.organization import Organization
 from tests.conftest import Account
@@ -186,6 +186,13 @@ async def test_blocks_list_only_the_callers(
         ("  Müller-Bau  GmbH ", "müller bau"),
         ("Ogden", "ogden"),
         ("GmbH", "gmbh"),
+        ("Foo FlexCo", "foo"),
+        ("Foo Flexible Kapitalgesellschaft", "foo"),
+        ("Foo Ges.m.b.H.", "foo"),
+        ("Foo Gesellschaft m.b.H.", "foo"),
+        ("Foo Gesellschaft mit beschränkter Haftung", "foo"),
+        ("Foo GesmbH", "foo"),
+        ("Foo mbH", "foo"),
     ],
 )
 def test_company_key(name: str, key: str) -> None:
@@ -201,3 +208,50 @@ async def test_is_blocked_matches_variants_for_the_same_user_only(
         assert await is_blocked(session, alice.id, "FOO  e.U.")
         assert not await is_blocked(session, alice.id, "Bar GmbH")
         assert not await is_blocked(session, bob.id, "Foo GmbH")
+
+
+@pytest.mark.parametrize(
+    ("raw", "fn"),
+    [
+        ("FN 299732 h", "299732h"),
+        ("299732H", "299732h"),
+        ("FN: 51234 A", "51234a"),
+        ("299732-h", "299732h"),
+        (None, None),
+        ("", None),
+        ("see website", None),
+        ("12345", None),
+    ],
+)
+def test_normalize_fn(raw: str | None, fn: str | None) -> None:
+    assert normalize_fn(raw) == fn
+
+
+async def test_a_firmenbuch_number_is_unique_per_user_while_set(
+    session_factory: async_sessionmaker[AsyncSession], alice: Account, bob: Account
+) -> None:
+    await _lead(session_factory, alice, firmenbuch_number="1a")
+    await _lead(session_factory, bob, firmenbuch_number="1a")
+    await _lead(session_factory, alice, company_name="No number 1")
+    await _lead(session_factory, alice, company_name="No number 2")
+    with pytest.raises(IntegrityError):
+        await _lead(session_factory, alice, company_name="Other", firmenbuch_number="1a")
+
+
+async def test_detail_returns_the_import_fields(
+    client: AsyncClient, session_factory: async_sessionmaker[AsyncSession], alice: Account
+) -> None:
+    lead = await _lead(
+        session_factory,
+        alice,
+        firmenbuch_number="299732h",
+        domain="example.at",
+        contacted_at=datetime(2026, 12, 1, 9, 30, tzinfo=UTC),
+    )
+    for path in (f"/leads/{lead}", "/leads/"):
+        response = await client.get(path, headers=alice.headers)
+        body = response.json()
+        row = body if "id" in body else body["items"][0]
+        assert row["firmenbuch_number"] == "299732h"
+        assert row["domain"] == "example.at"
+        assert row["contacted_at"].startswith("2026-12-01T09:30:00")
