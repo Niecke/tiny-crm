@@ -4255,6 +4255,10 @@ export interface components {
             city: string | null;
             /** Industry */
             industry: string | null;
+            /** Firmenbuch Number */
+            firmenbuch_number: string | null;
+            /** Domain */
+            domain: string | null;
             /** Source */
             source: string;
             /** Source Url */
@@ -4277,6 +4281,8 @@ export interface components {
              * @enum {string}
              */
             status: "checked" | "contacted" | "dnc";
+            /** Contacted At */
+            contacted_at: string | null;
             /** Dnc At */
             dnc_at: string | null;
             /** Dnc Note */
