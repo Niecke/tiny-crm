@@ -19,6 +19,8 @@ resources:
   # HelmRelease sets priorityClassName, so without it every pod is rejected)
   # and the HelmRelease.
   - ../staging
+  # Image signature policy. Needs Kyverno's CRDs on the cluster.
+  - ../policy/staging
 patches:
   - path: helmrelease-patch.yaml
     target:
