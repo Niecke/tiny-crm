@@ -398,6 +398,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/leads/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Leads */
+        get: operations["list_leads_leads__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/leads/blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Blocks */
+        get: operations["list_blocks_leads_blocks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/leads/{lead_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Lead */
+        get: operations["get_lead_leads__lead_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/proposals/": {
         parameters: {
             query?: never;
@@ -4158,6 +4209,93 @@ export interface components {
             /** Workers */
             workers: components["schemas"]["WorkerRead"][];
         };
+        /** LeadBlockRead */
+        LeadBlockRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name Key */
+            name_key: string;
+            /** Company Name */
+            company_name: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "objection" | "deleted" | "other";
+            /**
+             * Blocked At
+             * Format: date-time
+             */
+            blocked_at: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** LeadCandidateRead */
+        LeadCandidateRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Company Name */
+            company_name: string;
+            /** Address */
+            address: string | null;
+            /** Postal Code */
+            postal_code: string | null;
+            /** City */
+            city: string | null;
+            /** Industry */
+            industry: string | null;
+            /** Source */
+            source: string;
+            /** Source Url */
+            source_url: string | null;
+            /**
+             * Collected On
+             * Format: date
+             */
+            collected_on: string;
+            /** Score */
+            score: number | null;
+            /** Verdict */
+            verdict: ("hot" | "warm" | "watch" | "not_a_fit") | null;
+            /** Category */
+            category: ("client" | "partner") | null;
+            /** Entry Angle */
+            entry_angle: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "checked" | "contacted" | "dnc";
+            /** Dnc At */
+            dnc_at: string | null;
+            /** Dnc Note */
+            dnc_note: string | null;
+            /** Promoted Organization Id */
+            promoted_organization_id: string | null;
+            /** Organization Name */
+            organization_name: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /**
          * ListQuery
          * @description The request that lists what a count counted, so a client links to it
@@ -4472,6 +4610,28 @@ export interface components {
         Page_InteractionRead_: {
             /** Items */
             items: components["schemas"]["InteractionRead"][];
+            /** Total */
+            total: number;
+            /** Skip */
+            skip: number;
+            /** Limit */
+            limit: number;
+        };
+        /** Page[LeadBlockRead] */
+        Page_LeadBlockRead_: {
+            /** Items */
+            items: components["schemas"]["LeadBlockRead"][];
+            /** Total */
+            total: number;
+            /** Skip */
+            skip: number;
+            /** Limit */
+            limit: number;
+        };
+        /** Page[LeadCandidateRead] */
+        Page_LeadCandidateRead_: {
+            /** Items */
+            items: components["schemas"]["LeadCandidateRead"][];
             /** Total */
             total: number;
             /** Skip */
@@ -6654,6 +6814,108 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CaptureRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_leads_leads__get: {
+        parameters: {
+            query?: {
+                skip?: number;
+                limit?: number;
+                status?: ("checked" | "contacted" | "dnc") | null;
+                verdict?: ("hot" | "warm" | "watch" | "not_a_fit") | null;
+                category?: ("client" | "partner") | null;
+                min_score?: number | null;
+                city?: string | null;
+                industry?: string | null;
+                search?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_LeadCandidateRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_blocks_leads_blocks_get: {
+        parameters: {
+            query?: {
+                skip?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_LeadBlockRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_lead_leads__lead_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lead_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadCandidateRead"];
                 };
             };
             /** @description Validation Error */

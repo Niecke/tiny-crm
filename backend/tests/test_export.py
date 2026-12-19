@@ -8,6 +8,7 @@ import io
 import json
 import zipfile
 from collections.abc import AsyncIterator, Iterator
+from datetime import date
 from typing import Any, BinaryIO
 
 import pytest
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import export
 from app.auth.users import User
+from app.models.lead import LeadBlock, LeadCandidate
 from app.routers import documents
 from tests.conftest import Account, create_resource
 from tests.test_cross_user_isolation import RESOURCES
@@ -246,3 +248,30 @@ async def test_the_export_holds_no_secrets(
 
 async def test_the_export_needs_a_signed_in_user(client: AsyncClient) -> None:
     assert (await client.get(EXPORT)).status_code == 401
+
+
+async def test_lead_candidates_and_blocks_are_exported_for_the_caller_only(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+    bob: Account,
+    object_store: dict[str, bytes],
+) -> None:
+    async with session_factory() as session:
+        mine = LeadCandidate(
+            user_id=alice.id, company_name="Mine", source="WKO", collected_on=date(2026, 12, 1)
+        )
+        theirs = LeadCandidate(
+            user_id=bob.id, company_name="Theirs", source="WKO", collected_on=date(2026, 12, 1)
+        )
+        my_block = LeadBlock(user_id=alice.id, name_key="foo", company_name="Foo", reason="other")
+        their_block = LeadBlock(user_id=bob.id, name_key="bar", company_name="Bar", reason="other")
+        session.add_all([mine, theirs, my_block, their_block])
+        await session.commit()
+        mine_id, block_id = str(mine.id), str(my_block.id)
+
+    archive = await _download(client, alice)
+
+    assert _ids(archive, "lead_candidates.json") == {mine_id}
+    assert _ids(archive, "lead_blocks.json") == {block_id}
+    assert _read(archive, "manifest.json")["counts"]["lead_blocks"] == 1
