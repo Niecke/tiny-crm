@@ -30,6 +30,7 @@ import { Route as AuthedTasksRouteRouteImport } from './routes/_authed/tasks/rou
 import { Route as AuthedWatchesRouteRouteImport } from './routes/_authed/watches/route'
 import { Route as AuthedAccountIndexRouteImport } from './routes/_authed/account/index'
 import { Route as AuthedAccountApiTokensRouteImport } from './routes/_authed/account/api-tokens'
+import { Route as AuthedAccountBlockedCompaniesRouteImport } from './routes/_authed/account/blocked-companies'
 import { Route as AuthedAccountMfaRouteImport } from './routes/_authed/account/mfa'
 import { Route as AuthedAccountPasswordRouteImport } from './routes/_authed/account/password'
 import { Route as AuthedAccountStageProbabilitiesRouteImport } from './routes/_authed/account/stage-probabilities'
@@ -176,6 +177,12 @@ const AuthedAccountApiTokensRoute = AuthedAccountApiTokensRouteImport.update({
   path: '/account/api-tokens',
   getParentRoute: () => AuthedRoute,
 } as any)
+const AuthedAccountBlockedCompaniesRoute =
+  AuthedAccountBlockedCompaniesRouteImport.update({
+    id: '/account/blocked-companies',
+    path: '/account/blocked-companies',
+    getParentRoute: () => AuthedRoute,
+  } as any)
 const AuthedAccountMfaRoute = AuthedAccountMfaRouteImport.update({
   id: '/account/mfa',
   path: '/account/mfa',
@@ -411,6 +418,7 @@ export interface FileRoutesByFullPath {
   '/search': typeof AuthedSearchRoute
   '/system': typeof AuthedSystemRoute
   '/account/api-tokens': typeof AuthedAccountApiTokensRoute
+  '/account/blocked-companies': typeof AuthedAccountBlockedCompaniesRoute
   '/account/mfa': typeof AuthedAccountMfaRoute
   '/account/password': typeof AuthedAccountPasswordRoute
   '/account/stage-probabilities': typeof AuthedAccountStageProbabilitiesRoute
@@ -463,6 +471,7 @@ export interface FileRoutesByTo {
   '/system': typeof AuthedSystemRoute
   '/': typeof AuthedIndexRoute
   '/account/api-tokens': typeof AuthedAccountApiTokensRoute
+  '/account/blocked-companies': typeof AuthedAccountBlockedCompaniesRoute
   '/account/mfa': typeof AuthedAccountMfaRoute
   '/account/password': typeof AuthedAccountPasswordRoute
   '/account/stage-probabilities': typeof AuthedAccountStageProbabilitiesRoute
@@ -527,6 +536,7 @@ export interface FileRoutesById {
   '/_authed/system': typeof AuthedSystemRoute
   '/_authed/': typeof AuthedIndexRoute
   '/_authed/account/api-tokens': typeof AuthedAccountApiTokensRoute
+  '/_authed/account/blocked-companies': typeof AuthedAccountBlockedCompaniesRoute
   '/_authed/account/mfa': typeof AuthedAccountMfaRoute
   '/_authed/account/password': typeof AuthedAccountPasswordRoute
   '/_authed/account/stage-probabilities': typeof AuthedAccountStageProbabilitiesRoute
@@ -591,6 +601,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/system'
     | '/account/api-tokens'
+    | '/account/blocked-companies'
     | '/account/mfa'
     | '/account/password'
     | '/account/stage-probabilities'
@@ -643,6 +654,7 @@ export interface FileRouteTypes {
     | '/system'
     | '/'
     | '/account/api-tokens'
+    | '/account/blocked-companies'
     | '/account/mfa'
     | '/account/password'
     | '/account/stage-probabilities'
@@ -706,6 +718,7 @@ export interface FileRouteTypes {
     | '/_authed/system'
     | '/_authed/'
     | '/_authed/account/api-tokens'
+    | '/_authed/account/blocked-companies'
     | '/_authed/account/mfa'
     | '/_authed/account/password'
     | '/_authed/account/stage-probabilities'
@@ -903,6 +916,13 @@ declare module '@tanstack/react-router' {
       path: '/account/api-tokens'
       fullPath: '/account/api-tokens'
       preLoaderRoute: typeof AuthedAccountApiTokensRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/account/blocked-companies': {
+      id: '/_authed/account/blocked-companies'
+      path: '/account/blocked-companies'
+      fullPath: '/account/blocked-companies'
+      preLoaderRoute: typeof AuthedAccountBlockedCompaniesRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/account/mfa': {
@@ -1375,6 +1395,7 @@ interface AuthedRouteChildren {
   AuthedSystemRoute: typeof AuthedSystemRoute
   AuthedIndexRoute: typeof AuthedIndexRoute
   AuthedAccountApiTokensRoute: typeof AuthedAccountApiTokensRoute
+  AuthedAccountBlockedCompaniesRoute: typeof AuthedAccountBlockedCompaniesRoute
   AuthedAccountMfaRoute: typeof AuthedAccountMfaRoute
   AuthedAccountPasswordRoute: typeof AuthedAccountPasswordRoute
   AuthedAccountStageProbabilitiesRoute: typeof AuthedAccountStageProbabilitiesRoute
@@ -1399,6 +1420,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedSystemRoute: AuthedSystemRoute,
   AuthedIndexRoute: AuthedIndexRoute,
   AuthedAccountApiTokensRoute: AuthedAccountApiTokensRoute,
+  AuthedAccountBlockedCompaniesRoute: AuthedAccountBlockedCompaniesRoute,
   AuthedAccountMfaRoute: AuthedAccountMfaRoute,
   AuthedAccountPasswordRoute: AuthedAccountPasswordRoute,
   AuthedAccountStageProbabilitiesRoute: AuthedAccountStageProbabilitiesRoute,

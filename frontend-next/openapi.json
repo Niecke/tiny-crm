@@ -1728,6 +1728,93 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "leads"
+        ],
+        "summary": "Create Block",
+        "description": "Block a company and erase its lead candidates, in one transaction.\n\nAn objection (Art. 21 GDPR) comes through here, also for a company that is\nno candidate. Posting a blocked company again updates its block.",
+        "operationId": "create_block_leads_blocks_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeadBlockCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadBlockRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/leads/blocks/{block_id}": {
+      "delete": {
+        "tags": [
+          "leads"
+        ],
+        "summary": "Delete Block",
+        "description": "Remove a block entered by mistake. Someone else's block is a 404.",
+        "operationId": "delete_block_leads_blocks__block_id__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "block_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Block Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/leads/{lead_id}": {
@@ -15022,6 +15109,47 @@
         ],
         "title": "JobsSummary"
       },
+      "LeadBlockCreate": {
+        "properties": {
+          "company_name": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Company Name"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "objection",
+              "deleted",
+              "other"
+            ],
+            "title": "Reason",
+            "default": "objection"
+          },
+          "blocked_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Blocked On"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "company_name"
+        ],
+        "title": "LeadBlockCreate"
+      },
       "LeadBlockRead": {
         "properties": {
           "id": {
@@ -15066,6 +15194,13 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "expires_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Expires On",
+            "description": "The day the block, and the record of the company, is deleted.",
+            "readOnly": true
           }
         },
         "type": "object",
@@ -15076,7 +15211,8 @@
           "reason",
           "blocked_at",
           "note",
-          "created_at"
+          "created_at",
+          "expires_on"
         ],
         "title": "LeadBlockRead"
       },
