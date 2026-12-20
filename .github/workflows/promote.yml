@@ -31,7 +31,7 @@ env:
   # GHCR rejects uppercase in a path, so this is not github.repository_owner.
   REGISTRY: ghcr.io/niecke/tiny-crm
   # renovate: datasource=github-releases depName=sigstore/cosign
-  COSIGN_VERSION: v3.1.6
+  COSIGN_VERSION: v3.1.7
 
 jobs:
   promote:
