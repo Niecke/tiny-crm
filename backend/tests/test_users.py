@@ -1,5 +1,6 @@
 """The account endpoints: profile and the custom password change."""
 
+import pytest
 from httpx2 import AsyncClient
 
 from tests.conftest import Account
@@ -162,3 +163,97 @@ async def test_changing_the_theme_keeps_other_sessions(client: AsyncClient, alic
     profile = await client.get("/users/me", headers=other_device)
     assert profile.status_code == 200
     assert profile.json()["ui_theme"] == "new"
+
+
+# --- Notifications (#550) ----------------------------------------------------
+
+
+async def test_the_profile_reports_the_mail_defaults(client: AsyncClient, alice: Account) -> None:
+    body = (await client.get("/users/me", headers=alice.headers)).json()
+
+    assert body["briefing_channel"] == "email"
+    assert body["briefing_enabled"] is True
+    assert body["weekly_digest_enabled"] is True
+
+
+async def test_any_subset_of_the_preferences_can_be_changed(
+    client: AsyncClient, alice: Account
+) -> None:
+    response = await client.put(
+        "/users/me/preferences", json={"briefing_channel": "both"}, headers=alice.headers
+    )
+    assert response.status_code == 200
+    assert response.json()["briefing_channel"] == "both"
+
+    response = await client.put(
+        "/users/me/preferences",
+        json={"briefing_enabled": False, "weekly_digest_enabled": False},
+        headers=alice.headers,
+    )
+
+    body = (await client.get("/users/me", headers=alice.headers)).json()
+    assert response.status_code == 200
+    # What was not sent stays as it was.
+    assert (body["briefing_channel"], body["ui_theme"]) == ("both", "classic")
+    assert (body["briefing_enabled"], body["weekly_digest_enabled"]) == (False, False)
+
+
+async def test_the_theme_alone_still_works_and_touches_nothing_else(
+    client: AsyncClient, alice: Account
+) -> None:
+    await client.put(
+        "/users/me/preferences", json={"briefing_channel": "slack"}, headers=alice.headers
+    )
+
+    response = await client.put(
+        "/users/me/preferences", json={"ui_theme": "new"}, headers=alice.headers
+    )
+
+    assert response.status_code == 200
+    assert response.json()["ui_theme"] == "new"
+    assert response.json()["briefing_channel"] == "slack"
+
+
+async def test_an_empty_update_changes_nothing(client: AsyncClient, alice: Account) -> None:
+    before = (await client.get("/users/me", headers=alice.headers)).json()
+
+    response = await client.put("/users/me/preferences", json={}, headers=alice.headers)
+
+    assert response.status_code == 200
+    assert response.json() == before
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"briefing_channel": "sms"},
+        {"briefing_channel": None},
+        {"briefing_enabled": None},
+        {"weekly_digest_enabled": None},
+        {"ui_theme": None},
+        {"briefing_enabled": "maybe"},
+    ],
+)
+async def test_an_unknown_value_or_an_explicit_null_is_a_422(
+    client: AsyncClient, alice: Account, body: dict[str, object]
+) -> None:
+    response = await client.put("/users/me/preferences", json=body, headers=alice.headers)
+
+    assert response.status_code == 422
+    profile = (await client.get("/users/me", headers=alice.headers)).json()
+    assert profile["briefing_channel"] == "email"
+    assert profile["briefing_enabled"] is True
+
+
+async def test_notification_preferences_are_per_account(
+    client: AsyncClient, alice: Account, bob: Account
+) -> None:
+    await client.put(
+        "/users/me/preferences",
+        json={"briefing_channel": "slack", "weekly_digest_enabled": False},
+        headers=alice.headers,
+    )
+
+    profile = (await client.get("/users/me", headers=bob.headers)).json()
+    assert profile["briefing_channel"] == "email"
+    assert profile["weekly_digest_enabled"] is True

@@ -18,7 +18,7 @@ from fastapi_users.db import SQLAlchemyBaseUserTableUUID, SQLAlchemyUserDatabase
 from fastapi_users.exceptions import UserInactive
 from fastapi_users.jwt import generate_jwt
 from procrastinate.exceptions import AlreadyEnqueued, ProcrastinateException
-from sqlalchemy import BigInteger, DateTime, String
+from sqlalchemy import BigInteger, Boolean, DateTime, String, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -48,6 +48,17 @@ class User(SQLAlchemyBaseUserTableUUID, Base):
     # Look of the React client, "classic" or "new" (#462); see app/schemas/user.py.
     ui_theme: Mapped[str] = mapped_column(
         String(16), nullable=False, default="classic", server_default="classic"
+    )
+    # Where the weekday briefing goes, and whether it and the Monday digest are
+    # sent at all (#550); see app/schemas/user.py and app/jobs/briefing.py.
+    briefing_channel: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="email", server_default="email"
+    )
+    briefing_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    weekly_digest_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
     )
 
 
