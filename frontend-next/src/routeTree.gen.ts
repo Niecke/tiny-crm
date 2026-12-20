@@ -74,6 +74,7 @@ import { Route as AuthedProjectsProjectIdIndexRouteImport } from './routes/_auth
 import { Route as AuthedProjectsProjectIdEditRouteImport } from './routes/_authed/projects/$projectId/edit'
 import { Route as AuthedWatchesWatchIdIndexRouteImport } from './routes/_authed/watches/$watchId/index'
 import { Route as AuthedWatchesWatchIdEditRouteImport } from './routes/_authed/watches/$watchId/edit'
+import { Route as AuthedDealsDealIdLettersLetterIdRouteImport } from './routes/_authed/deals/$dealId/letters/$letterId'
 
 const AuthedRoute = AuthedRouteImport.update({
   id: '/_authed',
@@ -415,6 +416,12 @@ const AuthedWatchesWatchIdEditRoute =
     path: '/$watchId/edit',
     getParentRoute: () => AuthedWatchesRouteRoute,
   } as any)
+const AuthedDealsDealIdLettersLetterIdRoute =
+  AuthedDealsDealIdLettersLetterIdRouteImport.update({
+    id: '/$dealId/letters/$letterId',
+    path: '/$dealId/letters/$letterId',
+    getParentRoute: () => AuthedDealsRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthedIndexRoute
@@ -481,6 +488,7 @@ export interface FileRoutesByFullPath {
   '/profiles/$profileId/': typeof AuthedProfilesProfileIdIndexRoute
   '/projects/$projectId/': typeof AuthedProjectsProjectIdIndexRoute
   '/watches/$watchId/': typeof AuthedWatchesWatchIdIndexRoute
+  '/deals/$dealId/letters/$letterId': typeof AuthedDealsDealIdLettersLetterIdRoute
 }
 export interface FileRoutesByTo {
   '/forgot-password': typeof ForgotPasswordRoute
@@ -536,6 +544,7 @@ export interface FileRoutesByTo {
   '/profiles/$profileId': typeof AuthedProfilesProfileIdIndexRoute
   '/projects/$projectId': typeof AuthedProjectsProjectIdIndexRoute
   '/watches/$watchId': typeof AuthedWatchesWatchIdIndexRoute
+  '/deals/$dealId/letters/$letterId': typeof AuthedDealsDealIdLettersLetterIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -604,6 +613,7 @@ export interface FileRoutesById {
   '/_authed/profiles/$profileId/': typeof AuthedProfilesProfileIdIndexRoute
   '/_authed/projects/$projectId/': typeof AuthedProjectsProjectIdIndexRoute
   '/_authed/watches/$watchId/': typeof AuthedWatchesWatchIdIndexRoute
+  '/_authed/deals/$dealId/letters/$letterId': typeof AuthedDealsDealIdLettersLetterIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -672,6 +682,7 @@ export interface FileRouteTypes {
     | '/profiles/$profileId/'
     | '/projects/$projectId/'
     | '/watches/$watchId/'
+    | '/deals/$dealId/letters/$letterId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/forgot-password'
@@ -727,6 +738,7 @@ export interface FileRouteTypes {
     | '/profiles/$profileId'
     | '/projects/$projectId'
     | '/watches/$watchId'
+    | '/deals/$dealId/letters/$letterId'
   id:
     | '__root__'
     | '/_authed'
@@ -794,6 +806,7 @@ export interface FileRouteTypes {
     | '/_authed/profiles/$profileId/'
     | '/_authed/projects/$projectId/'
     | '/_authed/watches/$watchId/'
+    | '/_authed/deals/$dealId/letters/$letterId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1260,6 +1273,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedWatchesWatchIdEditRouteImport
       parentRoute: typeof AuthedWatchesRouteRoute
     }
+    '/_authed/deals/$dealId/letters/$letterId': {
+      id: '/_authed/deals/$dealId/letters/$letterId'
+      path: '/$dealId/letters/$letterId'
+      fullPath: '/deals/$dealId/letters/$letterId'
+      preLoaderRoute: typeof AuthedDealsDealIdLettersLetterIdRouteImport
+      parentRoute: typeof AuthedDealsRouteRoute
+    }
   }
 }
 
@@ -1287,6 +1307,7 @@ interface AuthedDealsRouteRouteChildren {
   AuthedDealsIndexRoute: typeof AuthedDealsIndexRoute
   AuthedDealsDealIdEditRoute: typeof AuthedDealsDealIdEditRoute
   AuthedDealsDealIdIndexRoute: typeof AuthedDealsDealIdIndexRoute
+  AuthedDealsDealIdLettersLetterIdRoute: typeof AuthedDealsDealIdLettersLetterIdRoute
 }
 
 const AuthedDealsRouteRouteChildren: AuthedDealsRouteRouteChildren = {
@@ -1294,6 +1315,7 @@ const AuthedDealsRouteRouteChildren: AuthedDealsRouteRouteChildren = {
   AuthedDealsIndexRoute: AuthedDealsIndexRoute,
   AuthedDealsDealIdEditRoute: AuthedDealsDealIdEditRoute,
   AuthedDealsDealIdIndexRoute: AuthedDealsDealIdIndexRoute,
+  AuthedDealsDealIdLettersLetterIdRoute: AuthedDealsDealIdLettersLetterIdRoute,
 }
 
 const AuthedDealsRouteRouteWithChildren =

@@ -1006,6 +1006,121 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/letters/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Letters
+         * @description The letters, newest first; `deal_id` keeps those of one deal.
+         */
+        get: operations["list_letters_letters__get"];
+        put?: never;
+        /**
+         * Create Letter
+         * @description A new draft on the deal, filled in from it: company, contact, address,
+         *     language, a salutation and a closing line.
+         */
+        post: operations["create_letter_letters__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/letters/{letter_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Letter */
+        get: operations["get_letter_letters__letter_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Letter
+         * @description Delete a draft or a sent letter, so a wrongly imported one can go. The
+         *     interaction that records the sending stays.
+         */
+        delete: operations["delete_letter_letters__letter_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Letter */
+        patch: operations["update_letter_letters__letter_id__patch"];
+        trace?: never;
+    };
+    "/letters/{letter_id}/markdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Letter
+         * @description The letter as a file in the format `briefe/vorlage.md` has, which the
+         *     letter generator reads.
+         */
+        get: operations["download_letter_letters__letter_id__markdown_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/letters/{letter_id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Letter
+         * @description Mark the letter as sent: it is frozen, the sending is logged as a done
+         *     outbound `letter` interaction, and a draft deal moves to `lead`.
+         *
+         *     One transaction. The row lock makes a double click wait for the first
+         *     request, which then finds the letter sent and gets 409.
+         */
+        post: operations["send_letter_letters__letter_id__send_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/letters/{letter_id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Duplicate Letter
+         * @description A new editable draft with the content of this letter, on the same deal.
+         *     The sent date, the letter date, the interaction and the source file stay
+         *     behind.
+         */
+        post: operations["duplicate_letter_letters__letter_id__duplicate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/": {
         parameters: {
             query?: never;
@@ -4469,6 +4584,105 @@ export interface components {
             lead: components["schemas"]["LeadCandidateRead"];
             deal: components["schemas"]["DealRead"];
         };
+        /** LetterCreate */
+        LetterCreate: {
+            /**
+             * Deal Id
+             * Format: uuid
+             */
+            deal_id: string;
+        };
+        /** LetterRead */
+        LetterRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Deal Id
+             * Format: uuid
+             */
+            deal_id: string;
+            /** Deal Title */
+            deal_title: string;
+            /** Recipient Company */
+            recipient_company: string;
+            /** Recipient Contact */
+            recipient_contact: string | null;
+            /** Recipient Address */
+            recipient_address: string | null;
+            /** Recipient City */
+            recipient_city: string | null;
+            /** Subject */
+            subject: string;
+            /** Letter Date */
+            letter_date: string | null;
+            /** Language */
+            language: ("de" | "en") | null;
+            /** Qr Code */
+            qr_code: boolean;
+            /** Qr Url */
+            qr_url: string | null;
+            /** Created By */
+            created_by: string | null;
+            /** Body */
+            body: string;
+            /** Sent On */
+            sent_on: string | null;
+            /** Interaction Id */
+            interaction_id: string | null;
+            /** Source File */
+            source_file: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /** LetterSend */
+        LetterSend: {
+            /** Version */
+            version?: number | null;
+            /** Sent On */
+            sent_on?: string | null;
+            /** Follow Up Days */
+            follow_up_days?: number | null;
+        };
+        /** LetterUpdate */
+        LetterUpdate: {
+            /** Version */
+            version?: number | null;
+            /** Recipient Company */
+            recipient_company?: string | null;
+            /** Recipient Contact */
+            recipient_contact?: string | null;
+            /** Recipient Address */
+            recipient_address?: string | null;
+            /** Recipient City */
+            recipient_city?: string | null;
+            /** Subject */
+            subject?: string | null;
+            /** Letter Date */
+            letter_date?: string | null;
+            /** Language */
+            language?: ("de" | "en") | null;
+            /** Qr Code */
+            qr_code?: boolean | null;
+            /** Qr Url */
+            qr_url?: string | null;
+            /** Created By */
+            created_by?: string | null;
+            /** Body */
+            body?: string | null;
+        };
         /**
          * ListQuery
          * @description The request that lists what a count counted, so a client links to it
@@ -4868,6 +5082,17 @@ export interface components {
         Page_LeadCandidateRead_: {
             /** Items */
             items: components["schemas"]["LeadCandidateRead"][];
+            /** Total */
+            total: number;
+            /** Skip */
+            skip: number;
+            /** Limit */
+            limit: number;
+        };
+        /** Page[LetterRead] */
+        Page_LetterRead_: {
+            /** Items */
+            items: components["schemas"]["LetterRead"][];
             /** Total */
             total: number;
             /** Skip */
@@ -8207,6 +8432,264 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DealRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_letters_letters__get: {
+        parameters: {
+            query?: {
+                skip?: number;
+                limit?: number;
+                deal_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_LetterRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_letter_letters__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LetterCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_letter_letters__letter_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_letter_letters__letter_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_letter_letters__letter_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LetterUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_letter_letters__letter_id__markdown_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_letter_letters__letter_id__send_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LetterSend"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    duplicate_letter_letters__letter_id__duplicate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterRead"];
                 };
             };
             /** @description Validation Error */

@@ -3925,3 +3925,14 @@ textarea.input {
   gap: var(--space-2);
   padding: var(--space-1) 0;
 }
+
+/* A sent letter (#535): the address as it is printed, one line each. */
+.letter-address-line {
+  display: block;
+}
+
+.letter-meta {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
