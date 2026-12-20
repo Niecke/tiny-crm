@@ -13,7 +13,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.audit import AuditEvent
-from app.leads import add_years, company_key, domain_key, is_blocked, normalize_fn
+from app.leads import (
+    add_years,
+    company_key,
+    domain_key,
+    is_blocked,
+    normalize_fn,
+    same_company,
+)
 from app.models import Deal, DealStageEvent
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.organization import Organization
@@ -673,3 +680,33 @@ async def test_a_block_can_be_removed_by_its_owner_only(
     assert (await client.delete(f"/leads/blocks/{mine}", headers=alice.headers)).status_code == 204
     assert (await client.delete(f"/leads/blocks/{mine}", headers=alice.headers)).status_code == 404
     assert (await client.get("/leads/blocks", headers=alice.headers)).json()["total"] == 0
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "expected"),
+    [
+        (("Foo GmbH", None, None), ("FOO", None, None), True),
+        (("Foo GmbH", None, "8010"), ("foo gmbh", None, "8010"), True),
+        (("Foo GmbH", None, "8010"), ("Foo GmbH", None, None), True),
+        (("Foo GmbH", None, "8010"), ("Foo GmbH", None, "1010"), False),
+        (("Foo GmbH", "111111a", None), ("Foo GmbH", "222222b", None), False),
+        (("Foo GmbH", "111111a", None), ("Foo GmbH", None, None), True),
+        (("Foo GmbH", "111111a", "8010"), ("Other", "111111a", "1010"), True),
+        (("Foo GmbH", None, None), ("Bar GmbH", None, None), False),
+    ],
+)
+def test_same_company(
+    a: tuple[str, str | None, str | None], b: tuple[str, str | None, str | None], expected: bool
+) -> None:
+    def call(x: tuple[str, str | None, str | None], y: tuple[str, str | None, str | None]) -> bool:
+        return same_company(
+            name_a=x[0],
+            firmenbuch_a=x[1],
+            postcode_a=x[2],
+            name_b=y[0],
+            firmenbuch_b=y[1],
+            postcode_b=y[2],
+        )
+
+    assert call(a, b) is expected
+    assert call(b, a) is expected

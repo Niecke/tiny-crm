@@ -38,6 +38,7 @@ from app.models.proposal import AgentProposal
 from app.models.search import SEARCHABLES
 from app.proposals import (
     check_applies,
+    check_not_already_proposed,
     check_references,
     entity_label,
     load_target,
@@ -489,6 +490,9 @@ async def submit_proposal(
         target = await load_target(session, body.entity_type, body.target_id, user)
         require_live(target, entity_label(body.entity_type))
     parents = await check_references(session, payload, user)
+    if body.entity_type == "lead_candidate":
+        # Before check_applies, so its lock outlives that savepoint's rollback.
+        await check_not_already_proposed(session, payload, user)
     await check_applies(
         session, body.entity_type, body.action, body.target_id, payload, user, parents
     )

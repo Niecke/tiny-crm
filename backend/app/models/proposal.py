@@ -12,7 +12,7 @@ from app.db import Base
 # What an agent may propose changes to, and what it may propose doing. Strings
 # in the column, enforced by the Literals in app/schemas/proposal.py — the same
 # trade as Capture.status and AuditEvent.action.
-ENTITY_TYPES = ("contact", "organization", "deal", "task", "interaction")
+ENTITY_TYPES = ("contact", "organization", "deal", "task", "interaction", "lead_candidate")
 ACTIONS = ("create", "update", "archive")
 # `pending` is the only state anything can still happen to; the other two are
 # endings, like a capture that is converted or dismissed.
@@ -62,7 +62,7 @@ class AgentProposal(Base):
     status: Mapped[str] = mapped_column(String, default="pending", server_default="pending")
 
     # The record an update or archive is about; for a create, the record that
-    # approval made. No foreign key: it points at one of five tables, like
+    # approval made. No foreign key: it points at one of six tables, like
     # AuditEvent.entity_id.
     target_id: Mapped[UUID | None]
 

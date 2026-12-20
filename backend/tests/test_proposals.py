@@ -5,7 +5,9 @@ until approval, and a change that fails on approval leaves everything as it
 was. So most tests check the other tables as well as the proposal.
 """
 
+import asyncio
 import uuid
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -14,7 +16,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.audit import AuditEvent
+from app.leads import company_key
 from app.models import Contact, Deal, DealStageEvent, Organization, Task
+from app.models.lead import LeadBlock, LeadCandidate
 from app.models.proposal import AgentProposal
 from tests.conftest import Account, create_resource
 
@@ -103,6 +107,10 @@ def linked(entity_type: str, payload: dict[str, Any], contact_id: str) -> dict[s
             "interaction",
             {"subject": "Kickoff", "occurred_at": "2026-11-10T10:00:00Z", "kind": "meeting"},
         ),
+        (
+            "lead_candidate",
+            {"company_name": "Foo GmbH", "source": "WKO", "collected_on": "2026-12-01"},
+        ),
     ],
 )
 async def test_every_entity_type_can_be_proposed_as_a_create(
@@ -125,6 +133,7 @@ async def test_every_entity_type_can_be_proposed_as_a_create(
     assert await count(session_factory, Organization) == 0
     assert await count(session_factory, Deal) == 0
     assert await count(session_factory, Task) == 0
+    assert await count(session_factory, LeadCandidate) == 0
 
 
 async def test_an_update_and_an_archive_are_accepted_for_an_owned_target(
@@ -1339,3 +1348,365 @@ async def test_an_edit_that_adds_a_pending_reference_pulls_that_parent_in(
     assert (await status_of(session_factory, org[0])).status == "approved"
     contact_row = (await client.get(f"/contacts/{person[1]}", headers=alice.headers)).json()
     assert contact_row["organization_id"] == org[1]
+
+
+# --- Lead candidates (#533) --------------------------------------------------
+
+LEAD = {"company_name": "Foo GmbH", "source": "WKO Firmen A-Z", "collected_on": "2026-12-01"}
+
+
+def lead(**fields: Any) -> dict[str, Any]:
+    return {**LEAD, **fields}
+
+
+async def make_lead(
+    session_factory: async_sessionmaker[AsyncSession], account: Account, **fields: Any
+) -> None:
+    values: dict[str, Any] = {
+        "company_name": "Existing GmbH",
+        "source": "WKO",
+        "collected_on": date(2026, 12, 1),
+        **fields,
+    }
+    async with session_factory() as session:
+        session.add(LeadCandidate(user_id=account.id, **values))
+        await session.commit()
+
+
+async def make_block(
+    session_factory: async_sessionmaker[AsyncSession], account: Account, name: str
+) -> None:
+    async with session_factory() as session:
+        session.add(
+            LeadBlock(
+                user_id=account.id, name_key=company_key(name), company_name=name, reason="other"
+            )
+        )
+        await session.commit()
+
+
+async def make_organization(
+    session_factory: async_sessionmaker[AsyncSession], account: Account, **fields: Any
+) -> None:
+    async with session_factory() as session:
+        session.add(Organization(user_id=account.id, **fields))
+        await session.commit()
+
+
+def locs(response: Any) -> set[tuple[str, ...]]:
+    return {tuple(e["loc"]) for e in response.json()["detail"]}
+
+
+@pytest.mark.parametrize("field", ["company_name", "source", "collected_on"])
+@pytest.mark.parametrize("how", ["missing", "null", "blank"])
+async def test_a_lead_needs_company_source_and_date(
+    client: AsyncClient, agent: dict[str, str], field: str, how: str
+) -> None:
+    payload = lead()
+    if how == "missing":
+        del payload[field]
+    else:
+        payload[field] = None if how == "null" else "  "
+    response = await submit(client, agent, "lead_candidate", "create", payload)
+    assert response.status_code == 422, response.text
+    assert ("payload", field) in locs(response)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("collected_on", (date.today() + timedelta(days=3)).isoformat()),
+        ("source_url", "javascript:alert(1)"),
+        ("source_url", "www.example.com"),
+        ("score", 11),
+        ("score", -1),
+        ("firmenbuch_number", "not a number"),
+        ("verdict", "great"),
+        ("category", "friend"),
+    ],
+)
+async def test_an_invalid_lead_field_is_422(
+    client: AsyncClient, agent: dict[str, str], field: str, value: Any
+) -> None:
+    response = await submit(client, agent, "lead_candidate", "create", lead(**{field: value}))
+    assert response.status_code == 422, response.text
+    assert ("payload", field) in locs(response)
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["status", "contacted_at", "dnc_at", "dnc_note", "promoted_organization_id", "id", "user_id"],
+)
+async def test_a_lead_cannot_be_proposed_with_a_status_or_promotion_field(
+    client: AsyncClient, agent: dict[str, str], field: str
+) -> None:
+    response = await submit(client, agent, "lead_candidate", "create", lead(**{field: "dnc"}))
+    assert response.status_code == 422
+    assert {e["type"] for e in response.json()["detail"]} == {"extra_forbidden"}
+    assert locs(response) == {("payload", field)}
+
+
+async def test_a_collection_date_of_tomorrow_is_accepted(
+    client: AsyncClient, agent: dict[str, str]
+) -> None:
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    response = await submit(client, agent, "lead_candidate", "create", lead(collected_on=tomorrow))
+    assert response.status_code == 201, response.text
+
+
+@pytest.mark.parametrize("action", ["update", "archive"])
+async def test_a_lead_can_only_be_proposed_as_a_create(
+    client: AsyncClient, alice: Account, agent: dict[str, str], action: str
+) -> None:
+    response = await submit(
+        client,
+        agent,
+        "lead_candidate",
+        action,
+        {"city": "Graz"} if action == "update" else None,
+        target_id=str(uuid.uuid4()),
+    )
+    assert response.status_code == 422
+    assert "only be proposed as a create" in response.json()["detail"]
+
+
+async def test_a_lead_is_stored_normalised_and_without_person_names(
+    client: AsyncClient, agent: dict[str, str], session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    proposal_id = await staged(
+        client,
+        agent,
+        "lead_candidate",
+        "create",
+        lead(
+            firmenbuch_number="FN 299732 h",
+            city=" ",
+            source_url="https://wko.at/foo",
+            entry_angle=(
+                "Web agency in Graz. Geschäftsführer: Max Muster. Frau Erika Muster, info@foo.at"
+            ),
+        ),
+    )
+    async with session_factory() as session:
+        stored = await session.get(AgentProposal, uuid.UUID(proposal_id))
+        assert stored is not None
+        payload = stored.proposed_payload
+    assert payload["firmenbuch_number"] == "299732h"
+    assert payload["city"] is None
+    assert "Muster" not in payload["entry_angle"]
+    assert "[name removed]" in payload["entry_angle"]
+    assert "info@foo.at" in payload["entry_angle"]
+
+
+async def test_approving_a_lead_creates_a_checked_candidate_under_the_reserved_id(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    submitted = await submit(
+        client, agent, "lead_candidate", "create", lead(city="Graz", score=7, verdict="warm")
+    )
+    entity_id = submitted.json()["entity_id"]
+    assert await count(session_factory, LeadCandidate) == 0
+    response = await client.post(f"{INBOX}{submitted.json()['id']}/approve", headers=alice.headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["target_id"] == entity_id
+    created = (await client.get(f"/leads/{entity_id}", headers=alice.headers)).json()
+    assert created["status"] == "checked"
+    assert created["source"] == "WKO Firmen A-Z"
+    assert created["collected_on"] == "2026-12-01"
+    assert (created["city"], created["score"], created["verdict"]) == ("Graz", 7, "warm")
+    assert created["promoted_organization_id"] is None
+
+
+async def test_an_edited_lead_is_applied_and_the_original_kept(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    proposal_id = await staged(client, agent, "lead_candidate", "create", lead(city="Gratz"))
+    response = await client.post(
+        f"{INBOX}{proposal_id}/approve",
+        json={"payload": lead(city="Graz", company_name="Foo Web GmbH")},
+        headers=alice.headers,
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["proposed_payload"]["city"] == "Gratz"
+    assert body["applied_payload"]["city"] == "Graz"
+    created = (await client.get(f"/leads/{body['target_id']}", headers=alice.headers)).json()
+    assert (created["company_name"], created["city"]) == ("Foo Web GmbH", "Graz")
+
+
+async def test_the_inbox_lists_a_pending_lead_proposal(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    await staged(client, agent, "lead_candidate", "create", lead())
+    inbox = await client.get(f"{INBOX}?status=pending", headers=alice.headers)
+    assert inbox.status_code == 200, inbox.text
+    assert inbox.json()["items"][0]["entity_type"] == "lead_candidate"
+
+
+LEAD_REFUSALS = [
+    pytest.param("block", lead(company_name="FOO  gmbh."), "block list", id="blocked-spelling"),
+    pytest.param(
+        "dnc-candidate",
+        lead(postal_code="8010", firmenbuch_number="111111a"),
+        "do not contact",
+        id="dnc-candidate-other-postcode-and-number",
+    ),
+    pytest.param(
+        "dnc-domain",
+        lead(company_name="Totally Different", domain="https://www.foo.at/"),
+        "do not contact",
+        id="dnc-candidate-same-domain",
+    ),
+    pytest.param("by-fn", lead(firmenbuch_number="FN 299732 h"), "Already a lead", id="by-fn"),
+    pytest.param(
+        "by-name", lead(company_name="foo gmbh", postal_code="8010"), "Already a lead", id="by-name"
+    ),
+    pytest.param("dnc-org", lead(), "do not contact", id="dnc-organization"),
+    pytest.param("org", lead(), "Already an organization", id="organization"),
+    pytest.param("pending", lead(company_name="FOO"), "Already proposed", id="pending-proposal"),
+]
+
+
+@pytest.mark.parametrize(("setup", "payload", "reason"), LEAD_REFUSALS)
+async def test_a_refused_company_is_409_and_stores_no_proposal(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+    setup: str,
+    payload: dict[str, Any],
+    reason: str,
+) -> None:
+    known = {"company_name": "Foo GmbH", "postal_code": "8010"}
+    match setup:
+        case "block":
+            await make_block(session_factory, alice, "Foo GmbH")
+        case "dnc-candidate":
+            await make_lead(session_factory, alice, status="dnc", **known)
+        case "dnc-domain":
+            await make_lead(
+                session_factory, alice, status="dnc", company_name="Foo", domain="foo.at"
+            )
+        case "by-fn":
+            await make_lead(
+                session_factory, alice, company_name="Other", firmenbuch_number="299732h"
+            )
+        case "by-name":
+            await make_lead(session_factory, alice, **known)
+        case "dnc-org":
+            await make_organization(session_factory, alice, name="Foo", do_not_contact=True)
+        case "org":
+            await make_organization(session_factory, alice, name="Foo GmbH")
+        case "pending":
+            await staged(client, agent, "lead_candidate", "create", lead())
+    before = await count(session_factory, AgentProposal)
+    response = await submit(client, agent, "lead_candidate", "create", payload)
+    assert response.status_code == 409, response.text
+    assert reason in response.json()["detail"]
+    assert await count(session_factory, AgentProposal) == before
+
+
+@pytest.mark.parametrize(
+    ("known", "payload"),
+    [
+        pytest.param(
+            {"postal_code": "8010"}, lead(postal_code="1010"), id="same-name-other-postcode"
+        ),
+        pytest.param(
+            {"firmenbuch_number": "111111a"},
+            lead(firmenbuch_number="222222b"),
+            id="same-name-other-number",
+        ),
+    ],
+)
+async def test_the_same_name_with_a_different_postcode_or_number_is_another_company(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+    known: dict[str, Any],
+    payload: dict[str, Any],
+) -> None:
+    await make_lead(session_factory, alice, company_name="Foo GmbH", **known)
+    response = await submit(client, agent, "lead_candidate", "create", payload)
+    assert response.status_code == 201, response.text
+
+
+async def test_another_users_leads_blocks_and_proposals_do_not_count(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    bob_agent = await propose_token(client, bob)
+    await staged(client, bob_agent, "lead_candidate", "create", lead())
+    await make_lead(session_factory, bob, company_name="Foo GmbH", status="dnc")
+    await make_block(session_factory, bob, "Foo GmbH")
+    await make_organization(session_factory, bob, name="Foo GmbH", do_not_contact=True)
+    response = await submit(client, agent, "lead_candidate", "create", lead())
+    assert response.status_code == 201, response.text
+    approved = await client.post(f"{INBOX}{response.json()['id']}/approve", headers=alice.headers)
+    assert approved.status_code == 200, approved.text
+
+
+async def test_a_rejected_lead_proposal_may_be_proposed_again(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    proposal_id = await staged(client, agent, "lead_candidate", "create", lead())
+    await client.post(f"{INBOX}{proposal_id}/reject", headers=alice.headers)
+    assert (await submit(client, agent, "lead_candidate", "create", lead())).status_code == 201
+
+
+@pytest.mark.parametrize("later", ["block", "duplicate", "organization"])
+async def test_a_company_that_became_refused_after_submission_is_409_on_approval(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+    later: str,
+) -> None:
+    proposal_id = await staged(client, agent, "lead_candidate", "create", lead())
+    match later:
+        case "block":
+            await make_block(session_factory, alice, "Foo GmbH")
+        case "duplicate":
+            await make_lead(session_factory, alice, company_name="Foo GmbH")
+        case "organization":
+            await make_organization(session_factory, alice, name="Foo GmbH")
+    before = await count(session_factory, LeadCandidate)
+    response = await client.post(f"{INBOX}{proposal_id}/approve", headers=alice.headers)
+    assert response.status_code == 409, response.text
+    assert await count(session_factory, LeadCandidate) == before
+    assert (await client.get(f"{INBOX}count", headers=alice.headers)).json() == {"pending": 1}
+
+
+async def test_an_edit_that_renames_a_lead_to_a_blocked_company_is_409(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await make_block(session_factory, alice, "Blocked AG")
+    proposal_id = await staged(client, agent, "lead_candidate", "create", lead())
+    response = await client.post(
+        f"{INBOX}{proposal_id}/approve",
+        json={"payload": lead(company_name="Blocked AG")},
+        headers=alice.headers,
+    )
+    assert response.status_code == 409
+    assert await count(session_factory, LeadCandidate) == 0
+
+
+async def test_two_simultaneous_submissions_of_one_company_give_one_proposal(
+    client: AsyncClient, agent: dict[str, str], session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    responses = await asyncio.gather(
+        submit(client, agent, "lead_candidate", "create", lead()),
+        submit(client, agent, "lead_candidate", "create", lead()),
+    )
+    assert sorted(r.status_code for r in responses) == [201, 409]
+    assert await count(session_factory, AgentProposal) == 1

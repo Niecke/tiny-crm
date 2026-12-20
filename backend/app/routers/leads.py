@@ -7,8 +7,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.archive import require_live
 from app.auth import current_active_user
 from app.auth.users import User
-from app.db import contains, count_rows, get_session
-from app.leads import ObjectionConflictError, block_company, is_blocked, matching_organizations
+from app.db import contains, count_rows, get_session, one_at_a_time, reserved_id
+from app.leads import (
+    ObjectionConflictError,
+    block_company,
+    check_new_candidate,
+    is_blocked,
+    lead_lock_key,
+    matching_organizations,
+)
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.organization import Organization
 from app.routers import deals as deals_router
@@ -17,6 +24,7 @@ from app.schemas.deal import DealCreate
 from app.schemas.lead import (
     LeadBlockCreate,
     LeadBlockRead,
+    LeadCandidateCreate,
     LeadCandidateRead,
     LeadCategory,
     LeadOrganizationMatch,
@@ -171,6 +179,22 @@ async def organization_matches(
 ) -> list[Organization]:
     """Organizations that look like this company. Informs, never blocks."""
     return await matching_organizations(session, await _get_owned(session, lead_id, user))
+
+
+async def apply_create(
+    session: AsyncSession, body: LeadCandidateCreate, user: User, *, id: UUID | None = None
+) -> LeadCandidate:
+    """Add a lead candidate without committing; 409 when the company is refused.
+
+    Only an approved agent proposal (#533) gets here: there is no session route.
+    Runs the same checks at submission (inside a savepoint) and at approval.
+    """
+    await one_at_a_time(session, lead_lock_key(user.id))
+    lead = LeadCandidate(**body.model_dump(), status="checked", user_id=user.id, **reserved_id(id))
+    await check_new_candidate(session, lead)
+    session.add(lead)
+    await session.flush()
+    return lead
 
 
 def _organization_body(lead: LeadCandidate) -> OrganizationCreate:

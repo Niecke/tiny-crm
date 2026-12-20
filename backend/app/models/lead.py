@@ -112,8 +112,9 @@ class LeadBlock(Base):
     job deletes the row then.
 
     Keyed by `app.leads.company_key`, so spelling and legal-form variants of a
-    blocked name are blocked too. Not enforced by the database: write paths (the
-    lead-database import, `app.importers.lead_database`) must call
+    blocked name are blocked too. Not enforced by the database: both write paths
+    (the lead-database import, `app.importers.lead_database`, and an approved
+    agent proposal, `app.routers.leads.apply_create`) must call
     `app.leads.is_blocked` first.
     """
 
