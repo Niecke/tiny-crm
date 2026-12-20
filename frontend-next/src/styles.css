@@ -2320,8 +2320,13 @@ textarea.input {
 }
 
 /* A lead's verdict and status, set off from the first fact below them. */
-.chips.lead-chips {
+.facts>.chips.lead-chips {
   margin-bottom: var(--space-4);
+}
+
+/* Badges in the leads list stay on one line. */
+.leads-table .badge {
+  white-space: nowrap;
 }
 
 /* The leads list: the company gets the room, the short columns stay narrow. */
@@ -3183,6 +3188,7 @@ textarea.input {
 
   .leads-table .col-company {
     width: auto;
+    min-width: 7.5rem;
   }
 
   .leads-table .col-short {
@@ -3190,7 +3196,7 @@ textarea.input {
   }
 
   .leads-table .col-status {
-    width: 6.5rem;
+    width: 8rem;
   }
 
   /* Narrow id and time columns, so a task name does not break mid-word. */
