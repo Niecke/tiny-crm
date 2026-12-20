@@ -37,6 +37,7 @@ from app.models.interaction import (
 )
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.organization import Organization
+from app.models.proposal import AgentProposal
 
 # Constants, not settings: GDPR.md must state the same numbers.
 CANDIDATE_RETENTION_YEARS = 2
@@ -185,6 +186,21 @@ async def block_company(
                 record_update(session, user, org, before)
     for candidate in candidates:
         await session.delete(candidate)
+    # A pending proposal for this company could only fail on approval now.
+    now = datetime.now(UTC)
+    for proposal in await session.scalars(
+        select(AgentProposal)
+        .where(
+            AgentProposal.user_id == user.id,
+            AgentProposal.status == "pending",
+            AgentProposal.entity_type == "lead_candidate",
+        )
+        .with_for_update()
+    ):
+        if company_key(str(proposal.proposed_payload.get("company_name", ""))) == key:
+            proposal.status = "invalid"
+            proposal.rejection_reason = "The company was blocked after this was proposed"
+            proposal.reviewed_at = now
     await session.flush()
     return block
 

@@ -324,23 +324,6 @@ async def tinycrm_propose_interaction_log(
     return await _propose("interaction", "create", payload, reason)
 
 
-def main() -> None:
-    url = os.environ.get("TINYCRM_URL", "").strip()
-    token = os.environ.get("TINYCRM_API_TOKEN", "").strip()
-    if not url:
-        sys.exit("tinycrm-mcp: TINYCRM_URL is not set (e.g. https://crm.example.com/api)")
-    if not token.startswith(TOKEN_PREFIX):
-        sys.exit(f"tinycrm-mcp: TINYCRM_API_TOKEN must be set to a token starting {TOKEN_PREFIX}")
-    configure(url, token)
-    # stdio: the client launches this as a subprocess. Nothing but the protocol
-    # may be written to stdout.
-    server.run("stdio")
-
-
-if __name__ == "__main__":
-    main()
-
-
 @server.tool()
 async def tinycrm_propose_lead_candidate_creation(
     company_name: str,
@@ -392,3 +375,20 @@ async def tinycrm_propose_lead_candidate_creation(
         entry_angle=entry_angle,
     )
     return await _propose("lead_candidate", "create", payload, reason)
+
+
+def main() -> None:
+    url = os.environ.get("TINYCRM_URL", "").strip()
+    token = os.environ.get("TINYCRM_API_TOKEN", "").strip()
+    if not url:
+        sys.exit("tinycrm-mcp: TINYCRM_URL is not set (e.g. https://crm.example.com/api)")
+    if not token.startswith(TOKEN_PREFIX):
+        sys.exit(f"tinycrm-mcp: TINYCRM_API_TOKEN must be set to a token starting {TOKEN_PREFIX}")
+    configure(url, token)
+    # stdio: the client launches this as a subprocess. Nothing but the protocol
+    # may be written to stdout.
+    server.run("stdio")
+
+
+if __name__ == "__main__":
+    main()

@@ -246,7 +246,10 @@ async def check_not_already_proposed(
     Called at submission only, and before `check_applies`: its savepoint rolls
     back, and PostgreSQL releases a lock taken inside a rolled-back savepoint, so
     the lock must be taken outside it to last until commit. Not called on
-    approval, where the proposal would match itself.
+    approval, where the proposal would match itself. Limit: a reviewer who edits
+    a pending proposal into the same company as another pending one is not
+    checked here; approving the second then fails with 409 "Already a lead
+    candidate", so no duplicate row is written.
     """
     await one_at_a_time(session, lead_lock_key(user.id))
     new = LeadCandidateCreate.model_validate(payload)

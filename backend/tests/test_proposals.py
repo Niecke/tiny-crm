@@ -1710,3 +1710,20 @@ async def test_two_simultaneous_submissions_of_one_company_give_one_proposal(
     )
     assert sorted(r.status_code for r in responses) == [201, 409]
     assert await count(session_factory, AgentProposal) == 1
+
+
+async def test_blocking_a_company_invalidates_its_pending_lead_proposal(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    mine = await staged(client, agent, "lead_candidate", "create", lead())
+    other = await staged(client, agent, "lead_candidate", "create", lead(company_name="Bar GmbH"))
+    response = await client.post(
+        "/leads/blocks", json={"company_name": "foo gmbh"}, headers=alice.headers
+    )
+    assert response.status_code == 201, response.text
+    assert (await client.get(f"{INBOX}count", headers=alice.headers)).json() == {"pending": 1}
+    invalid = (await client.get(f"{INBOX}?status=invalid", headers=alice.headers)).json()["items"]
+    assert [item["id"] for item in invalid] == [mine]
+    assert "blocked" in invalid[0]["rejection_reason"]
+    pending = (await client.get(f"{INBOX}?status=pending", headers=alice.headers)).json()["items"]
+    assert [item["id"] for item in pending] == [other]
