@@ -20,6 +20,7 @@ import { Route as AuthedDealsRouteRouteImport } from './routes/_authed/deals/rou
 import { Route as AuthedDocumentsRouteRouteImport } from './routes/_authed/documents/route'
 import { Route as AuthedInboxRouteRouteImport } from './routes/_authed/inbox/route'
 import { Route as AuthedInteractionsRouteRouteImport } from './routes/_authed/interactions/route'
+import { Route as AuthedLeadsRouteRouteImport } from './routes/_authed/leads/route'
 import { Route as AuthedNumbersRouteImport } from './routes/_authed/numbers'
 import { Route as AuthedOrganizationsRouteRouteImport } from './routes/_authed/organizations/route'
 import { Route as AuthedProfilesRouteRouteImport } from './routes/_authed/profiles/route'
@@ -47,6 +48,8 @@ import { Route as AuthedInboxCaptureIdRouteImport } from './routes/_authed/inbox
 import { Route as AuthedInteractionsIndexRouteImport } from './routes/_authed/interactions/index'
 import { Route as AuthedInteractionsInteractionIdRouteImport } from './routes/_authed/interactions/$interactionId'
 import { Route as AuthedInteractionsNewRouteImport } from './routes/_authed/interactions/new'
+import { Route as AuthedLeadsIndexRouteImport } from './routes/_authed/leads/index'
+import { Route as AuthedLeadsLeadIdRouteImport } from './routes/_authed/leads/$leadId'
 import { Route as AuthedOrganizationsIndexRouteImport } from './routes/_authed/organizations/index'
 import { Route as AuthedOrganizationsNewRouteImport } from './routes/_authed/organizations/new'
 import { Route as AuthedProfilesIndexRouteImport } from './routes/_authed/profiles/index'
@@ -123,6 +126,11 @@ const AuthedInboxRouteRoute = AuthedInboxRouteRouteImport.update({
 const AuthedInteractionsRouteRoute = AuthedInteractionsRouteRouteImport.update({
   id: '/interactions',
   path: '/interactions',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedLeadsRouteRoute = AuthedLeadsRouteRouteImport.update({
+  id: '/leads',
+  path: '/leads',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedNumbersRoute = AuthedNumbersRouteImport.update({
@@ -264,6 +272,16 @@ const AuthedInteractionsNewRoute = AuthedInteractionsNewRouteImport.update({
   path: '/new',
   getParentRoute: () => AuthedInteractionsRouteRoute,
 } as any)
+const AuthedLeadsIndexRoute = AuthedLeadsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthedLeadsRouteRoute,
+} as any)
+const AuthedLeadsLeadIdRoute = AuthedLeadsLeadIdRouteImport.update({
+  id: '/$leadId',
+  path: '/$leadId',
+  getParentRoute: () => AuthedLeadsRouteRoute,
+} as any)
 const AuthedOrganizationsIndexRoute =
   AuthedOrganizationsIndexRouteImport.update({
     id: '/',
@@ -401,6 +419,7 @@ export interface FileRoutesByFullPath {
   '/documents': typeof AuthedDocumentsRouteRouteWithChildren
   '/inbox': typeof AuthedInboxRouteRouteWithChildren
   '/interactions': typeof AuthedInteractionsRouteRouteWithChildren
+  '/leads': typeof AuthedLeadsRouteRouteWithChildren
   '/organizations': typeof AuthedOrganizationsRouteRouteWithChildren
   '/profiles': typeof AuthedProfilesRouteRouteWithChildren
   '/projects': typeof AuthedProjectsRouteRouteWithChildren
@@ -422,6 +441,7 @@ export interface FileRoutesByFullPath {
   '/inbox/$captureId': typeof AuthedInboxCaptureIdRoute
   '/interactions/$interactionId': typeof AuthedInteractionsInteractionIdRoute
   '/interactions/new': typeof AuthedInteractionsNewRoute
+  '/leads/$leadId': typeof AuthedLeadsLeadIdRoute
   '/organizations/new': typeof AuthedOrganizationsNewRoute
   '/profiles/new': typeof AuthedProfilesNewRoute
   '/projects/new': typeof AuthedProjectsNewRoute
@@ -435,6 +455,7 @@ export interface FileRoutesByFullPath {
   '/documents/': typeof AuthedDocumentsIndexRoute
   '/inbox/': typeof AuthedInboxIndexRoute
   '/interactions/': typeof AuthedInteractionsIndexRoute
+  '/leads/': typeof AuthedLeadsIndexRoute
   '/organizations/': typeof AuthedOrganizationsIndexRoute
   '/profiles/': typeof AuthedProfilesIndexRoute
   '/projects/': typeof AuthedProjectsIndexRoute
@@ -474,6 +495,7 @@ export interface FileRoutesByTo {
   '/inbox/$captureId': typeof AuthedInboxCaptureIdRoute
   '/interactions/$interactionId': typeof AuthedInteractionsInteractionIdRoute
   '/interactions/new': typeof AuthedInteractionsNewRoute
+  '/leads/$leadId': typeof AuthedLeadsLeadIdRoute
   '/organizations/new': typeof AuthedOrganizationsNewRoute
   '/profiles/new': typeof AuthedProfilesNewRoute
   '/projects/new': typeof AuthedProjectsNewRoute
@@ -487,6 +509,7 @@ export interface FileRoutesByTo {
   '/documents': typeof AuthedDocumentsIndexRoute
   '/inbox': typeof AuthedInboxIndexRoute
   '/interactions': typeof AuthedInteractionsIndexRoute
+  '/leads': typeof AuthedLeadsIndexRoute
   '/organizations': typeof AuthedOrganizationsIndexRoute
   '/profiles': typeof AuthedProfilesIndexRoute
   '/projects': typeof AuthedProjectsIndexRoute
@@ -516,6 +539,7 @@ export interface FileRoutesById {
   '/_authed/documents': typeof AuthedDocumentsRouteRouteWithChildren
   '/_authed/inbox': typeof AuthedInboxRouteRouteWithChildren
   '/_authed/interactions': typeof AuthedInteractionsRouteRouteWithChildren
+  '/_authed/leads': typeof AuthedLeadsRouteRouteWithChildren
   '/_authed/organizations': typeof AuthedOrganizationsRouteRouteWithChildren
   '/_authed/profiles': typeof AuthedProfilesRouteRouteWithChildren
   '/_authed/projects': typeof AuthedProjectsRouteRouteWithChildren
@@ -538,6 +562,7 @@ export interface FileRoutesById {
   '/_authed/inbox/$captureId': typeof AuthedInboxCaptureIdRoute
   '/_authed/interactions/$interactionId': typeof AuthedInteractionsInteractionIdRoute
   '/_authed/interactions/new': typeof AuthedInteractionsNewRoute
+  '/_authed/leads/$leadId': typeof AuthedLeadsLeadIdRoute
   '/_authed/organizations/new': typeof AuthedOrganizationsNewRoute
   '/_authed/profiles/new': typeof AuthedProfilesNewRoute
   '/_authed/projects/new': typeof AuthedProjectsNewRoute
@@ -551,6 +576,7 @@ export interface FileRoutesById {
   '/_authed/documents/': typeof AuthedDocumentsIndexRoute
   '/_authed/inbox/': typeof AuthedInboxIndexRoute
   '/_authed/interactions/': typeof AuthedInteractionsIndexRoute
+  '/_authed/leads/': typeof AuthedLeadsIndexRoute
   '/_authed/organizations/': typeof AuthedOrganizationsIndexRoute
   '/_authed/profiles/': typeof AuthedProfilesIndexRoute
   '/_authed/projects/': typeof AuthedProjectsIndexRoute
@@ -581,6 +607,7 @@ export interface FileRouteTypes {
     | '/documents'
     | '/inbox'
     | '/interactions'
+    | '/leads'
     | '/organizations'
     | '/profiles'
     | '/projects'
@@ -602,6 +629,7 @@ export interface FileRouteTypes {
     | '/inbox/$captureId'
     | '/interactions/$interactionId'
     | '/interactions/new'
+    | '/leads/$leadId'
     | '/organizations/new'
     | '/profiles/new'
     | '/projects/new'
@@ -615,6 +643,7 @@ export interface FileRouteTypes {
     | '/documents/'
     | '/inbox/'
     | '/interactions/'
+    | '/leads/'
     | '/organizations/'
     | '/profiles/'
     | '/projects/'
@@ -654,6 +683,7 @@ export interface FileRouteTypes {
     | '/inbox/$captureId'
     | '/interactions/$interactionId'
     | '/interactions/new'
+    | '/leads/$leadId'
     | '/organizations/new'
     | '/profiles/new'
     | '/projects/new'
@@ -667,6 +697,7 @@ export interface FileRouteTypes {
     | '/documents'
     | '/inbox'
     | '/interactions'
+    | '/leads'
     | '/organizations'
     | '/profiles'
     | '/projects'
@@ -695,6 +726,7 @@ export interface FileRouteTypes {
     | '/_authed/documents'
     | '/_authed/inbox'
     | '/_authed/interactions'
+    | '/_authed/leads'
     | '/_authed/organizations'
     | '/_authed/profiles'
     | '/_authed/projects'
@@ -717,6 +749,7 @@ export interface FileRouteTypes {
     | '/_authed/inbox/$captureId'
     | '/_authed/interactions/$interactionId'
     | '/_authed/interactions/new'
+    | '/_authed/leads/$leadId'
     | '/_authed/organizations/new'
     | '/_authed/profiles/new'
     | '/_authed/projects/new'
@@ -730,6 +763,7 @@ export interface FileRouteTypes {
     | '/_authed/documents/'
     | '/_authed/inbox/'
     | '/_authed/interactions/'
+    | '/_authed/leads/'
     | '/_authed/organizations/'
     | '/_authed/profiles/'
     | '/_authed/projects/'
@@ -833,6 +867,13 @@ declare module '@tanstack/react-router' {
       path: '/interactions'
       fullPath: '/interactions'
       preLoaderRoute: typeof AuthedInteractionsRouteRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/leads': {
+      id: '/_authed/leads'
+      path: '/leads'
+      fullPath: '/leads'
+      preLoaderRoute: typeof AuthedLeadsRouteRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/numbers': {
@@ -1023,6 +1064,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/interactions/new'
       preLoaderRoute: typeof AuthedInteractionsNewRouteImport
       parentRoute: typeof AuthedInteractionsRouteRoute
+    }
+    '/_authed/leads/': {
+      id: '/_authed/leads/'
+      path: '/'
+      fullPath: '/leads/'
+      preLoaderRoute: typeof AuthedLeadsIndexRouteImport
+      parentRoute: typeof AuthedLeadsRouteRoute
+    }
+    '/_authed/leads/$leadId': {
+      id: '/_authed/leads/$leadId'
+      path: '/$leadId'
+      fullPath: '/leads/$leadId'
+      preLoaderRoute: typeof AuthedLeadsLeadIdRouteImport
+      parentRoute: typeof AuthedLeadsRouteRoute
     }
     '/_authed/organizations/': {
       id: '/_authed/organizations/'
@@ -1270,6 +1325,19 @@ const AuthedInteractionsRouteRouteWithChildren =
     AuthedInteractionsRouteRouteChildren,
   )
 
+interface AuthedLeadsRouteRouteChildren {
+  AuthedLeadsLeadIdRoute: typeof AuthedLeadsLeadIdRoute
+  AuthedLeadsIndexRoute: typeof AuthedLeadsIndexRoute
+}
+
+const AuthedLeadsRouteRouteChildren: AuthedLeadsRouteRouteChildren = {
+  AuthedLeadsLeadIdRoute: AuthedLeadsLeadIdRoute,
+  AuthedLeadsIndexRoute: AuthedLeadsIndexRoute,
+}
+
+const AuthedLeadsRouteRouteWithChildren =
+  AuthedLeadsRouteRoute._addFileChildren(AuthedLeadsRouteRouteChildren)
+
 interface AuthedOrganizationsRouteRouteChildren {
   AuthedOrganizationsNewRoute: typeof AuthedOrganizationsNewRoute
   AuthedOrganizationsIndexRoute: typeof AuthedOrganizationsIndexRoute
@@ -1364,6 +1432,7 @@ interface AuthedRouteChildren {
   AuthedDocumentsRouteRoute: typeof AuthedDocumentsRouteRouteWithChildren
   AuthedInboxRouteRoute: typeof AuthedInboxRouteRouteWithChildren
   AuthedInteractionsRouteRoute: typeof AuthedInteractionsRouteRouteWithChildren
+  AuthedLeadsRouteRoute: typeof AuthedLeadsRouteRouteWithChildren
   AuthedOrganizationsRouteRoute: typeof AuthedOrganizationsRouteRouteWithChildren
   AuthedProfilesRouteRoute: typeof AuthedProfilesRouteRouteWithChildren
   AuthedProjectsRouteRoute: typeof AuthedProjectsRouteRouteWithChildren
@@ -1388,6 +1457,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedDocumentsRouteRoute: AuthedDocumentsRouteRouteWithChildren,
   AuthedInboxRouteRoute: AuthedInboxRouteRouteWithChildren,
   AuthedInteractionsRouteRoute: AuthedInteractionsRouteRouteWithChildren,
+  AuthedLeadsRouteRoute: AuthedLeadsRouteRouteWithChildren,
   AuthedOrganizationsRouteRoute: AuthedOrganizationsRouteRouteWithChildren,
   AuthedProfilesRouteRoute: AuthedProfilesRouteRouteWithChildren,
   AuthedProjectsRouteRoute: AuthedProjectsRouteRouteWithChildren,

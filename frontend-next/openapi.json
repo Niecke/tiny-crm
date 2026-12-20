@@ -1778,6 +1778,118 @@
         }
       }
     },
+    "/leads/{lead_id}/organization-matches": {
+      "get": {
+        "tags": [
+          "leads"
+        ],
+        "summary": "Organization Matches",
+        "description": "Organizations that look like this company. Informs, never blocks.",
+        "operationId": "organization_matches_leads__lead_id__organization_matches_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "lead_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Lead Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LeadOrganizationMatch"
+                  },
+                  "title": "Response Organization Matches Leads  Lead Id  Organization Matches Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/leads/{lead_id}/promote": {
+      "post": {
+        "tags": [
+          "leads"
+        ],
+        "summary": "Promote Lead",
+        "description": "Make a candidate a relationship: an organization and a draft deal.\n\nOne transaction: the organization, the deal and the link are committed\ntogether or not at all. The row lock makes a double click wait for the\nfirst request, which then finds the candidate promoted and gets 409.",
+        "operationId": "promote_lead_leads__lead_id__promote_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "lead_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Lead Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeadPromote"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadPromoteResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/proposals/": {
       "get": {
         "tags": [
@@ -15396,6 +15508,89 @@
           "updated_at"
         ],
         "title": "LeadCandidateRead"
+      },
+      "LeadOrganizationMatch": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
+          "do_not_contact": {
+            "type": "boolean",
+            "title": "Do Not Contact"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "domain",
+          "do_not_contact"
+        ],
+        "title": "LeadOrganizationMatch"
+      },
+      "LeadPromote": {
+        "properties": {
+          "deal_title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deal Title"
+          },
+          "organization_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Id"
+          }
+        },
+        "type": "object",
+        "title": "LeadPromote"
+      },
+      "LeadPromoteResult": {
+        "properties": {
+          "lead": {
+            "$ref": "#/components/schemas/LeadCandidateRead"
+          },
+          "deal": {
+            "$ref": "#/components/schemas/DealRead"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lead",
+          "deal"
+        ],
+        "title": "LeadPromoteResult"
       },
       "ListQuery": {
         "properties": {

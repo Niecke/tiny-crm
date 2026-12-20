@@ -2323,6 +2323,42 @@ textarea.input {
   margin-bottom: var(--space-4);
 }
 
+/* A lead's verdict and status, set off from the first fact below them. */
+.facts>.chips.lead-chips {
+  margin-bottom: var(--space-4);
+}
+
+/* Badges in the leads list stay on one line. */
+.leads-table .badge {
+  white-space: nowrap;
+}
+
+/* The leads list: the company gets the room, the short columns stay narrow. */
+.leads-table .col-company {
+  width: 34%;
+}
+
+.leads-table .col-short {
+  width: 6.5rem;
+}
+
+.leads-table .col-status {
+  width: 8rem;
+}
+
+.leads-table .col-optional {
+  width: 18%;
+}
+
+/* A one-line notice: text and badge on a common middle line. */
+.notice-line {
+  line-height: 1.5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .badge[data-tone='accent'] {
   background: var(--color-accent-soft);
   color: var(--color-accent);
@@ -3148,6 +3184,24 @@ textarea.input {
 
   .col-optional {
     display: none;
+  }
+
+  /* Filters share the full width, like the search field. */
+  .filters .field {
+    flex: 1 1 100%;
+  }
+
+  .leads-table .col-company {
+    width: auto;
+    min-width: 7.5rem;
+  }
+
+  .leads-table .col-short {
+    width: 3.5rem;
+  }
+
+  .leads-table .col-status {
+    width: 6.5rem;
   }
 
   /* Narrow id and time columns, so a task name does not break mid-word. */

@@ -13,7 +13,9 @@ from uuid import UUID
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.lead import LeadBlock
+from app.archive import live
+from app.models.lead import LeadBlock, LeadCandidate
+from app.models.organization import Organization
 
 # Legal forms, longest first, matched as whole trailing words once punctuation
 # has been reduced to single spaces ("e.U." -> "e u", "GmbH & Co KG" ->
@@ -83,3 +85,37 @@ async def is_blocked(session: AsyncSession, user_id: UUID, name: str) -> bool:
             )
         )
     )
+
+
+def domain_key(raw: str | None) -> str | None:
+    """A domain as a comparison key: "https://www.Foo.at/about" -> "foo.at"."""
+    if raw is None:
+        return None
+    text = raw.strip().casefold()
+    text = re.sub(r"^[a-z][a-z0-9+.-]*://", "", text)
+    text = text.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    text = text.rsplit("@", 1)[-1]
+    text = re.sub(r":\d*$", "", text)
+    text = text.removeprefix("www.").strip(".")
+    return text or None
+
+
+async def matching_organizations(session: AsyncSession, lead: LeadCandidate) -> list[Organization]:
+    """The user's live organizations that look like the same company as `lead`.
+
+    Same name key or same domain. Compared in Python, because `company_key`
+    only exists there.
+    """
+    name = company_key(lead.company_name)
+    domain = domain_key(lead.domain)
+    rows = await session.scalars(
+        select(Organization)
+        .where(Organization.user_id == lead.user_id, live(Organization))
+        .order_by(Organization.name, Organization.id)
+    )
+    return [
+        org
+        for org in rows
+        if company_key(org.name) == name
+        or (domain is not None and domain_key(org.domain) == domain)
+    ]
