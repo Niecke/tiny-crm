@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.11.0](https://github.com/Niecke/tiny-crm/compare/v0.10.0...v0.11.0) (2026-12-20)
+
+
+### Features
+
+* briefing by mail and a weekly outreach digest ([#557](https://github.com/Niecke/tiny-crm/issues/557)) ([968d115](https://github.com/Niecke/tiny-crm/commit/968d115cc4ff3b92ebe1cba44f3b3a0e633d343c))
+* **deploy:** verify cosign image signatures with a Kyverno policy ([#503](https://github.com/Niecke/tiny-crm/issues/503)) ([92afb44](https://github.com/Niecke/tiny-crm/commit/92afb449110a6a429ac4afbb376a347d66c7dee1))
+* lead objections, retention job and GDPR records ([#555](https://github.com/Niecke/tiny-crm/issues/555)) ([64a0644](https://github.com/Niecke/tiny-crm/commit/64a064451d3ef83625876dde1c9f266c3ecb7b50))
+* **leads:** add leads dashboard with promote action ([#554](https://github.com/Niecke/tiny-crm/issues/554)) ([999c2cf](https://github.com/Niecke/tiny-crm/commit/999c2cf0b0223692f380a7a7928e01f9f5439d32))
+* **leads:** let agents propose lead candidates for approval ([#562](https://github.com/Niecke/tiny-crm/issues/562)) ([d087ab7](https://github.com/Niecke/tiny-crm/commit/d087ab77d882f7e6017d8e367e5afd5b45af5f8d))
+
+
+### Bug Fixes
+
+* **worker:** wait for the schema instead of crash-looping so a fresh chart install completes ([#556](https://github.com/Niecke/tiny-crm/issues/556)) ([c540a76](https://github.com/Niecke/tiny-crm/commit/c540a76060d098d64f80b87cde16ef86a4d13c5b))
+
 ## [0.10.0](https://github.com/Niecke/tiny-crm/compare/v0.9.0...v0.10.0) (2026-12-20)
 
 
