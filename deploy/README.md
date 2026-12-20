@@ -6,8 +6,9 @@ credentials and the k3s API stays unpublished.
 
 ```
 merge to main
-  ├─ promote.yml           retags the tested image digest, commits sha-<short>
-  │                        into deploy/flux/staging/helmrelease.yaml
+  ├─ promote.yml           retags the tested image digest, signs it (cosign
+  │                        keyless), commits sha-<short> into
+  │                        deploy/flux/staging/helmrelease.yaml
   └─ source-controller     fetches the commit
        ├─ kustomize-ctrl   applies deploy/flux/ — so the committed tag
        │                   actually reaches the HelmRelease objects
@@ -248,6 +249,85 @@ skips both kinds of `Deploy …` commit with a job-level `if:`.
 The tag that starts `release.yml` must come from `RELEASE_PLEASE_TOKEN`, not
 `GITHUB_TOKEN` — GitHub starts no workflows for a tag pushed with the latter.
 
+## Image signature policy
+
+On the Talos cluster, Kyverno checks that tinyCRM's own images
+(`ghcr.io/niecke/tiny-crm/*`) are cosign-signed by the workflow that is meant to
+deploy them. CloudNativePG and Postgres are not checked (#502), and the k3s VM
+checks nothing.
+
+| Policy (`deploy/flux/policy/`) | Namespace | Applied by | Signer it accepts |
+|---|---|---|---|
+| `tinycrm-verify-images` (`prod/`) | `tinycrm` | `tinycrm-prod-talos` | `release.yml` on a `vX.Y.Z` tag |
+| `tinycrm-staging-verify-images` (`staging/`) | `tinycrm-staging` | `tinycrm-staging-talos` | `promote.yml` on `main` |
+
+Both are `ImageValidatingPolicy` objects (Kyverno 1.20 no longer runs
+`ClusterPolicy`) and check Pods only, so helm-controller sees no drift. Both
+only report (`validationActions: [Audit]`), and `failurePolicy: Ignore` means an
+unavailable Kyverno admits Pods unchecked instead of blocking them.
+
+> [!IMPORTANT]
+> Kyverno is installed by Niecke/infrastructure (#327) and must be on the
+> cluster first. Without its CRDs, both Talos Kustomizations fail to apply, and
+> releases and staging promotions stop reaching the cluster.
+
+**Results.** Failures show up as policy reports:
+
+```bash
+kubectl -n tinycrm get policyreport          # column FAIL
+kubectl -n tinycrm get policyreport -o yaml  # names the policy and the image
+```
+
+**Checking an image by hand.** For production:
+
+```bash
+cosign verify ghcr.io/niecke/tiny-crm/backend:X.Y.Z \
+  --certificate-identity-regexp '^https://github\.com/Niecke/tiny-crm/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+For staging, with the `sha-<short>` tag:
+
+```bash
+cosign verify ghcr.io/niecke/tiny-crm/backend:sha-<short> \
+  --certificate-identity https://github.com/Niecke/tiny-crm/.github/workflows/promote.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+The policies themselves can be tried against any Pod manifest without a cluster,
+with the [Kyverno CLI](https://kyverno.io/docs/kyverno-cli/): `kyverno apply
+deploy/flux/policy/prod/verify-images.yaml --resource pod.yaml --registry -f
+values.yaml`, where `values.yaml` is a `cli.kyverno.io/v1alpha1` `Values` file
+that gives the namespace its `kubernetes.io/metadata.name` label.
+
+**Enforcing.** Once production runs a release and staging a `sha-<short>` that
+were signed when they were built, and the reports show no failure, change
+`validationActions: [Audit]` to `[Deny]` in a pull request. Revisit
+`failurePolicy` in the same one: with `Ignore`, a Kyverno that is down or slow
+lets unsigned images in.
+
+**Rolling back under `Deny`.** Images from before signing carry no signature and
+are refused; the first signed release is the oldest rollback target. They are
+not re-signed. In staging the same holds for `sha-<short>` tags promoted before
+`promote.yml` signed.
+
+**Break glass.** If the policy refuses Pods that have to run:
+
+- The lasting way: a pull request that sets `validationActions` back to
+  `[Audit]`. It reaches the cluster without any tinyCRM Pod starting.
+- The immediate way: stop Flux from restoring the policy, then delete it.
+
+  ```bash
+  flux -n tinycrm suspend kustomization tinycrm-prod-talos   # staging: tinycrm-staging-talos
+  kubectl delete imagevalidatingpolicy tinycrm-verify-images # staging: tinycrm-staging-verify-images
+  # ... fix the cause, then let Flux recreate the policy
+  flux -n tinycrm resume kustomization tinycrm-prod-talos
+  ```
+
+  While suspended, releases do not reach the cluster either.
+- If Kyverno itself is the problem, it is operated from Niecke/infrastructure:
+  see its runbook.
+
 ## Cutover
 
 Phase 7's DNS flip pairs with editing one line in
@@ -264,14 +344,14 @@ Merge it and Flux rolls the ingress and the frontend's `apiUrl` together.
 
 tinyCRM moves from the k3s VM to the Talos cluster (Niecke/infrastructure
 `docs/talos-runbook.md`, section 22). Two more entry points exist for it. They
-reuse `deploy/flux/staging/` and `deploy/flux/prod/` and only patch what differs
-on Talos, so `promote.yml` and `release.yml` move both clusters with the same
+reuse `deploy/flux/staging/` and `deploy/flux/prod/`, patch only what differs
+on Talos and add the [image signature policy](#image-signature-policy), so `promote.yml` and `release.yml` move both clusters with the same
 commit.
 
 | Entry point | Flux Kustomization | Adds | Patches on the HelmRelease |
 |---|---|---|---|
-| `deploy/flux/staging-talos/` | `tinycrm-staging-talos` | namespace `tinycrm`, GitRepository `tinycrm`, then `../staging` | `className: traefik` (private LB), no Basic Auth |
-| `deploy/flux/prod-talos/` | `tinycrm-prod-talos` | `../prod` only | `className: traefik-public` |
+| `deploy/flux/staging-talos/` | `tinycrm-staging-talos` | namespace `tinycrm`, GitRepository `tinycrm`, then `../staging`, `../policy/staging` | `className: traefik` (private LB), no Basic Auth |
+| `deploy/flux/prod-talos/` | `tinycrm-prod-talos` | `../prod`, `../policy/prod` | `className: traefik-public` |
 
 Both also set `clusterIssuer: letsencrypt-dns01` (certificates are issued
 before DNS points here), `storageClass: hcloud-volumes` with `size: 10Gi`,

@@ -1,0 +1,5 @@
+# Listed by ../../staging-talos only: the k3s VM has no Kyverno.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - verify-images.yaml

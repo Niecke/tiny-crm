@@ -18,6 +18,9 @@ permissions:
   contents: read
   packages: write
   pull-requests: read
+  # Keyless signing: the GitHub OIDC token is exchanged for a short-lived
+  # Fulcio certificate naming this workflow and the branch it ran on.
+  id-token: write
 
 concurrency:
   group: promote-${{ github.ref }}
@@ -27,6 +30,8 @@ env:
   REGISTRY_HOST: ghcr.io
   # GHCR rejects uppercase in a path, so this is not github.repository_owner.
   REGISTRY: ghcr.io/niecke/tiny-crm
+  # renovate: datasource=github-releases depName=sigstore/cosign
+  COSIGN_VERSION: v3.1.6
 
 jobs:
   promote:
@@ -139,6 +144,26 @@ jobs:
               --tag "$REGISTRY/$image:$tag" \
               "$REGISTRY/$image:$SOURCE_TAG"
             docker buildx imagetools inspect "$REGISTRY/$image:$tag" --format '{{.Manifest.Digest}}'
+          done
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: steps.images.outputs.exists == 'true' && github.ref == 'refs/heads/main'
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      # The identity the staging image policy pins to: promote.yml on main
+      # (deploy/flux/policy/staging/). Before the tag is recorded, so staging is
+      # never pointed at an unsigned image. By digest, like release.yml: the
+      # signature covers every tag of it, and does not satisfy the production
+      # policy, which asks for release.yml's.
+      - name: Sign the staging images
+        if: steps.images.outputs.exists == 'true' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          tag="sha-${GITHUB_SHA:0:7}"
+          for image in backend frontend backup; do
+            digest=$(docker buildx imagetools inspect "$REGISTRY/$image:$tag" --format '{{.Manifest.Digest}}')
+            cosign sign --yes "$REGISTRY/$image@$digest"
           done
 
       # Flux deploys whatever main says, so the sha that was just promoted has
