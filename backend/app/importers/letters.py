@@ -22,12 +22,13 @@ from pathlib import Path, PurePosixPath
 from typing import IO
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import one_at_a_time
 from app.leads import company_key
 from app.letters import LetterFormatError, ParsedLetter, find_letter_interaction, parse_letter
+from app.models.contact import Contact
 from app.models.deal import OPEN_STAGES, Deal
 from app.models.letter import Letter
 from app.models.organization import Organization
@@ -178,9 +179,19 @@ async def import_letters(
             deal = _pick_deal(
                 list(
                     await session.scalars(
-                        select(Deal).where(
+                        select(Deal)
+                        .outerjoin(Contact, Deal.contact_id == Contact.id)
+                        .where(
                             Deal.user_id == user_id,
-                            Deal.organization_id == organization.id,
+                            # A deal without an organization of its own belongs to
+                            # its contact's, as in the prefill.
+                            or_(
+                                Deal.organization_id == organization.id,
+                                and_(
+                                    Deal.organization_id.is_(None),
+                                    Contact.organization_id == organization.id,
+                                ),
+                            ),
                             Deal.archived_at.is_(None),
                         )
                     )

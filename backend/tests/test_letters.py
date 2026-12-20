@@ -387,6 +387,31 @@ async def test_an_interaction_already_logged_for_that_day_is_reused(
         assert len((await session.scalars(select(Interaction))).all()) == 1
 
 
+async def test_a_draft_deal_moves_to_lead_when_an_interaction_is_reused(
+    client: AsyncClient, alice: Account
+) -> None:
+    deal = await _deal(client, alice)
+    assert deal["stage"] == "draft"
+    await create_resource(
+        client,
+        alice,
+        "/interactions/",
+        {
+            "kind": "letter",
+            "direction": "outbound",
+            "subject": "Brief an Foo",
+            "occurred_at": "2026-12-18T09:30:00+01:00",
+            "done": True,
+            "deal_ids": [deal["id"]],
+        },
+    )
+    letter = await _ready(client, alice, deal)
+    await _send(client, alice, letter, sent_on="2026-12-18")
+    assert (await client.get(f"/deals/{deal['id']}", headers=alice.headers)).json()[
+        "stage"
+    ] == "lead"
+
+
 async def test_a_follow_up_is_scheduled_when_an_interaction_is_reused(
     client: AsyncClient, alice: Account, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:

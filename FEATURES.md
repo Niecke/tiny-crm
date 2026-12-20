@@ -428,7 +428,8 @@ archive on stdin (`deploy/README.md`; regular `*.md` members only, read in
 memory). Without `--apply` it is a dry run: the same code, rolled back. Every
 file counts as sent, so pass only letters that went out. The company is matched
 to exactly one live organization by `company_key`, the deal is its newest open
-outbound deal, else its newest deal. A letter whose organization is missing or
+outbound deal, else its newest deal; a deal without an organization of its
+own counts for its contact's organization. A letter whose organization is missing or
 ambiguous, or without a deal, is listed as unmatched; an unreadable or unknown
 key file is listed and left out. A letter is found again by file name and letter
 date and then skipped, never overwritten. A matching interaction of that day on

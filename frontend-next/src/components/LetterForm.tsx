@@ -207,8 +207,8 @@ function SentLetter({ letter: l }: { letter: LetterRead }) {
           <dd>
             {[l.recipient_company, l.recipient_contact, l.recipient_address, l.recipient_city]
               .filter(Boolean)
-              .map((part) => (
-                <span key={part} className="letter-address-line">
+              .map((part, i) => (
+                <span key={i} className="letter-address-line">
                   {part}
                 </span>
               ))}

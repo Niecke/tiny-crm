@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRouteContext } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { LetterRead } from '../api/types'
 import { invalidateAfterSend, letterTitle, sendLetter } from '../letters'
 import { Button } from './ui/Button'
@@ -36,16 +36,6 @@ export function SendLetterDialog({
   const [sentOn, setSentOn] = useState(today)
   const [days, setDays] = useState('10')
 
-  // A fresh start each time the dialog opens.
-  const [wasOpen, setWasOpen] = useState(isOpen)
-  if (wasOpen !== isOpen) {
-    setWasOpen(isOpen)
-    if (isOpen) {
-      setSentOn(today())
-      setDays('10')
-    }
-  }
-
   const followUp = days.trim() === '' ? null : Number(days)
   const daysValid = followUp === null || (Number.isInteger(followUp) && followUp >= 1 && followUp <= 365)
 
@@ -56,6 +46,21 @@ export function SendLetterDialog({
       onSent(sent)
     },
   })
+
+  // A fresh start each time the dialog opens.
+  const [wasOpen, setWasOpen] = useState(isOpen)
+  if (wasOpen !== isOpen) {
+    setWasOpen(isOpen)
+    if (isOpen) {
+      setSentOn(today())
+      setDays('10')
+    }
+  }
+  // A failed send must not show again when the dialog is reopened.
+  const { reset: resetSend } = send
+  useEffect(() => {
+    if (isOpen) resetSend()
+  }, [isOpen, resetSend])
 
   return (
     <Modal title={`Mark “${letterTitle(letter)}” as sent`} isOpen={isOpen} onOpenChange={onOpenChange}>

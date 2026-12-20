@@ -265,18 +265,22 @@ async def send_letter(
             ),
             user,
         )
-    elif body.follow_up_days is not None:
-        # A reused interaction was logged without the task the dialog offers.
-        session.add(
-            Task(
-                user_id=user.id,
-                title=follow_up_title(interaction),
-                due_date=follow_up_due(interaction.occurred_at, body.follow_up_days),
-                contact_id=deal.contact_id,
-                deal_id=deal.id,
-                interaction_id=interaction.id,
+    else:
+        # A reused interaction was logged by hand: sending still takes a
+        # drafted deal into the pipeline, as for a new one.
+        interactions_router._advance_draft_deals(session, user, interaction)
+        if body.follow_up_days is not None:
+            # It was logged without the task the dialog offers.
+            session.add(
+                Task(
+                    user_id=user.id,
+                    title=follow_up_title(interaction),
+                    due_date=follow_up_due(interaction.occurred_at, body.follow_up_days),
+                    contact_id=deal.contact_id,
+                    deal_id=deal.id,
+                    interaction_id=interaction.id,
+                )
             )
-        )
     letter.sent_on = sent_on
     letter.interaction_id = interaction.id
     if letter.letter_date is None:

@@ -125,6 +125,33 @@ async def test_a_letter_is_imported_as_sent_on_the_deal_of_its_company(
     assert stored.version == 1
 
 
+async def test_a_deal_with_only_a_contact_counts_for_the_contacts_organization(
+    session_factory: async_sessionmaker[AsyncSession], alice: Account
+) -> None:
+    async with session_factory() as session:
+        organization = Organization(user_id=alice.id, name="Foo GmbH")
+        session.add(organization)
+        await session.flush()
+        contact = Contact(user_id=alice.id, name="Maria Muster", organization_id=organization.id)
+        session.add(contact)
+        await session.flush()
+        deal = Deal(
+            user_id=alice.id,
+            title="Contact only",
+            stage="lead",
+            source="outbound",
+            contact_id=contact.id,
+            stage_changed_at=datetime.now(UTC),
+        )
+        session.add(deal)
+        await session.commit()
+        deal_id = deal.id
+    report = await run(session_factory, alice, source(a_md=letter_text()))
+    assert report.inserted == [("a.md", "Contact only")]
+    (stored,) = await letters(session_factory)
+    assert stored.deal_id == deal_id
+
+
 async def test_the_dry_run_writes_nothing_and_reports_what_apply_reports(
     session_factory: async_sessionmaker[AsyncSession], alice: Account
 ) -> None:
