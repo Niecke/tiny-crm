@@ -1251,6 +1251,11 @@ how long the oldest due job has waited, and the 50 most recently failed jobs.
 It answers "is the worker alive?" and "did the reset mail go out?" without a
 shell on the cluster.
 
+On a fresh install the worker **waits for the database schema** (checked every
+5 s, logged) instead of crash-looping, so the chart's post-install migrate hook
+can run; it stays alive for the liveness probe meanwhile and stops cleanly on
+SIGTERM.
+
 It is **read-only** (no retry, no cancel) and never shows job arguments or
 locks. Why a job failed is only in the worker's log: the queue does not store
 it. Finished jobs are kept 7 days (succeeded) and 30 days (the rest), so the
