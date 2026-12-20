@@ -1436,8 +1436,9 @@ the frontend polls it to prompt a reload after a deploy.
 
 ## Tests
 
-- **Backend: 396 tests** (`cd backend && uv run pytest`). A scratch Postgres
-  database per session; tables rebuilt from the models before each test; two
+- **Backend: 1,413 tests** (`cd backend && uv run pytest`). A scratch Postgres
+  database per session with its schema built once from the models; every table emptied
+  before each test, and the session fails if the tests changed the schema; two
   accounts (Alice and Bob) with sessions opened directly, skipping the password hash.
   S3 is faked in memory for document tests. `uv run mypy app tests` is clean and
   gated in CI; `ruff check` and `ruff format --check` too.
