@@ -17,14 +17,16 @@ from __future__ import annotations
 
 import tarfile
 from dataclasses import asdict, dataclass, field
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path, PurePosixPath
 from typing import IO
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.db import one_at_a_time
 from app.leads import company_key
 from app.letters import LetterFormatError, ParsedLetter, find_letter_interaction, parse_letter
@@ -161,10 +163,15 @@ async def import_letters(
         ):
             by_key.setdefault(company_key(organization.name), []).append(organization)
 
+        today = datetime.now(ZoneInfo(settings.briefing_timezone)).date()
         for item in source.letters:
             parsed = item.letter
             if (item.name, parsed.letter_date) in present:
                 report.already_present += 1
+                continue
+            if parsed.letter_date > today:
+                # The send API refuses a future sent date; so does the import.
+                report.unmatched.append((item.name, "date in the future"))
                 continue
             matches = by_key.get(company_key(parsed.recipient_company), [])
             if len(matches) != 1:

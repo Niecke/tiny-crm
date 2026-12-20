@@ -429,6 +429,37 @@ async def test_a_draft_deal_moves_to_lead_when_an_interaction_is_reused(
     ] == "lead"
 
 
+async def test_only_the_deal_of_the_letter_moves_when_an_interaction_is_reused(
+    client: AsyncClient, alice: Account
+) -> None:
+    deal = await _deal(client, alice)
+    other = await _deal(client, alice)
+    logged = await create_resource(
+        client,
+        alice,
+        "/interactions/",
+        {
+            "kind": "letter",
+            "direction": "outbound",
+            "subject": "Brief an Foo",
+            "occurred_at": "2026-12-18T09:30:00+01:00",
+            "done": True,
+            "deal_ids": [deal["id"]],
+        },
+    )
+    # Linked to a second, still drafted deal after the fact: nothing is sent for it.
+    response = await client.patch(
+        f"/interactions/{logged['id']}",
+        json={"version": logged["version"], "deal_ids": [deal["id"], other["id"]]},
+        headers=alice.headers,
+    )
+    assert response.status_code == 200, response.text
+    letter = await _ready(client, alice, deal)
+    await _send(client, alice, letter, sent_on="2026-12-18")
+    stage = (await client.get(f"/deals/{other['id']}", headers=alice.headers)).json()["stage"]
+    assert stage == "draft"
+
+
 async def test_a_follow_up_is_scheduled_when_an_interaction_is_reused(
     client: AsyncClient, alice: Account, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:

@@ -210,6 +210,15 @@ async def test_an_unknown_company_is_listed_and_no_organization_is_created(
     assert any("a.md: no organization" in line for line in report.lines(apply=True))
 
 
+async def test_a_letter_dated_in_the_future_is_listed_not_imported(
+    session_factory: async_sessionmaker[AsyncSession], alice: Account
+) -> None:
+    await seed_deal(session_factory, alice)
+    report = await run(session_factory, alice, source(a_md=letter_text(day="2999-01-01")))
+    assert report.inserted == []
+    assert report.unmatched == [("a.md", "date in the future")]
+
+
 async def test_two_organizations_of_one_name_are_ambiguous(
     session_factory: async_sessionmaker[AsyncSession], alice: Account
 ) -> None:

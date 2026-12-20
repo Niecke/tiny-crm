@@ -7,7 +7,7 @@ turn takes a draft deal into `lead` (`interactions.apply_create`).
 
 import re
 import unicodedata
-from datetime import UTC, date, datetime, time
+from datetime import UTC, datetime, time
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -86,10 +86,6 @@ def _require_editable(letter: Letter) -> None:
     if letter.is_sent:
         raise HTTPException(status_code=409, detail="This letter was sent and can no longer change")
     require_live(letter.deal, "Deal")
-
-
-def _today() -> date:
-    return datetime.now(ZoneInfo(settings.briefing_timezone)).date()
 
 
 def _slug(text: str) -> str:
@@ -270,7 +266,7 @@ async def send_letter(
     else:
         # A reused interaction was logged by hand: sending still takes a
         # drafted deal into the pipeline, as for a new one.
-        interactions_router._advance_draft_deals(session, user, interaction)
+        interactions_router._advance_draft_deals(session, user, interaction, only=deal)
         has_task = await session.scalar(
             select(Task.id).where(Task.interaction_id == interaction.id).limit(1)
         )
