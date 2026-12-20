@@ -191,6 +191,12 @@ def draft_from_deal(deal: Deal) -> dict[str, Any]:
     Gender is never guessed: a contact has no salutation field, so the line is
     always the neutral one and the user edits it.
     """
+
+    def one_line(value: str | None) -> str | None:
+        # The source fields (Google sync, vCard import) may hold line breaks or
+        # be longer than the letter's single-line fields allow.
+        return (" ".join(value.split())[:LINE_MAX].strip() or None) if value else None
+
     contact = deal.contact
     organization = deal.organization
     if organization is None and contact is not None:
@@ -201,16 +207,21 @@ def draft_from_deal(deal: Deal) -> dict[str, Any]:
     street: str | None = None
     city: str | None = None
     if contact is not None and contact.street:
-        street = contact.street
-        city = " ".join(p for p in (contact.postal_code, contact.city) if p) or None
+        street = one_line(contact.street)
+        city = one_line(" ".join(p for p in (contact.postal_code, contact.city) if p))
     elif organization is not None and organization.address:
         street, city = split_address(organization.address)
+        street, city = one_line(street), one_line(city)
 
     body = f"{SALUTATION[lang]}\n\n\n\n{CLOSING[lang]}"
     return {
-        "recipient_company": organization.name if organization is not None else "",
+        "recipient_company": (one_line(organization.name) or "")
+        if organization is not None
+        else "",
         "recipient_contact": (
-            CONTACT_LINE[lang].format(name=contact.name) if contact is not None else None
+            one_line(CONTACT_LINE[lang].format(name=one_line(contact.name) or ""))
+            if contact is not None
+            else None
         ),
         "recipient_address": street,
         "recipient_city": city,

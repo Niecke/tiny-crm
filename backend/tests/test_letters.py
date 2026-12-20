@@ -100,6 +100,23 @@ async def test_a_draft_takes_the_company_and_the_address_of_the_contact(
     assert letter["recipient_city"] == "1010 Wien"
 
 
+async def test_a_prefill_is_one_line_and_not_longer_than_a_line_may_be(
+    client: AsyncClient, alice: Account
+) -> None:
+    deal = await _deal(
+        client,
+        alice,
+        organization={"name": "O" * 400},
+        contact={"name": "Erika\nMuster", "street": "Musterstraße 12\nTop 3", "city": "Wien"},
+    )
+    letter = await _letter(client, alice, deal)
+    assert letter["recipient_address"] == "Musterstraße 12 Top 3"
+    assert letter["recipient_contact"] == "z. H. Erika Muster"
+    assert len(letter["recipient_company"]) == 300
+    filled = await _fill(client, alice, letter, subject="Hallo")
+    assert filled["recipient_address"] == "Musterstraße 12 Top 3"
+
+
 async def test_a_draft_splits_the_one_line_address_of_the_organization(
     client: AsyncClient, alice: Account
 ) -> None:
@@ -665,3 +682,41 @@ async def test_every_route_needs_a_login(client: AsyncClient) -> None:
     ]
     for call in calls:
         assert (await call).status_code == 401
+
+
+async def test_no_second_follow_up_when_the_reused_interaction_has_one(
+    client: AsyncClient, alice: Account, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    deal = await _deal(client, alice)
+    logged = await create_resource(
+        client,
+        alice,
+        "/interactions/",
+        {
+            "kind": "letter",
+            "subject": "Brief an Foo",
+            "occurred_at": "2026-12-18T09:30:00+01:00",
+            "done": True,
+            "deal_ids": [deal["id"]],
+            "follow_up_days": 10,
+        },
+    )
+    letter = await _ready(client, alice, deal)
+    sent = (await _send(client, alice, letter, sent_on="2026-12-18", follow_up_days=10)).json()
+    assert sent["interaction_id"] == logged["id"]
+    async with session_factory() as session:
+        assert len((await session.scalars(select(Task))).all()) == 1
+
+
+async def test_a_draft_is_listed_by_the_day_it_was_created(
+    client: AsyncClient, alice: Account
+) -> None:
+    deal = await _deal(client, alice)
+    sent = await _ready(client, alice, deal)
+    await _send(client, alice, sent, sent_on="2026-12-18")
+    draft = await _letter(client, alice, deal)
+    await _fill(client, alice, draft, letter_date="2026-12-01")
+    items = (await client.get(f"/letters/?deal_id={deal['id']}", headers=alice.headers)).json()[
+        "items"
+    ]
+    assert [i["id"] for i in items][0] == draft["id"]

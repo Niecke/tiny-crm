@@ -121,8 +121,10 @@ async def list_letters(
     # id breaks ties, otherwise rows can repeat or vanish between pages.
     result = await session.execute(
         query.order_by(
+            # A draft sorts by its creation day, as its row says "Created ...".
+            func.coalesce(Letter.sent_on, cast(Letter.created_at, Date)).desc(),
             # Imported letters of one run share a created_at: their own dates tell them apart.
-            func.coalesce(Letter.sent_on, Letter.letter_date, cast(Letter.created_at, Date)).desc(),
+            func.coalesce(Letter.letter_date, cast(Letter.created_at, Date)).desc(),
             Letter.created_at.desc(),
             Letter.id.asc(),
         )
@@ -269,7 +271,10 @@ async def send_letter(
         # A reused interaction was logged by hand: sending still takes a
         # drafted deal into the pipeline, as for a new one.
         interactions_router._advance_draft_deals(session, user, interaction)
-        if body.follow_up_days is not None:
+        has_task = await session.scalar(
+            select(Task.id).where(Task.interaction_id == interaction.id).limit(1)
+        )
+        if body.follow_up_days is not None and has_task is None:
             # It was logged without the task the dialog offers.
             session.add(
                 Task(

@@ -406,8 +406,8 @@ not do-not-contact.
 text (422), and a sent date that is not in the future (default: today in
 `BRIEFING_TIMEZONE`). In one transaction it links a done, outbound `letter`
 interaction of that day on the deal that no letter uses yet, or creates one
-(with an optional follow-up task, as when logging a letter by hand); creating it
-moves a `draft` deal to `lead`. It sets `sent_on` and, if empty, `letter_date`.
+(with an optional follow-up task, as when logging a letter by hand); sending
+moves a `draft` deal to `lead`, with a new or a reused interaction. It sets `sent_on` and, if empty, `letter_date`.
 A second call is a 409. A sent letter is read-only (PATCH is a 409, the page
 shows text); deleting the interaction leaves it sent.
 
