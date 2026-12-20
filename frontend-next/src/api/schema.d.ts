@@ -425,8 +425,35 @@ export interface paths {
         /** List Blocks */
         get: operations["list_blocks_leads_blocks_get"];
         put?: never;
-        post?: never;
+        /**
+         * Create Block
+         * @description Block a company and erase its lead candidates, in one transaction.
+         *
+         *     An objection (Art. 21 GDPR) comes through here, also for a company that is
+         *     no candidate. Posting a blocked company again updates its block.
+         */
+        post: operations["create_block_leads_blocks_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/leads/blocks/{block_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Block
+         * @description Remove a block entered by mistake. Someone else's block is a 404.
+         */
+        delete: operations["delete_block_leads_blocks__block_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4299,6 +4326,24 @@ export interface components {
             /** Workers */
             workers: components["schemas"]["WorkerRead"][];
         };
+        /** LeadBlockCreate */
+        LeadBlockCreate: {
+            /** Company Name */
+            company_name: string;
+            /**
+             * Reason
+             * @default objection
+             * @enum {string}
+             */
+            reason: "objection" | "deleted" | "other";
+            /**
+             * Blocked On
+             * Format: date
+             */
+            blocked_on?: string;
+            /** Note */
+            note?: string | null;
+        };
         /** LeadBlockRead */
         LeadBlockRead: {
             /**
@@ -4327,6 +4372,12 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Expires On
+             * Format: date
+             * @description The day the block, and the record of the company, is deleted.
+             */
+            readonly expires_on: string;
         };
         /** LeadCandidateRead */
         LeadCandidateRead: {
@@ -7119,6 +7170,68 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Page_LeadBlockRead_"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_block_leads_blocks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeadBlockCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadBlockRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_block_leads_blocks__block_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                block_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

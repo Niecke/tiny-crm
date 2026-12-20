@@ -1,0 +1,164 @@
+# GDPR: lead data in tinyCRM
+
+**Status: draft, not approved.** This file is the operator's working record, not
+legal advice. The operator of this instance must read it, correct it and approve
+it **before the first letter goes out**. Date and approval: *operator to fill in*.
+
+The repository is public. It names "the operator of this instance" and holds no
+personal names, addresses or real lead data.
+
+## 1. What is covered
+
+Lead candidates (`lead_candidates`) and the block list (`lead_blocks`): companies
+found by research, before they are a relationship (FEATURES.md, "Lead candidates").
+A candidate is a company. It holds no field for a person. The research text
+(`entry_angle`) is kept free of personal names, see section 5.
+
+The rest of the CRM (contacts, deals, interactions, documents) is processed for
+the performance of contracts and pre-contractual steps and is not assessed here.
+FEATURES.md, "Personal data (GDPR)", describes its export and erasure.
+
+## 2. Legitimate-interest assessment: postal advertising to researched companies
+
+Basis: Art. 6(1)(f) GDPR. Postal advertising is direct marketing, which recital 47
+names as a possible legitimate interest. There is no e-mail or phone outreach in
+this process, so the consent rules for those channels (§ 174 TKG 2021) are not
+reached.
+
+**Purpose.** The operator offers IT consulting. They want to write a letter to
+companies that may need it.
+
+**Necessity.** A letter needs a company name and a postal address. A score, a
+verdict, the source and the date serve the selection and the proof of origin. No
+other data about a company's people is needed, and none is stored (section 5).
+Business data of companies is public in the Firmenbuch and in the WKO directory.
+
+**Balancing.**
+
+- Reasonable expectation: a company that is listed in a public business register
+  or directory can expect business offers. A sole trader or an e.U. is a natural
+  person: the company name often is the person's name. This is the weak point of
+  the assessment, and the reason for the safeguards below.
+- Impact: one letter at most per round, no profiling beyond a fit score for the
+  operator's own services, no data passed on.
+- Data is not sensitive (Art. 9) and not about children.
+
+**Safeguards.**
+
+- *Provenance.* `source`, `source_url` and `collected_on` are mandatory, so the
+  answer to "where did you get my data" is always at hand (Art. 14(2)(f)).
+- *Objection.* An objection to direct marketing is absolute (Art. 21(2) and (3)).
+  `POST /leads/blocks` or the page **Account → Blocked companies** records it and
+  erases the lead data in one step (section 4).
+- *Block list.* A blocked company is not collected again, by the import or by an
+  agent, while the block lasts.
+- *Retention.* Fixed periods, deleted by a nightly job (section 3).
+- *Channel.* Postal letters only.
+- *Information duty.* The Art. 14 notice belongs on the letter and is part of the
+  letter template in the operator's niecke-it-consulting repository. It is not
+  part of this repository. **The first letter must not go out before that notice
+  is in the template.**
+
+**Result.** The interest of the operator prevails for companies and for sole
+traders who can be reached by business post, as long as the safeguards hold.
+*Operator to confirm.*
+
+## 3. Retention
+
+| Data | Deleted | By |
+|---|---|---|
+| Lead candidate | 2 years after the last contact. Never contacted: 2 years after `collected_on`. A promoted candidate counts the newest interaction of its organization, one of its deals or one of its contacts as contact. | nightly job `purge_lead_data`, 03:37 |
+| Block (`lead_blocks`) | 3 years after `blocked_at`, whatever the reason | the same job |
+| Lead data of a company that objected | at once | `POST /leads/blocks` |
+
+The two periods are `CANDIDATE_RETENTION_YEARS` and `BLOCK_RETENTION_YEARS` in
+`backend/app/leads.py`. Change them there and here together.
+
+- The job deletes candidates and blocks only. It never deletes organizations,
+  deals, contacts, interactions or documents, and it logs counts, no company names.
+- Two years for a company that was never contacted is the operator's own choice,
+  not a rule from a source. For customers and one-off inquiries the WKO gives two
+  years after the last contact as a guide value (wko.at/dsgvo4kmu/datenschutz-direktwerbung).
+  The same page supports three years of keeping an objection.
+- When a candidate expires no block is written. That would keep the name longer.
+- **Backups** keep deleted data until they expire (14 days off-site, Hetzner
+  snapshots as set in Hetzner). A restore brings it back; delete it again after a
+  restore.
+- With `worker.enabled: false` nothing is deleted (deploy/README.md).
+
+## 4. An objection arrives: what to do
+
+1. Open **Account → Blocked companies**. Enter the company name as written in the
+   letter, reason **Objection**, the date the objection arrived, a note (for
+   example "letter of 1 Dec"). Confirm.
+2. This deletes the lead candidates of the company, in any spelling and legal form
+   (`app.leads.company_key`), and keeps only the block: name, reason, date, note.
+3. If the candidate had become an organization, the organization stays and gets
+   **do not contact**. The change is in its history.
+4. **By hand:** close open deals, and delete contacts, documents and notes you do
+   not need for a contract or a legal duty (archive, then delete: FEATURES.md,
+   "Personal data (GDPR)"). The objection does not do this for you.
+5. Answer the sender, without undue delay and within one month (Art. 12(3)).
+6. Do not remove the block before it expires. **Remove** is for a block entered
+   by mistake: the erased lead data does not come back.
+
+A company that was not a candidate can be blocked the same way. An objection is
+never replaced by a weaker reason; a second post with reason "Objection" updates
+the date and note.
+
+The same page serves other "do not contact" cases (reason *Deletion requested*
+or *Other*). They expire after three years like the rest.
+
+## 5. Names of people in lead reports
+
+Lead reports (`entry_angle`, often the full research report) can name the people
+behind a company: managing director, owner, a contact found on a website. A
+candidate has no letter yet, so those people have not been informed, and Art.
+14(3)(a) gives one month from obtaining the data. Reports are therefore kept to
+company facts.
+
+- **At import** `app/lead_privacy.py` removes names that stand next to a cue: a
+  title (Herr, Frau, Dr., Mag., DI, Ing.), a role (Geschäftsführer, Inhaber, CEO,
+  Prokurist, Ansprechpartner and similar), personal profile links (LinkedIn, Xing,
+  social networks) and personal e-mail addresses. Company mailboxes such as
+  `info@` stay.
+- **For reports already stored:** `python -m app.cli redact-lead-reports EMAIL`
+  is a dry run that lists what would change; with `--apply` it writes. Run the
+  dry run, read it, then apply.
+- **Not caught:** a name with no cue next to it ("Max Muster founded it in 2012"),
+  and names in a language the cue list does not cover. The filter is
+  and a bare degree with one surname ("Dr. Meier"; after Herr/Frau a single
+  surname is caught). The filter is
+  deterministic, not a name recogniser. Look through a report before a letter
+  uses it, and delete a name you find.
+- Agent proposals for lead candidates must pass their text through the same
+  function before storing it (not built yet).
+
+## 6. Record of processing (Art. 30(1))
+
+Only what the repository records is filled in. *Operator to fill in* marks what
+it does not.
+
+| Art. 30(1) | Entry |
+|---|---|
+| (a) Controller | The operator of this instance. Name and contact: *operator to fill in*. |
+| (b) Purposes | Postal direct marketing for the operator's IT consulting; keeping a block list that stops it for companies that objected. |
+| (c) Data subjects, data | Companies and, for sole traders, the person behind the company name. Company name, address, postal code, city, industry, Firmenbuch number, domain, source, date of collection, score, verdict, category, report text, status, contact date; for blocks: name, reason, date, note. |
+| (d) Recipients | None for lead data. The database and the document store are processed by the hosting provider (Hetzner, see (g)). Lead data is not sent to the mail provider or to Slack. |
+| (e) Third countries | None known from the repository. Backups go to Google Cloud Storage (FEATURES.md, "Backups"); the region and the transfer basis are *operator to fill in*. |
+| (f) Erasure periods | Section 3. |
+| (g) Security measures | Per-user isolation of every query; sign-in with optional two-factor; access and API tokens that can be revoked; images signed and verified before they run (deploy/README.md); encrypted transport at the ingress; daily off-site backup with 14 days retention and Hetzner snapshots. Disk encryption and access to the server: *operator to fill in*. |
+
+Art. 30(5) exempts organisations under 250 people, but not processing that is not
+occasional. This record is kept on the assumption that the exemption does not apply.
+*Operator to confirm.*
+
+## 7. Open points for the operator
+
+- Approve sections 2 to 6 and date them.
+- Put the Art. 14 notice into the letter template before the first letter.
+- Companies that came in from the lead database with "do not contact" have no
+  reason: they are blocked as `other`. If one of them was an objection, record it
+  on the Blocked companies page: that erases its lead data.
+- Matching is by name. Two companies with the same key are blocked together and a
+  renamed company is not recognised.

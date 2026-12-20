@@ -108,6 +108,9 @@ function AccountPage() {
         <Link to="/account/api-tokens" className="button button-quiet">
           API tokens
         </Link>
+        <Link to="/account/blocked-companies" className="button button-quiet">
+          Blocked companies
+        </Link>
         <Link to="/account/mfa" className="button button-quiet">
           Two-factor sign-in
         </Link>

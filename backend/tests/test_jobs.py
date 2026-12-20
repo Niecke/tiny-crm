@@ -156,6 +156,7 @@ def test_housekeeping_is_scheduled_on_the_default_queue() -> None:
         # The briefing and the digest wait behind nothing on the mail queue.
         "dispatch_briefings": ("0 7 * * 1-5", MAIL_QUEUE),
         "dispatch_weekly_digests": ("0 7 * * 1", MAIL_QUEUE),
+        "purge_lead_data": ("37 3 * * *", DEFAULT_QUEUE),
     }
 
 

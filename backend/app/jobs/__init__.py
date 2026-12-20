@@ -71,7 +71,7 @@ jobs_app = App(
     ),
     # Every module that defines tasks. A worker that meets a job whose module
     # it never imported fails it as "task not found".
-    import_paths=["app.jobs.mail", "app.jobs.briefing"],
+    import_paths=["app.jobs.mail", "app.jobs.briefing", "app.jobs.leads"],
     worker_defaults={"stalled_worker_timeout": STALLED_WORKER_SECONDS},
 )
 
@@ -84,7 +84,8 @@ async def ping() -> None:
 
 # --- Housekeeping ------------------------------------------------------------
 #
-# The queue's own upkeep, the one thing scheduled from inside the worker: it is
+# The queue's own upkeep, scheduled from inside the worker (with the lead-data
+# deletion in app/jobs/leads.py, the only other scheduled task): it is
 # only needed while a worker runs, and procrastinate defers each slot once
 # however many replicas there are. On the default queue, so every deployment
 # has to serve that one.

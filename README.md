@@ -166,13 +166,25 @@ cd frontend-next && npm test                  # Vitest unit tests
 cd frontend-next && npm run test:coverage     # with a coverage report
 ```
 
-Each pytest-xdist worker gets its own scratch database. Most of a test's time is
-its setup (the schema is rebuilt for every test), so workers are what makes the suite fast:
-on 8 cores the full run takes under 3 minutes against 7½ serially.
+Each pytest-xdist worker gets its own scratch database. Its schema is built once, from
+the models, when the worker starts; every test then begins with one
+`TRUNCATE … RESTART IDENTITY CASCADE` over all model tables. If the tests leave the
+schema different from how it started (a table, type, function, extension, constraint,
+trigger or column), the session fails and lists the difference. The full suite
+(1,413 tests) takes about 3 minutes with `-n 2` on a shared 4-vCPU server.
 
-CI runs the same setup: the `backend-tests` job's Postgres service keeps its data on a
-`tmpfs`, the "Tune Postgres for tests" step applies the same settings, and the
-suite runs with `-n auto`.
+CI runs the same setup, in two parallel jobs (`backend-test-split`, group 1 and 2). Each has
+its own Postgres service container (data on a `tmpfs`, the "Tune Postgres for tests" step applies
+the same settings) and runs its half of the suite with `-n auto`.
+[pytest-split](https://github.com/jerry-git/pytest-split) balances the halves by the test
+durations in `backend/.test_durations`. A new test needs no entry (it is assumed to take the
+average). Refresh the file when the two jobs' `Test` steps drift clearly apart:
+
+```bash
+cd backend && uv run pytest -q -n 2 --store-durations --clean-durations
+```
+
+To run one half locally: `uv run pytest -n auto --splits 2 --group 1 --splitting-algorithm least_duration`.
 
 In Claude Code, `/backend-tests` starts the test database if it is not running, runs the
 lint, type and test checks CI runs, and reports what failed.
@@ -229,8 +241,11 @@ Work happens on `feat/*` branches; `main` is what ships. The pipeline workflows:
 
 **`.github/workflows/ci.yml`** — on a pull request into `main`:
 
-1. **Backend tests** (`ruff check`, `ruff format --check`, `mypy`, `pytest -n auto` against
-   an in-memory Postgres service container, see [Test database](#test-database)), uploading their JUnit report and coverage file. **Frontend checks** lints and
+1. **Backend lint** (`ruff check`, `ruff format --check`, `mypy`) and **Backend test split 1/2**
+   (`pytest -n auto` on half of the suite each, against an in-memory Postgres service
+   container, see [Test database](#test-database)) run in parallel. **Backend tests** is the one
+   required check: it combines the two coverage files and JUnit reports, uploads them, and fails
+   unless lint and both splits passed. **Frontend checks** lints and
    type-checks the React client in `frontend-next/` (#122) with `npm run lint` and
    `npm run build`, and fails when its generated API types no longer match the backend's
    OpenAPI schema, and runs its Vitest unit tests.

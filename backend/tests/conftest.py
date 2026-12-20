@@ -2,8 +2,10 @@
 
 The database is a real Postgres — the models use `ARRAY(String)`, `ilike` and
 timestamptz, none of which SQLite would exercise honestly. One scratch database
-is created for the session and dropped afterwards; its tables are rebuilt before
-every test, so tests never see each other's rows.
+is created for the session, given its schema once and dropped afterwards; its
+tables are emptied before every test, so tests never see each other's rows. A
+check at the end of the session fails the run if a test left the schema
+different from how it started.
 
 By default the suite expects the in-memory server from compose.test.yml on
 port 55433 (`podman-compose -f compose.test.yml up -d`). Point it at another
@@ -28,7 +30,13 @@ import pytest
 from fastapi_users.password import PasswordHelper
 from httpx2 import ASGITransport, AsyncClient, Response
 from procrastinate.testing import InMemoryConnector
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from app import ratelimit
 from app.auth.sessions import open_session
@@ -37,6 +45,7 @@ from app.config import settings
 from app.db import Base, get_session
 from app.jobs import briefing as briefing_jobs
 from app.jobs import jobs_app
+from app.jobs import leads as lead_jobs
 from app.jobs import mail as mail_jobs
 from app.mail import Mail, PermanentMailError, TransientMailError, get_mail_sender
 from app.main import app
@@ -83,13 +92,108 @@ async def _run_on_admin(statement: str) -> None:
         await engine.dispose()
 
 
+async def empty_tables(conn: AsyncConnection) -> None:
+    """Empty every model table and restart its sequences, in one statement.
+
+    One TRUNCATE is a single catalog round trip instead of dropping and
+    creating dozens of tables. The names are quoted: one table is called `user`.
+    """
+    quote = conn.dialect.identifier_preparer.quote
+    names = ", ".join(quote(table.name) for table in Base.metadata.sorted_tables)
+    await conn.exec_driver_sql(f"TRUNCATE {names} RESTART IDENTITY CASCADE")
+
+
+# One query per kind of object. Each yields strings that change when the object
+# does; schema `public` only, since the scratch database is the test's own.
+_SCHEMA_QUERIES = {
+    "relations": """
+        SELECT c.relname || ' ' || c.relkind::text FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public'""",
+    "columns": """
+        SELECT a.attrelid::regclass::text || '.' || a.attname || ' ' ||
+               format_type(a.atttypid, a.atttypmod) || ' ' || a.attnotnull::text
+        FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND a.attnum > 0 AND NOT a.attisdropped""",
+    "defaults": """
+        SELECT d.adrelid::regclass::text || '.' || a.attname || ' ' ||
+               pg_get_expr(d.adbin, d.adrelid)
+        FROM pg_attrdef d
+        JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+        JOIN pg_class c ON c.oid = d.adrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public'""",
+    "indexes": "SELECT tablename || ' ' || indexdef FROM pg_indexes WHERE schemaname = 'public'",
+    "functions": """
+        SELECT p.oid::regprocedure::text || ' ' || md5(p.prosrc) FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'""",
+    "types": """
+        SELECT t.typname || ' ' || t.typtype::text FROM pg_type t
+        JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = 'public'""",
+    "constraints": """
+        SELECT con.conrelid::regclass::text || ' ' || con.conname || ' ' ||
+               pg_get_constraintdef(con.oid)
+        FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
+        WHERE n.nspname = 'public'""",
+    "extensions": "SELECT extname || ' ' || extversion FROM pg_extension",
+    "triggers": """
+        SELECT tgrelid::regclass::text || ' ' || tgname FROM pg_trigger
+        WHERE NOT tgisinternal""",
+}
+
+
+async def schema_snapshot(conn: AsyncConnection) -> set[str]:
+    """What the database holds besides rows, as a set of 'kind: description'."""
+    found: set[str] = set()
+    for kind, query in _SCHEMA_QUERIES.items():
+        rows = await conn.execute(text(query))
+        found |= {f"{kind}: {row[0]}" for row in rows}
+    return found
+
+
+def schema_difference(before: set[str], after: set[str]) -> list[str]:
+    """Lines starting `+` for what appeared and `-` for what went missing."""
+    return [f"+ {item}" for item in sorted(after - before)] + [
+        f"- {item}" for item in sorted(before - after)
+    ]
+
+
+async def _build_schema(url: str) -> set[str]:
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with engine.connect() as conn:
+            return await schema_snapshot(conn)
+    finally:
+        await engine.dispose()
+
+
+async def _current_schema(url: str) -> set[str]:
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as conn:
+            return await schema_snapshot(conn)
+    finally:
+        await engine.dispose()
+
+
 @pytest.fixture(scope="session")
 def database_url() -> Iterator[str]:
-    """A scratch database for this run, dropped when the session ends."""
+    """A scratch database for this run, with its schema, dropped when the session ends.
+
+    The schema is built once. If the tests change it (a table, a type, a
+    function left behind), the session fails here instead of letting the next
+    test depend on it.
+    """
     name = f"tinycrm_test_{uuid.uuid4().hex[:12]}"
     asyncio.run(_run_on_admin(f'CREATE DATABASE "{name}"'))
     try:
-        yield _with_database(ADMIN_URL, name)
+        url = _with_database(ADMIN_URL, name)
+        initial = asyncio.run(_build_schema(url))
+        yield url
+        difference = schema_difference(initial, asyncio.run(_current_schema(url)))
+        if difference:
+            raise AssertionError("the tests changed the database schema:\n" + "\n".join(difference))
     finally:
         asyncio.run(_run_on_admin(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
 
@@ -99,13 +203,13 @@ async def session_factory(database_url: str) -> AsyncIterator[async_sessionmaker
     """Empty tables for one test.
 
     The schema comes from the models rather than from Alembic: `alembic check`
-    already proves the two agree, and rebuilding per test keeps each one
+    already proves the two agree, and emptying the tables keeps each test
     independent. ci/smoke.sh runs the real migrations against a real container.
+    The schema itself is built once per session, in `database_url`.
     """
     engine = create_async_engine(database_url)
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-        await conn.run_sync(Base.metadata.create_all)
+        await empty_tables(conn)
     try:
         yield async_sessionmaker(engine, expire_on_commit=False)
     finally:
@@ -164,6 +268,7 @@ def run_jobs(
     this test's database. A job that failed and waits for its retry is left."""
     monkeypatch.setattr(mail_jobs, "_session_factory", session_factory)
     monkeypatch.setattr(briefing_jobs, "_session_factory", session_factory)
+    monkeypatch.setattr(lead_jobs, "_session_factory", session_factory)
 
     async def run() -> None:
         await jobs_app.run_worker_async(wait=False, install_signal_handlers=False)

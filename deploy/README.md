@@ -510,7 +510,8 @@ What to expect from it:
 
 - **Pools.** `worker.pools` gives each pool its queues and its number of
   parallel jobs. `mail` has two slots nothing else can take; `default` has one
-  and also runs the queue's housekeeping. All pools share one process and its
+  and also runs the queue's housekeeping and the nightly deletion of expired
+  lead data (`worker.enabled: false` stops that too). All pools share one process and its
   memory limit — if a heavy task ever gets the pod OOM-killed, mail waits until
   it is back. The fix then is a Deployment per pool, which is the same command
   with a one-entry `WORKER_POOLS`.
