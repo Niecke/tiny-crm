@@ -92,7 +92,7 @@ async def test_an_unreachable_server_is_a_tool_error() -> None:
         server._client = None
 
 
-async def test_the_server_lists_its_eleven_tools(mock: Mock) -> None:
+async def test_the_server_lists_its_twelve_tools(mock: Mock) -> None:
     async with Client(server.server) as client:
         tools = {t.name: t for t in (await client.list_tools()).tools}
 
@@ -108,6 +108,7 @@ async def test_the_server_lists_its_eleven_tools(mock: Mock) -> None:
         "tinycrm_propose_deal_update",
         "tinycrm_propose_task_creation",
         "tinycrm_propose_interaction_log",
+        "tinycrm_propose_lead_candidate_creation",
     }
     assert tools["tinycrm_search"].input_schema["required"] == ["query"]
     assert all(t.description for t in tools.values())
@@ -249,6 +250,22 @@ async def test_a_contact_creation_leaves_out_what_was_not_given(mock: Mock) -> N
                 "reason": "Sent the letter",
             },
         ),
+        (
+            lambda: server.tinycrm_propose_lead_candidate_creation(
+                "Foo GmbH", "WKO Firmen A-Z", "2026-12-01", "Found by research", city="Graz"
+            ),
+            {
+                "entity_type": "lead_candidate",
+                "action": "create",
+                "payload": {
+                    "company_name": "Foo GmbH",
+                    "source": "WKO Firmen A-Z",
+                    "collected_on": "2026-12-01",
+                    "city": "Graz",
+                },
+                "reason": "Found by research",
+            },
+        ),
     ],
 )
 async def test_each_propose_tool_posts_its_body(mock: Mock, call: Any, expected: Any) -> None:
@@ -263,6 +280,21 @@ async def test_a_403_says_the_token_may_not_propose(mock: Mock) -> None:
     mock.body = {"detail": "This token may not propose changes"}
     with pytest.raises(TinyCrmError, match="Allow proposing changes"):
         await server.tinycrm_propose_task_creation("x", "y")
+
+
+async def test_a_409_for_a_lead_carries_the_reason(mock: Mock) -> None:
+    mock.status = 409
+    mock.body = {"detail": "This company is on the block list"}
+    with pytest.raises(TinyCrmError, match="answered 409: This company is on the block list"):
+        await server.tinycrm_propose_lead_candidate_creation("Foo GmbH", "WKO", "2026-12-01", "why")
+
+
+async def test_the_lead_tool_requires_source_and_date(mock: Mock) -> None:
+    async with Client(server.server) as client:
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+
+    required = tools["tinycrm_propose_lead_candidate_creation"].input_schema["required"]
+    assert {"company_name", "source", "collected_on", "reason"} <= set(required)
 
 
 async def test_a_422_carries_the_reason_it_was_refused(mock: Mock) -> None:
