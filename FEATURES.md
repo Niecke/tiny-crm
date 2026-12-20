@@ -1365,6 +1365,12 @@ directly (`app/job_status.py`) — check them when upgrading it.
   The guard is inert unless `ENVIRONMENT=production` is set.
 - **SQL echo is off by default** — `echo=True` logs every statement with its
   bound parameters, i.e. contact names, emails and notes.
+- **CrowdSec AppSec allowlist** (#485, `backend/scripts/export_appsec_rules.py`):
+  a rule file generated from the app's routes, the React routes and
+  `frontend-next/public/` that flags any request to another path, or with
+  another method, for the production host. Committed as
+  `charts/tinycrm/files/crowdsec-appsec-rules.yaml`; a backend test fails when
+  it drifts. Nothing loads it yet and nothing is blocked; see `deploy/README.md`.
 
 ---
 
@@ -1445,3 +1451,7 @@ the frontend polls it to prompt a reload after a deploy.
   2026-09-05 into a throwaway kind cluster; procedure in the infrastructure
   repo's `scripts/niecke-it/RESTORE.md`. **A failed backup run is still
   silent** — the known gap, with a monthly freshness check as the interim.
+- **CrowdSec AppSec rule file** (#485): every release's Helm chart carries
+  `files/crowdsec-appsec-rules.yaml`, the allowlist for that version.
+  `release.yml` fails if it is missing, and the release notes say how to pull it
+  (`helm pull … --untar`). It is not a template, so the cluster is unchanged.
