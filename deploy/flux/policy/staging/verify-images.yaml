@@ -35,8 +35,7 @@ spec:
   autogen:
     podControllers:
       controllers: []
-  # Only the images we build. CloudNativePG and Postgres are not matched
-  # (#502).
+  # Only the images we build. CloudNativePG: verify-cnpg-images.yaml (#502).
   matchImageReferences:
     - glob: ghcr.io/niecke/tiny-crm/*
   validationConfigurations:
