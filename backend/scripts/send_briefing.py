@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Send today's briefing to Slack. Meant to run from a weekday-morning cron.
+"""Post today's briefing to Slack by hand, or show what it would say.
 
 Usage:
     python scripts/send_briefing.py            # post to SLACK_WEBHOOK_URL
     python scripts/send_briefing.py --dry-run  # print the message, send nothing
 
 Reads DATABASE_URL, SLACK_WEBHOOK_URL, BRIEFING_TIMEZONE and APP_URL from the
-environment (or backend/.env). Exits non-zero when nothing could be sent, so
-a CronJob run that fails shows up as failed rather than as a quiet morning.
+environment (or backend/.env). Exits non-zero when nothing could be sent.
 
-Weekday-only is the schedule's job, not this script's: run by hand on a
-Saturday, it sends Saturday's briefing.
+Not the schedule: the worker sends the briefing every weekday morning, by mail
+or in Slack as each user chose (app/jobs/briefing.py). A real run here posts
+only for the active users who switched the briefing on and chose Slack or both;
+a dry run prints everyone's. Mail goes out only through the worker.
 """
 
 from __future__ import annotations
@@ -80,6 +81,7 @@ def main(argv: list[str] | None = None) -> int:
                 tz=tz,
                 app_url=settings.app_url,
                 post=_print_instead if args.dry_run else post_to_slack,
+                subscribed_only=not args.dry_run,
             )
         )
     except SlackDeliveryError as exc:

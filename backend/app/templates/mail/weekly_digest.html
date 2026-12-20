@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 style="margin:0 0 16px;font-size:18px;">{{ heading }}</h1>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px;">
+    <tr style="color:#57534e;font-size:13px;">
+        <td style="padding:4px 0;"></td>
+        <td align="right" style="padding:4px 0;">Last week</td>
+        <td align="right" style="padding:4px 0 4px 16px;">Last 90 days</td>
+    </tr>
+    {% for f in figures %}
+    <tr>
+        <td style="padding:4px 0;">{{ f.label }}</td>
+        <td align="right" style="padding:4px 0;">{{ f.week }}</td>
+        <td align="right" style="padding:4px 0 4px 16px;">{{ f.quarter }}</td>
+    </tr>
+    {% endfor %}
+</table>
+{% if sources %}
+<h2 style="margin:20px 0 8px;font-size:15px;">New conversations last week, by source</h2>
+<ul style="margin:0;padding-left:20px;">
+    {% for s in sources %}
+    <li style="margin:0 0 6px;">{{ s.label }}: {{ s.count }}</li>
+    {% endfor %}
+</ul>
+{% endif %}
+<p style="margin:20px 0 0;">Open offers: {{ offers }}<br>Overdue tasks: {{ overdue_tasks }}</p>
+<h2 style="margin:20px 0 8px;font-size:15px;">How far it gets (last {{ rates_days }} days)</h2>
+<ul style="margin:0;padding-left:20px;">
+    {% for r in rates %}
+    <li style="margin:0 0 6px;">{{ r.label }}: {{ r.text }}</li>
+    {% endfor %}
+</ul>
+<p style="margin:24px 0 0;"><a href="{{ numbers_url }}" style="color:#1c1917;">All numbers</a></p>
+{% endblock %}
+{% block footer %}
+<p style="margin:24px 0 0;font-size:13px;color:#57534e;">You get this because the weekly digest is on.
+    <a href="{{ settings_url }}" style="color:#57534e;">Change it, or stop it</a>.</p>
+{% endblock %}

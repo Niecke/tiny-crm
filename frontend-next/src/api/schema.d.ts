@@ -1682,8 +1682,8 @@ export interface paths {
          *
          *     Pipeline, the per-stage ages and the attention counts are as of now; the
          *     rest covers the period, which is echoed back resolved. `trends` is always
-         *     the last ten weeks. Today is a calendar day in BRIEFING_TIMEZONE, as in
-         *     the morning briefing.
+         *     the last ten weeks, and `outreach` has fixed windows of its own. Today is a
+         *     calendar day in BRIEFING_TIMEZONE, as in the morning briefing.
          */
         get: operations["get_dashboard_metrics_metrics_dashboard_get"];
         put?: never;
@@ -1926,6 +1926,51 @@ export interface paths {
          */
         put: operations["update_preferences_users_me_preferences_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/me/briefing/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Briefing Now
+         * @description Queue today's briefing for the account's own channel(s) now (#550).
+         *
+         *     The worker sends it, as it sends the scheduled one, so a failure is a
+         *     failed job on the System page. Works whether or not the schedule or the
+         *     briefing is switched on. At most one a minute.
+         */
+        post: operations["send_briefing_now_users_me_briefing_send_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/me/digest/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Digest Now
+         * @description Queue the weekly outreach digest for the account's own mailbox now. As
+         *     `send_briefing_now`.
+         */
+        post: operations["send_digest_now_users_me_digest_send_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3675,6 +3720,7 @@ export interface components {
             attention: components["schemas"]["AttentionMetrics"];
             activity: components["schemas"]["ActivityMetrics"];
             trends: components["schemas"]["TrendMetrics"];
+            outreach: components["schemas"]["OutreachMetrics"];
         };
         /** DealCreate */
         DealCreate: {
@@ -4678,6 +4724,69 @@ export interface components {
             /** Win Rate By Value */
             win_rate_by_value: components["schemas"]["WinRateByValue"][];
         };
+        /**
+         * OutreachCounts
+         * @description What was done in one window. Planned and archived rows are not counted.
+         */
+        OutreachCounts: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Letters Sent */
+            letters_sent: number;
+            /** Inbound */
+            inbound: number;
+            /** Conversations */
+            conversations: number;
+            /** Deals Moved Forward */
+            deals_moved_forward: number;
+            /** New Conversations By Source */
+            new_conversations_by_source: components["schemas"]["SourceCount"][];
+        };
+        /**
+         * OutreachMetrics
+         * @description Is the outreach working. Always the same fixed windows, whatever
+         *     `period` was asked for: a week is too small a sample for a rate.
+         *
+         *     What cannot be computed yet (sequence steps, keep-in-touch, LinkedIn) is
+         *     not a field here, as with the other groups.
+         */
+        OutreachMetrics: {
+            last_week: components["schemas"]["OutreachCounts"];
+            last_90_days: components["schemas"]["OutreachCounts"];
+            /** Open Offers */
+            open_offers: components["schemas"]["MoneyByCurrency"][];
+            /** Overdue Tasks */
+            overdue_tasks: number;
+            rates: components["schemas"]["OutreachRates"];
+        };
+        /**
+         * OutreachRates
+         * @description How far the work gets, over `start` to `end` (the last 180 days).
+         */
+        OutreachRates: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            letter_to_reply: components["schemas"]["Rate"];
+            reply_to_meeting: components["schemas"]["Rate"];
+            meeting_to_offer: components["schemas"]["Rate"];
+            offer_to_won: components["schemas"]["Rate"];
+        };
         /** Page[AuditEventRead] */
         Page_AuditEventRead_: {
             /** Items */
@@ -5303,6 +5412,20 @@ export interface components {
             /** Oldest Todo Age Seconds */
             oldest_todo_age_seconds: number | null;
         };
+        /**
+         * Rate
+         * @description A rate with both of its counts: "25% · 3 of 12" is honest where 25% is
+         *     not, because the counts here are small. `rate` is None, not 0, when there is
+         *     nothing to divide by.
+         */
+        Rate: {
+            /** Rate */
+            rate: number | null;
+            /** Advanced */
+            advanced: number;
+            /** Out Of */
+            out_of: number;
+        };
         /** RefreshTokenBody */
         RefreshTokenBody: {
             /** Refresh Token */
@@ -5384,6 +5507,21 @@ export interface components {
             q: string;
             /** Groups */
             groups: components["schemas"]["SearchGroup"][];
+        };
+        /**
+         * SendNowRead
+         * @description What POST /users/me/briefing/send and /digest/send queued.
+         */
+        SendNowRead: {
+            /** Queued */
+            queued: string[];
+        };
+        /** SourceCount */
+        SourceCount: {
+            /** Source */
+            source: string | null;
+            /** Count */
+            count: number;
         };
         /**
          * StageConversion
@@ -5855,11 +5993,14 @@ export interface components {
          * @description What PUT /users/me/preferences may change: display settings, no credentials.
          */
         UserPreferences: {
-            /**
-             * Ui Theme
-             * @enum {string}
-             */
-            ui_theme: "classic" | "new";
+            /** Ui Theme */
+            ui_theme?: ("classic" | "new") | null;
+            /** Briefing Channel */
+            briefing_channel?: ("email" | "slack" | "both") | null;
+            /** Briefing Enabled */
+            briefing_enabled?: boolean | null;
+            /** Weekly Digest Enabled */
+            weekly_digest_enabled?: boolean | null;
         };
         /** UserRead */
         UserRead: {
@@ -5900,6 +6041,22 @@ export interface components {
              * @enum {string}
              */
             ui_theme: "classic" | "new";
+            /**
+             * Briefing Channel
+             * @default email
+             * @enum {string}
+             */
+            briefing_channel: "email" | "slack" | "both";
+            /**
+             * Briefing Enabled
+             * @default true
+             */
+            briefing_enabled: boolean;
+            /**
+             * Weekly Digest Enabled
+             * @default true
+             */
+            weekly_digest_enabled: boolean;
         };
         /**
          * VCardImportSummary
@@ -10176,6 +10333,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_briefing_now_users_me_briefing_send_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SendNowRead"];
+                };
+            };
+        };
+    };
+    send_digest_now_users_me_digest_send_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SendNowRead"];
                 };
             };
         };

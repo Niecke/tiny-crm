@@ -1,3 +1,6 @@
+{{- if and .Values.briefing.enabled (not .Values.worker.enabled) }}
+{{- fail "briefing.enabled needs worker.enabled — the worker sends the briefing and the weekly digest; set briefing.enabled=false or worker.enabled=true" }}
+{{- end }}
 {{- if .Values.worker.enabled }}
 {{- $jwt := required "backend.jwtSecret is required — generate one with `openssl rand -hex 32`" .Values.backend.jwtSecret }}
 {{- if not .Values.worker.pools }}
@@ -29,6 +32,11 @@ stringData:
   {{- with .Values.backend.mail.brevoApiKey }}
   BREVO_API_KEY: {{ . | quote }}
   {{- end }}
+  {{- with .Values.briefing.slackWebhookUrl }}
+  # A bearer credential: anyone holding it can post to the channel. It never
+  # reaches the log — app/briefing.py keeps it out of its error messages.
+  SLACK_WEBHOOK_URL: {{ . | quote }}
+  {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -53,7 +61,7 @@ spec:
       annotations:
         # Helm does not roll pods when only a referenced Secret changes, so a
         # rotated password would leave the running pods on the old one.
-        checksum/credentials: {{ printf "%s|%s|%s" .Values.postgres.password $jwt .Values.backend.mail.brevoApiKey | sha256sum }}
+        checksum/credentials: {{ printf "%s|%s|%s|%s" .Values.postgres.password $jwt .Values.backend.mail.brevoApiKey .Values.briefing.slackWebhookUrl | sha256sum }}
     spec:
       {{- with .Values.priorityClassName }}
       priorityClassName: {{ . | quote }}
@@ -107,6 +115,19 @@ spec:
             {{- end }}
             - name: MAIL_FROM_NAME
               value: {{ .Values.backend.mail.fromName | quote }}
+            # The briefing and the Monday digest (app/jobs/briefing.py). The
+            # tasks are always registered; this decides whether the schedule
+            # sends anything, so a worker with `briefing.enabled: false`
+            # (staging) never mails or posts.
+            - name: SCHEDULED_BRIEFINGS_ENABLED
+              value: {{ .Values.briefing.enabled | quote }}
+            - name: BRIEFING_SCHEDULE
+              value: {{ .Values.briefing.schedule | quote }}
+            - name: WEEKLY_DIGEST_SCHEDULE
+              value: {{ .Values.briefing.digestSchedule | quote }}
+            # What "today" means, and the zone the schedules are read in.
+            - name: BRIEFING_TIMEZONE
+              value: {{ .Values.briefing.timeZone | quote }}
           # No Service and no readiness probe: nothing connects to a worker.
           # This is load-bearing, not just tidy (#461). The schema comes from
           # the migrate Job, a post-install hook that Helm runs only after

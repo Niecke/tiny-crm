@@ -1031,7 +1031,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | Route | What it does |
 |---|---|
 | `/` | Dashboard: four headline numbers from `GET /metrics/dashboard` (open pipeline and committed work per currency with their open-ended counts, deals won this quarter, stalled and overdue deals), each linking to the page that explains it, above today's tasks and plans from `GET /briefing` and the waiting queues, with a month calendar under the queues (Monday first, previous / next / Today; a solid dot on days with logged interactions, a ring on days with planned ones, the neighbouring months' days in the grid shown muted with their dots, and a day opens a popover listing its interactions with time (in the briefing's timezone, like today's list), kind, subject and links to the contacts and organizations); new deals per week for the last ten weeks run across the full width between the two. Task titles and interaction subjects link to their pages. The numbers fail on their own: today's list never waits for them. |
-| `/numbers` | The dashboard's aggregates from `GET /metrics/dashboard`, with a Week / Month / Quarter / Year switch (`?period=`). One panel per question in DASHBOARD.md, each marked "Now" or the period. Attention counts link to the list behind them (`/deals` scoped "No next step" or "Past expected close", the inbox, today's briefing). Anything not measurable yet is a dashed skeleton naming the issue it waits on, never a zero. |
+| `/numbers` | The dashboard's aggregates from `GET /metrics/dashboard`, with a Week / Month / Quarter / Year switch (`?period=`). One panel per question in DASHBOARD.md, each marked "Now" or the period. Attention counts link to the list behind them (`/deals` scoped "No next step" or "Past expected close", the inbox, today's briefing). The **Outreach** panel (`#outreach`, so `/numbers#outreach` scrolls to it) follows "Am I doing the work": last week and last 90 days side by side, open offers per currency, overdue tasks, new conversations by source and the four rates as "25% · 3 of 12" (a dash when there is nothing to divide by). It ignores the period switch and says so; sequence steps and keep-in-touch are `Pending` placeholders naming #548 and #551. Anything not measurable yet is a dashed skeleton naming the issue it waits on, never a zero. |
 | `/search` | Every type's hits for `?q=`, ten each, with "Show all" paging through one type. |
 | `/inbox` | The inbox: captures oldest-first beside a triage panel. **Open link** opens the profile in a new tab; one form files the person, opens a deal at stage Lead and logs that you wrote to them, then advances to the next capture. Filing a new person warns about contacts with the same email or a similar name, with **Use this contact** to file under one of them instead. Nav badge counts what is waiting. |
 | `/capture` | Where Android's share sheet lands. Saves what was shared, then offers "Add another" or the inbox. Outside the app shell — arrived at from outside, not navigated to. |
@@ -1043,7 +1043,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/projects` | Project list and detail with its contacts, tasks, documents and interactions. |
 | `/documents` | Upload, pdf.js viewer, markdown render, replace content, attach anywhere. |
 | `/interactions` | "Planned" vs. "Activity log". "Follow up" on a tile creates a task carrying the interaction and the person. A List / Calendar switch (`?view=calendar`) shows them by month (the dashboard's grid) or by week (`?span=week`, seven Monday-first columns). |
-| `/account`, `/account/password`, `/account/stage-probabilities`, `/health`, `/login` | Profile with the Appearance switch (Classic / New, see below), password change, the default win probability per stage in play, health, sign-in. The account page's *Calendar feed* panel turns the private `.ics` link on, shows it once with a copy button, resets it or turns it off (both with a confirm), and shows when it was made and last fetched. |
+| `/account`, `/account/password`, `/account/stage-probabilities`, `/health`, `/login` | Profile with the Appearance switch (Classic / New, see below), a *Notifications* panel (`#notifications`: the morning briefing on/off with an Email / Slack / Both switch, the Monday digest on/off, each saved at once, and a "Send now" button for each that queues the send and shows "Queued" or the error), password change, the default win probability per stage in play, health, sign-in. The account page's *Calendar feed* panel turns the private `.ics` link on, shows it once with a copy button, resets it or turns it off (both with a confirm), and shows when it was made and last fetched. |
 
 **Two looks** (#462). *Classic*, the warm beige design, is every account's
 default; *New* has cool neutral surfaces, an indigo accent and the Inter
@@ -1074,27 +1074,75 @@ Shared components worth knowing (`frontend-next/src/components/`):
 
 ---
 
-## The morning briefing
+## The morning briefing and the weekly digest
 
-Weekday mornings, 07:00, one Slack message: overdue tasks, what is due today,
-today's planned interactions, planned interactions never confirmed, the sources
-due to be swept, the people still waiting to be written to, the deals with no
-next step, the deals past their expected close date, the tender deadlines
-coming up and the lost deals due to be revisited.
+Weekday mornings, 07:00 in `BRIEFING_TIMEZONE`, one briefing per user: overdue
+tasks, what is due today, today's planned interactions, planned interactions
+never confirmed, the sources due to be swept, the people still waiting to be
+written to, the deals with no next step, the deals past their expected close
+date, the tender deadlines coming up and the lost deals due to be revisited.
 
-`app/briefing.py` gathers and renders, `scripts/send_briefing.py` runs it,
-`charts/tinycrm/templates/briefing-cronjob.yaml` schedules it on the backend
-image. **No scheduler inside the API** — an in-process loop fires once per
-replica, and a delivery that quietly stops looks exactly like a quiet week. A
-Job fails visibly. `startingDeadlineSeconds` skips a missed slot rather than
-queueing yesterday's briefing on top of this morning's.
+**Where it goes is each user's choice** (#550), under **Notifications** on
+`/account`: `email` (the default), `slack` or `both`, and an on/off switch for
+the briefing. The mail has HTML and plain text, the same sections, order and
+wording as Slack, and **every** line; Slack keeps its 15-line cap per section.
+`GET /users/me` returns `briefing_channel`, `briefing_enabled` and
+`weekly_digest_enabled`; `PUT /users/me/preferences` changes any subset of them
+(and `ui_theme`), rejecting an unknown value or an explicit `null` with 422.
+Existing accounts start on `email`, so the Slack briefing stops until its user
+picks Slack or Both. There is one webhook (`SLACK_WEBHOOK_URL`), so **every**
+Slack briefing goes to that one channel: an account that picks Slack or Both
+puts its deals, contact names and task titles there. Only give the webhook to a
+channel everyone with an account may read. "Send now" for Slack queues the job even
+when the API has no webhook (only the worker has it); a missing one is a failed
+job on the System page. A 503 `QUEUE_UNAVAILABLE` does not start the one-minute cooldown.
+
+**The Monday digest** is a mail at 07:00 on Mondays to every active user who has
+it enabled, whatever channel their briefing uses. It is rendered from
+`outreach_metrics` (`app/metrics.py`), the function behind the Outreach panel on
+`/numbers` (`outreach` in `GET /metrics/dashboard`), so the mail and the page
+agree. Both mails end with a link to `/account#notifications` to change or stop
+them; the digest also links to `/numbers#outreach`.
+
+**Sent by the worker** (`app/jobs/briefing.py`, #286), on the mail queue, as
+jobs: two dispatchers (`dispatch_briefings`, `dispatch_weekly_digests`) run at
+the slot, and defer one delivery job per user and channel
+(`send_briefing_mail`, `send_briefing_slack`, `send_weekly_digest`). So one
+user's or one channel's failure neither stops nor resends another's, and every
+failure is a failed job on the System page. Transient errors (network, timeout,
+429, 5xx) are retried as password-reset mail is; permanent ones (a refused
+sender, a revoked webhook, a missing `BREVO_API_KEY` or `SLACK_WEBHOOK_URL`)
+fail the job at once. A job more than an hour past its slot is dropped with a
+log line. Delivery is at-least-once: a worker killed mid-send can send twice.
+Job arguments are only the user id and the slot time. The slots use procrastinate's
+`tzinfo`, so they stay at 07:00 local across a DST switch.
+
+**Switched off by default.** `SCHEDULED_BRIEFINGS_ENABLED` is false unless set,
+so a worker on a laptop never mails anyone; the chart sets it from
+`briefing.enabled`, which staging turns off. The dispatchers are always
+registered and return at once when it is off.
+
+**"Send now"** (`POST /users/me/briefing/send`, `POST /users/me/digest/send`):
+queues the same task for the signed-in user at once (the briefing to their
+chosen channel, the digest by mail). It works with scheduled sending and the
+user's own switch off, answers 202 with the names of the jobs queued, and is
+limited to once a minute per user and kind (429 with `Retry-After`). It answers
+409 when mail is needed and not configured.
+
+`app/briefing.py` gathers and renders: every line is built once as a list of
+spans and written as Slack mrkdwn or as HTML and text, so the two cannot drift.
+In HTML only `http` and `https` addresses become links; a capture's or a watch's
+URL is user input. `scripts/send_briefing.py` renders the Slack message by hand
+(`--dry-run` for everyone) or posts it for the users who chose Slack; mail goes
+out only through the worker.
 
 **The day boundary is the operator's, not UTC.** Task due dates are filed as
 23:59 local, which is 21:59Z in summer, so a UTC "today" puts a task due
 tonight in tomorrow's message. `DayWindow` is local midnight to local midnight
 — 23 or 25 hours long across a DST switch — and `days_late` counts calendar
-days. `BRIEFING_TIMEZONE` must equal the CronJob's `timeZone`; the chart sets
-both from `briefing.timeZone`, on the backend Deployment as well as the CronJob.
+days. A delivery builds its window from its slot, not from when it runs.
+`BRIEFING_TIMEZONE` is set from `briefing.timeZone` on the backend Deployment
+and the worker alike.
 
 Watches appear as "due today", not "due now": a source due at 15:00 belongs in
 the 07:00 message. Paused sources never appear.
@@ -1132,12 +1180,12 @@ dashboard can count the same rows; reopening a deal clears its revisit date.
 
 ```bash
 cd backend
-uv run python scripts/send_briefing.py --dry-run   # print it, send nothing
-uv run python scripts/send_briefing.py             # needs SLACK_WEBHOOK_URL
+uv run python scripts/send_briefing.py --dry-run   # print the Slack message, send nothing
+uv run python scripts/send_briefing.py             # post to Slack; needs SLACK_WEBHOOK_URL
 ```
 
-Off by default in the chart (`briefing.enabled`): a CronJob that fails every
-morning is worse than none.
+The chart renders no briefing CronJob; `briefing.enabled` needs
+`worker.enabled`, and rendering fails without it.
 
 **The same briefing, as data: `GET /briefing`.** The React dashboard's "Today"
 section renders it rather than assembling the day from the list endpoints —
@@ -1165,11 +1213,12 @@ resolved. One response, one model per group from [DASHBOARD.md](DASHBOARD.md)
 | `attention` (D) | now | stalled deals, overdue deals, overdue tasks, unconfirmed interactions, waiting captures (with the oldest's age), each with the list request behind it |
 | `activity` (E) | period | interactions that happened, by kind; deals opened; captures converted and dismissed; tasks created and tasks completed |
 | `trends` | last 10 weeks | deals opened per ISO week in local time, oldest first, zeros included; the running week is marked `complete: false` |
+| `outreach` (G) | fixed windows | **Is the outreach working** (#550); `?period=` does not change it. For the last complete ISO week and the last 90 days (ending at the start of today): letters sent (kind `letter`, outbound, done), inbound (any kind), conversations (meetings and calls, not internal), distinct deals moved to a later pipeline stage (creation and `lost` do not count), and the contacts whose first ever conversation falls in the window by `Contact.source` (`null` = not recorded). Now: open offers (`proposal` + `negotiation`) per currency, never added across, and overdue tasks (the briefing's query). Four rates over the last 180 days, each `{rate, advanced, out_of}` with `rate` null when `out_of` is 0: letter → reply, reply → meeting, meeting → offer, offer → won. Rows that are planned, archived or another user's are not counted. The weekly digest mail renders this same result |
 
 **Money is a pair and never crosses currencies:** every amount is a `Decimal`
 string beside the count of deals with no derivable amount, grouped by
 currency. **A group that cannot be computed yet is absent, not zero** —
-`delivery` (F), and within the groups lost reasons, win rate by source and revisits (#118) and reply direction (#135).
+`delivery` (F), and within the groups lost reasons, win rate by source and revisits (#118) and reply direction (#135). Within `outreach`, sequence steps (#548), keep-in-touch contacts (#551) and anything LinkedIn (there is no such interaction kind) are absent until they exist.
 The attention counts run the briefing's own queries
 (`briefing_queries`), so the two cannot disagree about what is late. **Nothing
 archived is counted**, in any group: every number links to a list, and no list
@@ -1321,6 +1370,11 @@ On a fresh install the worker **waits for the database schema** (checked every
 can run; it stays alive for the liveness probe meanwhile and stops cleanly on
 SIGTERM.
 
+The briefing, the Monday digest and their "Send now" are jobs on the `mail`
+queue (`send_briefing_mail`, `send_briefing_slack`, `send_weekly_digest`, queued
+by `dispatch_briefings` and `dispatch_weekly_digests`), so a delivery that failed
+shows here.
+
 It is **read-only** (no retry, no cancel) and never shows job arguments or
 locks. Why a job failed is only in the worker's log: the queue does not store
 it. Finished jobs are kept 7 days (succeeded) and 30 days (the rest), so the
@@ -1339,8 +1393,10 @@ directly (`app/job_status.py`) — check them when upgrading it.
   `python -m app.cli create-user` (`app/cli.py`), which mails an invite.
   `/auth/jwt/login`, `/auth/jwt/mfa`, `/auth/jwt/refresh`, `/auth/jwt/logout`,
   `/users/me`, `/users/me/password`, `/users/me/mfa/*`, `/users/me/export`, and
-  `/users/me/preferences` (the look, #462; no credentials, so no password and
-  no session ends). There is still no `PATCH /users/me` (#150).
+  `/users/me/preferences` (the look, #462, and the briefing and digest
+  choices, #550; no credentials, so no password and no session ends),
+  `/users/me/briefing/send` and `/users/me/digest/send` ("Send now", once a
+  minute). There is still no `PATCH /users/me` (#150).
 - **Sessions** (#133, `app/auth/sessions.py`): a login opens a row in
   `auth_sessions` and returns a 15-minute access token plus a refresh token.
   The access token names its session (`sid`), and every request checks that
@@ -1448,9 +1504,13 @@ All via env or `backend/.env` (see `.env.example`).
 | `REFRESH_TOKEN_LIFETIME_SECONDS` | 90 days | idle time: every refresh extends it |
 | `LOGIN_MAX_FAILURES` / `LOGIN_FAILURE_WINDOW_SECONDS` | 10 / 300 | failed logins only |
 | `S3_ENDPOINT_URL` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_BUCKET` / `S3_REGION` | Versity Gateway locally, Hetzner Object Storage in production | bucket versioning is checked at boot |
-| `SLACK_WEBHOOK_URL` | unset | without it a real briefing send exits 2 |
-| `BRIEFING_TIMEZONE` | `Europe/Berlin` | must match the CronJob's `timeZone` |
-| `APP_URL` | unset | the "Open tinyCRM" link in the briefing |
+| `SLACK_WEBHOOK_URL` | unset | for the users who chose Slack; without it a Slack delivery is a failed job, and a real `send_briefing.py` run exits 2 |
+| `SCHEDULED_BRIEFINGS_ENABLED` | `false` | whether the worker sends the briefing and the digest on schedule; the chart sets it from `briefing.enabled`. "Send now" ignores it |
+| `BRIEFING_SCHEDULE` / `WEEKLY_DIGEST_SCHEDULE` | `0 7 * * 1-5` / `0 7 * * 1` | cron, read in `BRIEFING_TIMEZONE`; an invalid one stops the worker at import |
+| `BRIEFING_MAX_AGE_SECONDS` | 3600 | a delivery older than this is dropped |
+| `SEND_NOW_COOLDOWN_SECONDS` | 60 | between two "Send now" per user and kind |
+| `BRIEFING_TIMEZONE` | `Europe/Berlin` | the zone of the schedules and of "today" |
+| `APP_URL` | unset | the links in the briefing and the mails |
 | `ANTHROPIC_API_KEY` | unset | reads scanned business cards; without it scanning answers 503 |
 | `BUSINESS_CARD_MODEL` | `claude-opus-5-5` | the Claude model that reads the cards |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | unset | the Google OAuth client; without them (and the two below, and `APP_URL`) Google sync answers 503 |

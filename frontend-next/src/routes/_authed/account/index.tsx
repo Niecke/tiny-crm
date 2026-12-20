@@ -6,6 +6,7 @@ import { meQuery } from '../../../auth'
 import { CalendarFeedCard } from '../../../components/CalendarFeedCard'
 import { DataExportCard } from '../../../components/DataExportCard'
 import { GoogleSyncCard } from '../../../components/GoogleSyncCard'
+import { NotificationsCard } from '../../../components/NotificationsCard'
 import { Segmented } from '../../../components/ui/Segmented'
 import { formatDateTime, formatTimeAgo } from '../../../format'
 import { connectOutcome } from '../../../googleSync'
@@ -94,6 +95,8 @@ function AccountPage() {
           </div>
         </section>
       )}
+
+      <NotificationsCard api={api} />
 
       <div className="form-actions account-actions">
         <Link to="/system" className="button button-quiet">

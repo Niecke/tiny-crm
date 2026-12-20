@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, type LinkProps } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
 import { z } from 'zod'
 import type { AttentionRow, DashboardMetrics, MoneyByCurrency } from '../../api/types'
+import { Panel, Pending } from '../../components/NumbersPanel'
+import { OutreachPanel } from '../../components/OutreachPanel'
 import { Segmented } from '../../components/ui/Segmented'
 import { WeeklyDeals } from '../../components/WeeklyDeals'
 import { WeightedPipeline } from '../../components/WeightedPipeline'
@@ -15,7 +16,6 @@ import {
   dealsText,
   formatMedian,
   formatPeriod,
-  issueUrl,
   largest,
   metricsQuery,
   moneyPair,
@@ -83,51 +83,10 @@ function Numbers() {
             <Attention data={data!} />
           </div>
           <Activity data={data!} />
+          <OutreachPanel outreach={data!.outreach} />
           <Delivery />
         </>
       )}
-    </div>
-  )
-}
-
-function Panel({
-  title,
-  when,
-  children,
-  pending,
-}: {
-  title: string
-  when: string
-  children: ReactNode
-  pending?: boolean
-}) {
-  return (
-    <section className="panel numbers-panel" data-pending={pending || undefined} aria-label={title}>
-      <div className="panel-header numbers-panel-header">
-        <h2>{title}</h2>
-        <span className="numbers-when">{when}</span>
-      </div>
-      <div className="panel-body numbers-panel-body">{children}</div>
-    </section>
-  )
-}
-
-// A figure that is planned and cannot be computed yet: a static skeleton in
-// the shape it will take, and the issue it waits on.
-function Pending({ what, why, issue, lines = 2 }: { what: string; why: string; issue: number; lines?: number }) {
-  return (
-    <div className="pending">
-      <div className="skeleton" aria-hidden="true">
-        {Array.from({ length: lines }, (_, i) => (
-          <span key={i} className="skeleton-line" style={{ width: `${90 - i * 22}%` }} />
-        ))}
-      </div>
-      <p className="small">
-        <strong>{what}</strong> <span className="muted">· not measured yet. {why}</span>{' '}
-        <a href={issueUrl(issue)} target="_blank" rel="noreferrer">
-          #{issue}
-        </a>
-      </p>
     </div>
   )
 }

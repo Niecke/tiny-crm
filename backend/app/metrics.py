@@ -46,6 +46,7 @@ from sqlalchemy import (
     case,
     cast,
     distinct,
+    exists,
     func,
     literal,
     or_,
@@ -53,12 +54,18 @@ from sqlalchemy import (
     type_coerce,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.archive import live
 from app.briefing import DayWindow, briefing_queries
 from app.db import count_rows
-from app.models import Capture, Deal, DealStageEvent, Interaction, Task
+from app.models import Capture, Contact, Deal, DealStageEvent, Interaction, Task
 from app.models.deal import DECIDED_STAGES, IN_PLAY_STAGES, OPEN_STAGES, WON_STAGES
+from app.models.interaction import (
+    interaction_contacts,
+    interaction_deals,
+    interaction_organizations,
+)
 from app.schemas.interaction import InteractionKind
 from app.schemas.metrics import (
     ActivityMetrics,
@@ -69,8 +76,13 @@ from app.schemas.metrics import (
     MoneyByCurrency,
     OldestDeal,
     OutcomeMetrics,
+    OutreachCounts,
+    OutreachMetrics,
+    OutreachRates,
     PipelineMetrics,
+    Rate,
     SalesCycle,
+    SourceCount,
     StageConversion,
     StageEntered,
     StageMoney,
@@ -606,4 +618,284 @@ async def trend_metrics(
             WeekCount(start=start, count=counts.get(start, 0), complete=start != this_week.first)
             for start in weeks
         ]
+    )
+
+
+# --- G · Is the outreach working ----------------------------------------------
+
+# The window of the rates: the top of the issue's 3 to 6 months, because the
+# counts are small and a shorter window would be mostly noise.
+RATE_DAYS = 180
+# The window of the longer counts.
+LONG_DAYS = 90
+
+# Where a deal has an offer out.
+OFFER_STAGES = ("proposal", "negotiation")
+
+
+def _done(user_id: UUID) -> tuple[ColumnElement[bool], ...]:
+    """Interactions that happened: planned ones are not work done yet."""
+    return (Interaction.user_id == user_id, Interaction.done.is_(True), live(Interaction))
+
+
+def _conversation() -> ColumnElement[bool]:
+    """A meeting or a call with somebody else, not a note to oneself."""
+    return and_(Interaction.kind.in_(("meeting", "call")), Interaction.direction != "internal")
+
+
+def _between(column: Any, start: datetime, end: datetime) -> ColumnElement[bool]:
+    return and_(column >= start, column < end)
+
+
+def _first_per_contact(
+    user_id: UUID, condition: ColumnElement[bool], start: datetime, end: datetime
+) -> Any:
+    """Each contact's first interaction of a kind, for those whose first falls
+    in the window. A contact who was spoken to last year is not a new one."""
+    return (
+        select(
+            interaction_contacts.c.contact_id.label("contact_id"),
+            func.min(Interaction.occurred_at).label("at"),
+        )
+        .join(Interaction, Interaction.id == interaction_contacts.c.interaction_id)
+        .join(Contact, Contact.id == interaction_contacts.c.contact_id)
+        .where(*_done(user_id), condition, Contact.user_id == user_id, live(Contact))
+        .group_by(interaction_contacts.c.contact_id)
+        .having(_between(func.min(Interaction.occurred_at), start, end))
+        .subquery()
+    )
+
+
+async def _outreach_counts(
+    session: AsyncSession, user_id: UUID, first: date, after: date, tz: ZoneInfo
+) -> OutreachCounts:
+    start, end = _day(first, tz).start, _day(after, tz).start
+    in_window = _between(Interaction.occurred_at, start, end)
+
+    async def interactions(*conditions: ColumnElement[bool]) -> int:
+        return (
+            await session.scalar(
+                select(func.count()).where(*_done(user_id), in_window, *conditions)
+            )
+            or 0
+        )
+
+    # Distinct deals, not events: a deal moved forward twice moved once as far
+    # as "how many deals are going somewhere" is concerned.
+    to_rank, from_rank = (
+        _stage_rank(DealStageEvent.to_stage),
+        _stage_rank(DealStageEvent.from_stage),
+    )
+    moved = await session.scalar(
+        select(func.count(distinct(DealStageEvent.deal_id)))
+        .join(Deal, Deal.id == DealStageEvent.deal_id)
+        .where(
+            Deal.user_id == user_id,
+            live(Deal),
+            _between(DealStageEvent.changed_at, start, end),
+            DealStageEvent.from_stage.is_not(None),
+            to_rank > from_rank,
+        )
+    )
+
+    new = _first_per_contact(user_id, _conversation(), start, end)
+    sources = await session.execute(
+        select(Contact.source, func.count())
+        .select_from(new)
+        .join(Contact, Contact.id == new.c.contact_id)
+        .group_by(Contact.source)
+    )
+    by_source = [SourceCount(source=source, count=n) for source, n in sources]
+    # Recorded sources by name, then the contacts with none.
+    by_source.sort(key=lambda s: (s.source is None, s.source or ""))
+
+    return OutreachCounts(
+        start=first,
+        end=after,
+        letters_sent=await interactions(
+            Interaction.kind == "letter", Interaction.direction == "outbound"
+        ),
+        inbound=await interactions(Interaction.direction == "inbound"),
+        conversations=await interactions(_conversation()),
+        deals_moved_forward=moved or 0,
+        new_conversations_by_source=by_source,
+    )
+
+
+def _outreach_rate(advanced: int, out_of: int) -> Rate:
+    return Rate(
+        rate=round(advanced / out_of, 3) if out_of else None, advanced=advanced, out_of=out_of
+    )
+
+
+async def _outreach_rates(
+    session: AsyncSession, user_id: UUID, first: date, after: date, tz: ZoneInfo
+) -> OutreachRates:
+    start, end = _day(first, tz).start, _day(after, tz).start
+
+    # 1. Letter -> reply. A reply is a later inbound interaction that shares a
+    # contact, an organization or a deal with the letter: people answer from
+    # their own address, or in the company's name, or about the deal.
+    letter = aliased(Interaction)
+    reply = aliased(Interaction)
+
+    def shares(link: Any, column: str) -> ColumnElement[bool]:
+        mine, theirs = link.alias(), link.alias()
+        # Correlated to both, or the subquery grows a FROM of its own for the
+        # letter and matches any letter in the table.
+        return (
+            exists()
+            .where(
+                mine.c.interaction_id == letter.id,
+                theirs.c[column] == mine.c[column],
+                theirs.c.interaction_id == reply.id,
+            )
+            .correlate(letter, reply)
+        )
+
+    answered = (
+        exists()
+        .where(
+            reply.user_id == user_id,
+            reply.done.is_(True),
+            live(reply),
+            reply.direction == "inbound",
+            reply.occurred_at > letter.occurred_at,
+            or_(
+                shares(interaction_contacts, "contact_id"),
+                shares(interaction_organizations, "organization_id"),
+                shares(interaction_deals, "deal_id"),
+            ),
+        )
+        .correlate(letter)
+    )
+    letters, answered_letters = (
+        await session.execute(
+            select(func.count(), func.count().filter(answered)).where(
+                letter.user_id == user_id,
+                letter.done.is_(True),
+                live(letter),
+                letter.kind == "letter",
+                letter.direction == "outbound",
+                _between(letter.occurred_at, start, end),
+            )
+        )
+    ).one()
+
+    # 2. Reply -> meeting: of the contacts who first wrote back in the window,
+    # those with a conversation after that. Strictly after: the reply itself
+    # (an inbound call or meeting) is not also the meeting.
+    wrote = _first_per_contact(user_id, Interaction.direction == "inbound", start, end)
+    talked = (
+        select(Interaction.id)
+        .join(interaction_contacts, interaction_contacts.c.interaction_id == Interaction.id)
+        .where(
+            *_done(user_id),
+            _conversation(),
+            interaction_contacts.c.contact_id == wrote.c.contact_id,
+            Interaction.occurred_at > wrote.c.at,
+        )
+    )
+    replied, met = (
+        await session.execute(
+            select(func.count(), func.count().filter(exists(talked))).select_from(wrote)
+        )
+    ).one()
+
+    # 3. Meeting -> offer: of the contacts first spoken to in the window, those
+    # with a deal that entered an offer stage at or after that.
+    spoke = _first_per_contact(user_id, _conversation(), start, end)
+    offered = (
+        select(Deal.id)
+        .join(DealStageEvent, DealStageEvent.deal_id == Deal.id)
+        .where(
+            Deal.user_id == user_id,
+            live(Deal),
+            Deal.contact_id == spoke.c.contact_id,
+            DealStageEvent.to_stage.in_(OFFER_STAGES),
+            DealStageEvent.changed_at >= spoke.c.at,
+        )
+    )
+    spoken, got_offer = (
+        await session.execute(
+            select(func.count(), func.count().filter(exists(offered))).select_from(spoke)
+        )
+    ).one()
+
+    # 4. Offer -> won: of the deals that first reached an offer stage in the
+    # window, those that later entered a won stage.
+    first_offer = (
+        select(
+            DealStageEvent.deal_id.label("deal_id"),
+            func.min(DealStageEvent.changed_at).label("at"),
+        )
+        .join(Deal, Deal.id == DealStageEvent.deal_id)
+        .where(Deal.user_id == user_id, live(Deal), DealStageEvent.to_stage.in_(OFFER_STAGES))
+        .group_by(DealStageEvent.deal_id)
+        .having(_between(func.min(DealStageEvent.changed_at), start, end))
+        .subquery()
+    )
+    later = aliased(DealStageEvent)
+    won_after = select(later.id).where(
+        later.deal_id == first_offer.c.deal_id,
+        later.to_stage.in_(WON_STAGES),
+        later.changed_at > first_offer.c.at,
+    )
+    offers, won = (
+        await session.execute(
+            select(func.count(), func.count().filter(exists(won_after))).select_from(first_offer)
+        )
+    ).one()
+
+    return OutreachRates(
+        start=first,
+        end=after,
+        letter_to_reply=_outreach_rate(answered_letters, letters),
+        reply_to_meeting=_outreach_rate(met, replied),
+        meeting_to_offer=_outreach_rate(got_offer, spoken),
+        offer_to_won=_outreach_rate(won, offers),
+    )
+
+
+async def outreach_metrics(
+    session: AsyncSession, user_id: UUID, now: datetime, tz: ZoneInfo
+) -> OutreachMetrics:
+    """The outreach numbers: what was done last week and in the last 90 days,
+    what is out and what is late now, and how far the work gets.
+
+    Fixed windows, whatever period the dashboard shows, like `trend_metrics`.
+    The weekly digest (app/digest.py) is rendered from this same result, so the
+    mail and `/numbers` agree.
+
+    Last week is the last complete ISO week; the 90 days and the 180 days end
+    at the start of today, so a day still running is in neither.
+    """
+    day = DayWindow.containing(now, tz)
+    this_monday = day.today - timedelta(days=day.today.weekday())
+    last_monday = this_monday - timedelta(days=7)
+
+    offers = await session.execute(
+        select(
+            Deal.currency,
+            func.count(),
+            func.sum(Deal.expected_value),
+            func.count().filter(Deal.expected_value.is_(None)),
+        )
+        .where(Deal.user_id == user_id, live(Deal), Deal.stage.in_(OFFER_STAGES))
+        .group_by(Deal.currency)
+        .order_by(Deal.currency)
+    )
+    return OutreachMetrics(
+        last_week=await _outreach_counts(session, user_id, last_monday, this_monday, tz),
+        last_90_days=await _outreach_counts(
+            session, user_id, day.today - timedelta(days=LONG_DAYS), day.today, tz
+        ),
+        open_offers=[
+            MoneyByCurrency(currency=currency, count=n, value=_money(total), open_ended=oe)
+            for currency, n, total, oe in offers
+        ],
+        overdue_tasks=await count_rows(session, briefing_queries(user_id, day).overdue_tasks),
+        rates=await _outreach_rates(
+            session, user_id, day.today - timedelta(days=RATE_DAYS), day.today, tz
+        ),
     )

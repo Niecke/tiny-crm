@@ -35,7 +35,7 @@ function preferencesEndpoint({ fail = false } = {}) {
     bodies.push(body)
     await gate
     if (fail) return response.untyped(HttpResponse.json({ detail: 'boom' }, { status: 500 }))
-    return response(200).json(me({ ui_theme: body.ui_theme, name: 'Alice (server)' }))
+    return response(200).json(me({ ui_theme: body.ui_theme ?? 'classic', name: 'Alice (server)' }))
   })
   return { handler, bodies, release }
 }
@@ -96,14 +96,14 @@ describe('useSetTheme', () => {
 // One held response per request, in arrival order: `answer(i, ok)` lets the
 // i-th request through with a 200 or a 500.
 function queuedPreferencesEndpoint() {
-  const bodies: { ui_theme: Me['ui_theme'] }[] = []
+  const bodies: { ui_theme?: Me['ui_theme'] | null }[] = []
   const answers: ((ok: boolean) => void)[] = []
   const handler = http.put('/users/me/preferences', async ({ request, response }) => {
     const body = await request.json()
     bodies.push(body)
     const ok = await new Promise<boolean>((resolve) => answers.push(resolve))
     if (!ok) return response.untyped(HttpResponse.json({ detail: 'boom' }, { status: 500 }))
-    return response(200).json(me({ ui_theme: body.ui_theme }))
+    return response(200).json(me({ ui_theme: body.ui_theme ?? 'classic' }))
   })
   const answer = async (i: number, ok: boolean) => {
     await waitFor(() => expect(answers.length).toBeGreaterThan(i))

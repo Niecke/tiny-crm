@@ -10,6 +10,7 @@ import {
   moneyPair,
   percent,
   probabilitySources,
+  rateText,
   share,
   totalsByCurrency,
   weeklySummary,
@@ -146,5 +147,19 @@ describe('weeklySummary', () => {
 describe('probabilitySources', () => {
   test('says how many deals carry a typed estimate and how many the stage default', () => {
     expect(probabilitySources({ typed: 2, defaulted: 5 })).toBe('2 typed · 5 stage default')
+  })
+})
+
+describe('rateText', () => {
+  test('says both counts beside the percentage', () => {
+    expect(rateText({ rate: 0.25, advanced: 3, out_of: 12 })).toBe('25% · 3 of 12')
+  })
+
+  test('is a dash, not 0%, when there was nothing to divide by', () => {
+    expect(rateText({ rate: null, advanced: 0, out_of: 0 })).toBe('– · 0 of 0')
+  })
+
+  test('is 0% when something was out and nothing came of it', () => {
+    expect(rateText({ rate: 0, advanced: 0, out_of: 4 })).toBe('0% · 0 of 4')
   })
 })

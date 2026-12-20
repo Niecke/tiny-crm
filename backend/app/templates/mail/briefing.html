@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 style="margin:0 0 16px;font-size:18px;">{{ heading }}</h1>
+{% if clear_day %}
+<p style="margin:0 0 16px;">{{ clear_day }}</p>
+{% else %}
+{% for section in sections %}
+<h2 style="margin:20px 0 8px;font-size:15px;">{{ section.title }} ({{ section.count }})</h2>
+<ul style="margin:0;padding-left:20px;">
+    {% for line in section.lines %}
+    <li style="margin:0 0 6px;">{{ line.html }}</li>
+    {% endfor %}
+</ul>
+{% endfor %}
+{% endif %}
+<p style="margin:24px 0 0;"><a href="{{ app_url }}" style="color:#1c1917;">Open tinyCRM</a></p>
+{% endblock %}
+{% block footer %}
+<p style="margin:24px 0 0;font-size:13px;color:#57534e;">You get this because the morning briefing is on.
+    <a href="{{ settings_url }}" style="color:#57534e;">Change where it goes, or stop it</a>.</p>
+{% endblock %}

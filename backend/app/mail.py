@@ -1,9 +1,8 @@
-"""Transactional mail: the invite a new account gets, and the password-reset link.
+"""Transactional mail: the invite a new account gets, the password-reset link,
+and the briefing and weekly digest (app/briefing.py, app/jobs/briefing.py).
 
 Sent through Brevo's HTTP API rather than SMTP — one POST, no connection to
-keep, and Brevo handles SPF/DKIM for the verified sender domain. The briefing
-shows the same shape for Slack (app/briefing.py), but a reset link has to reach
-the person's own mailbox, so nothing is shared with it.
+keep, and Brevo handles SPF/DKIM for the verified sender domain.
 
 Both mails carry the same kind of token: a fastapi-users reset token (see
 UserManager.password_token), redeemed at POST /auth/reset-password. An invite is
@@ -18,7 +17,8 @@ never a queued job.
 
 Who sends: the invite goes out from the CLI, with the operator watching. The
 reset link is queued by the API and sent by the worker (app/jobs/mail.py), so
-that a request never waits for Brevo.
+that a request never waits for Brevo. The briefing and the digest carry no
+token and are sent by the worker as well.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 from urllib.parse import urlencode
 
 import httpx2
@@ -177,23 +177,34 @@ def _hours(seconds: int) -> str:
     return "1 hour" if hours == 1 else f"{hours} hours"
 
 
-def _render(template: str, to_address: str, to_name: str | None, token: str) -> Mail:
+def render_mail(
+    template: str, to_address: str, to_name: str | None, context: dict[str, Any]
+) -> Mail:
     """Render `<template>.txt` and `<template>.html` into one Mail.
 
     The subject lives in the .txt template as `{% set subject = ... %}`, next to
     the copy it belongs with; make_module() exposes it as an attribute. The HTML
     is autoescaped (the name is operator input), the text is not.
     """
-    context = {
-        "name": to_name,
-        "link": password_link(token),
-        "lifetime": _hours(settings.password_token_lifetime_seconds),
-    }
     text = _templates.get_template(f"{template}.txt").make_module(context)
     # Template-defined names are dynamic attributes, invisible to mypy.
     subject = str(getattr(text, "subject"))  # noqa: B009
     markup = _templates.get_template(f"{template}.html").render(context, subject=subject)
     return Mail(to_address, to_name, subject, str(text), markup)
+
+
+def _render(template: str, to_address: str, to_name: str | None, token: str) -> Mail:
+    """An invite or reset mail: the context is the name and the token's link."""
+    return render_mail(
+        template,
+        to_address,
+        to_name,
+        {
+            "name": to_name,
+            "link": password_link(token),
+            "lifetime": _hours(settings.password_token_lifetime_seconds),
+        },
+    )
 
 
 def invite_mail(to_address: str, to_name: str | None, token: str) -> Mail:

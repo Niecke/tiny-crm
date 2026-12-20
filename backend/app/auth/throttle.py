@@ -45,6 +45,7 @@ import hmac
 import logging
 import math
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from sqlalchemy import DateTime, String, delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -192,3 +193,38 @@ async def clear_reset_mail(db: AsyncSession, email: str) -> bool:
     )
     await db.commit()
     return bool(result.rowcount)  # type: ignore[attr-defined]
+
+
+async def release_send_now(db: AsyncSession, kind: str, user_id: UUID) -> None:
+    """Give the cooldown back, when nothing was queued after all."""
+    await db.execute(delete(AuthThrottle).where(AuthThrottle.key == _key(kind, str(user_id))))
+    await db.commit()
+
+
+async def claim_send_now(db: AsyncSession, kind: str, user_id: UUID) -> int | None:
+    """Start the "Send now" cooldown of `user_id` for `kind`; None when claimed.
+
+    When it is still running, the seconds left. One statement, like
+    `claim_reset_mail`: of two concurrent clicks exactly one gets the row.
+    `kind` is at most 31 characters, so the key fits the column.
+    """
+    now = datetime.now(UTC)
+    until = now + timedelta(seconds=settings.send_now_cooldown_seconds)
+    statement = insert(AuthThrottle).values(
+        key=_key(kind, str(user_id)), count=0, locked_until=until, last_event_at=now
+    )
+    statement = statement.on_conflict_do_update(
+        index_elements=[AuthThrottle.key],
+        set_={"locked_until": until, "last_event_at": now},
+        where=or_(AuthThrottle.locked_until.is_(None), AuthThrottle.locked_until <= now),
+    )
+    claimed = await db.scalar(statement.returning(AuthThrottle.key))
+    if claimed is not None:
+        await db.commit()
+        return None
+    locked_until = await db.scalar(
+        select(AuthThrottle.locked_until).where(AuthThrottle.key == _key(kind, str(user_id)))
+    )
+    await db.commit()
+    left = (locked_until - now).total_seconds() if locked_until else 1
+    return max(1, math.ceil(left))
