@@ -254,16 +254,20 @@ The tag that starts `release.yml` must come from `RELEASE_PLEASE_TOKEN`, not
 
 On the Talos cluster, Kyverno checks that tinyCRM's own images
 (`ghcr.io/niecke/tiny-crm/*`) are cosign-signed by the workflow that is meant to
-deploy them. CloudNativePG and Postgres are not checked (#502), and the k3s VM
-checks nothing.
+deploy them, and that the CloudNativePG images were signed by the cloudnative-pg
+project (#502). The k3s VM checks nothing.
 
 | Policy (`deploy/flux/policy/`) | Namespace | Applied by | Signer it accepts |
 |---|---|---|---|
 | `tinycrm-verify-images` (`prod/`) | `tinycrm` | `tinycrm-prod-talos` | `release.yml` on a `vX.Y.Z` tag |
 | `tinycrm-staging-verify-images` (`staging/`) | `tinycrm-staging` | `tinycrm-staging-talos` | `promote.yml` on `main` |
+| `tinycrm-verify-cnpg-postgres` (`prod/verify-cnpg-images.yaml`) | `tinycrm` | `tinycrm-prod-talos` | `cloudnative-pg/postgres-containers`, `bake_targets.yml` on `main` |
+| `tinycrm-verify-cnpg-operator` (`prod/verify-cnpg-images.yaml`) | `tinycrm` | `tinycrm-prod-talos` | `cloudnative-pg/cloudnative-pg`, `release-publish.yml` on a `vX.Y.Z` tag |
+| `tinycrm-staging-verify-cnpg-postgres` (`staging/verify-cnpg-images.yaml`) | `tinycrm-staging` | `tinycrm-staging-talos` | same as production |
+| `tinycrm-staging-verify-cnpg-operator` (`staging/verify-cnpg-images.yaml`) | `tinycrm-staging` | `tinycrm-staging-talos` | same as production |
 
-Both are `ImageValidatingPolicy` objects (Kyverno 1.20 no longer runs
-`ClusterPolicy`) and check Pods only, so helm-controller sees no drift. Both
+All are `ImageValidatingPolicy` objects (Kyverno 1.20 no longer runs
+`ClusterPolicy`) and check Pods only, so helm-controller sees no drift. All
 only report (`validationActions: [Audit]`), and `failurePolicy: Ignore` means an
 unavailable Kyverno admits Pods unchecked instead of blocking them.
 
@@ -272,6 +276,28 @@ unavailable Kyverno admits Pods unchecked instead of blocking them.
 > cluster first. Without its CRDs, both Talos Kustomizations fail to apply, and
 > releases and staging promotions stop reaching the cluster.
 
+### Third-party images
+
+| Image | Source | Pinning | Signed by publisher |
+|---|---|---|---|
+| `ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie` | `charts/tinycrm/values.yaml`, container `postgres` of the CNPG Pod | tag and digest; Renovate updates both | yes, cosign keyless |
+| `ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0` | not in this chart: the operator adds it as init container `bootstrap-controller`; version set in Niecke/infrastructure (`terraform/talos-addons/cnpg.tf`) | tag only | yes, cosign keyless |
+| `quay.io/jetstack/cert-manager-acmesolver` | k3s VM only: short-lived HTTP-01 solver Pods (Talos uses DNS-01) | set by the cert-manager install | yes, cosign with a fixed key; not checked here |
+
+Every other image in the chart is our own (`backend`, `frontend`, `backup`).
+Changing `postgres.image` makes CNPG recreate the database Pod, a short outage
+with `instances: 1`: merge Renovate updates of it when a restart is acceptable.
+`flux-render` in CI fails if the image has no digest.
+
+**Accepted risks.**
+
+- The operator image is pinned by tag in Niecke/infrastructure, not by digest.
+  Only its signature is checked here.
+- The acmesolver image on the VM is neither pinned nor checked, and nothing is
+  checked on the VM at all.
+- The Postgres policy names the exact workflow. If CNPG renames it, reports
+  fail until the policy follows.
+
 **Results.** Failures show up as policy reports:
 
 ```bash
@@ -279,7 +305,19 @@ kubectl -n tinycrm get policyreport          # column FAIL
 kubectl -n tinycrm get policyreport -o yaml  # names the policy and the image
 ```
 
-**Checking an image by hand.** For production:
+**Checking the CloudNativePG images by hand:**
+
+```bash
+cosign verify ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie@sha256:<digest> \
+  --certificate-identity https://github.com/cloudnative-pg/postgres-containers/.github/workflows/bake_targets.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+cosign verify ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0 \
+  --certificate-identity-regexp '^https://github\.com/cloudnative-pg/cloudnative-pg/\.github/workflows/release-publish\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+**Checking our own image by hand.** For production:
 
 ```bash
 cosign verify ghcr.io/niecke/tiny-crm/backend:X.Y.Z \
@@ -305,7 +343,9 @@ that gives the namespace its `kubernetes.io/metadata.name` label.
 were signed when they were built, and the reports show no failure, change
 `validationActions: [Audit]` to `[Deny]` in a pull request. Revisit
 `failurePolicy` in the same one: with `Ignore`, a Kyverno that is down or slow
-lets unsigned images in.
+lets unsigned images in. The CloudNativePG policies move to `[Deny]` separately,
+after their own reports pass: a wrong refusal there stops the database, not just
+a deploy.
 
 **Rolling back under `Deny`.** Images from before signing carry no signature and
 are refused; the first signed release is the oldest rollback target. They are
@@ -321,6 +361,8 @@ not re-signed. In staging the same holds for `sha-<short>` tags promoted before
   ```bash
   flux -n tinycrm suspend kustomization tinycrm-prod-talos   # staging: tinycrm-staging-talos
   kubectl delete imagevalidatingpolicy tinycrm-verify-images # staging: tinycrm-staging-verify-images
+  # CloudNativePG: tinycrm-verify-cnpg-postgres, tinycrm-verify-cnpg-operator
+  # (staging: tinycrm-staging-verify-cnpg-postgres, ...-operator)
   # ... fix the cause, then let Flux recreate the policy
   flux -n tinycrm resume kustomization tinycrm-prod-talos
   ```
