@@ -10,7 +10,9 @@ name: CI
 #
 # The tests, the test report, the three builds and the integration test are
 # required checks in .github/ruleset/protect_main.json — add new gating jobs
-# there too.
+# there too. "Backend tests" is the last of four backend jobs (lint, two test
+# splits, then it): it fails when any of the others does, so the others need
+# not be required themselves.
 on:
   pull_request:
     branches: [main, "release/**"]
@@ -223,12 +225,52 @@ jobs:
             done
           done
 
-  backend-tests:
-    name: Backend tests
+  # Lint and types run next to the tests, not before them: mypy takes ~20 s and
+  # should not delay the test legs.
+  backend-lint:
+    name: Backend lint
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Sync locked dependencies
+        working-directory: backend
+        run: uv sync --frozen
+
+      - name: Lint
+        working-directory: backend
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Type-check
+        working-directory: backend
+        # Tests included: they are the code most likely to drift from the app's
+        # own types, and mypy strict catches that for free.
+        run: uv run mypy app tests
+
+  # The suite in two halves, balanced by the durations in backend/.test_durations
+  # (pytest-split). Each leg has its own Postgres and runs `-n auto` on it.
+  # "Backend tests" below puts the halves back together.
+  backend-test-split:
+    name: Backend test split ${{ matrix.group }}
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      # One failing half must not hide the other's result.
+      fail-fast: false
+      matrix:
+        group: [1, 2]
     # The suite runs against a real Postgres — the models use text[], ilike and
     # timestamptz, so SQLite would not exercise them honestly. Each run creates
     # and drops its own scratch database on this server. Its data lives in RAM
@@ -261,18 +303,6 @@ jobs:
         working-directory: backend
         run: uv sync --frozen
 
-      - name: Lint
-        working-directory: backend
-        run: |
-          uv run ruff check .
-          uv run ruff format --check .
-
-      - name: Type-check
-        working-directory: backend
-        # Tests included: they are the code most likely to drift from the app's
-        # own types, and mypy strict catches that for free.
-        run: uv run mypy app tests
-
       # A service container takes no command, so the flags compose.test.yml
       # passes on the command line are set here instead. All of them take
       # effect on reload. Unsafe on a crash, which costs nothing for a throwaway
@@ -293,12 +323,74 @@ jobs:
         working-directory: backend
         env:
           TEST_DATABASE_URL: postgresql+asyncpg://crm:crm@localhost:5432/postgres
+          # No leading dot: upload-artifact skips hidden files.
+          COVERAGE_FILE: coverage-split-${{ matrix.group }}
         # -n auto: one worker per core, each on a scratch database of its own
         # (conftest names it per session).
         run: |
           uv run pytest -q -n auto \
-            --junitxml=junit.xml \
-            --cov=app --cov-report=term --cov-report=xml:coverage.xml
+            --splits 2 --group ${{ matrix.group }} --splitting-algorithm least_duration \
+            --junitxml=junit-split-${{ matrix.group }}.xml \
+            --cov=app --cov-report=
+
+      - name: Upload reports
+        # "Backend tests" needs these precisely when a test failed.
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-split-${{ matrix.group }}
+          path: |
+            backend/junit-split-${{ matrix.group }}.xml
+            backend/coverage-split-${{ matrix.group }}
+          if-no-files-found: warn
+          retention-days: 7
+
+  # The one required check for the backend, under the name branch protection
+  # and bin/ci-wait know. `always()` is essential: without it a failed lint or
+  # test job would make this one *skipped*, and a skipped required check does
+  # not block the merge. The last step fails it unless both jobs succeeded.
+  backend-tests:
+    name: Backend tests
+    needs: [changes, backend-lint, backend-test-split]
+    if: always() && needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Sync locked dependencies
+        working-directory: backend
+        run: uv sync --frozen
+
+      - name: Download split reports
+        # A leg that died before uploading leaves a gap, not a failure here:
+        # the last step reports it.
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: backend-split-*
+          merge-multiple: true
+          path: backend
+
+      - name: Combine coverage
+        if: always()
+        working-directory: backend
+        # COVERAGE_FILE stays unset: a data file named `coverage` would make
+        # coverage take `coverage.xml` for another data file.
+        run: |
+          uv run coverage combine coverage-split-*
+          uv run coverage report
+          uv run coverage xml -o coverage.xml
+
+      - name: Merge JUnit
+        if: always()
+        working-directory: backend
+        run: python3 ../ci/merge_junit.py junit-split-*.xml > junit.xml
 
       - name: Upload reports
         # The report job needs these precisely when the tests failed.
@@ -311,6 +403,15 @@ jobs:
             backend/coverage.xml
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Fail unless lint and every split passed
+        if: always()
+        env:
+          LINT: ${{ needs.backend-lint.result }}
+          SPLITS: ${{ needs.backend-test-split.result }}
+        run: |
+          echo "lint: $LINT, test splits: $SPLITS"
+          [ "$LINT" = success ] && [ "$SPLITS" = success ]
 
   mcp-checks:
     name: MCP server checks

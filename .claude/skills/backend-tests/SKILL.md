@@ -5,8 +5,9 @@ description: Run the tinyCRM backend checks the way CI does — ruff, mypy stric
 
 # Backend tests
 
-Runs what the `backend-tests` job in `.github/workflows/ci.yml` runs, in the same
-order, against the same kind of database. Paths below are relative to the repo root.
+Runs what the `backend-lint` job and the `backend-test-split` jobs in
+`.github/workflows/ci.yml` run (CI runs the suite as two halves; this runs it whole),
+against the same kind of database. Paths below are relative to the repo root.
 
 ## 1. Test database
 
@@ -46,7 +47,7 @@ uv run mypy app tests
 
 ## 3. Tests
 
-Without arguments, the whole suite in parallel (about 3 minutes on 8 cores; give the
+Without arguments, the whole suite in parallel (about 3 minutes with `-n 2` on 4 shared cores; give the
 command a 10-minute timeout):
 
 ```bash
