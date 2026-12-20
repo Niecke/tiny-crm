@@ -85,11 +85,12 @@
       "minimumReleaseAge": null
     },
     {
-      "description": "Base images ship inside the release images, so updating them is a fix(deps): it cuts a patch release instead of waiting for the next feat or fix.",
+      "description": "Base images and the chart's Postgres image ship inside the release images, so updating them is a fix(deps): it cuts a patch release instead of waiting for the next feat or fix.",
       "matchFileNames": [
         "backend/Dockerfile",
         "frontend-next/Dockerfile",
-        "backup/Dockerfile"
+        "backup/Dockerfile",
+        "charts/tinycrm/values.yaml"
       ],
       "semanticCommitType": "fix"
     },

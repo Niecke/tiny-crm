@@ -75,7 +75,9 @@ jobs:
           changed="$(git diff --name-only "$BASE...$HEAD")"
           echo "$changed"
 
-          if echo "$changed" | grep -qE '^(backend/|frontend-next/|mcp/|backup/|ci/|compose\.ci\.yml|\.github/workflows/ci\.yml)'; then
+          # The chart's CrowdSec rule file and the host it is generated for are
+          # checked by a backend test, so a chart-only edit to them must run it.
+          if echo "$changed" | grep -qE '^(backend/|frontend-next/|mcp/|backup/|ci/|compose\.ci\.yml|charts/tinycrm/files/|charts/tinycrm/values\.yaml|\.github/workflows/ci\.yml)'; then
             echo "code=true" >> "$GITHUB_OUTPUT"
             echo "Application code touched — running the full pipeline." >> "$GITHUB_STEP_SUMMARY"
           else
@@ -202,14 +204,19 @@ jobs:
           expect_count prod-talos '.kind == "Kustomization" and (.spec | has("dependsOn"))' 0
           expect_value prod-talos ingress.className traefik-public
 
-          # One image policy per Talos entry point, each for its own namespace.
+          # Three image policies per Talos entry point (ours, CNPG Postgres, CNPG
+          # operator), each for its own namespace.
           # None on the VM, which has no Kyverno: the apply would fail.
           expect_count k3s '.kind == "ImageValidatingPolicy"' 0
           for pair in staging-talos:tinycrm-staging prod-talos:tinycrm; do
             env=${pair%%:*} ns=${pair#*:}
-            expect_count $env '.kind == "ImageValidatingPolicy"' 1
-            expect_count $env '.kind == "ImageValidatingPolicy" and .spec.matchConstraints.namespaceSelector.matchLabels["kubernetes.io/metadata.name"] == "'$ns'"' 1
+            expect_count $env '.kind == "ImageValidatingPolicy"' 3
+            expect_count $env '.kind == "ImageValidatingPolicy" and .spec.matchConstraints.namespaceSelector.matchLabels["kubernetes.io/metadata.name"] == "'$ns'"' 3
           done
+
+          # The Postgres image is pinned by digest (#502); Renovate keeps it current.
+          pg=$(yq -N '.postgres.image' charts/tinycrm/values.yaml) || fail "yq failed on values.yaml"
+          [[ "$pg" =~ @sha256:[0-9a-f]{64}$ ]] || fail "postgres.image has no sha256 digest: $pg"
 
           # The patches never carry an image tag: promote.yml and release.yml
           # write only deploy/flux/{staging,prod}/, so the Talos tags must be
