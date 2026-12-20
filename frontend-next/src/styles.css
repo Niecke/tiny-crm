@@ -2348,6 +2348,7 @@ textarea.input {
 
 /* A one-line notice: text and badge on a common middle line. */
 .notice-line {
+  line-height: 1.5;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3192,11 +3193,11 @@ textarea.input {
   }
 
   .leads-table .col-short {
-    width: 4.5rem;
+    width: 3.5rem;
   }
 
   .leads-table .col-status {
-    width: 8rem;
+    width: 6.5rem;
   }
 
   /* Narrow id and time columns, so a task name does not break mid-word. */

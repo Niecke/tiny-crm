@@ -185,6 +185,12 @@ async def promote_lead(
             )
         organization = found
     else:
+        # Matches warn, but a DNC look-alike must not be bypassed by a clean copy.
+        if any(m.do_not_contact for m in await matching_organizations(session, lead)):
+            raise HTTPException(
+                status_code=409,
+                detail="An organization with this name or domain is marked do not contact",
+            )
         organization = await organizations_router.apply_create(
             session, _organization_body(lead), user
         )

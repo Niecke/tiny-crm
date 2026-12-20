@@ -94,6 +94,8 @@ def domain_key(raw: str | None) -> str | None:
     text = raw.strip().casefold()
     text = re.sub(r"^[a-z][a-z0-9+.-]*://", "", text)
     text = text.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    text = text.rsplit("@", 1)[-1]
+    text = re.sub(r":\d*$", "", text)
     text = text.removeprefix("www.").strip(".")
     return text or None
 

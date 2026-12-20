@@ -402,6 +402,7 @@ async def test_promote_refusals_write_nothing(
     plain = await _lead(session_factory, alice, company_name="Plain")
     archived = await _org(session_factory, alice, name="Old", archived_at=datetime.now(UTC))
     dnc_org = await _org(session_factory, alice, name="Nope", do_not_contact=True)
+    lookalike = await _lead(session_factory, alice, company_name="Nope")
     before = (before[0] + 2, before[1])
 
     for lead, body in [
@@ -410,6 +411,7 @@ async def test_promote_refusals_write_nothing(
         (blocked, {}),
         (plain, {"organization_id": str(archived)}),
         (plain, {"organization_id": str(dnc_org)}),
+        (lookalike, {}),
     ]:
         response = await client.post(f"/leads/{lead}/promote", json=body, headers=alice.headers)
         assert response.status_code == 409, response.text
@@ -519,6 +521,8 @@ async def test_organization_matches(
         ("https://www.Foo.at/", "foo.at"),
         ("http://foo.at/about?x=1", "foo.at"),
         ("www.foo.at", "foo.at"),
+        ("https://www.foo.at:443/x", "foo.at"),
+        ("https://user:pw@foo.at:8080", "foo.at"),
         ("  ", None),
         ("", None),
         (None, None),

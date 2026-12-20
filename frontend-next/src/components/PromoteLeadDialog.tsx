@@ -31,11 +31,23 @@ export function PromoteLeadDialog({
   const [title, setTitle] = useState(lead.company_name)
   const [choice, setChoice] = useState(NEW)
 
+  // A fresh start each time the dialog opens: no stale title or choice.
+  const [wasOpen, setWasOpen] = useState(isOpen)
+  if (wasOpen !== isOpen) {
+    setWasOpen(isOpen)
+    if (isOpen) {
+      setTitle(lead.company_name)
+      setChoice(NEW)
+    }
+  }
+  // A choice that is no longer offered falls back to a new organization.
+  const chosen = matches.data?.some((m) => m.id === choice && !m.do_not_contact) ? choice : NEW
+
   const promote = useMutation({
     mutationFn: () =>
       promoteLead(api, lead.id, {
         deal_title: title.trim() || undefined,
-        organization_id: choice || undefined,
+        organization_id: chosen || undefined,
       }),
     onSuccess: async (result) => {
       await invalidateAfterPromote(queryClient)
@@ -46,7 +58,7 @@ export function PromoteLeadDialog({
   return (
     <Modal title={`Promote ${lead.company_name}`} isOpen={isOpen} onOpenChange={onOpenChange}>
       <p>
-        This creates {choice ? 'a draft deal at the chosen organization' : 'an organization and a draft deal'} and links
+        This creates {chosen ? 'a draft deal at the chosen organization' : 'an organization and a draft deal'} and links
         this lead to it.
       </p>
       <TextField label="Deal title" value={title} onChange={setTitle} />
@@ -61,7 +73,7 @@ export function PromoteLeadDialog({
           <fieldset className="notice duplicate-warning">
             <legend>Possibly already an organization:</legend>
             <label>
-              <input type="radio" name="organization" checked={choice === NEW} onChange={() => setChoice(NEW)} /> Create
+              <input type="radio" name="organization" checked={chosen === NEW} onChange={() => setChoice(NEW)} /> Create
               new organization
             </label>
             {matches.data.map((m) => (
@@ -69,7 +81,7 @@ export function PromoteLeadDialog({
                 <input
                   type="radio"
                   name="organization"
-                  checked={choice === m.id}
+                  checked={chosen === m.id}
                   disabled={m.do_not_contact}
                   onChange={() => setChoice(m.id)}
                 />{' '}

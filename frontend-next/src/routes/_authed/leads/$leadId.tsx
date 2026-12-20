@@ -91,12 +91,13 @@ function LeadDetail() {
               {l.organization_name ?? 'the organization'}
             </Link>
           </p>
+          <p className="small muted">Deals at {l.organization_name ?? 'this organization'}:</p>
           <Rows query={deals} empty="No deals yet.">
             {(d) => (
               <li key={d.id}>
                 <span className="row-main">
                   <Link to="/deals/$dealId" params={{ dealId: d.id }} className="row-link">
-                    Deal: {d.title}
+                    {d.title}
                   </Link>
                 </span>
                 <span className="row-side muted">{stageLabel(d.stage)}</span>
