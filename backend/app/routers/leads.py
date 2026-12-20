@@ -4,18 +4,29 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.archive import require_live
 from app.auth import current_active_user
 from app.auth.users import User
 from app.db import contains, count_rows, get_session
+from app.leads import is_blocked, matching_organizations
 from app.models.lead import LeadBlock, LeadCandidate
+from app.models.organization import Organization
+from app.routers import deals as deals_router
+from app.routers import organizations as organizations_router
+from app.schemas.deal import DealCreate
 from app.schemas.lead import (
     LeadBlockRead,
     LeadCandidateRead,
     LeadCategory,
+    LeadOrganizationMatch,
+    LeadPromote,
+    LeadPromoteResult,
     LeadStatus,
     LeadVerdict,
 )
+from app.schemas.organization import OrganizationCreate
 from app.schemas.page import Page
+from app.stage_probabilities import read_deal, stage_defaults
 
 router = APIRouter(prefix="/leads", tags=["leads"])
 
@@ -106,3 +117,94 @@ async def get_lead(
     user: User = Depends(current_active_user),
 ) -> LeadCandidateRead:
     return LeadCandidateRead.model_validate(await _get_owned(session, lead_id, user))
+
+
+@router.get("/{lead_id}/organization-matches", response_model=list[LeadOrganizationMatch])
+async def organization_matches(
+    lead_id: UUID,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> list[Organization]:
+    """Organizations that look like this company. Informs, never blocks."""
+    return await matching_organizations(session, await _get_owned(session, lead_id, user))
+
+
+def _organization_body(lead: LeadCandidate) -> OrganizationCreate:
+    place = " ".join(p for p in (lead.postal_code, lead.city) if p)
+    address = ", ".join(p for p in (lead.address, place) if p)
+    notes = [f"Source: {lead.source}, collected {lead.collected_on.isoformat()}"]
+    if lead.firmenbuch_number:
+        notes.insert(0, f"Firmenbuch: {lead.firmenbuch_number}")
+    if lead.source_url:
+        notes.append(lead.source_url)
+    return OrganizationCreate(
+        name=lead.company_name,
+        domain=lead.domain,
+        industry=lead.industry,
+        address=address or None,
+        notes="\n".join(notes),
+    )
+
+
+@router.post("/{lead_id}/promote", response_model=LeadPromoteResult, status_code=201)
+async def promote_lead(
+    lead_id: UUID,
+    body: LeadPromote,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> LeadPromoteResult:
+    """Make a candidate a relationship: an organization and a draft deal.
+
+    One transaction: the organization, the deal and the link are committed
+    together or not at all. The row lock makes a double click wait for the
+    first request, which then finds the candidate promoted and gets 409.
+    """
+    lead = await session.scalar(
+        select(LeadCandidate)
+        .where(LeadCandidate.id == lead_id, LeadCandidate.user_id == user.id)
+        .with_for_update()
+    )
+    if lead is None:
+        raise HTTPException(status_code=404, detail="Lead candidate not found")
+    if lead.promoted_organization_id is not None:
+        raise HTTPException(status_code=409, detail="This candidate was already promoted")
+    if lead.status == "dnc":
+        raise HTTPException(status_code=409, detail="This candidate is marked do not contact")
+    if await is_blocked(session, user.id, lead.company_name):
+        raise HTTPException(status_code=409, detail="This company is on the block list")
+
+    organization: Organization
+    if body.organization_id is not None:
+        found = await session.get(Organization, body.organization_id)
+        if found is None or found.user_id != user.id:
+            raise HTTPException(status_code=404, detail="Organization not found")
+        require_live(found, "Organization")
+        if found.do_not_contact:
+            raise HTTPException(
+                status_code=409, detail="This organization is marked do not contact"
+            )
+        organization = found
+    else:
+        organization = await organizations_router.apply_create(
+            session, _organization_body(lead), user
+        )
+
+    deal = await deals_router.apply_create(
+        session,
+        DealCreate(
+            title=body.deal_title or lead.company_name,
+            stage="draft",
+            source="outbound",
+            notes=lead.entry_angle,
+            organization_id=organization.id,
+        ),
+        user,
+    )
+    lead.promoted_organization = organization
+    await session.commit()
+    await session.refresh(lead)
+    await session.refresh(deal)
+    return LeadPromoteResult(
+        lead=LeadCandidateRead.model_validate(lead),
+        deal=read_deal(deal, await stage_defaults(session, user.id)),
+    )
