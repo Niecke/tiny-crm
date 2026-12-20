@@ -1712,8 +1712,11 @@ async def test_two_simultaneous_submissions_of_one_company_give_one_proposal(
     assert await count(session_factory, AgentProposal) == 1
 
 
-async def test_blocking_a_company_invalidates_its_pending_lead_proposal(
-    client: AsyncClient, alice: Account, agent: dict[str, str]
+async def test_blocking_a_company_erases_its_pending_lead_proposal(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     mine = await staged(client, agent, "lead_candidate", "create", lead())
     other = await staged(client, agent, "lead_candidate", "create", lead(company_name="Bar GmbH"))
@@ -1722,8 +1725,42 @@ async def test_blocking_a_company_invalidates_its_pending_lead_proposal(
     )
     assert response.status_code == 201, response.text
     assert (await client.get(f"{INBOX}count", headers=alice.headers)).json() == {"pending": 1}
-    invalid = (await client.get(f"{INBOX}?status=invalid", headers=alice.headers)).json()["items"]
-    assert [item["id"] for item in invalid] == [mine]
-    assert "blocked" in invalid[0]["rejection_reason"]
+    async with session_factory() as session:
+        assert await session.get(AgentProposal, uuid.UUID(mine)) is None
     pending = (await client.get(f"{INBOX}?status=pending", headers=alice.headers)).json()["items"]
     assert [item["id"] for item in pending] == [other]
+
+
+async def test_blocking_a_company_erases_its_approved_lead_proposal(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    proposal_id = await staged(client, agent, "lead_candidate", "create", lead())
+    approve = await client.post(f"{INBOX}{proposal_id}/approve", json={}, headers=alice.headers)
+    assert approve.status_code == 200, approve.text
+    response = await client.post(
+        "/leads/blocks", json={"company_name": "Foo GmbH"}, headers=alice.headers
+    )
+    assert response.status_code == 201, response.text
+    assert await count(session_factory, AgentProposal) == 0
+    assert await count(session_factory, LeadCandidate) == 0
+
+
+async def test_a_lead_proposal_reason_is_stored_without_person_names(
+    client: AsyncClient, agent: dict[str, str], session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    proposal_id = await staged(
+        client,
+        agent,
+        "lead_candidate",
+        "create",
+        lead(),
+        reason="Geschäftsführer: Max Muster, max.muster@foo.at",
+    )
+    async with session_factory() as session:
+        stored = await session.get(AgentProposal, uuid.UUID(proposal_id))
+        assert stored is not None
+    assert "Muster" not in stored.reason.replace("max.muster@foo.at", "")
+    assert "[name removed]" in stored.reason

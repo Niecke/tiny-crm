@@ -186,21 +186,19 @@ async def block_company(
                 record_update(session, user, org, before)
     for candidate in candidates:
         await session.delete(candidate)
-    # A pending proposal for this company could only fail on approval now.
-    now = datetime.now(UTC)
+    # Proposals hold the same lead data (name, address, report) in any status,
+    # so they go with the candidates: GDPR.md promises deletion at once.
     for proposal in await session.scalars(
         select(AgentProposal)
         .where(
             AgentProposal.user_id == user.id,
-            AgentProposal.status == "pending",
             AgentProposal.entity_type == "lead_candidate",
         )
         .with_for_update()
     ):
-        if company_key(str(proposal.proposed_payload.get("company_name", ""))) == key:
-            proposal.status = "invalid"
-            proposal.rejection_reason = "The company was blocked after this was proposed"
-            proposal.reviewed_at = now
+        names = (proposal.proposed_payload, proposal.applied_payload or {})
+        if any(company_key(str(p.get("company_name", ""))) == key for p in names):
+            await session.delete(proposal)
     await session.flush()
     return block
 
@@ -209,6 +207,7 @@ async def block_company(
 class PurgeCounts:
     candidates: int = 0
     blocks: int = 0
+    proposals: int = 0
 
 
 def _years_before(now: datetime, years: int) -> datetime:
@@ -245,6 +244,17 @@ async def purge_expired(session: AsyncSession, now: datetime) -> PurgeCounts:
             continue
         await session.delete(candidate)
         counts.candidates += 1
+
+    # Decided proposals keep a copy of the lead data; pending ones are still
+    # in the inbox and stay until decided.
+    result = await session.execute(
+        delete(AgentProposal).where(
+            AgentProposal.entity_type == "lead_candidate",
+            AgentProposal.status != "pending",
+            AgentProposal.created_at < cutoff,
+        )
+    )
+    counts.proposals = result.rowcount  # type: ignore[attr-defined]
 
     block_cutoff = _years_before(now, BLOCK_RETENTION_YEARS)
     result = await session.execute(delete(LeadBlock).where(LeadBlock.blocked_at < block_cutoff))

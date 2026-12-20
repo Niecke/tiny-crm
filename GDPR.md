@@ -68,8 +68,9 @@ traders who can be reached by business post, as long as the safeguards hold.
 | Data | Deleted | By |
 |---|---|---|
 | Lead candidate | 2 years after the last contact. Never contacted: 2 years after `collected_on`. A promoted candidate counts the newest interaction of its organization, one of its deals or one of its contacts as contact. | nightly job `purge_lead_data`, 03:37 |
+| Lead proposal (`agent_proposals`, decided) | 2 years after it was submitted | the same job |
 | Block (`lead_blocks`) | 3 years after `blocked_at`, whatever the reason | the same job |
-| Lead data of a company that objected | at once | `POST /leads/blocks` |
+| Lead data of a company that objected, candidates and lead proposals of any status | at once | `POST /leads/blocks` |
 
 The two periods are `CANDIDATE_RETENTION_YEARS` and `BLOCK_RETENTION_YEARS` in
 `backend/app/leads.py`. Change them there and here together.
@@ -132,7 +133,7 @@ company facts.
   deterministic, not a name recogniser. Look through a report before a letter
   uses it, and delete a name you find.
 - Agent proposals for lead candidates must pass their text through the same
-  function before storing it (not built yet).
+  function before storing it: the report, the entry angle and the proposal's reason.
 
 ## 6. Record of processing (Art. 30(1))
 

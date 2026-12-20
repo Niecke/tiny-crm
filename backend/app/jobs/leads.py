@@ -34,7 +34,8 @@ async def purge_lead_data(context: JobContext, timestamp: int) -> None:
         counts = await purge_expired(session, datetime.now(UTC))
         await session.commit()
     logger.info(
-        "Lead retention: deleted %d candidate(s) and %d expired block(s)",
+        "Lead retention: deleted %d candidate(s), %d proposal(s) and %d expired block(s)",
         counts.candidates,
+        counts.proposals,
         counts.blocks,
     )
