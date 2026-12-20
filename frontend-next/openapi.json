@@ -2019,7 +2019,8 @@
                     "organization",
                     "deal",
                     "task",
-                    "interaction"
+                    "interaction",
+                    "lead_candidate"
                   ],
                   "type": "string"
                 },
@@ -17942,7 +17943,8 @@
               "organization",
               "deal",
               "task",
-              "interaction"
+              "interaction",
+              "lead_candidate"
             ],
             "title": "Entity Type"
           },
@@ -18042,7 +18044,8 @@
               "organization",
               "deal",
               "task",
-              "interaction"
+              "interaction",
+              "lead_candidate"
             ],
             "title": "Entity Type"
           },

@@ -96,11 +96,20 @@ describe('diffRows', () => {
   })
 })
 
+describe('lead candidate fields', () => {
+  test('are named the way the Leads pages name them', () => {
+    expect(fieldLabel('lead_candidate', 'collected_on')).toBe('Collected')
+    expect(fieldLabel('lead_candidate', 'source_url')).toBe('Source URL')
+    expect(fieldLabel('lead_candidate', 'entry_angle')).toBe('Report')
+  })
+})
+
 describe('actionTitle', () => {
   test('says what and to which kind of record', () => {
     expect(actionTitle({ action: 'create', entity_type: 'contact' })).toBe('New contact')
     expect(actionTitle({ action: 'update', entity_type: 'deal' })).toBe('Update deal')
     expect(actionTitle({ action: 'archive', entity_type: 'task' })).toBe('Archive task')
+    expect(actionTitle({ action: 'create', entity_type: 'lead_candidate' })).toBe('New lead candidate')
   })
 })
 

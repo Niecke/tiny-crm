@@ -3518,6 +3518,23 @@ textarea.input {
   overflow-wrap: anywhere;
 }
 
+/* A lead's report can be long: it scrolls inside the card, and long words and
+   URLs wrap instead of widening the page on a phone. */
+.proposal-report {
+  margin: var(--space-3) 0;
+}
+
+.proposal-report-title {
+  margin: 0 0 var(--space-1);
+  font-size: 1em;
+}
+
+.proposal-report .markdown {
+  max-height: 24rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
 .proposal-diff {
   width: 100%;
   margin: var(--space-3) 0;

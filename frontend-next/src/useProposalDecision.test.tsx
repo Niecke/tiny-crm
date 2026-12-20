@@ -75,6 +75,21 @@ describe('useProposalDecision', () => {
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['organizations'] }))
   })
 
+  test('approving a lead candidate refreshes the leads', async () => {
+    server.use(
+      http.post('/proposals/{proposal_id}/approve', ({ response }) =>
+        response.untyped(HttpResponse.json({ ...proposal, entity_type: 'lead_candidate', status: 'approved' })),
+      ),
+    )
+    const { wrapper, queryClient } = withQueryClient()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    const { result } = renderHook(() => useProposalDecision(testApi()), { wrapper })
+
+    act(() => result.current.approve({ ...proposal, entity_type: 'lead_candidate' }))
+
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['leads'] }))
+  })
+
   test('a refused approval shows what the backend said', async () => {
     server.use(
       http.post('/proposals/{proposal_id}/approve', ({ response }) =>
