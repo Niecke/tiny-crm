@@ -2,14 +2,13 @@
 
 Everything the dashboard's "Upcoming" panel knows is only visible while a tab
 is open, which makes it passive. This is the same information, pushed: one
-Slack message per user on weekday mornings, sent by `scripts/send_briefing.py`
-from a Kubernetes CronJob (charts/tinycrm/templates/briefing-cronjob.yaml).
+message per user on weekday mornings, by mail, in Slack or both as the user
+chose (#550). The worker sends it (app/jobs/briefing.py), one job per user and
+channel, so a failed delivery is a failed job on the System page.
+`scripts/send_briefing.py` renders or posts the Slack message by hand.
 
-Deliberately no in-process scheduler. A loop inside the API would fire once
-per replica or need a lock; a CronJob fires once, shows up in `kubectl get
-jobs`, and fails visibly when delivery does. Slack rather than mail for the
-same reason T23 has not shipped yet: an incoming webhook is one URL and one
-POST, and there is no mail sender to build first.
+Both renderings are built from the same lines (`briefing_sections`). Slack
+caps a section; the mail does not.
 
 "Today" is a calendar day in the operator's timezone (BRIEFING_TIMEZONE), not
 UTC. The task form files a due date as 23:59 local, which is 21:59Z in summer
@@ -22,6 +21,7 @@ computed once per run.
 from __future__ import annotations
 
 import asyncio
+import http.client
 import json
 import logging
 import urllib.error
@@ -29,15 +29,18 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from markupsafe import Markup
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.archive import live
 from app.auth.users import User
+from app.mail import Mail, render_mail
 
 # The package, not the three modules this file names: a mapper is configured
 # against the whole registry, so importing only Task/Interaction/Watch leaves
@@ -59,8 +62,8 @@ MAX_LINES = 15
 # news, and one inside it is something to plan the next days around.
 TENDER_HORIZON_DAYS = 14
 
-# How long to wait for Slack before giving up. The CronJob retries the whole
-# run, so this only has to be long enough for a slow response, not an outage.
+# How long to wait for Slack before giving up. The job is retried, so this only
+# has to be long enough for a slow response, not an outage.
 SLACK_TIMEOUT_SECONDS = 15
 
 # Called with the webhook URL and the message payload; must raise on failure.
@@ -70,7 +73,22 @@ Poster = Callable[[str, dict[str, Any]], None]
 
 class SlackDeliveryError(RuntimeError):
     """Slack did not accept the message. The text never carries the webhook
-    URL — it is a bearer credential, and this ends up in the job's log."""
+    URL — it is a bearer credential, and this ends up in the job's log.
+
+    Raised as one of the two below, which say whether trying again can help,
+    as `TransientMailError` and `PermanentMailError` do for mail.
+    """
+
+
+class TransientSlackError(SlackDeliveryError):
+    """Slack could not be reached or was not able to answer: a network error, a
+    timeout, a 5xx, a rate limit. The same message may well go through later."""
+
+
+class PermanentSlackError(SlackDeliveryError):
+    """Slack understood the message and refused it — a revoked webhook, a
+    payload it rejects — or there is no webhook. Sending it again gets the same
+    answer."""
 
 
 @dataclass(frozen=True)
@@ -299,6 +317,58 @@ async def gather_briefing(session: AsyncSession, user: User, window: DayWindow) 
 
 
 # --- Rendering ---------------------------------------------------------------
+#
+# One briefing, two renderings. The lines are built once, as spans with a style
+# and an optional link, so Slack and the mail say the same things in the same
+# order and cannot drift apart; `render_slack` and `briefing_mail` only decide
+# how a span is written and how many lines fit.
+
+Style = Literal["plain", "strong", "em"]
+
+
+@dataclass(frozen=True)
+class Span:
+    """A run of text in a line: plain, bold or italic, and perhaps a link."""
+
+    text: str
+    style: Style = "plain"
+    url: str | None = None
+
+
+# One bullet, without the bullet: a list of spans, separators included.
+Line = list[Span]
+
+
+@dataclass(frozen=True)
+class Section:
+    title: str
+    lines: list[Line]
+
+
+def _plain(text: str) -> list[Span]:
+    return [Span(text)]
+
+
+def _strong(text: str) -> list[Span]:
+    return [Span(text, "strong")]
+
+
+def _em(text: str) -> list[Span]:
+    return [Span(text, "em")]
+
+
+def _anchor(url: str, label: str) -> list[Span]:
+    return [Span(label, url=url)]
+
+
+def _join(parts: list[list[Span]]) -> Line:
+    """The parts of a line, with the " · " between them."""
+    line: Line = []
+    for part in parts:
+        if line:
+            line.append(Span(" · "))
+        line.extend(part)
+    return line
 
 
 def escape(text: str) -> str:
@@ -313,51 +383,98 @@ def _link(url: str, label: str) -> str:
     return f"<{safe_url}|{escape(label)}>"
 
 
-def _late(days: int) -> str:
-    return "_1 day overdue_" if days == 1 else f"_{days} days overdue_"
+def _mrkdwn(line: Line) -> str:
+    """A line as Slack mrkdwn."""
+    out: list[str] = []
+    for span in line:
+        if span.url is not None:
+            out.append(_link(span.url, span.text))
+        elif span.style == "strong":
+            out.append(f"*{escape(span.text)}*")
+        elif span.style == "em":
+            out.append(f"_{escape(span.text)}_")
+        else:
+            out.append(escape(span.text))
+    return "".join(out)
 
 
-def _task_line(task: Task, window: DayWindow) -> str:
-    parts = [f"*{escape(task.title)}*"]
-    about = " · ".join(escape(p) for p in (task.contact_name, task.deal_title) if p)
+def _is_web_url(url: str) -> bool:
+    return urlsplit(url).scheme.lower() in ("http", "https")
+
+
+def _plain_text(line: Line) -> str:
+    """A line for the text part of a mail: no markup, a link's address after
+    its label so it can still be followed."""
+    out: list[str] = []
+    for span in line:
+        if span.url is not None and _is_web_url(span.url):
+            out.append(f"{span.text} ({span.url})")
+        else:
+            out.append(span.text)
+    return "".join(out)
+
+
+def _html(line: Line) -> Markup:
+    """A line as HTML. Only http and https addresses become links: a capture's
+    or a watch's URL is whatever was typed in, and `javascript:` is a URL too."""
+    out: list[Markup] = []
+    for span in line:
+        text = Markup.escape(span.text)
+        if span.url is not None and _is_web_url(span.url):
+            text = Markup('<a href="{}" style="color:#1c1917;">{}</a>').format(span.url, text)
+        elif span.style == "strong":
+            text = Markup("<strong>{}</strong>").format(text)
+        elif span.style == "em":
+            text = Markup("<em>{}</em>").format(text)
+        out.append(text)
+    return Markup("").join(out)
+
+
+def _late(days: int) -> list[Span]:
+    return _em("1 day overdue" if days == 1 else f"{days} days overdue")
+
+
+def _task_line(task: Task, window: DayWindow) -> Line:
+    parts = [_strong(task.title)]
+    about = " · ".join(p for p in (task.contact_name, task.deal_title) if p)
     if about:
-        parts.append(about)
+        parts.append(_plain(about))
     if task.due_date is not None and (late := window.days_late(task.due_date)):
         parts.append(_late(late))
     if task.recurrence_rule is not None:
-        parts.append("repeats")
+        parts.append(_plain("repeats"))
     # Red is the overdue colour in the app (T41); here the mark is a symbol so
     # an overdue low-priority task still reads differently from an urgent one.
-    prefix = "❗ " if task.priority >= 2 else ""
-    return f"• {prefix}{' · '.join(parts)}"
+    prefix = _plain("❗ ") if task.priority >= 2 else []
+    return [*prefix, *_join(parts)]
 
 
-def _interaction_line(interaction: Interaction, window: DayWindow, *, with_date: bool) -> str:
+def _interaction_line(interaction: Interaction, window: DayWindow, *, with_date: bool) -> Line:
     local = window.local(interaction.occurred_at)
     when = f"{local:%a} {local.day} {local:%b}" if with_date else f"{local:%H:%M}"
-    parts = [when, f"*{escape(interaction.subject)}*", interaction.kind]
+    parts = [_plain(when), _strong(interaction.subject), _plain(interaction.kind)]
     who = [c.name for c in interaction.contacts] or [o.name for o in interaction.organizations]
     if who:
-        parts.append("with " + ", ".join(escape(name) for name in who))
+        parts.append(_plain("with " + ", ".join(who)))
     if interaction.duration_minutes:
-        parts.append(f"{interaction.duration_minutes} min")
-    return "• " + " · ".join(parts)
+        parts.append(_plain(f"{interaction.duration_minutes} min"))
+    return _join(parts)
 
 
-def _watch_line(watch: Watch, window: DayWindow) -> str:
-    parts = [_link(watch.url, watch.name)]
+def _watch_line(watch: Watch, window: DayWindow) -> Line:
+    parts = [_anchor(watch.url, watch.name)]
     if watch.organization_name:
-        parts.append(escape(watch.organization_name))
+        parts.append(_plain(watch.organization_name))
     if watch.last_checked_at is None:
-        parts.append("never swept")
+        parts.append(_plain("never swept"))
     elif late := window.days_late(watch.next_due_at):
         parts.append(_late(late))
     else:
-        parts.append("due today")
-    return "• " + " · ".join(parts)
+        parts.append(_plain("due today"))
+    return _join(parts)
 
 
-def _capture_line(capture: Capture, window: DayWindow) -> str:
+def _capture_line(capture: Capture, window: DayWindow) -> Line:
     """One waiting capture: who, the link, and how long it has sat there.
 
     The age is the part that matters. "3 waiting" is a healthy inbox on a
@@ -365,76 +482,76 @@ def _capture_line(capture: Capture, window: DayWindow) -> str:
     six weeks ago is a name the person no longer remembers giving.
     """
     label = capture.display_name
-    parts = [_link(capture.url, label) if capture.url else f"*{escape(label)}*"]
+    parts = [_anchor(capture.url, label) if capture.url else _strong(label)]
     if capture.note:
-        parts.append(escape(capture.note))
+        parts.append(_plain(capture.note))
     # Days since it was captured. `days_late` measures calendar days before
     # today, which is the same question asked of a creation date.
     if waiting := window.days_late(capture.created_at):
-        parts.append("_waiting 1 day_" if waiting == 1 else f"_waiting {waiting} days_")
-    return "• " + " · ".join(parts)
+        parts.append(_em("waiting 1 day" if waiting == 1 else f"waiting {waiting} days"))
+    return _join(parts)
 
 
-def _stalled_deal_line(deal: Deal, window: DayWindow) -> str:
+def _stalled_deal_line(deal: Deal, window: DayWindow) -> Line:
     """One deal nobody is working: what, with whom, and how long it has sat.
 
     Built like `_capture_line`, and for the same reason the age is the point:
     a deal two days into `lead` is a deal just entered, one six weeks into
     `proposal` is one the other side has stopped thinking about.
     """
-    parts = [f"*{escape(deal.title)}*"]
-    who = " · ".join(escape(p) for p in (deal.contact_name, deal.organization_name) if p)
+    parts = [_strong(deal.title)]
+    who = " · ".join(p for p in (deal.contact_name, deal.organization_name) if p)
     if who:
-        parts.append(who)
+        parts.append(_plain(who))
     # Calendar days since it entered its current stage — the same question
     # `days_late` answers for a due date.
     days = window.days_late(deal.stage_changed_at)
     if days == 0:
-        parts.append(f"_in {deal.stage} since today_")
+        parts.append(_em(f"in {deal.stage} since today"))
     else:
-        parts.append(f"_{_count(days, 'day')} in {deal.stage}_")
-    return "• " + " · ".join(parts)
+        parts.append(_em(f"{_count(days, 'day')} in {deal.stage}"))
+    return _join(parts)
 
 
-def _overdue_deal_line(deal: Deal, window: DayWindow) -> str:
+def _overdue_deal_line(deal: Deal, window: DayWindow) -> Line:
     """One deal whose forecast has expired: what, with whom, and by how much.
 
     The stage is on the line because it decides what to do about it: a `lead`
     a month past its date wants a new date, a `negotiation` wants a phone call.
     """
-    parts = [f"*{escape(deal.title)}*"]
-    who = " · ".join(escape(p) for p in (deal.contact_name, deal.organization_name) if p)
+    parts = [_strong(deal.title)]
+    who = " · ".join(p for p in (deal.contact_name, deal.organization_name) if p)
     if who:
-        parts.append(who)
-    parts.append(deal.stage)
+        parts.append(_plain(who))
+    parts.append(_plain(deal.stage))
     # Never None here — the query only matches a date before today.
     if deal.expected_close_date is not None:
         days = window.days_past(deal.expected_close_date)
-        parts.append(f"_{_count(days, 'day')} past expected close_")
-    return "• " + " · ".join(parts)
+        parts.append(_em(f"{_count(days, 'day')} past expected close"))
+    return _join(parts)
 
 
 _FIT_LABELS = {"solo": "bid solo", "consortium_only": "consortium only", "no": "no bid"}
 
 
-def _tender_deadline_line(deal: Deal, window: DayWindow) -> str:
+def _tender_deadline_line(deal: Deal, window: DayWindow) -> Line:
     """One tender about to close: what, for whom, and exactly when.
 
     The time is on the line because portals close at 10:00 or 12:00, not at
     midnight — "due Thursday" read at 11:00 on Thursday is already too late.
     """
-    parts = [f"*{escape(deal.title)}*"]
+    parts = [_strong(deal.title)]
     if deal.organization_name:
-        parts.append(escape(deal.organization_name))
+        parts.append(_plain(deal.organization_name))
     # Never None here — the query only matches a deadline inside the horizon.
     if deal.submission_deadline is not None:
         local = window.local(deal.submission_deadline)
-        parts.append(f"{local:%a} {local.day:02d} {local:%b %H:%M}")
+        parts.append(_plain(f"{local:%a} {local.day:02d} {local:%b %H:%M}"))
         days = window.days_until(deal.submission_deadline)
-        parts.append("_today_" if days == 0 else f"_in {_count(days, 'day')}_")
+        parts.append(_em("today" if days == 0 else f"in {_count(days, 'day')}"))
     if deal.fit is not None:
-        parts.append(_FIT_LABELS[deal.fit])
-    return "• " + " · ".join(parts)
+        parts.append(_plain(_FIT_LABELS[deal.fit]))
+    return _join(parts)
 
 
 # How a lost category reads in a sentence. Kept with the line that uses it;
@@ -449,26 +566,26 @@ LOST_CATEGORY_LABELS = {
 }
 
 
-def _revisit_deal_line(deal: Deal, window: DayWindow) -> str:
+def _revisit_deal_line(deal: Deal, window: DayWindow) -> Line:
     """One lost deal due for a second look: what, with whom, why it was lost
     and since when it has been due. The category is on the line because it
     decides what the second look is: "timing" wants a call, "price" a new offer.
     """
-    parts = [f"*{escape(deal.title)}*"]
-    who = " · ".join(escape(p) for p in (deal.contact_name, deal.organization_name) if p)
+    parts = [_strong(deal.title)]
+    who = " · ".join(p for p in (deal.contact_name, deal.organization_name) if p)
     if who:
-        parts.append(who)
+        parts.append(_plain(who))
     if deal.lost_category is not None:
         label = LOST_CATEGORY_LABELS.get(deal.lost_category, deal.lost_category)
-        parts.append(f"lost on {label}")
+        parts.append(_plain(f"lost on {label}"))
     # Never None here — the query only matches a date up to today.
     if deal.revisit_at is not None:
         days = window.days_past(deal.revisit_at)
         if days == 0:
-            parts.append("_due for a second look today_")
+            parts.append(_em("due for a second look today"))
         else:
-            parts.append(f"_due for a second look for {_count(days, 'day')}_")
-    return "• " + " · ".join(parts)
+            parts.append(_em(f"due for a second look for {_count(days, 'day')}"))
+    return _join(parts)
 
 
 def _capped(lines: list[str]) -> list[str]:
@@ -478,97 +595,75 @@ def _capped(lines: list[str]) -> list[str]:
     return [*lines[:MAX_LINES], f"…and {hidden} more"]
 
 
-def _section(title: str, lines: list[str]) -> dict[str, Any]:
-    body = "\n".join(_capped(lines))
-    return {
-        "type": "section",
-        "text": {"type": "mrkdwn", "text": f"*{title}* ({len(lines)})\n{body}"},
-    }
-
-
 def _count(n: int, singular: str, plural: str | None = None) -> str:
     return f"{n} {singular if n == 1 else (plural or singular + 's')}"
 
 
-def render_slack(briefing: Briefing, *, app_url: str | None = None) -> dict[str, Any]:
-    """The message as a Slack incoming-webhook payload.
+# Said when there is nothing to show; the same words in Slack and in the mail.
+CLEAR_DAY = (
+    "Nothing due, nothing overdue, nothing to sweep, "
+    "nobody waiting to be written to, no deal left "
+    "without a next step or past its close date, "
+    "no tender deadline coming up, no lost deal to revisit. "
+    "Clear day."
+)
 
-    `text` is the notification preview and the fallback for clients that do
-    not render blocks, so it has to say the numbers on its own.
+
+def briefing_sections(briefing: Briefing) -> list[Section]:
+    """The sections that have something in them, in the order they are worked.
+
+    The one list both channels render from. Every line is here; the cap is
+    Slack's alone.
     """
     window = briefing.window
-    heading = f"{window.today:%A}, {window.today.day} {window.today:%B %Y}"
-
     # Tender deadlines first: a missed one cannot be made up with a phone call.
     sections = [
-        (
+        Section(
             "Tender deadlines",
             [_tender_deadline_line(d, window) for d in briefing.tender_deadlines],
         ),
-        ("Overdue", [_task_line(t, window) for t in briefing.overdue_tasks]),
-        ("Due today", [_task_line(t, window) for t in briefing.tasks_today]),
-        (
+        Section("Overdue", [_task_line(t, window) for t in briefing.overdue_tasks]),
+        Section("Due today", [_task_line(t, window) for t in briefing.tasks_today]),
+        Section(
             "On the calendar today",
             [_interaction_line(i, window, with_date=False) for i in briefing.interactions_today],
         ),
-        (
+        Section(
             "Planned, never confirmed",
             [
                 _interaction_line(i, window, with_date=True)
                 for i in briefing.unconfirmed_interactions
             ],
         ),
-        ("Sources to sweep", [_watch_line(w, window) for w in briefing.watches_due]),
-        (
+        Section("Sources to sweep", [_watch_line(w, window) for w in briefing.watches_due]),
+        Section(
             "People to write to",
             [_capture_line(c, window) for c in briefing.captures_waiting],
         ),
-        (
+        Section(
             "Deals with no next step",
             [_stalled_deal_line(d, window) for d in briefing.stalled_deals],
         ),
-        (
+        Section(
             "Deals past expected close",
             [_overdue_deal_line(d, window) for d in briefing.overdue_deals],
         ),
-        (
+        Section(
             "Lost deals to revisit",
             [_revisit_deal_line(d, window) for d in briefing.revisit_deals],
         ),
     ]
+    return [section for section in sections if section.lines]
 
-    blocks: list[dict[str, Any]] = [
-        {"type": "header", "text": {"type": "plain_text", "text": heading}},
-    ]
-    if briefing.is_empty:
-        blocks.append(
-            {
-                "type": "section",
-                "text": {
-                    "type": "mrkdwn",
-                    "text": (
-                        "Nothing due, nothing overdue, nothing to sweep, "
-                        "nobody waiting to be written to, no deal left "
-                        "without a next step or past its close date, "
-                        "no tender deadline coming up, no lost deal to revisit. "
-                        "Clear day."
-                    ),
-                },
-            }
-        )
-    else:
-        blocks.extend(_section(title, lines) for title, lines in sections if lines)
 
-    footer = [f"for {escape(briefing.recipient)}"]
-    if app_url:
-        footer.append(_link(app_url, "Open tinyCRM"))
-    blocks.append(
-        {
-            "type": "context",
-            "elements": [{"type": "mrkdwn", "text": " · ".join(footer)}],
-        }
-    )
+def briefing_heading(briefing: Briefing) -> str:
+    window = briefing.window
+    return f"{window.today:%A}, {window.today.day} {window.today:%B %Y}"
 
+
+def briefing_summary(briefing: Briefing) -> str:
+    """One line with the numbers: Slack's notification preview, the mail's subject."""
+    window = briefing.window
     if briefing.is_empty:
         summary = "nothing due"
     else:
@@ -585,9 +680,73 @@ def render_slack(briefing: Briefing, *, app_url: str | None = None) -> dict[str,
             (len(briefing.revisit_deals), "to revisit"),
         ]
         summary = " · ".join(f"{n} {label}" for n, label in counts if n)
-    text = f"{window.today:%a} {window.today.day} {window.today:%b}: {summary}"
+    return f"{window.today:%a} {window.today.day} {window.today:%b}: {summary}"
 
-    return {"text": text, "blocks": blocks}
+
+def _section_block(title: str, lines: list[Line]) -> dict[str, Any]:
+    body = "\n".join(_capped(["• " + _mrkdwn(line) for line in lines]))
+    return {
+        "type": "section",
+        "text": {"type": "mrkdwn", "text": f"*{title}* ({len(lines)})\n{body}"},
+    }
+
+
+def render_slack(briefing: Briefing, *, app_url: str | None = None) -> dict[str, Any]:
+    """The message as a Slack incoming-webhook payload.
+
+    `text` is the notification preview and the fallback for clients that do
+    not render blocks, so it has to say the numbers on its own.
+    """
+    blocks: list[dict[str, Any]] = [
+        {"type": "header", "text": {"type": "plain_text", "text": briefing_heading(briefing)}},
+    ]
+    if briefing.is_empty:
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": CLEAR_DAY}})
+    else:
+        blocks.extend(_section_block(s.title, s.lines) for s in briefing_sections(briefing))
+
+    footer = [f"for {escape(briefing.recipient)}"]
+    if app_url:
+        footer.append(_link(app_url, "Open tinyCRM"))
+    blocks.append(
+        {
+            "type": "context",
+            "elements": [{"type": "mrkdwn", "text": " · ".join(footer)}],
+        }
+    )
+    return {"text": briefing_summary(briefing), "blocks": blocks}
+
+
+def account_notifications_url(app_url: str) -> str:
+    """Where a recipient changes or stops these mails."""
+    return f"{app_url.rstrip('/')}/account#notifications"
+
+
+def briefing_mail(briefing: Briefing, app_url: str) -> Mail:
+    """The briefing as a mail: the same sections, order and wording as Slack,
+    and every line — a mail is read once, at a desk, so nothing is cut."""
+    sections = [
+        {
+            "title": s.title,
+            "count": len(s.lines),
+            "lines": [{"text": _plain_text(line), "html": _html(line)} for line in s.lines],
+        }
+        for s in briefing_sections(briefing)
+    ]
+    return render_mail(
+        "briefing",
+        briefing.user.email,
+        briefing.user.name,
+        {
+            "name": briefing.user.name,
+            "heading": briefing_heading(briefing),
+            "summary": briefing_summary(briefing),
+            "sections": sections,
+            "clear_day": CLEAR_DAY if briefing.is_empty else None,
+            "app_url": app_url.rstrip("/"),
+            "settings_url": account_notifications_url(app_url),
+        },
+    )
 
 
 # --- Delivery ----------------------------------------------------------------
@@ -600,23 +759,42 @@ def post_to_slack(webhook_url: str, payload: dict[str, Any]) -> None:
     otherwise. Anything else is a failure, including a 200 that does not say
     "ok" — a captive portal or a misconfigured proxy would produce exactly
     that, and the run must not report a delivery that never happened.
+
+    Raises one of the two errors that say whether trying again can help. No
+    message ever holds the webhook URL, and no exception is chained: urllib's
+    own text can carry the address.
     """
-    request = urllib.request.Request(
-        webhook_url,
-        data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
+    try:
+        request = urllib.request.Request(
+            webhook_url,
+            data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+    except ValueError:
+        raise PermanentSlackError("SLACK_WEBHOOK_URL is not a valid URL") from None
     try:
         with urllib.request.urlopen(request, timeout=SLACK_TIMEOUT_SECONDS) as response:
             reply = response.read().decode(errors="replace")
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode(errors="replace").strip()
-        raise SlackDeliveryError(f"Slack refused the message: HTTP {exc.code} {detail}") from exc
+        # A 5xx is Slack's trouble and a 429 its rate limit; both pass. Any
+        # other answer is about this webhook and will not change.
+        transient = exc.code == 429 or exc.code >= 500
+        error = TransientSlackError if transient else PermanentSlackError
+        raise error(f"Slack refused the message: HTTP {exc.code} {detail}") from None
     except urllib.error.URLError as exc:
-        raise SlackDeliveryError(f"could not reach Slack: {exc.reason}") from exc
+        raise TransientSlackError(f"could not reach Slack: {exc.reason}") from None
+    except (TimeoutError, OSError, http.client.HTTPException) as exc:
+        # A slow read raises outside URLError.
+        raise TransientSlackError(f"could not reach Slack: {type(exc).__name__}") from None
     if reply.strip() != "ok":
-        raise SlackDeliveryError(f"unexpected reply from Slack: {reply!r}")
+        raise PermanentSlackError(f"unexpected reply from Slack: {reply!r}")
+
+
+def wants_slack(user: User) -> bool:
+    """Whether the account asked for the briefing in Slack."""
+    return user.briefing_enabled and user.briefing_channel in ("slack", "both")
 
 
 async def send_briefings(
@@ -627,16 +805,21 @@ async def send_briefings(
     now: datetime | None = None,
     app_url: str | None = None,
     post: Poster = post_to_slack,
+    subscribed_only: bool = True,
 ) -> list[Briefing]:
-    """Gather and deliver one briefing per active user.
+    """Gather and deliver one Slack briefing per active user.
+
+    Only for `scripts/send_briefing.py`; the worker sends through
+    app/jobs/briefing.py, one job per user. `subscribed_only` leaves out the
+    accounts that did not choose Slack, and is switched off by a dry run, which
+    shows everyone's.
 
     One webhook, one channel: every user's briefing lands in the same place.
     That is the single-operator shape this app is built for (CONTRIBUTING.md, out of
     scope: teams); a second real user needs a destination per user first.
 
     The first delivery failure raises and ends the run — with one webhook, a
-    refusal for one user is a refusal for all, and the CronJob retries the
-    whole thing.
+    refusal for one user is a refusal for all.
     """
     window = DayWindow.containing(now or datetime.now(UTC), tz)
     briefings: list[Briefing] = []
@@ -647,6 +830,8 @@ async def send_briefings(
         users = await session.scalars(select(User).order_by(User.email))
         for user in users:
             if not user.is_active:
+                continue
+            if subscribed_only and not wants_slack(user):
                 continue
             briefing = await gather_briefing(session, user, window)
             payload = render_slack(briefing, app_url=app_url)

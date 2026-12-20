@@ -1,0 +1,20 @@
+{% set subject = "tinyCRM briefing · " ~ summary %}
+Hello{% if name %} {{ name }}{% endif %},
+
+{{ heading }}
+
+{% if clear_day %}
+{{ clear_day }}
+{% else %}
+{% for section in sections %}
+{{ section.title }} ({{ section.count }})
+{% for line in section.lines %}
+• {{ line.text }}
+{% endfor %}
+
+{% endfor %}
+{% endif %}
+Open tinyCRM: {{ app_url }}
+
+You get this every weekday morning. To change where it goes, or to stop it:
+{{ settings_url }}

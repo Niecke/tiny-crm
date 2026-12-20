@@ -15,6 +15,7 @@ from app.mail import (
     TransientMailError,
     get_mail_sender,
     invite_mail,
+    reset_mail,
 )
 
 MAIL = Mail(
@@ -118,3 +119,16 @@ def test_a_sender_once_everything_is_set(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(settings, "brevo_api_key", "xkeysib-secret")
 
     assert isinstance(get_mail_sender(), BrevoSender)
+
+
+def test_the_invite_and_the_reset_keep_their_greeting_and_their_fallback_link() -> None:
+    """The base template's greeting and footer became blocks for the briefing;
+    the mails with a button must still say both."""
+    for mail in (
+        invite_mail("a@example.com", "Al", "tok"),
+        reset_mail("a@example.com", "Al", "tok"),
+    ):
+        assert "Hello Al,</p>" in mail.html
+        assert "If the button does not work, copy this link" in mail.html
+        assert "/account#notifications" not in mail.html
+        assert mail.text.startswith("Hello Al,\n")

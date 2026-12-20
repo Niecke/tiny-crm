@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from httpx2 import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auth.users import User
@@ -30,7 +31,10 @@ from app.briefing import (
     MAX_LINES,
     Briefing,
     DayWindow,
+    PermanentSlackError,
     SlackDeliveryError,
+    TransientSlackError,
+    briefing_mail,
     escape,
     gather_briefing,
     post_to_slack,
@@ -809,6 +813,187 @@ def test_a_never_swept_source_says_so_rather_than_counting_days(alice: Account) 
     assert "Later today> · due today" in text
 
 
+# --- The mail ----------------------------------------------------------------
+
+
+def _every_section(alice: Account) -> Briefing:
+    maria = Contact(user_id=alice.id, name="Maria")
+    deal = Deal(
+        user_id=alice.id,
+        title="Big deal",
+        stage="proposal",
+        stage_changed_at=berlin("2026-08-20T09:00"),
+        expected_close_date=date(2026, 8, 30),
+        contact=maria,
+    )
+    tender = Deal(
+        user_id=alice.id,
+        title="Tender",
+        stage="draft",
+        deal_kind="tender",
+        stage_changed_at=berlin("2026-08-20T09:00"),
+        submission_deadline=berlin("2026-09-07T12:00"),
+    )
+    lost = Deal(
+        user_id=alice.id,
+        title="Lost one",
+        stage="lost",
+        stage_changed_at=berlin("2026-06-20T09:00"),
+        lost_category="timing",
+        revisit_at=date(2026, 9, 1),
+    )
+    return Briefing(
+        user=_user(alice, name="Alice"),
+        window=WINDOW,
+        tender_deadlines=[tender],
+        overdue_tasks=[_task(alice, "Late", berlin("2026-09-01T23:59"), priority=2)],
+        tasks_today=[_task(alice, "Today", berlin("2026-09-04T23:59"))],
+        interactions_today=[
+            Interaction(
+                user_id=alice.id,
+                subject="Kickoff",
+                kind="meeting",
+                occurred_at=berlin("2026-09-04T10:00"),
+                contacts=[maria],
+            )
+        ],
+        unconfirmed_interactions=[
+            Interaction(
+                user_id=alice.id,
+                subject="Lunch",
+                kind="meeting",
+                occurred_at=berlin("2026-09-01T12:00"),
+            )
+        ],
+        watches_due=[
+            Watch(
+                user_id=alice.id,
+                name="TED",
+                url="https://ted.europa.eu/",
+                recurrence_rule="weekly",
+                next_due_at=berlin("2026-09-04T09:00"),
+            )
+        ],
+        captures_waiting=[
+            _capture(alice, "Jane", berlin("2026-08-30T09:00"), url="https://x.test/j")
+        ],
+        stalled_deals=[deal],
+        overdue_deals=[deal],
+        revisit_deals=[lost],
+    )
+
+
+SECTION_TITLES = [
+    "Tender deadlines",
+    "Overdue",
+    "Due today",
+    "On the calendar today",
+    "Planned, never confirmed",
+    "Sources to sweep",
+    "People to write to",
+    "Deals with no next step",
+    "Deals past expected close",
+    "Lost deals to revisit",
+]
+
+
+def test_the_mail_has_every_section_in_slacks_order_in_text_and_html(alice: Account) -> None:
+    briefing = _every_section(alice)
+
+    mail = briefing_mail(briefing, "https://crm.example.com")
+
+    positions = [mail.text.index(f"{title} (") for title in SECTION_TITLES]
+    assert positions == sorted(positions)
+    html_positions = [mail.html.index(f"{title} (") for title in SECTION_TITLES]
+    assert html_positions == sorted(html_positions)
+    # The same wording as Slack's lines, minus the markup.
+    assert "• ❗ Late · 3 days overdue" in mail.text
+    assert "• 10:00 · Kickoff · meeting · with Maria" in mail.text
+    assert "<strong>Late</strong>" in mail.html
+    assert (
+        mail.subject
+        == "tinyCRM briefing · Fri 4 Sep: " + render_slack(briefing)["text"].split(": ", 1)[1]
+    )
+    assert mail.to_address == "alice@example.com"
+    assert "Friday, 4 September 2026" in mail.text
+    assert "Friday, 4 September 2026" in mail.html
+
+
+def test_the_mail_links_to_the_app_and_to_the_notification_settings(alice: Account) -> None:
+    mail = briefing_mail(Briefing(user=_user(alice), window=WINDOW), "https://crm.example.com/")
+
+    for body in (mail.text, mail.html):
+        assert "https://crm.example.com/account#notifications" in body
+        assert "https://crm.example.com" in body
+
+
+def test_the_mail_lists_every_line_where_slack_stops_at_the_cap(alice: Account) -> None:
+    briefing = Briefing(
+        user=_user(alice),
+        window=WINDOW,
+        overdue_tasks=[
+            _task(alice, f"Task {n:02d}", berlin("2026-09-01T23:59")) for n in range(20)
+        ],
+    )
+
+    mail = briefing_mail(briefing, "https://crm.example.com")
+    slack = _text_of(render_slack(briefing))
+
+    assert "Overdue (20)" in mail.text
+    assert mail.text.count("• ") == 20
+    assert mail.html.count("<li") == 20
+    assert "Task 19" in mail.text and "Task 19" in mail.html
+    assert slack.count("• ") == MAX_LINES
+    assert "Task 19" not in slack
+    assert "…and 5 more" in slack
+    assert "more" not in mail.text.replace("Open tinyCRM", "")
+
+
+def test_a_clear_day_says_so_in_the_mail_too(alice: Account) -> None:
+    mail = briefing_mail(Briefing(user=_user(alice), window=WINDOW), "https://crm.example.com")
+
+    assert "Clear day" in mail.text
+    assert "Clear day" in mail.html
+    assert mail.subject == "tinyCRM briefing · Fri 4 Sep: nothing due"
+
+
+def test_the_mail_escapes_what_was_typed_in(alice: Account) -> None:
+    briefing = Briefing(
+        user=_user(alice, name="<b>Alice</b>"),
+        window=WINDOW,
+        overdue_tasks=[_task(alice, "<script>alert(1)</script> & co", berlin("2026-09-01T23:59"))],
+    )
+
+    mail = briefing_mail(briefing, "https://crm.example.com")
+
+    assert "<script>" not in mail.html
+    assert "&lt;script&gt;alert(1)&lt;/script&gt; &amp; co" in mail.html
+    assert "<b>Alice</b>" not in mail.html
+    # Plain text is not markup.
+    assert "<script>alert(1)</script> & co" in mail.text
+
+
+def test_only_web_addresses_become_links_in_the_mail(alice: Account) -> None:
+    briefing = Briefing(
+        user=_user(alice),
+        window=WINDOW,
+        captures_waiting=[
+            _capture(alice, "Evil", berlin("2026-09-01T09:00"), url="javascript:alert(1)"),
+            _capture(
+                alice, "Fine", berlin("2026-09-01T09:00"), url="https://example.com/x?a=1&b=2"
+            ),
+        ],
+    )
+
+    mail = briefing_mail(briefing, "https://crm.example.com")
+
+    assert "javascript:" not in mail.html
+    assert "Evil" in mail.html
+    assert '<a href="https://example.com/x?a=1&amp;b=2"' in mail.html
+    assert "Fine (https://example.com/x?a=1&b=2)" in mail.text
+    assert "javascript:" not in mail.text
+
+
 # --- Delivery ----------------------------------------------------------------
 
 
@@ -818,6 +1003,14 @@ class _Posted:
 
     def __call__(self, webhook_url: str, payload: dict[str, Any]) -> None:
         self.calls.append((webhook_url, payload))
+
+
+async def _choose_slack(session_factory: async_sessionmaker[AsyncSession]) -> None:
+    """Accounts default to the briefing by mail; the script posts to Slack."""
+    async with session_factory() as session:
+        for user in await session.scalars(select(User)):
+            user.briefing_channel = "slack"
+        await session.commit()
 
 
 async def test_one_message_per_active_user_and_none_for_a_deactivated_one(
@@ -835,6 +1028,7 @@ async def test_one_message_per_active_user_and_none_for_a_deactivated_one(
         _task(alice, "Alice's task", berlin("2026-09-04T23:59")),
         _task(bob, "Bob's task", berlin("2026-09-01T23:59")),
     )
+    await _choose_slack(session_factory)
     posted = _Posted()
 
     briefings = await send_briefings(
@@ -854,6 +1048,8 @@ async def test_one_message_per_active_user_and_none_for_a_deactivated_one(
 async def test_a_refused_delivery_ends_the_run(
     session_factory: async_sessionmaker[AsyncSession], alice: Account, bob: Account
 ) -> None:
+    await _choose_slack(session_factory)
+
     def refuse(webhook_url: str, payload: dict[str, Any]) -> None:
         raise SlackDeliveryError("Slack refused the message: HTTP 404 no_service")
 
@@ -1156,3 +1352,64 @@ async def test_the_endpoint_shows_nobody_elses_day(
         "revisit_deals",
     ):
         assert body[section] == [], section
+
+
+def _http_error(code: int) -> Callable[[urllib.request.Request, float], _Response]:
+    def fake(request: urllib.request.Request, timeout: float) -> _Response:
+        raise urllib.error.HTTPError(
+            request.full_url,
+            code,
+            "x",
+            None,  # type: ignore[arg-type]
+            io.BytesIO(b"nope"),
+        )
+
+    return fake
+
+
+@pytest.mark.parametrize("code", [429, 500, 503])
+def test_slack_being_busy_or_down_is_transient(monkeypatch: pytest.MonkeyPatch, code: int) -> None:
+    monkeypatch.setattr(urllib.request, "urlopen", _http_error(code))
+
+    with pytest.raises(TransientSlackError):
+        post_to_slack("https://hooks.slack.test/abc", {})
+
+
+@pytest.mark.parametrize("code", [400, 403, 404, 410])
+def test_slack_refusing_the_message_is_permanent(
+    monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    monkeypatch.setattr(urllib.request, "urlopen", _http_error(code))
+
+    with pytest.raises(PermanentSlackError):
+        post_to_slack("https://hooks.slack.test/abc", {})
+
+
+def test_a_200_that_is_not_ok_is_permanent(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout: _Response(b"<html>"))
+
+    with pytest.raises(PermanentSlackError):
+        post_to_slack("https://hooks.slack.test/abc", {})
+
+
+@pytest.mark.parametrize("error", [urllib.error.URLError("dns"), TimeoutError("read timed out")])
+def test_a_network_error_or_a_slow_read_is_transient_and_hides_the_webhook(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def fake(request: urllib.request.Request, timeout: float) -> _Response:
+        raise error
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+
+    with pytest.raises(TransientSlackError) as excinfo:
+        post_to_slack("https://hooks.slack.test/secret-token", {})
+
+    assert "secret-token" not in str(excinfo.value)
+    assert excinfo.value.__cause__ is None
+
+
+def test_an_invalid_webhook_is_permanent_and_is_not_quoted() -> None:
+    with pytest.raises(PermanentSlackError) as excinfo:
+        post_to_slack("not-a-url-secret-token", {})
+
+    assert "secret-token" not in str(excinfo.value)

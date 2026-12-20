@@ -1,0 +1,29 @@
+{% set subject = "tinyCRM weekly digest · " ~ heading %}
+Hello{% if name %} {{ name }}{% endif %},
+
+{{ heading }}
+
+Last week / last 90 days
+{% for f in figures %}
+{{ f.label }}: {{ f.week }} / {{ f.quarter }}
+{% endfor %}
+
+{% if sources %}
+New conversations last week, by source
+{% for s in sources %}
+• {{ s.label }}: {{ s.count }}
+{% endfor %}
+
+{% endif %}
+Open offers: {{ offers }}
+Overdue tasks: {{ overdue_tasks }}
+
+How far it gets (last {{ rates_days }} days)
+{% for r in rates %}
+{{ r.label }}: {{ r.text }}
+{% endfor %}
+
+All numbers: {{ numbers_url }}
+
+You get this every Monday. To change it, or to stop it:
+{{ settings_url }}
