@@ -12,7 +12,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import select
+from sqlalchemy import Date, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.archive import require_live
@@ -24,8 +24,10 @@ from app.db import count_rows, get_session
 from app.letters import draft_from_deal, find_letter_interaction, to_markdown
 from app.models.deal import OPEN_STAGES, Deal
 from app.models.letter import Letter
+from app.models.task import Task
 from app.routers import interactions as interactions_router
 from app.routers.briefing import current_time
+from app.routers.interactions import follow_up_due, follow_up_title
 from app.schemas.interaction import InteractionCreate
 from app.schemas.letter import LetterCreate, LetterRead, LetterSend, LetterUpdate
 from app.schemas.page import Page
@@ -118,7 +120,14 @@ async def list_letters(
     total = await count_rows(session, query)
     # id breaks ties, otherwise rows can repeat or vanish between pages.
     result = await session.execute(
-        query.order_by(Letter.created_at.desc(), Letter.id.asc()).offset(skip).limit(limit)
+        query.order_by(
+            # Imported letters of one run share a created_at: their own dates tell them apart.
+            func.coalesce(Letter.sent_on, Letter.letter_date, cast(Letter.created_at, Date)).desc(),
+            Letter.created_at.desc(),
+            Letter.id.asc(),
+        )
+        .offset(skip)
+        .limit(limit)
     )
     return Page[LetterRead](
         items=[LetterRead.model_validate(r) for r in result.scalars().all()],
@@ -255,6 +264,18 @@ async def send_letter(
                 follow_up_days=body.follow_up_days,
             ),
             user,
+        )
+    elif body.follow_up_days is not None:
+        # A reused interaction was logged without the task the dialog offers.
+        session.add(
+            Task(
+                user_id=user.id,
+                title=follow_up_title(interaction),
+                due_date=follow_up_due(interaction.occurred_at, body.follow_up_days),
+                contact_id=deal.contact_id,
+                deal_id=deal.id,
+                interaction_id=interaction.id,
+            )
         )
     letter.sent_on = sent_on
     letter.interaction_id = interaction.id

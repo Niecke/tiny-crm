@@ -25,7 +25,14 @@ export const Route = createFileRoute('/_authed/deals/$dealId/letters/$letterId')
   component: LetterPage,
 })
 
+// The router keeps this component mounted when only the param changes (after
+// "Duplicate as new draft"); the key gives every letter its own edit version.
 function LetterPage() {
+  const { letterId } = Route.useParams()
+  return <LetterPageInner key={letterId} />
+}
+
+function LetterPageInner() {
   const { api } = Route.useRouteContext()
   const { dealId, letterId } = Route.useParams()
   const navigate = useNavigate()

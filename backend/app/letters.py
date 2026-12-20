@@ -32,6 +32,7 @@ from app.models.interaction import (
     interaction_organizations,
 )
 from app.models.letter import LETTER_KEYS, Letter
+from app.schemas.letter import BODY_MAX, LINE_MAX
 
 if TYPE_CHECKING:
     from app.models.deal import Deal
@@ -95,7 +96,7 @@ def parse_letter(text: str) -> ParsedLetter:
         raise LetterFormatError("no frontmatter: the file must start with a --- block")
 
     values: dict[str, str] = {}
-    for number, line in enumerate(match.group(1).splitlines(), start=2):
+    for number, line in enumerate(match.group(1).split("\n"), start=2):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
@@ -133,6 +134,18 @@ def parse_letter(text: str) -> ParsedLetter:
     body = match.group(2).strip()
     if not body:
         raise LetterFormatError("the letter has no text after the frontmatter")
+
+    for key, value in values.items():
+        # The limits the API enforces on a letter written in the editor.
+        if len(value) > LINE_MAX:
+            raise LetterFormatError(f"{key} is longer than {LINE_MAX} characters")
+        if len(value.splitlines()) > 1:
+            raise LetterFormatError(f"{key} holds a line break")
+    qr_url = values.get("qr_url")
+    if qr_url and not qr_url.startswith(("http://", "https://")):
+        raise LetterFormatError("qr_url must start with http:// or https://")
+    if len(body) > BODY_MAX:
+        raise LetterFormatError(f"the letter text is longer than {BODY_MAX} characters")
 
     return ParsedLetter(
         recipient_company=values["empfaenger_firma"],

@@ -16,7 +16,8 @@ NOT_NULL = ("recipient_company", "subject", "qr_code", "body")
 
 
 def _single_line(value: str) -> str:
-    if "\n" in value or "\r" in value:
+    # splitlines() also breaks at \x0b, \x0c, \x1c-\x1e, \x85, U+2028 and U+2029.
+    if len(value.splitlines()) > 1 or value.endswith(("\n", "\r")):
         raise ValueError("must be a single line")
     return value.strip()
 

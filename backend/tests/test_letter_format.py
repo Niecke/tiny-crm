@@ -121,6 +121,13 @@ def test_a_body_with_horizontal_rules_is_kept() -> None:
         (MINIMAL.replace("qr_code: true", "qr_code: vielleicht"), "qr_code"),
         (MINIMAL.replace("qr_code: true", "qr_code: true\nnur ein Wort"), "key: value"),
         (MINIMAL.replace("Text\n", ""), "no text"),
+        (MINIMAL.replace('"Hallo"', '"Eins\u2028Zwei"'), "line break"),
+        (MINIMAL.replace('"Hallo"', '"' + "x" * 301 + '"'), "longer than"),
+        (
+            MINIMAL.replace("qr_code: true", 'qr_code: true\nqr_url: "javascript:alert(1)"'),
+            "qr_url",
+        ),
+        (MINIMAL.replace("Text\n", "x" * 20_001 + "\n"), "letter text"),
     ],
 )
 def test_a_malformed_letter_is_refused_with_a_reason(text: str, message: str) -> None:

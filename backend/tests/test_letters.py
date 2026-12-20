@@ -182,6 +182,30 @@ async def test_the_letters_of_a_deal_are_listed_newest_first(
     assert [i["id"] for i in page["items"]] == [second["id"], first["id"]]
 
 
+async def test_imported_letters_of_one_run_are_listed_by_their_own_dates(
+    client: AsyncClient, alice: Account, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    deal = await _deal(client, alice)
+    async with session_factory() as session:
+        for day in (date(2026, 3, 1), date(2026, 9, 1), date(2026, 6, 1)):
+            session.add(
+                Letter(
+                    user_id=alice.id,
+                    deal_id=UUID(deal["id"]),
+                    recipient_company="Foo",
+                    subject="s",
+                    body="b",
+                    letter_date=day,
+                    sent_on=day,
+                )
+            )
+        await session.commit()  # one transaction: one created_at for all three
+    page = (
+        await client.get("/letters/", params={"deal_id": deal["id"]}, headers=alice.headers)
+    ).json()
+    assert [i["sent_on"] for i in page["items"]] == ["2026-09-01", "2026-06-01", "2026-03-01"]
+
+
 # --- Edit ------------------------------------------------------------------------
 
 
@@ -230,6 +254,8 @@ async def test_saving_from_an_outdated_copy_is_refused(client: AsyncClient, alic
         {"subject": None},
         {"body": None},
         {"qr_code": None},
+        {"subject": "Eins\u2028Zwei"},
+        {"subject": "Eins\x0bZwei"},
     ],
 )
 async def test_a_value_that_would_break_the_file_is_refused(
@@ -359,6 +385,34 @@ async def test_an_interaction_already_logged_for_that_day_is_reused(
     assert sent["interaction_id"] == logged["id"]
     async with session_factory() as session:
         assert len((await session.scalars(select(Interaction))).all()) == 1
+
+
+async def test_a_follow_up_is_scheduled_when_an_interaction_is_reused(
+    client: AsyncClient, alice: Account, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    deal = await _deal(client, alice)
+    logged = await create_resource(
+        client,
+        alice,
+        "/interactions/",
+        {
+            "kind": "letter",
+            "subject": "Brief an Foo",
+            "occurred_at": "2026-12-18T09:30:00+01:00",
+            "done": True,
+            "deal_ids": [deal["id"]],
+        },
+    )
+    letter = await _ready(client, alice, deal)
+    sent = (await _send(client, alice, letter, sent_on="2026-12-18", follow_up_days=10)).json()
+    assert sent["interaction_id"] == logged["id"]
+    async with session_factory() as session:
+        tasks = (await session.scalars(select(Task))).all()
+    assert len(tasks) == 1
+    assert str(tasks[0].interaction_id) == logged["id"]
+    assert str(tasks[0].deal_id) == deal["id"]
+    assert tasks[0].due_date is not None
+    assert tasks[0].due_date.date() == date(2026, 12, 28)
 
 
 async def test_one_interaction_is_not_used_for_two_letters(
