@@ -13,12 +13,14 @@ the date but not on where the day starts.
 from __future__ import annotations
 
 import io
+import re
 import urllib.error
 import urllib.request
 import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -923,8 +925,9 @@ def test_the_mail_links_to_the_app_and_to_the_notification_settings(alice: Accou
     mail = briefing_mail(Briefing(user=_user(alice), window=WINDOW), "https://crm.example.com/")
 
     for body in (mail.text, mail.html):
-        assert "https://crm.example.com/account#notifications" in body
-        assert "https://crm.example.com" in body
+        links = set(re.findall(r"https://[^\s\"'<>)]+", body))
+        assert "https://crm.example.com/account#notifications" in links
+        assert {urlsplit(link).netloc for link in links} >= {"crm.example.com"}
 
 
 def test_the_mail_lists_every_line_where_slack_stops_at_the_cap(alice: Account) -> None:

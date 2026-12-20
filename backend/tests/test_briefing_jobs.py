@@ -8,6 +8,7 @@ than BRIEFING_MAX_AGE_SECONDS is dropped — which is itself under test.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -451,8 +452,11 @@ async def test_the_digest_goes_by_mail_whatever_the_briefing_channel(
     assert mail.subject.startswith("tinyCRM weekly digest")
     assert slack.posted == []
     for body in (mail.text, mail.html):
-        assert "https://crm.example.com/account#notifications" in body
-        assert "https://crm.example.com/numbers#outreach" in body
+        links = set(re.findall(r"https://[^\s\"'<>)]+", body))
+        assert {
+            "https://crm.example.com/account#notifications",
+            "https://crm.example.com/numbers#outreach",
+        } <= links
 
 
 async def test_a_user_who_switched_the_digest_off_gets_none_and_still_gets_the_briefing(
