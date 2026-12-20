@@ -1,14 +1,16 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import current_active_user
 from app.auth.users import User
 from app.db import contains, count_rows, get_session
+from app.leads import ObjectionConflictError, block_company
 from app.models.lead import LeadBlock, LeadCandidate
 from app.schemas.lead import (
+    LeadBlockCreate,
     LeadBlockRead,
     LeadCandidateRead,
     LeadCategory,
@@ -97,6 +99,49 @@ async def list_blocks(
         skip=skip,
         limit=limit,
     )
+
+
+@router.post("/blocks", response_model=LeadBlockRead, status_code=201)
+async def create_block(
+    body: LeadBlockCreate,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> LeadBlockRead:
+    """Block a company and erase its lead candidates, in one transaction.
+
+    An objection (Art. 21 GDPR) comes through here, also for a company that is
+    no candidate. Posting a blocked company again updates its block.
+    """
+    try:
+        block = await block_company(
+            session,
+            user,
+            company_name=body.company_name,
+            reason=body.reason,
+            blocked_on=body.blocked_on,
+            note=body.note,
+        )
+    except ObjectionConflictError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    await session.commit()
+    await session.refresh(block)
+    return LeadBlockRead.model_validate(block)
+
+
+@router.delete("/blocks/{block_id}", status_code=204)
+async def delete_block(
+    block_id: UUID,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> Response:
+    """Remove a block entered by mistake. Someone else's block is a 404."""
+    block = await session.get(LeadBlock, block_id)
+    if block is None or block.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Block not found")
+    await session.delete(block)
+    await session.commit()
+    return Response(status_code=204)
 
 
 @router.get("/{lead_id}", response_model=LeadCandidateRead)

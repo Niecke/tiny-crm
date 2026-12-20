@@ -105,7 +105,10 @@ class LeadCandidate(Base):
 
 
 class LeadBlock(Base):
-    """A company that must never become a candidate again.
+    """A company that must not become a candidate again until the block expires.
+
+    Expiry is `app.leads.BLOCK_RETENTION_YEARS` after `blocked_at`; the nightly
+    job deletes the row then.
 
     Keyed by `app.leads.company_key`, so spelling and legal-form variants of a
     blocked name are blocked too. Not enforced by the database: write paths (the

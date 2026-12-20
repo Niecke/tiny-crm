@@ -1,19 +1,41 @@
-"""Lead candidates: the block list and the name normalisation behind it.
+"""Lead candidates: the block list, objections and retention (GDPR.md).
 
 The lead-database import (`app.importers.lead_database`) is the first write
 path: it calls `is_blocked` before inserting a `LeadCandidate` and writes the
 `LeadBlock` of every do-not-contact company. Agent proposals (#3) must do the
 same; the database does not enforce it, because the key is computed in Python.
+
+`block_company` is the objection: it records the block and erases the lead
+data of that company in one transaction. `purge_expired` is the nightly
+retention (`app.jobs.leads`). GDPR.md states the same two periods.
 """
 
 import re
 import unicodedata
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from uuid import UUID
 
-from sqlalchemy import exists, select
+from sqlalchemy import and_, delete, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.lead import LeadBlock
+from app.audit import record_update, snapshot
+from app.auth.users import User
+from app.db import one_at_a_time
+from app.models.contact import Contact
+from app.models.deal import Deal
+from app.models.interaction import (
+    Interaction,
+    interaction_contacts,
+    interaction_deals,
+    interaction_organizations,
+)
+from app.models.lead import LeadBlock, LeadCandidate
+from app.models.organization import Organization
+
+# Constants, not settings: GDPR.md must state the same numbers.
+CANDIDATE_RETENTION_YEARS = 2
+BLOCK_RETENTION_YEARS = 3
 
 # Legal forms, longest first, matched as whole trailing words once punctuation
 # has been reduced to single spaces ("e.U." -> "e u", "GmbH & Co KG" ->
@@ -83,3 +105,157 @@ async def is_blocked(session: AsyncSession, user_id: UUID, name: str) -> bool:
             )
         )
     )
+
+
+def add_years(day: date, years: int) -> date:
+    """`day` plus calendar years; 29 February lands on 28 February."""
+    try:
+        return day.replace(year=day.year + years)
+    except ValueError:
+        return day.replace(year=day.year + years, day=28)
+
+
+def block_expires_on(blocked_at: datetime) -> date:
+    """The day a block, and with it the record of the company, may be deleted."""
+    return add_years(blocked_at.date(), BLOCK_RETENTION_YEARS)
+
+
+class ObjectionConflictError(Exception):
+    """A weaker reason was posted for a company that has objected."""
+
+
+async def block_company(
+    session: AsyncSession,
+    user: User,
+    *,
+    company_name: str,
+    reason: str,
+    blocked_on: date,
+    note: str | None,
+) -> LeadBlock:
+    """Block `company_name` and erase its lead candidates. The caller commits.
+
+    Posting an already blocked company updates that block; an objection is never
+    overwritten by another reason. A promoted candidate leaves its organization
+    in place, marked do-not-contact.
+    """
+    # The import's lock, so an import cannot insert the candidate again between
+    # the delete and the commit.
+    await one_at_a_time(session, f"import-leads:{user.id}")
+    key = company_key(company_name)
+    blocked_at = datetime(blocked_on.year, blocked_on.month, blocked_on.day, tzinfo=UTC)
+
+    block = await session.scalar(
+        select(LeadBlock).where(LeadBlock.user_id == user.id, LeadBlock.name_key == key)
+    )
+    if block is None:
+        block = LeadBlock(user_id=user.id, name_key=key, company_name=company_name)
+        session.add(block)
+    elif block.reason == "objection" and reason != "objection":
+        raise ObjectionConflictError(
+            "This company has objected; an objection is not replaced by a weaker reason"
+        )
+    block.reason = reason
+    block.blocked_at = blocked_at
+    block.note = note
+
+    candidates = [
+        c
+        for c in await session.scalars(
+            select(LeadCandidate).where(LeadCandidate.user_id == user.id)
+        )
+        if company_key(c.company_name) == key
+    ]
+    org_ids = {c.promoted_organization_id for c in candidates if c.promoted_organization_id}
+    if org_ids:
+        # Archived organizations too: the mark must hold if one is restored.
+        for org in await session.scalars(
+            select(Organization).where(
+                Organization.id.in_(org_ids), Organization.user_id == user.id
+            )
+        ):
+            if not org.do_not_contact:
+                before = snapshot(org)
+                org.do_not_contact = True
+                record_update(session, user, org, before)
+    for candidate in candidates:
+        await session.delete(candidate)
+    await session.flush()
+    return block
+
+
+@dataclass
+class PurgeCounts:
+    candidates: int = 0
+    blocks: int = 0
+
+
+def _years_before(now: datetime, years: int) -> datetime:
+    return datetime.combine(add_years(now.date(), -years), now.timetz())
+
+
+async def purge_expired(session: AsyncSession, now: datetime) -> PurgeCounts:
+    """Delete lead candidates two years after their last contact and blocks
+    three years after `blocked_at`, for all users. The caller commits.
+
+    Never touches organizations, deals, contacts or interactions: they are read
+    only to see whether a promoted candidate is still in contact.
+    """
+    cutoff = _years_before(now, CANDIDATE_RETENTION_YEARS)
+    collected_cutoff = cutoff.date()
+    old = await session.scalars(
+        select(LeadCandidate).where(
+            or_(
+                and_(LeadCandidate.contacted_at.is_not(None), LeadCandidate.contacted_at < cutoff),
+                and_(
+                    LeadCandidate.contacted_at.is_(None),
+                    LeadCandidate.collected_on < collected_cutoff,
+                ),
+            )
+        )
+    )
+    expired = list(old)
+    org_ids = {c.promoted_organization_id for c in expired if c.promoted_organization_id}
+    recent = await _organizations_in_contact_since(session, org_ids, cutoff) if org_ids else set()
+
+    counts = PurgeCounts()
+    for candidate in expired:
+        if candidate.promoted_organization_id in recent:
+            continue
+        await session.delete(candidate)
+        counts.candidates += 1
+
+    block_cutoff = _years_before(now, BLOCK_RETENTION_YEARS)
+    result = await session.execute(delete(LeadBlock).where(LeadBlock.blocked_at < block_cutoff))
+    counts.blocks = result.rowcount  # type: ignore[attr-defined]
+    await session.flush()
+    return counts
+
+
+async def _organizations_in_contact_since(
+    session: AsyncSession, org_ids: set[UUID], cutoff: datetime
+) -> set[UUID]:
+    """Those of `org_ids` with an interaction (archived ones too) at or after
+    `cutoff`, filed under the organization, one of its deals or one of its contacts."""
+    newer = Interaction.occurred_at >= cutoff
+    via_org = (
+        select(interaction_organizations.c.organization_id)
+        .join(Interaction, Interaction.id == interaction_organizations.c.interaction_id)
+        .where(interaction_organizations.c.organization_id.in_(org_ids), newer)
+    )
+    via_deal = (
+        select(Deal.organization_id)
+        .join(interaction_deals, interaction_deals.c.deal_id == Deal.id)
+        .join(Interaction, Interaction.id == interaction_deals.c.interaction_id)
+        .where(Deal.organization_id.in_(org_ids), newer)
+    )
+    via_contact = (
+        select(Contact.organization_id)
+        .join(interaction_contacts, interaction_contacts.c.contact_id == Contact.id)
+        .join(Interaction, Interaction.id == interaction_contacts.c.interaction_id)
+        .where(Contact.organization_id.in_(org_ids), newer)
+    )
+    found: set[UUID] = set()
+    for query in (via_org, via_deal, via_contact):
+        found.update(i for i in await session.scalars(query) if i is not None)
+    return found

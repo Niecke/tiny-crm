@@ -6,11 +6,12 @@ from uuid import UUID
 
 import pytest
 from httpx2 import AsyncClient
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.leads import company_key, is_blocked, normalize_fn
+from app.audit import AuditEvent
+from app.leads import add_years, company_key, is_blocked, normalize_fn
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.organization import Organization
 from tests.conftest import Account
@@ -71,6 +72,11 @@ async def test_list_and_detail_are_scoped_to_the_caller(
 @pytest.mark.parametrize("path", ["/leads/", "/leads/blocks", f"/leads/{UUID(int=1)}"])
 async def test_anonymous_calls_are_refused(client: AsyncClient, path: str) -> None:
     assert (await client.get(path)).status_code == 401
+
+
+async def test_anonymous_writes_are_refused(client: AsyncClient) -> None:
+    assert (await client.post("/leads/blocks", json={"company_name": "Foo"})).status_code == 401
+    assert (await client.delete(f"/leads/blocks/{UUID(int=1)}")).status_code == 401
 
 
 async def test_filters_narrow_the_list_and_order_is_score_desc_nulls_last(
@@ -255,3 +261,140 @@ async def test_detail_returns_the_import_fields(
         assert row["firmenbuch_number"] == "299732h"
         assert row["domain"] == "example.at"
         assert row["contacted_at"].startswith("2026-12-01T09:30:00")
+
+
+# Objections (#537).
+
+
+async def _post_block(client: AsyncClient, account: Account, **body: Any) -> Any:
+    return await client.post("/leads/blocks", json=body, headers=account.headers)
+
+
+async def _candidate_names(
+    session_factory: async_sessionmaker[AsyncSession], account: Account
+) -> list[str]:
+    async with session_factory() as session:
+        rows = await session.scalars(
+            select(LeadCandidate.company_name).where(LeadCandidate.user_id == account.id)
+        )
+        return sorted(rows)
+
+
+async def test_blocking_erases_the_candidate_in_any_spelling_and_nothing_else(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+    bob: Account,
+) -> None:
+    await _lead(session_factory, alice, company_name="Foo GmbH")
+    await _lead(session_factory, alice, company_name="FOO  Ges.m.b.H.")
+    await _lead(session_factory, alice, company_name="Bar GmbH")
+    await _lead(session_factory, bob, company_name="Foo GmbH")
+
+    response = await _post_block(
+        client, alice, company_name=" Foo ", reason="objection", note="Letter of 1 Dec"
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert (body["company_name"], body["reason"], body["note"]) == (
+        "Foo",
+        "objection",
+        "Letter of 1 Dec",
+    )
+    today = datetime.now(UTC).date()
+    assert body["blocked_at"].startswith(today.isoformat())
+    assert body["expires_on"] == add_years(today, 3).isoformat()
+    assert await _candidate_names(session_factory, alice) == ["Bar GmbH"]
+    assert await _candidate_names(session_factory, bob) == ["Foo GmbH"]
+    async with session_factory() as session:
+        assert await is_blocked(session, alice.id, "foo gmbh")
+        assert not await is_blocked(session, bob.id, "foo gmbh")
+
+
+async def test_a_promoted_candidate_keeps_its_organization_marked_do_not_contact(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+) -> None:
+    async with session_factory() as session:
+        org = Organization(user_id=alice.id, name="Foo GmbH")
+        archived = Organization(user_id=alice.id, name="Foo Old", archived_at=datetime.now(UTC))
+        session.add_all([org, archived])
+        await session.flush()
+        org_id, archived_id = org.id, archived.id
+        await session.commit()
+    await _lead(session_factory, alice, company_name="Foo GmbH", promoted_organization_id=org_id)
+    await _lead(session_factory, alice, company_name="Foo", promoted_organization_id=archived_id)
+
+    assert (await _post_block(client, alice, company_name="Foo")).status_code == 201
+
+    assert await _candidate_names(session_factory, alice) == []
+    async with session_factory() as session:
+        for org_pk in (org_id, archived_id):
+            kept = await session.get(Organization, org_pk)
+            assert kept is not None and kept.do_not_contact is True
+            events = list(
+                await session.scalars(select(AuditEvent).where(AuditEvent.entity_id == org_pk))
+            )
+            assert [e.changes for e in events] == [{"do_not_contact": {"old": False, "new": True}}]
+
+
+async def test_a_company_that_is_no_candidate_can_be_blocked_and_posting_again_updates(
+    client: AsyncClient, alice: Account
+) -> None:
+    first = await _post_block(client, alice, company_name="Foo", reason="other", note="a")
+    second = await _post_block(
+        client, alice, company_name="foo GmbH", reason="objection", blocked_on="2026-01-02"
+    )
+
+    assert (first.status_code, second.status_code) == (201, 201)
+    assert second.json()["id"] == first.json()["id"]
+    assert second.json()["reason"] == "objection"
+    assert second.json()["blocked_at"].startswith("2026-01-02")
+    listed = await client.get("/leads/blocks", headers=alice.headers)
+    assert listed.json()["total"] == 1
+
+
+async def test_an_objection_is_never_replaced_by_a_weaker_reason(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+) -> None:
+    await _post_block(client, alice, company_name="Foo", reason="objection", note="keep")
+    await _lead(session_factory, alice, company_name="Foo GmbH")
+
+    response = await _post_block(client, alice, company_name="Foo", reason="other", note="x")
+
+    assert response.status_code == 409
+    block = (await client.get("/leads/blocks", headers=alice.headers)).json()["items"][0]
+    assert (block["reason"], block["note"]) == ("objection", "keep")
+    # Nothing else changed either: the candidate was added after the objection
+    # and the refused request deleted nothing.
+    assert await _candidate_names(session_factory, alice) == ["Foo GmbH"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"company_name": "  "},
+        {"company_name": ""},
+        {"company_name": "Foo", "blocked_on": "2999-01-01"},
+        {"company_name": "Foo", "reason": "whim"},
+    ],
+)
+async def test_an_invalid_block_is_a_422(
+    client: AsyncClient, alice: Account, body: dict[str, Any]
+) -> None:
+    assert (await _post_block(client, alice, **body)).status_code == 422
+
+
+async def test_a_block_can_be_removed_by_its_owner_only(
+    client: AsyncClient, alice: Account, bob: Account
+) -> None:
+    mine = (await _post_block(client, alice, company_name="Foo")).json()["id"]
+
+    assert (await client.delete(f"/leads/blocks/{mine}", headers=bob.headers)).status_code == 404
+    assert (await client.delete(f"/leads/blocks/{mine}", headers=alice.headers)).status_code == 204
+    assert (await client.delete(f"/leads/blocks/{mine}", headers=alice.headers)).status_code == 404
+    assert (await client.get("/leads/blocks", headers=alice.headers)).json()["total"] == 0
