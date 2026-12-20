@@ -228,14 +228,22 @@ def follow_up_title(interaction: Interaction) -> str:
     return title
 
 
-def _advance_draft_deals(session: AsyncSession, user: User, interaction: Interaction) -> None:
+def _advance_draft_deals(
+    session: AsyncSession,
+    user: User,
+    interaction: Interaction,
+    only: Deal | None = None,
+) -> None:
     """Sending the outreach is what takes a drafted deal into the pipeline.
 
     Through `apply_stage` like the stage endpoint, so the move is on record.
     Deals already past `draft` are left where they are, and so are archived
-    ones, which the stage endpoint refuses to move as well.
+    ones, which the stage endpoint refuses to move as well. With `only`, no
+    other deal linked to the interaction moves.
     """
     for deal in interaction.deals:
+        if only is not None and deal.id != only.id:
+            continue
         if deal.stage != "draft" or deal.archived_at is not None:
             continue
         before = snapshot(deal)

@@ -11,6 +11,8 @@
     python -m app.cli import-leads you@example.com lead-gen.db     # dry run
     python -m app.cli import-leads you@example.com - --apply < lead-gen.db
     python -m app.cli redact-lead-reports you@example.com          # dry run
+    python -m app.cli import-letters you@example.com briefe/*.md   # dry run
+    tar -C briefe -c . | python -m app.cli import-letters you@example.com - --apply
 
 Run from the backend directory (/app in the image), so `app` is importable.
 Reads the same environment as the API: DATABASE_URL, and for mail
@@ -50,6 +52,13 @@ from app.db import _session_factory
 from app.google_client import http_client
 from app.google_sync import sync_all
 from app.importers.lead_database import LeadDatabaseError, import_leads, read_leads
+from app.importers.letters import (
+    LetterImportError,
+    LetterSource,
+    import_letters,
+    read_files,
+    read_tar,
+)
 from app.jobs import jobs_app, ping
 from app.lead_privacy import redact_lead_reports
 from app.logging_config import configure_logging
@@ -154,6 +163,16 @@ async def _import_leads(email: str, path: Path, apply: bool) -> None:
         if user is None:
             raise _fail(f"no user with the address {email}")
         report = await import_leads(manager.db, user.id, leads, apply=apply)
+    for line in report.lines(apply=apply):
+        typer.echo(line)
+
+
+async def _import_letters(email: str, source: LetterSource, apply: bool) -> None:
+    async with _user_manager() as manager:
+        user = await manager.user_db.get_by_email(email)
+        if user is None:
+            raise _fail(f"no user with the address {email}")
+        report = await import_letters(manager.db, user.id, source, apply=apply)
     for line in report.lines(apply=apply):
         typer.echo(line)
 
@@ -292,6 +311,36 @@ def import_leads_command(
         with copy.open("wb") as out:
             shutil.copyfileobj(sys.stdin.buffer, out)
         asyncio.run(_import_leads(email, copy, apply))
+
+
+@cli.command("import-letters")
+def import_letters_command(
+    email: str,
+    paths: Annotated[
+        list[str],
+        typer.Argument(
+            help="Letter files (Markdown), or a single - to read a tar archive from stdin."
+        ),
+    ],
+    apply: Annotated[
+        bool, typer.Option("--apply", help="Write. Without it: a dry run that only reports.")
+    ] = False,
+) -> None:
+    """Import letters that were already sent as read-only letters on their deals.
+
+    Every file counts as sent, so pass only letters that went out. A letter goes
+    to the deal of the organization named in it; one without a single matching
+    organization or without a deal is listed and left out. No organization, deal
+    or interaction is created or changed. Run without --apply first and read the
+    report; repeating the import inserts nothing twice.
+    """
+    try:
+        source = (
+            read_tar(sys.stdin.buffer) if paths == ["-"] else read_files([Path(p) for p in paths])
+        )
+    except LetterImportError as exc:
+        raise _fail(str(exc)) from None
+    asyncio.run(_import_letters(email, source, apply))
 
 
 @cli.command("redact-lead-reports")

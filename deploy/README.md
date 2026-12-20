@@ -830,6 +830,21 @@ deploy/admin-cli.sh tinycrm import-leads you@example.com - --apply < snapshot.db
 Read the dry-run report, then repeat with `--apply`. It is safe to repeat: run
 it again right before the old database is retired to carry over newer contacts.
 
+#### Importing letters already sent
+
+`import-letters EMAIL PATH...` loads letter files from `briefe/` as sent letters
+on their deals (#535). Pass a single `-` and a tar archive on stdin, because the
+pod cannot see your files. Only regular `*.md` files are read, in memory. Pass
+only letters that went out, and read the dry run's "No letter interaction that
+day" list before applying:
+
+```bash
+tar -C niecke-it-consulting/briefe/briefe -c . | deploy/admin-cli.sh tinycrm import-letters you@example.com -           # dry run
+tar -C niecke-it-consulting/briefe/briefe -c . | deploy/admin-cli.sh tinycrm import-letters you@example.com - --apply   # write
+```
+
+Safe to repeat: a letter is found again by file name and date and skipped.
+
 ### Creating a user
 
 No signup flow; accounts come from the CLI, which mails an invite with a

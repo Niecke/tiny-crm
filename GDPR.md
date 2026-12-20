@@ -18,6 +18,12 @@ The rest of the CRM (contacts, deals, interactions, documents) is processed for
 the performance of contracts and pre-contractual steps and is not assessed here.
 FEATURES.md, "Personal data (GDPR)", describes its export and erasure.
 
+Letters written on a deal (`letters`, FEATURES.md, "Letters on a deal") hold the
+recipient's company, contact line and address, and the text that was sent. A
+sent letter is the record of what went out: it stays with its deal, is part of
+the data export, and is erased with the deal (or on its own with `DELETE
+/letters/{id}`). It has no retention period of its own.
+
 ## 2. Legitimate-interest assessment: postal advertising to researched companies
 
 Basis: Art. 6(1)(f) GDPR. Postal advertising is direct marketing, which recital 47

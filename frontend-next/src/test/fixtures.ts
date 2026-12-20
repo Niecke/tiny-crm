@@ -3,6 +3,7 @@ import type {
   ContactRead,
   DealRead,
   LeadRead,
+  LetterRead,
   OutreachMetrics,
   ProfileRead,
   WatchRead,
@@ -56,6 +57,30 @@ export const deal = (overrides: Partial<DealRead> = {}): DealRead => ({
   created_at: '2026-09-01T08:00:00Z',
   updated_at: '2026-09-01T08:00:00Z',
   version: 1,
+  ...overrides,
+})
+
+export const letter = (overrides: Partial<LetterRead> = {}): LetterRead => ({
+  id: 'letter-1',
+  deal_id: 'deal-1',
+  deal_title: 'Platform migration',
+  recipient_company: 'Foo GmbH',
+  recipient_contact: 'z. H. Frau Erika Muster',
+  recipient_address: 'Musterstraße 12',
+  recipient_city: '1010 Wien',
+  subject: 'Zweiter Blick',
+  letter_date: null,
+  language: null,
+  qr_code: true,
+  qr_url: null,
+  created_by: null,
+  body: 'Sehr geehrte Damen und Herren,\n\nText\n\nMit besten Grüßen aus Wien,',
+  sent_on: null,
+  interaction_id: null,
+  source_file: null,
+  created_at: '2026-12-20T08:00:00Z',
+  updated_at: '2026-12-20T08:00:00Z',
+  version: 3,
   ...overrides,
 })
 

@@ -35,6 +35,7 @@ from app.routers import (
     history,
     interactions,
     leads,
+    letters,
     metrics,
     organizations,
     profiles,
@@ -167,6 +168,7 @@ app.include_router(business_cards.router)
 app.include_router(google.router)
 app.include_router(organizations.router)
 app.include_router(deals.router)
+app.include_router(letters.router)
 app.include_router(tasks.router)
 app.include_router(documents.router)
 app.include_router(projects.router)

@@ -28,6 +28,7 @@ from app.models.document import Document
 from app.models.google import GoogleAccount, GoogleContactLink, GooglePendingDelete
 from app.models.interaction import Interaction
 from app.models.lead import LeadBlock, LeadCandidate
+from app.models.letter import Letter
 from app.models.organization import Organization
 from app.models.profile import Profile
 from app.models.project import Project
@@ -55,6 +56,7 @@ __all__ = [
     "Interaction",
     "LeadBlock",
     "LeadCandidate",
+    "Letter",
     "Organization",
     "Profile",
     "Project",
