@@ -42,6 +42,9 @@ logger = logging.getLogger("app.worker")
 ALIVE_FILE = Path("/tmp/worker-alive")
 ALIVE_INTERVAL_SECONDS = 15
 
+# How often a worker without a schema looks again (see _wait_for_schema).
+SCHEMA_POLL_SECONDS = 5
+
 
 async def _keep_alive_file(path: Path, interval: float) -> None:
     """Proof of a turning event loop, and of nothing more.
@@ -56,12 +59,37 @@ async def _keep_alive_file(path: Path, interval: float) -> None:
         await asyncio.sleep(interval)
 
 
+async def _wait_for_schema(stop: asyncio.Event, *, interval: float | None = None) -> bool:
+    """Wait until procrastinate's tables exist; False when `stop` came first.
+
+    On a fresh install the schema comes from the chart's post-install migrate
+    hook, which Helm runs only once every pod is Ready — and this pod has no
+    readiness probe, so it is Ready as long as it keeps running. A worker that
+    exited here would crash-loop, never count as Ready and so deadlock the
+    install (#461). An unreachable database is waited out the same way.
+    """
+    interval = SCHEMA_POLL_SECONDS if interval is None else interval
+    while True:
+        try:
+            if await jobs_app.check_connection_async():
+                return True
+            logger.info("Waiting for the database schema (no procrastinate tables yet)")
+        except Exception:
+            logger.warning("Waiting for the database schema: it is not reachable", exc_info=True)
+        try:
+            await asyncio.wait_for(stop.wait(), interval)
+        except TimeoutError:
+            continue
+        return False
+
+
 async def run(
     pools: Sequence[WorkerPool],
     *,
     stop: asyncio.Event,
     alive_file: Path = ALIVE_FILE,
     alive_interval: float = ALIVE_INTERVAL_SECONDS,
+    schema_poll_interval: float | None = None,
 ) -> int:
     """Run every pool until `stop` is set; the process's exit code.
 
@@ -69,42 +97,54 @@ async def run(
     LISTEN connection or heartbeat failed, and a process with one pool silently
     gone would look alive while its queue fills up. Exiting has the pod
     restarted with all of them.
+
+    Before the pools start it waits for the schema, so a fresh install does
+    not crash-loop while the migrate hook is yet to run (_wait_for_schema).
     """
     async with jobs_app.open_async():
-        workers = [
-            asyncio.create_task(
-                jobs_app.run_worker_async(
-                    name=pool.name,
-                    queues=pool.queues,
-                    concurrency=pool.concurrency,
-                    shutdown_graceful_timeout=settings.worker_shutdown_grace_seconds,
-                    # One process-wide handler in main() instead: each pool
-                    # installing its own would replace the previous pool's.
-                    install_signal_handlers=False,
-                ),
-                name=f"pool {pool.name}",
-            )
-            for pool in pools
-        ]
         alive = asyncio.create_task(_keep_alive_file(alive_file, alive_interval))
-        stopping = asyncio.create_task(stop.wait())
         try:
-            await asyncio.wait([stopping, *workers], return_when=asyncio.FIRST_COMPLETED)
-            ended = [worker for worker in workers if worker.done()]
-            for worker in ended:
-                logger.error(
-                    "Worker %s ended without being asked to; stopping the others",
-                    worker.get_name(),
-                    exc_info=worker.exception(),
-                )
-            # Cancelling is procrastinate's graceful stop: no new jobs, and the
-            # running ones get their grace period before run_worker_async returns.
-            for worker in workers:
-                worker.cancel()
-            await asyncio.gather(*workers, return_exceptions=True)
+            if not await _wait_for_schema(stop, interval=schema_poll_interval):
+                return 0
+            return await _run_pools(pools, stop)
         finally:
             alive.cancel()
-            stopping.cancel()
+
+
+async def _run_pools(pools: Sequence[WorkerPool], stop: asyncio.Event) -> int:
+    ended: list[asyncio.Task[None]] = []
+    workers = [
+        asyncio.create_task(
+            jobs_app.run_worker_async(
+                name=pool.name,
+                queues=pool.queues,
+                concurrency=pool.concurrency,
+                shutdown_graceful_timeout=settings.worker_shutdown_grace_seconds,
+                # One process-wide handler in main() instead: each pool
+                # installing its own would replace the previous pool's.
+                install_signal_handlers=False,
+            ),
+            name=f"pool {pool.name}",
+        )
+        for pool in pools
+    ]
+    stopping = asyncio.create_task(stop.wait())
+    try:
+        await asyncio.wait([stopping, *workers], return_when=asyncio.FIRST_COMPLETED)
+        ended = [worker for worker in workers if worker.done()]
+        for worker in ended:
+            logger.error(
+                "Worker %s ended without being asked to; stopping the others",
+                worker.get_name(),
+                exc_info=worker.exception(),
+            )
+        # Cancelling is procrastinate's graceful stop: no new jobs, and the
+        # running ones get their grace period before run_worker_async returns.
+        for worker in workers:
+            worker.cancel()
+        await asyncio.gather(*workers, return_exceptions=True)
+    finally:
+        stopping.cancel()
     return 1 if ended else 0
 
 

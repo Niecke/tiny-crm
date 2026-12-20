@@ -92,6 +92,124 @@ async def test_a_pool_that_ends_by_itself_takes_the_process_down(
     assert "pool mail ended without being asked to" in caplog.text
 
 
+# A fresh install: the schema comes from a hook that runs after this pod is Ready (#461).
+
+
+def _schema_checks(monkeypatch: pytest.MonkeyPatch, answers: list[Any]) -> list[int]:
+    """Make `check_connection_async` answer from `answers`, the last one for good.
+
+    An exception in the list is raised. Returns a list that grows by one per call.
+    """
+    calls: list[int] = []
+
+    async def check() -> bool:
+        calls.append(1)
+        answer = answers[min(len(calls), len(answers)) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return bool(answer)
+
+    monkeypatch.setattr(jobs_app, "check_connection_async", check)
+    return calls
+
+
+async def test_waits_for_schema_then_starts_pools(
+    job_queue: InMemoryConnector, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = _schema_checks(monkeypatch, [False, False, True])
+    await ping.configure(queue=DEFAULT_QUEUE).defer_async()
+    stop = asyncio.Event()
+
+    running = asyncio.create_task(
+        worker.run(
+            [DEFAULT_POOL],
+            stop=stop,
+            alive_file=tmp_path / "alive",
+            schema_poll_interval=0.01,
+        )
+    )
+    await _until(lambda: job_queue.jobs[1]["status"] == "succeeded")
+    stop.set()
+
+    assert await asyncio.wait_for(running, 5) == 0
+    assert len(calls) == 3
+
+
+async def test_stop_during_schema_wait_exits_cleanly(
+    job_queue: InMemoryConnector, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _schema_checks(monkeypatch, [False])
+    started: list[str] = []
+
+    async def run_worker(**options: Any) -> None:
+        started.append(options["name"])
+
+    monkeypatch.setattr(jobs_app, "run_worker_async", run_worker)
+    stop = asyncio.Event()
+
+    running = asyncio.create_task(
+        worker.run(
+            [DEFAULT_POOL], stop=stop, alive_file=tmp_path / "alive", schema_poll_interval=60
+        )
+    )
+    await asyncio.sleep(0.05)
+    assert not running.done()
+    stop.set()
+
+    assert await asyncio.wait_for(running, 5) == 0
+    assert started == []
+
+
+async def test_connection_error_during_wait_is_retried(
+    job_queue: InMemoryConnector,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    calls = _schema_checks(monkeypatch, [OSError("connection refused"), True])
+    await ping.configure(queue=DEFAULT_QUEUE).defer_async()
+    stop = asyncio.Event()
+
+    running = asyncio.create_task(
+        worker.run(
+            [DEFAULT_POOL],
+            stop=stop,
+            alive_file=tmp_path / "alive",
+            schema_poll_interval=0.01,
+        )
+    )
+    await _until(lambda: job_queue.jobs[1]["status"] == "succeeded")
+    stop.set()
+
+    assert await asyncio.wait_for(running, 5) == 0
+    assert len(calls) == 2
+    assert "Waiting for the database schema" in caplog.text
+
+
+async def test_alive_file_is_touched_while_waiting(
+    job_queue: InMemoryConnector, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The liveness probe must pass while the worker waits, or it is restarted."""
+    _schema_checks(monkeypatch, [False])
+    alive = tmp_path / "worker-alive"
+    stop = asyncio.Event()
+
+    running = asyncio.create_task(
+        worker.run(
+            [DEFAULT_POOL],
+            stop=stop,
+            alive_file=alive,
+            alive_interval=0.01,
+            schema_poll_interval=60,
+        )
+    )
+    await _until(alive.exists)
+    assert not running.done()
+    stop.set()
+
+    assert await asyncio.wait_for(running, 5) == 0
+
+
 # Start-up checks.
 
 
