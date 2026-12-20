@@ -44,6 +44,7 @@ from app.auth.users import User, UserManager
 from app.config import settings
 from app.db import Base, get_session
 from app.jobs import jobs_app
+from app.jobs import leads as lead_jobs
 from app.jobs import mail as mail_jobs
 from app.mail import Mail, PermanentMailError, TransientMailError, get_mail_sender
 from app.main import app
@@ -257,6 +258,7 @@ def run_jobs(
     """Run whatever is queued and due, the way the worker would — once, against
     this test's database. A job that failed and waits for its retry is left."""
     monkeypatch.setattr(mail_jobs, "_session_factory", session_factory)
+    monkeypatch.setattr(lead_jobs, "_session_factory", session_factory)
 
     async def run() -> None:
         await jobs_app.run_worker_async(wait=False, install_signal_handlers=False)

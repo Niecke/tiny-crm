@@ -153,6 +153,7 @@ def test_housekeeping_is_scheduled_on_the_default_queue() -> None:
     assert scheduled == {
         "retry_stalled_jobs": ("*/5 * * * *", DEFAULT_QUEUE),
         "remove_old_jobs": ("17 3 * * *", DEFAULT_QUEUE),
+        "purge_lead_data": ("37 3 * * *", DEFAULT_QUEUE),
     }
 
 

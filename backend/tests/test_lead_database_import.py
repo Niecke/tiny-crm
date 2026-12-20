@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from httpx2 import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -462,3 +463,40 @@ def test_a_truncated_file_is_refused(source: Source, tmp_path: Path) -> None:
     cut.write_bytes(data[: len(data) // 2])
     with pytest.raises(LeadDatabaseError):
         read_leads(cut)
+
+
+async def test_a_company_blocked_through_the_api_is_skipped_by_a_later_import(
+    client: AsyncClient,
+    source: Source,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+) -> None:
+    source.company("Blocked GmbH", fn="1a")
+    source.company("Fine GmbH", fn="2b")
+    response = await client.post(
+        "/leads/blocks", json={"company_name": "blocked"}, headers=alice.headers
+    )
+    assert response.status_code == 201
+
+    report = await _run(session_factory, alice, source.leads(), apply=True)
+
+    assert list(await _candidates(session_factory, alice)) == ["Fine GmbH"]
+    assert report.skipped_blocked == 1
+
+
+async def test_names_of_people_are_stripped_from_imported_reports(
+    source: Source, session_factory: async_sessionmaker[AsyncSession], alice: Account
+) -> None:
+    company = source.company("Named GmbH")
+    source.check(
+        company,
+        report_md="# Report\n\nGeschäftsführer: Max Muster\nWebsite is slow; Cloud Audit fits.",
+    )
+
+    await _run(session_factory, alice, source.leads(), apply=True)
+
+    report = (await _candidates(session_factory, alice))["Named GmbH"].entry_angle
+    assert report is not None
+    assert "Muster" not in report
+    assert "Geschäftsführer: [name removed]" in report
+    assert "Website is slow; Cloud Audit fits." in report

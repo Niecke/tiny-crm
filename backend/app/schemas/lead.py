@@ -2,8 +2,16 @@ from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    computed_field,
+    field_validator,
+)
 
+from app.leads import block_expires_on
 from app.schemas.deal import DealRead
 
 LeadVerdict = Literal["hot", "warm", "watch", "not_a_fit"]
@@ -51,6 +59,39 @@ class LeadBlockRead(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def expires_on(self) -> date:
+        """The day the block, and the record of the company, is deleted."""
+        return block_expires_on(self.blocked_at)
+
+
+class LeadBlockCreate(BaseModel):
+    company_name: str = Field(max_length=300)
+    reason: LeadBlockReason = "objection"
+    blocked_on: date = Field(default_factory=date.today)
+    note: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("company_name")
+    @classmethod
+    def _name_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("company_name must not be empty")
+        return value
+
+    @field_validator("blocked_on")
+    @classmethod
+    def _not_in_the_future(cls, value: date) -> date:
+        if value > date.today():
+            raise ValueError("blocked_on must not be in the future")
+        return value
+
+    @field_validator("note")
+    @classmethod
+    def _note_blank_is_none(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
 
 
 class LeadPromote(BaseModel):
