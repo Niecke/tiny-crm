@@ -8,7 +8,7 @@ import { Markdown } from '../../../components/Markdown'
 import { PromoteLeadDialog } from '../../../components/PromoteLeadDialog'
 import { Fact, Facts, Notes, ProfileMain, Rows } from '../../../components/RecordPage'
 import { Button } from '../../../components/ui/Button'
-import { categoryLabel, leadQuery, statusLabel, statusTone, verdictLabel, verdictTone } from '../../../leads'
+import { categoryLabel, displayDomain, leadQuery, statusLabel, statusTone, verdictLabel, verdictTone } from '../../../leads'
 import { safeUrl } from '../../../watches'
 
 export const Route = createFileRoute('/_authed/leads/$leadId')({
@@ -62,7 +62,7 @@ function LeadDetail() {
       <header className="page-header page-header-row">
         <div className="page-header">
           <h1>{l.company_name}</h1>
-          {(l.industry || l.domain) && <p>{[l.industry, l.domain].filter(Boolean).join(' · ')}</p>}
+          {(l.industry || l.domain) && <p>{[l.industry, l.domain && displayDomain(l.domain)].filter(Boolean).join(' · ')}</p>}
         </div>
         {canPromote && (
           <div className="header-actions">
@@ -82,11 +82,11 @@ function LeadDetail() {
 
       {l.promoted_organization_id && (
         <div className="notice" role="status">
-          <p>
+          <p className="notice-line">
             <span className="badge" data-tone="success">
               Promoted
-            </span>{' '}
-            to{' '}
+            </span>
+            <span>to</span>
             <Link to="/organizations/$organizationId" params={{ organizationId: l.promoted_organization_id }}>
               {l.organization_name ?? 'the organization'}
             </Link>
@@ -110,7 +110,7 @@ function LeadDetail() {
         <ProfileMain>
           <Facts
             before={
-              <div className="chips">
+              <div className="chips lead-chips">
                 {l.verdict && (
                   <span className="badge" data-tone={verdictTone(l.verdict)}>
                     {verdictLabel(l.verdict)}

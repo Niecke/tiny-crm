@@ -35,6 +35,13 @@ export const scoreOptions = [9, 8, 7, 6, 5].map((n) => ({
   label: `${n}+`,
 }))
 
+// A stored domain may carry a scheme, www and a path; show the bare host.
+export const displayDomain = (d: string) =>
+  d
+    .replace(/^https?:\/\//i, '')
+    .replace(/^www\./i, '')
+    .replace(/\/.*$/, '')
+
 export const verdictLabel = (v: string) => verdictOptions.find((o) => o.value === v)?.label ?? v
 export const categoryLabel = (c: string) => categoryOptions.find((o) => o.value === c)?.label ?? c
 export const statusLabel = (s: string) => statusOptions.find((o) => o.value === s)?.label ?? s

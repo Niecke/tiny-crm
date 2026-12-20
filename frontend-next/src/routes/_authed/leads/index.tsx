@@ -7,6 +7,7 @@ import { SearchField } from '../../../components/ui/SearchField'
 import { Select } from '../../../components/ui/Select'
 import { PAGE_SIZE } from '../../../contacts'
 import {
+  displayDomain,
   leadsQuery,
   scoreOptions,
   statusLabel,
@@ -127,7 +128,7 @@ function Leads() {
           <div className="panel table-wrap" data-stale={isPlaceholderData || undefined}>
             <Table
               aria-label="Leads"
-              className="table"
+              className="table leads-table"
               onRowAction={(id) =>
                 navigate({
                   to: '/leads/$leadId',
@@ -137,12 +138,14 @@ function Leads() {
               }
             >
               <TableHeader>
-                <Column isRowHeader>Company</Column>
-                <Column>Score</Column>
-                <Column>Verdict</Column>
+                <Column isRowHeader className="col-company">
+                  Company
+                </Column>
+                <Column className="col-short">Score</Column>
+                <Column className="col-short">Verdict</Column>
                 <Column className="col-optional">City</Column>
                 <Column className="col-optional">Industry</Column>
-                <Column>Status</Column>
+                <Column className="col-status">Status</Column>
               </TableHeader>
               <TableBody items={data.items}>
                 {(l) => (
@@ -160,7 +163,7 @@ function Leads() {
                             </>
                           )}
                         </span>
-                        {l.domain && <span className="cell-meta">{l.domain}</span>}
+                        {l.domain && <span className="cell-meta">{displayDomain(l.domain)}</span>}
                       </span>
                     </Cell>
                     <Cell>{l.score ?? <span className="muted">—</span>}</Cell>
