@@ -45,6 +45,8 @@ dev = [
     "types-aioboto3[s3]>=13.0",
     "pytest-cov>=7.1.0",
     "pytest-xdist>=3.8.0",
+    "pyyaml>=6.0.3",
+    "types-pyyaml>=6.0.12.20261220",
 ]
 
 [tool.uv]
