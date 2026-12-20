@@ -476,6 +476,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/leads/{lead_id}/organization-matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Organization Matches
+         * @description Organizations that look like this company. Informs, never blocks.
+         */
+        get: operations["organization_matches_leads__lead_id__organization_matches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/leads/{lead_id}/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Promote Lead
+         * @description Make a candidate a relationship: an organization and a draft deal.
+         *
+         *     One transaction: the organization, the deal and the link are committed
+         *     together or not at all. The row lock makes a double click wait for the
+         *     first request, which then finds the candidate promoted and gets 409.
+         */
+        post: operations["promote_lead_leads__lead_id__promote_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/proposals/": {
         parameters: {
             query?: never;
@@ -4353,6 +4397,32 @@ export interface components {
              */
             updated_at: string;
         };
+        /** LeadOrganizationMatch */
+        LeadOrganizationMatch: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Domain */
+            domain: string | null;
+            /** Do Not Contact */
+            do_not_contact: boolean;
+        };
+        /** LeadPromote */
+        LeadPromote: {
+            /** Deal Title */
+            deal_title?: string | null;
+            /** Organization Id */
+            organization_id?: string | null;
+        };
+        /** LeadPromoteResult */
+        LeadPromoteResult: {
+            lead: components["schemas"]["LeadCandidateRead"];
+            deal: components["schemas"]["DealRead"];
+        };
         /**
          * ListQuery
          * @description The request that lists what a count counted, so a client links to it
@@ -7035,6 +7105,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeadCandidateRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    organization_matches_leads__lead_id__organization_matches_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lead_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadOrganizationMatch"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    promote_lead_leads__lead_id__promote_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lead_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeadPromote"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadPromoteResult"];
                 };
             };
             /** @description Validation Error */

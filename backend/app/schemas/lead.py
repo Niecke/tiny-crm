@@ -1,10 +1,18 @@
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    computed_field,
+    field_validator,
+)
 
 from app.leads import block_expires_on
+from app.schemas.deal import DealRead
 
 LeadVerdict = Literal["hot", "warm", "watch", "not_a_fit"]
 LeadCategory = Literal["client", "partner"]
@@ -84,3 +92,27 @@ class LeadBlockCreate(BaseModel):
     @classmethod
     def _note_blank_is_none(cls, value: str | None) -> str | None:
         return (value or "").strip() or None
+
+
+class LeadPromote(BaseModel):
+    # Left out, the deal is named after the company.
+    deal_title: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+        | None
+    ) = None
+    # Left out, a new organization is created from the candidate.
+    organization_id: UUID | None = None
+
+
+class LeadPromoteResult(BaseModel):
+    lead: LeadCandidateRead
+    deal: DealRead
+
+
+class LeadOrganizationMatch(BaseModel):
+    id: UUID
+    name: str
+    domain: str | None
+    do_not_contact: bool
+
+    model_config = ConfigDict(from_attributes=True)

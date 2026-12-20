@@ -31,10 +31,11 @@ class LeadCandidate(Base):
 
     Kept apart from `organizations` on purpose: an organization is somebody you
     deal with, a candidate is somebody you have only read about. Promoting one
-    sets `promoted_organization_id`; nothing here creates that link yet.
+    (`POST /leads/{id}/promote`) creates or picks an organization, opens a draft
+    deal and sets `promoted_organization_id`.
 
-    Plain `Base`, not `Record`: no archive, version or history until the write
-    endpoints exist and decide whether they need them.
+    Plain `Base`, not `Record`: no archive, version or history. The only write
+    endpoint is promote; the link and the deal's first stage event are its record.
     """
 
     __tablename__ = "lead_candidates"

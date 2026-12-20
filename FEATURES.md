@@ -634,15 +634,15 @@ well, and an archived source cannot be swept.
 
 ## Lead candidates — companies found, not yet known
 
-`GET /leads/` · `GET /leads/{id}` · `GET|POST /leads/blocks` ·
-`DELETE /leads/blocks/{id}`
+`GET /leads/` · `GET /leads/{id}` · `GET /leads/{id}/organization-matches` ·
+`POST /leads/{id}/promote` · `GET|POST /leads/blocks` · `DELETE /leads/blocks/{id}`
 
 Where companies found by research or a lead-gen agent are kept before they are a
 relationship (#531). They are deliberately **not** organizations: a candidate is
-somebody you have read about, not somebody you deal with. **No candidate write
-endpoint yet**; the only way in is the import below, agent proposals build on
-this. The legal side (legitimate-interest assessment, record of processing,
-what to do when an objection arrives) is in [GDPR.md](GDPR.md).
+somebody you have read about, not somebody you deal with. The only way in is the
+import below; the only candidate write is **promote** (#534). The legal side
+(legitimate-interest assessment, record of processing, what to do when an
+objection arrives) is in [GDPR.md](GDPR.md).
 
 A candidate has the company name, address, postal code, city, industry, a
 mandatory `source` and `collected_on` (where and when the data came from, GDPR
@@ -657,6 +657,30 @@ deleted, if that organization is deleted).
 `GET /leads/` lists the caller's candidates, best score first (unscored last),
 then by name, filtered by `status`, `verdict`, `category`, `min_score`, `city`,
 `industry` and `search` (company name). Another user's candidate is a 404.
+
+**Promote.** `POST /leads/{id}/promote` (body: optional `deal_title`, optional
+`organization_id`) makes the candidate a relationship in one transaction: an
+organization, a deal in stage `draft` (source `outbound`, first stage event
+recorded) and `promoted_organization_id`. Answers 201 with `lead` and `deal`.
+With `organization_id` the deal goes to that existing organization, which is not
+edited. Nothing is written, and the answer is 409, when the candidate is already
+promoted, has status `dnc` or is on the block list, or when the chosen
+organization is archived or `do_not_contact`; another user's candidate or
+organization is a 404. The candidate row is locked, so two simultaneous promotes
+create one organization and one deal. The status stays as it was: promoting is
+not contacting.
+
+| Target | Value |
+|---|---|
+| organization `name`, `domain`, `industry` | the same fields of the candidate |
+| organization `address` | `address`, then `postal_code city`, joined with `, ` |
+| organization `notes` | `Firmenbuch: …`, `Source: <source>, collected <date>`, the source URL |
+| deal `title` | `deal_title`, else the company name |
+| deal `notes` | the `entry_angle` report, unchanged |
+
+`GET /leads/{id}/organization-matches` lists the caller's live organizations with
+the same `company_key` name or the same domain (scheme, `www.` and path ignored).
+It informs and never blocks; the promote dialog offers them.
 
 **Block list.** `lead_blocks` holds companies that must not become a
 candidate again **until the block expires** (3 years after its date), with a
@@ -991,6 +1015,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/inbox` | The inbox: captures oldest-first beside a triage panel. **Open link** opens the profile in a new tab; one form files the person, opens a deal at stage Lead and logs that you wrote to them, then advances to the next capture. Filing a new person warns about contacts with the same email or a similar name, with **Use this contact** to file under one of them instead. Nav badge counts what is waiting. |
 | `/capture` | Where Android's share sheet lands. Saves what was shared, then offers "Add another" or the inbox. Outside the app shell — arrived at from outside, not navigated to. |
 | `/watches` | Sources: "Due now" / "All active" / "Everything", filter by kind. **Open & sweep** opens the source in a new tab, then offers the check dialog. Nav badge counts what is due. |
+| `/leads` | Lead candidates, best score first, with the total. Search by company; filter by minimum score, verdict, city, industry and status (all in the URL). A candidate's page shows its facts and the report as Markdown, and **Promote** opens a dialog with the deal title and any organizations that look like the same company; afterwards you land on the new draft deal and the lead shows a "Promoted" badge with links. |
 | `/profiles` | Profiles & listings: type, status, agency, day rate, availability and last reviewed side by side, so differences between agencies show at a glance. Filter by type and status, sort by last reviewed; overdue rows are highlighted. Organization and contact pages list their linked profiles. |
 | `/deals` | List beside detail, scoped "On my plate" / "Still competing" / "No next step" / "Past expected close" / "Won" / "Finished" / one stage. Detail moves the deal with stage chips. |
 | `/organizations` | List beside detail: contacts at the company, add-someone-here, attached documents and interactions. |
