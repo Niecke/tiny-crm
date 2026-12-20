@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import current_active_user, mfa
 from app.auth.sessions import close_sessions
-from app.auth.throttle import claim_login_attempt, claim_send_now, clear_login
+from app.auth.throttle import claim_login_attempt, claim_send_now, clear_login, release_send_now
 from app.auth.users import User, UserManager, current_session_id, get_user_manager
 from app.config import settings
 from app.db import get_session
@@ -67,6 +67,8 @@ async def _send_now(
     needs_mail = digest or user.briefing_channel in ("email", "both")
     if needs_mail and mail_sender is None:
         raise _conflict("MAIL_NOT_CONFIGURED: " + ", ".join(settings.missing_mail_settings()))
+    if not digest and user.briefing_channel in ("slack", "both") and not settings.slack_webhook_url:
+        raise _conflict("SLACK_NOT_CONFIGURED: SLACK_WEBHOOK_URL")
     # Charged before queueing, so a double click cannot reach Brevo or Slack twice.
     wait = await claim_send_now(user_manager.db, kind, user.id)
     if wait is not None:
@@ -78,6 +80,8 @@ async def _send_now(
     try:
         return SendNowRead(queued=await enqueue_now(user, digest=digest))
     except ProcrastinateException:
+        # Nothing was queued, so the click does not count.
+        await release_send_now(user_manager.db, kind, user.id)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="QUEUE_UNAVAILABLE"
         ) from None

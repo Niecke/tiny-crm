@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 import croniter  # type: ignore[import-untyped]
 import pytest
 from httpx2 import AsyncClient
+from procrastinate.exceptions import ProcrastinateException
 from procrastinate.testing import InMemoryConnector
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -493,8 +494,8 @@ async def test_the_digest_says_what_numbers_says(
     )
     assert f"Overdue tasks: {body['overdue_tasks']}" in mail.text
     # Nothing to divide by is not a rate of zero, and both counts are there.
-    assert "Letter to reply: no data · 0 of 0" in mail.text
-    assert "Offer to won: no data · 0 of 0" in mail.html
+    assert "Letter to reply: – · 0 of 0" in mail.text
+    assert "Offer to won: – · 0 of 0" in mail.html
 
 
 # --- Send now -----------------------------------------------------------------
@@ -572,6 +573,39 @@ async def test_send_now_for_slack_only_needs_no_mail_settings(
 
     assert response.status_code == 202
     assert response.json() == {"queued": ["send_briefing_slack"]}
+
+
+async def test_send_now_for_slack_without_a_webhook_says_so(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    outbox: Outbox,
+    monkeypatch: pytest.MonkeyPatch,
+    job_queue: InMemoryConnector,
+) -> None:
+    monkeypatch.setattr(settings, "slack_webhook_url", None)
+    await _choose(session_factory, alice, briefing_channel="both")
+
+    response = await client.post("/users/me/briefing/send", headers=alice.headers)
+
+    assert response.status_code == 409
+    assert response.json()["detail"].startswith("SLACK_NOT_CONFIGURED")
+    assert job_queue.jobs == {}
+
+
+async def test_a_queue_that_cannot_be_reached_does_not_start_the_cooldown(
+    client: AsyncClient, alice: Account, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(*_: Any, **__: Any) -> list[str]:
+        raise ProcrastinateException("no database")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("app.routers.users.enqueue_now", broken)
+        down = await client.post("/users/me/briefing/send", headers=alice.headers)
+    again = await client.post("/users/me/briefing/send", headers=alice.headers)
+
+    assert down.status_code == 503
+    assert again.status_code == 202
 
 
 # --- The schedule -------------------------------------------------------------

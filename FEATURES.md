@@ -1035,7 +1035,12 @@ wording as Slack, and **every** line; Slack keeps its 15-line cap per section.
 `weekly_digest_enabled`; `PUT /users/me/preferences` changes any subset of them
 (and `ui_theme`), rejecting an unknown value or an explicit `null` with 422.
 Existing accounts start on `email`, so the Slack briefing stops until its user
-picks Slack or Both.
+picks Slack or Both. There is one webhook (`SLACK_WEBHOOK_URL`), so **every**
+Slack briefing goes to that one channel: an account that picks Slack or Both
+puts its deals, contact names and task titles there. Only give the webhook to a
+channel everyone with an account may read. "Send now" for Slack answers 409
+`SLACK_NOT_CONFIGURED` when the webhook is unset, and a 503 `QUEUE_UNAVAILABLE`
+does not start the one-minute cooldown.
 
 **The Monday digest** is a mail at 07:00 on Mondays to every active user who has
 it enabled, whatever channel their briefing uses. It is rendered from

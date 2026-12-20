@@ -25,5 +25,5 @@ How far it gets (last {{ rates_days }} days)
 
 All numbers: {{ numbers_url }}
 
-You get this every Monday. To change it, or to stop it:
+You get this because the weekly digest is on. To change it, or to stop it:
 {{ settings_url }}

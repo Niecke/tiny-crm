@@ -1,7 +1,7 @@
 from enum import StrEnum
 
 from cryptography.fernet import Fernet
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Placeholder values shipped in the defaults so a fresh checkout runs against
@@ -91,7 +91,8 @@ class Settings(BaseSettings):
     # `briefing.enabled`. The "Send now" buttons work either way.
     scheduled_briefings_enabled: bool = False
     # When, as cron expressions in BRIEFING_TIMEZONE. An invalid one stops the
-    # worker at import, which is louder than a briefing that never comes.
+    # API and the worker at startup (validated below), which is louder than a
+    # briefing that never comes.
     briefing_schedule: str = "0 7 * * 1-5"
     weekly_digest_schedule: str = "0 7 * * 1"
     # A briefing or digest more than this long after its slot is dropped: a
@@ -165,6 +166,29 @@ class Settings(BaseSettings):
     # The Google contact group that marks what is synced. Every contact pushed
     # from the CRM gets it; only contacts carrying it are read back.
     google_sync_label: str = "tinyCRM"
+
+    @model_validator(mode="after")
+    def _check_briefing_schedule(self) -> "Settings":
+        """A bad schedule or timezone fails at startup with its own name, in the
+        API as well as the worker: both import the job module, which reads these
+        when it declares the periodic tasks."""
+        from zoneinfo import ZoneInfo
+
+        from croniter import croniter  # type: ignore[import-untyped]
+
+        try:
+            ZoneInfo(self.briefing_timezone)
+        except Exception as exc:
+            raise ValueError(
+                f"BRIEFING_TIMEZONE {self.briefing_timezone!r} is not a timezone"
+            ) from exc
+        for name, value in (
+            ("BRIEFING_SCHEDULE", self.briefing_schedule),
+            ("WEEKLY_DIGEST_SCHEDULE", self.weekly_digest_schedule),
+        ):
+            if not croniter.is_valid(value):
+                raise ValueError(f"{name} {value!r} is not a cron expression")
+        return self
 
     def missing_mail_settings(self) -> list[str]:
         """Env vars that must be set before any mail can go out."""

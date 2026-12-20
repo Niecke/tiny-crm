@@ -1123,11 +1123,21 @@ def test_a_200_that_is_not_ok_is_not_a_delivery(monkeypatch: pytest.MonkeyPatch)
         post_to_slack("https://hooks.slack.test/abc", {"text": "hi", "blocks": []})
 
 
+def test_a_webhook_without_a_scheme_is_permanent(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_urlopen(request: urllib.request.Request, timeout: float) -> _Response:
+        raise urllib.error.URLError("unknown url type: hooks.slack.test/abc")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    with pytest.raises(PermanentSlackError):
+        post_to_slack("hooks.slack.test/abc", {})
+
+
 def test_an_unreachable_slack_is_reported_without_the_webhook(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def fake_urlopen(request: urllib.request.Request, timeout: float) -> _Response:
-        raise urllib.error.URLError("Name or service not known")
+        raise urllib.error.URLError(OSError("Name or service not known"))
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
 
@@ -1395,7 +1405,9 @@ def test_a_200_that_is_not_ok_is_permanent(monkeypatch: pytest.MonkeyPatch) -> N
         post_to_slack("https://hooks.slack.test/abc", {})
 
 
-@pytest.mark.parametrize("error", [urllib.error.URLError("dns"), TimeoutError("read timed out")])
+@pytest.mark.parametrize(
+    "error", [urllib.error.URLError(OSError("dns")), TimeoutError("read timed out")]
+)
 def test_a_network_error_or_a_slow_read_is_transient_and_hides_the_webhook(
     monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:

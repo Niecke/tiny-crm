@@ -16,5 +16,5 @@ Hello{% if name %} {{ name }}{% endif %},
 {% endif %}
 Open tinyCRM: {{ app_url }}
 
-You get this every weekday morning. To change where it goes, or to stop it:
+You get this because the morning briefing is on. To change where it goes, or to stop it:
 {{ settings_url }}

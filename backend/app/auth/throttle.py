@@ -195,6 +195,12 @@ async def clear_reset_mail(db: AsyncSession, email: str) -> bool:
     return bool(result.rowcount)  # type: ignore[attr-defined]
 
 
+async def release_send_now(db: AsyncSession, kind: str, user_id: UUID) -> None:
+    """Give the cooldown back, when nothing was queued after all."""
+    await db.execute(delete(AuthThrottle).where(AuthThrottle.key == _key(kind, str(user_id))))
+    await db.commit()
+
+
 async def claim_send_now(db: AsyncSession, kind: str, user_id: UUID) -> int | None:
     """Start the "Send now" cooldown of `user_id` for `kind`; None when claimed.
 

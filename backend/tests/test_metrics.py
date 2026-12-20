@@ -895,6 +895,32 @@ async def _outreach(client: AsyncClient, account: Account, period: str = "quarte
     return (await _metrics(client, account, period))["outreach"]
 
 
+async def test_a_first_inbound_call_is_the_reply_and_not_also_the_meeting(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    pinned_clock(berlin("2026-07-31T12:00"))
+    dora = Contact(user_id=alice.id, name="Dora")
+    await _seed(
+        session_factory,
+        dora,
+        _done(
+            alice,
+            "Dora calls",
+            "2026-06-10T10:00",
+            kind="call",
+            direction="inbound",
+            contacts=[dora],
+        ),
+    )
+
+    rates = (await _outreach(client, alice))["rates"]
+
+    assert rates["reply_to_meeting"] == {"rate": 0.0, "advanced": 0, "out_of": 1}
+
+
 async def test_the_windows_are_resolved_and_ignore_the_period(
     client: AsyncClient, alice: Account, pinned_clock: Callable[[datetime], None]
 ) -> None:

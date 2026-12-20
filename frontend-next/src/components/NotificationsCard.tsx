@@ -27,7 +27,7 @@ export function NotificationsCard({ api }: { api: Api }) {
           <Checkbox
             isSelected={me.briefing_enabled}
             onChange={(briefing_enabled) => save.mutate({ briefing_enabled })}
-            description="Weekdays at 07:00: what is due, what slipped and what to sweep."
+            description="What is due, what slipped and what to sweep."
           >
             Morning briefing
           </Checkbox>
@@ -46,7 +46,7 @@ export function NotificationsCard({ api }: { api: Api }) {
           <Checkbox
             isSelected={me.weekly_digest_enabled}
             onChange={(weekly_digest_enabled) => save.mutate({ weekly_digest_enabled })}
-            description={`Mondays, by mail to ${me.email}`}
+            description={`Weekly, by mail to ${me.email}`}
           >
             Weekly outreach digest
           </Checkbox>

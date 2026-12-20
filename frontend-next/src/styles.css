@@ -1040,6 +1040,21 @@ a {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* Outreach: labels and period headings wrap, so the counts stay in view
+     instead of scrolling off to the right. */
+  .numbers-table-wrap th,
+  .numbers-table-wrap td {
+    white-space: normal;
+  }
+
+  .numbers-table-wrap .col-num {
+    min-width: 3.5rem;
+  }
+
+  .numbers-table-wrap thead th .small {
+    display: block;
+  }
+
   /* The figures beside it say the same; the amounts need the width. */
   .numbers-table .numbers-bar-col {
     display: none;

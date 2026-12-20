@@ -784,6 +784,9 @@ def post_to_slack(webhook_url: str, payload: dict[str, Any]) -> None:
         error = TransientSlackError if transient else PermanentSlackError
         raise error(f"Slack refused the message: HTTP {exc.code} {detail}") from None
     except urllib.error.URLError as exc:
+        if not isinstance(exc.reason, OSError):
+            # "unknown url type", no host: the webhook itself is wrong.
+            raise PermanentSlackError(f"SLACK_WEBHOOK_URL is not usable: {exc.reason}") from None
         raise TransientSlackError(f"could not reach Slack: {exc.reason}") from None
     except (TimeoutError, OSError, http.client.HTTPException) as exc:
         # A slow read raises outside URLError.

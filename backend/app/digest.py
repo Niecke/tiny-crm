@@ -17,9 +17,9 @@ from app.schemas.metrics import MoneyByCurrency, OutreachMetrics, Rate
 
 
 def format_rate(rate: Rate) -> str:
-    """ "25% · 3 of 12", or "no data · 0 of 0": both counts are always there, and
+    """ "25% · 3 of 12", or "– · 0 of 0": both counts are always there, and
     nothing to divide by is not a rate of zero."""
-    shown = "no data" if rate.rate is None else f"{round(rate.rate * 100)}%"
+    shown = "–" if rate.rate is None else f"{round(rate.rate * 100)}%"
     return f"{shown} · {rate.advanced} of {rate.out_of}"
 
 
@@ -62,7 +62,10 @@ def weekly_digest_mail(user: User, outreach: OutreachMetrics, app_url: str) -> M
             ),
             "figures": [{"label": label, "week": a, "quarter": b} for label, a, b in figures],
             "sources": [
-                {"label": s.source or "not recorded", "count": s.count}
+                {
+                    "label": s.source.replace("_", " ") if s.source else "not recorded",
+                    "count": s.count,
+                }
                 for s in week.new_conversations_by_source
             ],
             "offers": format_offers(outreach.open_offers),

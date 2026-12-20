@@ -42,7 +42,7 @@ describe('NotificationsCard', () => {
     expect(screen.getByRole('checkbox', { name: /Morning briefing/ })).toBeChecked()
     expect(screen.getByRole('radio', { name: 'Slack' })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: /Weekly outreach digest/ })).not.toBeChecked()
-    expect(screen.getByText('Mondays, by mail to alice@example.com')).toBeInTheDocument()
+    expect(screen.getByText('Weekly, by mail to alice@example.com')).toBeInTheDocument()
   })
 
   test('saves a changed channel at once, and only that', async () => {

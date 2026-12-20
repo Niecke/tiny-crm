@@ -783,7 +783,8 @@ async def _outreach_rates(
     ).one()
 
     # 2. Reply -> meeting: of the contacts who first wrote back in the window,
-    # those with a conversation at or after that.
+    # those with a conversation after that. Strictly after: the reply itself
+    # (an inbound call or meeting) is not also the meeting.
     wrote = _first_per_contact(user_id, Interaction.direction == "inbound", start, end)
     talked = (
         select(Interaction.id)
@@ -792,7 +793,7 @@ async def _outreach_rates(
             *_done(user_id),
             _conversation(),
             interaction_contacts.c.contact_id == wrote.c.contact_id,
-            Interaction.occurred_at >= wrote.c.at,
+            Interaction.occurred_at > wrote.c.at,
         )
     )
     replied, met = (

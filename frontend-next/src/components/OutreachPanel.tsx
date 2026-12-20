@@ -28,7 +28,7 @@ export function OutreachPanel({ outreach }: { outreach: OutreachMetrics }) {
   return (
     <Panel id="outreach" title="Outreach" when="Fixed windows · the period switch does not apply">
       <div className="numbers-scroll">
-        <table className="numbers-table">
+        <table className="numbers-table numbers-table-wrap">
           <caption>Done, not planned</caption>
           <thead>
             <tr>

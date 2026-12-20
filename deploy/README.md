@@ -548,7 +548,9 @@ are set in the production Secret before relying on it. Existing accounts
 default to **mail**, so their Slack briefing stops until they choose Slack or
 Both.
 
-**Slack** needs a webhook, for the users who chose it. The webhook is a bearer
+**Slack** needs a webhook, for the users who chose it. There is a single webhook,
+so every account's Slack briefing (deals, contact names, task titles) lands in
+the same channel: point it at a channel all users may read. The webhook is a bearer
 credential (anyone holding it can post to the channel), so it goes in the same
 Secret as the database and JWT secrets, never in git. Create it in Slack under
 Apps → Incoming Webhooks → add to a channel, then merge it into the existing
