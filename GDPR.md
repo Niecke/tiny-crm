@@ -127,6 +127,8 @@ company facts.
   dry run, read it, then apply.
 - **Not caught:** a name with no cue next to it ("Max Muster founded it in 2012"),
   and names in a language the cue list does not cover. The filter is
+  and a bare degree with one surname ("Dr. Meier"; after Herr/Frau a single
+  surname is caught). The filter is
   deterministic, not a name recogniser. Look through a report before a letter
   uses it, and delete a name you find.
 - Agent proposals for lead candidates must pass their text through the same

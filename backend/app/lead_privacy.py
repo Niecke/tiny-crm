@@ -36,7 +36,8 @@ _ROLES = (
     r"CEO|CTO|CFO|COO|CIO|CISO|Founder|Co-Founder|Owner|Managing Director|"
     r"Director|Head of [A-Z][\w&-]*|Contact person|Contact|Kontakt"
 )
-_NAME = r"[A-ZÄÖÜ][a-zäöüßéèáíóúç'’-]+"
+_NAME_PART = r"[A-ZÄÖÜ][a-zäöüßéèáíóúç'’]+"
+_NAME = rf"{_NAME_PART}(?:-{_NAME_PART})*"
 _PARTICLE = r"(?:von|van|de|di|da|zu|der|el)"
 _PERSON = rf"{_NAME}(?:[ \t]+{_PARTICLE})?(?:[ \t]+{_NAME}){{1,2}}"
 _HONORIFIC = r"(?:Herrn?|Frau|Hr|Fr|Mr|Mrs|Ms)\.?"
@@ -47,7 +48,11 @@ _PEOPLE = (
 )
 
 # "Herr Max Muster", "Frau Dr. Erika Muster", "Dr. Max Muster"
-_TITLED = re.compile(rf"\b(?:{_HONORIFIC}[ \t]+|(?={_DEGREE}))(?:{_DEGREE})*{_PERSON}")
+# After an honorific a single surname is enough ("Frau Meier").
+_SURNAME = rf"(?:{_NAME}[ \t]+{_PARTICLE}[ \t]+)?{_NAME}(?:[ \t]+{_NAME})?"
+_TITLED = re.compile(
+    rf"\b(?:{_HONORIFIC}[ \t]+(?:{_DEGREE})*{_SURNAME}|(?={_DEGREE})(?:{_DEGREE})+{_PERSON})"
+)
 # "Geschäftsführer: Max Muster", "CEO is Max Muster", "Inhaberin Erika Muster"
 _ROLE_THEN_NAME = re.compile(
     rf"(?P<role>\b(?:{_ROLES})\b(?:[ \t]*\([^)\n]*\))?"
