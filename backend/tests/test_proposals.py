@@ -1609,6 +1609,21 @@ async def test_a_refused_company_is_409_and_stores_no_proposal(
     assert await count(session_factory, AgentProposal) == before
 
 
+async def test_pending_lead_proposals_are_capped_per_user(
+    client: AsyncClient,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.proposals.MAX_PENDING_LEAD_PROPOSALS", 1)
+    await staged(client, agent, "lead_candidate", "create", lead(company_name="Alpha GmbH"))
+    response = await submit(
+        client, agent, "lead_candidate", "create", lead(company_name="Beta GmbH")
+    )
+    assert response.status_code == 429, response.text
+    assert await count(session_factory, AgentProposal) == 1
+
+
 @pytest.mark.parametrize(
     ("known", "payload"),
     [

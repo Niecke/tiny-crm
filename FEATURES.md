@@ -1248,6 +1248,7 @@ proposals they stage for approval, #321.
   `deal_id`, `interaction_id` (422 otherwise, as a `missing_link` entry with
   `loc` `["payload"]` in the same list as any other payload error; updates keep
   their links). Both rules also apply to a reviewer's edited payload on approve.
+  A user may have at most 200 pending lead proposals; further submissions get 429 until some are decided.
   Blocking a company marks its user's pending lead proposals `invalid`. A reviewer
   who edits one pending lead into another pending lead's company is not caught
   until the second approval, which is 409.

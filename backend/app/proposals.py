@@ -238,6 +238,9 @@ async def check_references(
     return sorted(parents)
 
 
+MAX_PENDING_LEAD_PROPOSALS = 200
+
+
 async def check_not_already_proposed(
     session: AsyncSession, payload: dict[str, Any], user: User
 ) -> None:
@@ -262,7 +265,16 @@ async def check_not_already_proposed(
             AgentProposal.action == "create",
         )
     )
-    for other in pending:
+    pending_rows = list(pending)
+    if len(pending_rows) >= MAX_PENDING_LEAD_PROPOSALS:
+        raise HTTPException(
+            status_code=429,
+            detail=(
+                f"More than {MAX_PENDING_LEAD_PROPOSALS} lead proposals are waiting for "
+                "approval; review them before proposing more"
+            ),
+        )
+    for other in pending_rows:
         old = other.proposed_payload
         if same_company(
             name_a=new.company_name,
