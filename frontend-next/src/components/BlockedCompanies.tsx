@@ -44,7 +44,7 @@ export function BlockedCompanies({
             <>
               <ul className="rows">
                 {data.items.map((block) => (
-                  <li key={block.id} className="token-row">
+                  <li key={block.id} className="token-row" data-status="active">
                     <div className="token-info">
                       <strong>{block.company_name}</strong>
                       <span className="muted">
