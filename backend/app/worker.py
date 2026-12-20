@@ -69,18 +69,33 @@ async def _wait_for_schema(stop: asyncio.Event, *, interval: float | None = None
     install (#461). An unreachable database is waited out the same way.
     """
     interval = SCHEMA_POLL_SECONDS if interval is None else interval
-    while True:
-        try:
-            if await jobs_app.check_connection_async():
-                return True
-            logger.info("Waiting for the database schema (no procrastinate tables yet)")
-        except Exception:
-            logger.warning("Waiting for the database schema: it is not reachable", exc_info=True)
-        try:
-            await asyncio.wait_for(stop.wait(), interval)
-        except TimeoutError:
-            continue
-        return False
+    stopping = asyncio.create_task(stop.wait())
+    try:
+        while True:
+            # Raced against `stop`: a check hanging on an unreachable database
+            # must not hold up shutdown, nor start pools once stop was asked.
+            check = asyncio.create_task(jobs_app.check_connection_async())
+            try:
+                await asyncio.wait([stopping, check], return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                if not check.done():
+                    check.cancel()
+                    await asyncio.gather(check, return_exceptions=True)
+            if stopping.done():
+                return False
+            try:
+                if check.result():
+                    return True
+                logger.info("Waiting for the database schema (no procrastinate tables yet)")
+            except Exception:
+                logger.warning(
+                    "Waiting for the database schema: it is not reachable", exc_info=True
+                )
+            await asyncio.wait([stopping], timeout=interval)
+            if stopping.done():
+                return False
+    finally:
+        stopping.cancel()
 
 
 async def run(

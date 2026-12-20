@@ -160,6 +160,39 @@ async def test_stop_during_schema_wait_exits_cleanly(
     assert started == []
 
 
+async def test_stop_during_unfinished_schema_check_exits_cleanly(
+    job_queue: InMemoryConnector, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    entered = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def hanging_check() -> bool:
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+        return True
+
+    monkeypatch.setattr(jobs_app, "check_connection_async", hanging_check)
+    started: list[str] = []
+
+    async def run_worker(**options: Any) -> None:
+        started.append(options["name"])
+
+    monkeypatch.setattr(jobs_app, "run_worker_async", run_worker)
+    stop = asyncio.Event()
+
+    running = asyncio.create_task(worker.run([DEFAULT_POOL], stop=stop, alive_file=tmp_path / "a"))
+    await asyncio.wait_for(entered.wait(), 5)
+    stop.set()
+
+    assert await asyncio.wait_for(running, 5) == 0
+    assert cancelled.is_set()
+    assert started == []
+
+
 async def test_connection_error_during_wait_is_retried(
     job_queue: InMemoryConnector,
     monkeypatch: pytest.MonkeyPatch,
