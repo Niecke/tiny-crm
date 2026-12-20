@@ -1269,6 +1269,11 @@ how long the oldest due job has waited, and the 50 most recently failed jobs.
 It answers "is the worker alive?" and "did the reset mail go out?" without a
 shell on the cluster.
 
+On a fresh install the worker **waits for the database schema** (checked every
+5 s, logged) instead of crash-looping, so the chart's post-install migrate hook
+can run; it stays alive for the liveness probe meanwhile and stops cleanly on
+SIGTERM.
+
 The briefing, the Monday digest and their "Send now" are jobs on the `mail`
 queue (`send_briefing_mail`, `send_briefing_slack`, `send_weekly_digest`, queued
 by `dispatch_briefings` and `dispatch_weekly_digests`), so a delivery that failed

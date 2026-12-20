@@ -7,7 +7,10 @@
 #
 # post-install, not pre-install: on a first install the CloudNativePG cluster is
 # part of this same release, so a pre-install hook would run before any database
-# exists. pre-upgrade is correct for every release after that — the migration
+# exists. Helm runs it only after every resource of the release is Ready, so
+# nothing in the release may need the schema to become Ready: the worker
+# (templates/worker.yaml) waits for it instead of crash-looping (#461).
+# pre-upgrade is correct for every release after that — the migration
 # lands before the new image serves traffic.
 #
 # The hook carries its own Secret rather than reading the backend's. A

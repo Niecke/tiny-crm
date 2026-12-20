@@ -129,6 +129,12 @@ spec:
             - name: BRIEFING_TIMEZONE
               value: {{ .Values.briefing.timeZone | quote }}
           # No Service and no readiness probe: nothing connects to a worker.
+          # This is load-bearing, not just tidy (#461). The schema comes from
+          # the migrate Job, a post-install hook that Helm runs only after
+          # every resource is Ready, so the worker has to be Ready without the
+          # schema: on a fresh install it waits for it (app/worker.py) instead
+          # of failing. Never add a readiness probe, or an init container,
+          # that needs the schema — the install would wait for itself.
           #
           # Liveness without a port to ask: the worker touches this file every
           # 15 seconds from its event loop, and the probe fails once it is
