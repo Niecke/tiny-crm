@@ -6734,7 +6734,7 @@
           "metrics"
         ],
         "summary": "Get Dashboard Metrics",
-        "description": "The dashboard's numbers for the calendar `period` containing today.\n\nPipeline, the per-stage ages and the attention counts are as of now; the\nrest covers the period, which is echoed back resolved. `trends` is always\nthe last ten weeks. Today is a calendar day in BRIEFING_TIMEZONE, as in\nthe morning briefing.",
+        "description": "The dashboard's numbers for the calendar `period` containing today.\n\nPipeline, the per-stage ages and the attention counts are as of now; the\nrest covers the period, which is echoed back resolved. `trends` is always\nthe last ten weeks, and `outreach` has fixed windows of its own. Today is a\ncalendar day in BRIEFING_TIMEZONE, as in the morning briefing.",
         "operationId": "get_dashboard_metrics_metrics_dashboard_get",
         "security": [
           {
@@ -7402,6 +7402,60 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/users/me/briefing/send": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Send Briefing Now",
+        "description": "Queue today's briefing for the account's own channel(s) now (#550).\n\nThe worker sends it, as it sends the scheduled one, so a failure is a\nfailed job on the System page. Works whether or not the schedule or the\nbriefing is switched on. At most one a minute.",
+        "operationId": "send_briefing_now_users_me_briefing_send_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendNowRead"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/users/me/digest/send": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Send Digest Now",
+        "description": "Queue the weekly outreach digest for the account's own mailbox now. As\n`send_briefing_now`.",
+        "operationId": "send_digest_now_users_me_digest_send_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendNowRead"
                 }
               }
             }
@@ -12674,6 +12728,9 @@
           },
           "trends": {
             "$ref": "#/components/schemas/TrendMetrics"
+          },
+          "outreach": {
+            "$ref": "#/components/schemas/OutreachMetrics"
           }
         },
         "type": "object",
@@ -12684,7 +12741,8 @@
           "outcomes",
           "attention",
           "activity",
-          "trends"
+          "trends",
+          "outreach"
         ],
         "title": "DashboardMetrics"
       },
@@ -16054,6 +16112,126 @@
         "title": "OutcomeMetrics",
         "description": "In the period: deals that were decided — moved into won or into lost —\nas they stand now, with the value they have now.\n\nA deal decided twice counts once, by where it ended up; one reopened since\nis undecided again and in neither list. A draft that was dropped was never\nsent, so it was not lost (#255). Lost reasons and the split by source wait\nfor #118."
       },
+      "OutreachCounts": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "letters_sent": {
+            "type": "integer",
+            "title": "Letters Sent"
+          },
+          "inbound": {
+            "type": "integer",
+            "title": "Inbound"
+          },
+          "conversations": {
+            "type": "integer",
+            "title": "Conversations"
+          },
+          "deals_moved_forward": {
+            "type": "integer",
+            "title": "Deals Moved Forward"
+          },
+          "new_conversations_by_source": {
+            "items": {
+              "$ref": "#/components/schemas/SourceCount"
+            },
+            "type": "array",
+            "title": "New Conversations By Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "letters_sent",
+          "inbound",
+          "conversations",
+          "deals_moved_forward",
+          "new_conversations_by_source"
+        ],
+        "title": "OutreachCounts",
+        "description": "What was done in one window. Planned and archived rows are not counted."
+      },
+      "OutreachMetrics": {
+        "properties": {
+          "last_week": {
+            "$ref": "#/components/schemas/OutreachCounts"
+          },
+          "last_90_days": {
+            "$ref": "#/components/schemas/OutreachCounts"
+          },
+          "open_offers": {
+            "items": {
+              "$ref": "#/components/schemas/MoneyByCurrency"
+            },
+            "type": "array",
+            "title": "Open Offers"
+          },
+          "overdue_tasks": {
+            "type": "integer",
+            "title": "Overdue Tasks"
+          },
+          "rates": {
+            "$ref": "#/components/schemas/OutreachRates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "last_week",
+          "last_90_days",
+          "open_offers",
+          "overdue_tasks",
+          "rates"
+        ],
+        "title": "OutreachMetrics",
+        "description": "Is the outreach working. Always the same fixed windows, whatever\n`period` was asked for: a week is too small a sample for a rate.\n\nWhat cannot be computed yet (sequence steps, keep-in-touch, LinkedIn) is\nnot a field here, as with the other groups."
+      },
+      "OutreachRates": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "letter_to_reply": {
+            "$ref": "#/components/schemas/Rate"
+          },
+          "reply_to_meeting": {
+            "$ref": "#/components/schemas/Rate"
+          },
+          "meeting_to_offer": {
+            "$ref": "#/components/schemas/Rate"
+          },
+          "offer_to_won": {
+            "$ref": "#/components/schemas/Rate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "letter_to_reply",
+          "reply_to_meeting",
+          "meeting_to_offer",
+          "offer_to_won"
+        ],
+        "title": "OutreachRates",
+        "description": "How far the work gets, over `start` to `end` (the last 180 days)."
+      },
       "Page_AuditEventRead_": {
         "properties": {
           "items": {
@@ -17963,6 +18141,37 @@
         ],
         "title": "QueueSummary"
       },
+      "Rate": {
+        "properties": {
+          "rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate"
+          },
+          "advanced": {
+            "type": "integer",
+            "title": "Advanced"
+          },
+          "out_of": {
+            "type": "integer",
+            "title": "Out Of"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rate",
+          "advanced",
+          "out_of"
+        ],
+        "title": "Rate",
+        "description": "A rate with both of its counts: \"25% · 3 of 12\" is honest where 25% is\nnot, because the counts here are small. `rate` is None, not 0, when there is\nnothing to divide by."
+      },
       "RefreshTokenBody": {
         "properties": {
           "refresh_token": {
@@ -18189,6 +18398,48 @@
           "groups"
         ],
         "title": "SearchResults"
+      },
+      "SendNowRead": {
+        "properties": {
+          "queued": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Queued"
+          }
+        },
+        "type": "object",
+        "required": [
+          "queued"
+        ],
+        "title": "SendNowRead",
+        "description": "What POST /users/me/briefing/send and /digest/send queued."
+      },
+      "SourceCount": {
+        "properties": {
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "count"
+        ],
+        "title": "SourceCount"
       },
       "StageConversion": {
         "properties": {
@@ -19470,18 +19721,60 @@
       "UserPreferences": {
         "properties": {
           "ui_theme": {
-            "type": "string",
-            "enum": [
-              "classic",
-              "new"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "classic",
+                  "new"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
             "title": "Ui Theme"
+          },
+          "briefing_channel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "email",
+                  "slack",
+                  "both"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Briefing Channel"
+          },
+          "briefing_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Briefing Enabled"
+          },
+          "weekly_digest_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekly Digest Enabled"
           }
         },
         "type": "object",
-        "required": [
-          "ui_theme"
-        ],
         "title": "UserPreferences",
         "description": "What PUT /users/me/preferences may change: display settings, no credentials."
       },
@@ -19555,6 +19848,26 @@
             ],
             "title": "Ui Theme",
             "default": "classic"
+          },
+          "briefing_channel": {
+            "type": "string",
+            "enum": [
+              "email",
+              "slack",
+              "both"
+            ],
+            "title": "Briefing Channel",
+            "default": "email"
+          },
+          "briefing_enabled": {
+            "type": "boolean",
+            "title": "Briefing Enabled",
+            "default": true
+          },
+          "weekly_digest_enabled": {
+            "type": "boolean",
+            "title": "Weekly Digest Enabled",
+            "default": true
           }
         },
         "type": "object",

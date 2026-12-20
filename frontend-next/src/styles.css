@@ -1682,6 +1682,10 @@ a {
   cursor: pointer;
 }
 
+.segmented[data-disabled] {
+  opacity: 0.5;
+}
+
 .segment[data-selected] {
   background: var(--color-surface);
   color: var(--color-text);
@@ -3616,6 +3620,38 @@ textarea.input {
   flex: 1;
   min-width: 0;
   font-family: var(--font-mono);
+}
+
+/* ---------- Notifications (account page, #550) ---------- */
+
+.notifications {
+  margin-top: var(--space-5);
+}
+
+/* One setting per row: the switch and its hint, then what goes with it. */
+.notifications .panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.notification-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.send-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+/* The Outreach panel's "Now" figure that is late (numbers page). */
+.numbers-panel .row-side[data-tone='warning'] {
+  color: var(--color-warning);
 }
 
 /* ---------- Google Contacts sync (account page) ---------- */

@@ -8,11 +8,13 @@ export function Segmented<T extends string>({
   options,
   value,
   onChange,
+  isDisabled,
 }: {
   label: string
   options: { value: T; label: string }[]
   value: T
   onChange: (value: T) => void
+  isDisabled?: boolean
 }) {
   return (
     <RadioGroup
@@ -20,6 +22,7 @@ export function Segmented<T extends string>({
       aria-label={label}
       orientation="horizontal"
       value={value}
+      isDisabled={isDisabled}
       onChange={(next) => onChange(next as T)}
     >
       {options.map((o) => (

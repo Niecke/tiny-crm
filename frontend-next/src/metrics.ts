@@ -177,3 +177,11 @@ export function weeklySummary(weeks: WeekCount[]): {
 
 export const formatWeek = (start: string) =>
   localDate(start).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+
+// A rate as "25% · 3 of 12". Both counts are always said: the numbers here are
+// small, and a percentage alone claims more than three letters can. Nothing to
+// divide by is a dash, not 0%.
+export function rateText(rate: { rate: number | null; advanced: number; out_of: number }): string {
+  const pct = percent(rate.rate)
+  return `${pct === null ? '–' : `${pct}%`} · ${rate.advanced} of ${rate.out_of}`
+}

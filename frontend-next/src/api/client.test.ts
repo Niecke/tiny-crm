@@ -13,6 +13,9 @@ const user = {
   is_superuser: false,
   is_verified: true,
   ui_theme: 'classic' as const,
+  briefing_channel: 'email' as const,
+  briefing_enabled: true,
+  weekly_digest_enabled: true,
 }
 
 const pair = (access_token: string, refresh_token: string) => ({

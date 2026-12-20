@@ -1,5 +1,5 @@
 import type { components } from '../api/schema'
-import type { ContactRead, DealRead, ProfileRead, WatchRead } from '../api/types'
+import type { ContactRead, DealRead, OutreachMetrics, ProfileRead, WatchRead } from '../api/types'
 
 // Complete records as the API returns them, with only the fields a test is
 // about overridden. Typed against the generated schema, so a field the
@@ -123,5 +123,38 @@ export const me = (overrides: Partial<components['schemas']['UserRead']> = {}): 
   password_changed_at: null,
   mfa_enabled_at: null,
   ui_theme: 'classic',
+  briefing_channel: 'email',
+  briefing_enabled: true,
+  weekly_digest_enabled: true,
   ...overrides,
 })
+
+// The Outreach group of GET /metrics/dashboard: a quiet week, the rates with
+// nothing to divide by.
+export const outreach = (overrides: Partial<OutreachMetrics> = {}): OutreachMetrics => {
+  const counts = {
+    start: '2026-08-24',
+    end: '2026-08-31',
+    letters_sent: 0,
+    inbound: 0,
+    conversations: 0,
+    deals_moved_forward: 0,
+    new_conversations_by_source: [],
+  }
+  const none = { rate: null, advanced: 0, out_of: 0 }
+  return {
+    last_week: counts,
+    last_90_days: { ...counts, start: '2026-06-06', end: '2026-09-04' },
+    open_offers: [],
+    overdue_tasks: 0,
+    rates: {
+      start: '2026-03-08',
+      end: '2026-09-04',
+      letter_to_reply: none,
+      reply_to_meeting: none,
+      meeting_to_offer: none,
+      offer_to_won: none,
+    },
+    ...overrides,
+  }
+}
