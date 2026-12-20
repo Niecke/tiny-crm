@@ -70,7 +70,7 @@ messages and code comments still resolve.
 | Blob store | S3-compatible via aioboto3, Versity Gateway locally, Hetzner Object Storage in production | Bucket versioning checked at boot |
 | Client | React + TypeScript (Vite), TanStack Query and Router, openapi-fetch, in `frontend-next/` | Generated API types; see #122 and [FRONTEND.md](FRONTEND.md) |
 | Background jobs | procrastinate on the application's Postgres; a worker Deployment on the backend image (`python -m app.worker`) | A reserved pool per queue, mail first: password-reset links are queued by the API and sent by the worker (#206). No broker to run or back up |
-| Scheduling | Kubernetes CronJobs on the backup and backend images | Off-site backup; weekday morning briefing to Slack. No scheduler inside the API; the worker schedules only its queue's own housekeeping |
+| Scheduling | Kubernetes CronJobs on the backup image; periodic tasks in the worker | Off-site backup is a CronJob. The weekday briefing and the Monday outreach digest are worker tasks (a failed delivery is a failed job), as is the queue's own housekeeping. No scheduler inside the API |
 | CI/CD | GitHub Actions → GHCR, Renovate | Test → build → integration test → promote-by-digest. Versioning is #114 |
 | Deploy | Flux (pull-based), Helm chart in `charts/tinycrm/` | Merging to `main` deploys staging; production follows release tags (#114) |
 | Serving | Caddy inside the frontend image, Podman/Docker Compose | `compose.full.yml` = db + s3 + backend + worker + frontend |

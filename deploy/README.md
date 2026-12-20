@@ -211,7 +211,8 @@ right after the first merge — the HelmRelease reports not-ready until they exi
    the `Authorization` header, so basic auth on the API would reject every
    logged-in request.
 
-The staging stack has no backup and no briefing CronJob, runs at a negative
+The staging stack has no backup and sends no briefing (`briefing.enabled:
+false`), runs at a negative
 priority so the kubelet evicts it before production, and is sized to about
 370 Mi of real memory, the worker's 115 Mi included. Its first admin comes from `create-user`
 exactly as in production, with `deploy/admin-cli.sh tinycrm-staging …` (see
@@ -411,10 +412,20 @@ Staging on Talos starts with an empty database: its Secret's
 **CronJobs in the cutover window.** Production on Talos starts with an empty
 database until the restore (runbook 22.4), and shares the backup bucket, the
 Slack webhook and the Google accounts with the VM. Its backup would put an
-empty dump next to the real archives, its briefing would post a second, empty
-one, and `google-sync` (every 15 minutes) would sync the same Google accounts
-from sync tokens the VM has since moved past. So no CronJob may run on both
-clusters at once:
+empty dump next to the real archives, and `google-sync` (every 15 minutes) would
+sync the same Google accounts from sync tokens the VM has since moved past. So
+no CronJob may run on both clusters at once.
+
+**The briefing is no longer a CronJob** (#550): the worker sends it, so
+suspending CronJobs does not stop it. Its schedule runs in the worker of every
+cluster with `briefing.enabled: true`, and the empty database on Talos would
+mail and post a second, empty briefing and digest to the same people. Set
+`briefing.enabled: false` on the cluster that must stay quiet (Talos until the
+DNS switch, the VM after it) and turn it on where it should run. Check with
+`kubectl --context <ctx> -n tinycrm get deploy tinycrm-worker -o yaml | grep
+-A1 SCHEDULED_BRIEFINGS_ENABLED`.
+
+The CronJobs that remain:
 
 1. Suspend Talos's CronJobs once its first install is done. `kubectl apply`
    returns before Flux has installed the release, and the CronJobs only exist
@@ -519,16 +530,29 @@ Upgrading procrastinate can need a migration of its own. The backend tests
 say when, and `backend/alembic/versions/v2w3x4y5z6a7_procrastinate_schema.py`
 says how.
 
-### Turning on the morning briefing
+### Turning on the morning briefing and the weekly digest
 
-Off by default: it cannot work without a Slack webhook, and a CronJob that
-fails every morning is worse than no CronJob. Enabling it is two changes that
-must land together — the credential in the cluster Secret, the flag in git.
+The briefing and the Monday outreach digest are sent by the **worker** (#550),
+not by a CronJob: each user picks mail, Slack or both under Notifications on
+the account page, and a failed delivery is a failed job on the System page. So
+`worker.enabled` must be on; with `briefing.enabled` and no worker, the chart
+fails to render and Flux leaves the previous release running, which is the
+intended failure. `briefing.enabled` is on by default; staging sets it to
+`false`, and then neither mail nor Slack message is sent (the "Send now"
+buttons still work).
 
-The webhook is a bearer credential (anyone holding it can post to the channel),
-so it goes in the same Secret as the database and JWT secrets, never in git.
-Create it in Slack under Apps → Incoming Webhooks → add to a channel, then
-merge it into the existing values:
+**Mail** needs `backend.mail.brevoApiKey` and `backend.mail.fromAddress`
+(the mail settings under `backend.mail` in `charts/tinycrm/values.yaml`):
+without them each send is a failed job naming `BREVO_API_KEY`. Check that they
+are set in the production Secret before relying on it. Existing accounts
+default to **mail**, so their Slack briefing stops until they choose Slack or
+Both.
+
+**Slack** needs a webhook, for the users who chose it. The webhook is a bearer
+credential (anyone holding it can post to the channel), so it goes in the same
+Secret as the database and JWT secrets, never in git. Create it in Slack under
+Apps → Incoming Webhooks → add to a channel, then merge it into the existing
+values:
 
 ```bash
 kubectl -n tinycrm get secret tinycrm-values \
@@ -546,21 +570,22 @@ kubectl -n tinycrm create secret generic tinycrm-values \
 shred -u /tmp/values.yaml
 ```
 
-Then set `briefing.enabled: true` under `values:` in
-`deploy/flux/prod/helmrelease.yaml` and merge. Doing it in the other order renders
-a template error — `briefing.slackWebhookUrl is required` — and Flux leaves
-the previous release running, which is the intended failure.
+Without the webhook the mail still goes out, and a Slack delivery is a failed
+job that says `SLACK_WEBHOOK_URL` is not set. To send one now, use the "Send
+now" buttons on the account page, then look at the System page, or at the
+worker's log:
 
 ```bash
-kubectl -n tinycrm get cronjob tinycrm-briefing
-kubectl -n tinycrm create job briefing-now --from=cronjob/tinycrm-briefing  # send one now
-kubectl -n tinycrm logs job/briefing-now
+kubectl -n tinycrm logs deploy/tinycrm-worker | grep -i briefing
 ```
 
-The schedule (`0 7 * * 1-5`, Europe/Berlin) and the timezone are in
-`charts/tinycrm/values.yaml`. The timezone is also the operator's day boundary,
-which decides whether a task due at 23:59 counts as today — change both
-together or not at all.
+The schedules (`0 7 * * 1-5` and, for the digest, `0 7 * * 1`) and the timezone
+are in `charts/tinycrm/values.yaml`. The timezone is also the operator's day
+boundary, which decides whether a task due at 23:59 counts as today — change
+the schedules and the timezone together or not at all.
+
+**Deploying around 07:00** can send twice (the old CronJob and the new worker)
+or skip a day. The CronJob this release removes was `tinycrm-briefing`.
 
 ### Turning on business card scanning
 

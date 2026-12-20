@@ -6,7 +6,7 @@
 # Two-way sync with Google Contacts (backend/app/google_sync.py) for every
 # account whose owner connected Google and confirmed the first dry run.
 #
-# A CronJob rather than a loop inside the API, like the briefing: a run that
+# A CronJob rather than a loop inside the API (as the briefing was until #550): a run that
 # fails is a failed Job (`python -m app.cli google-sync` exits non-zero when any
 # account failed), and the reason is on the owner's account page. The "Sync
 # now" button runs the same code in the API; a per-user advisory lock keeps

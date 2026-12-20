@@ -126,6 +126,38 @@ the cause was three months ago.
 | Projects with no activity in 30 days | |
 | **Needs** | **#119** is in place: `projects.deal_id` links a project to the deal that paid for it. The metrics themselves follow in phase 3 |
 
+### G · Is the outreach working
+
+Built in #550, with the weekly digest mail, which is rendered from the same
+function (`outreach_metrics`) so the mail and the page agree. Fixed windows —
+the last complete ISO week, and the last 90 days up to the start of today — and
+`?period=` does not change them: a week is too small a sample to switch.
+
+| Metric | How |
+|---|---|
+| Letters sent | `kind = letter`, `direction = outbound`, done |
+| Inbound | `direction = inbound`, done, any kind |
+| Conversations | `kind` meeting or call, done, not `internal` |
+| Deals moved forward | Distinct deals with a stage event to a later `PIPELINE` stage; creating a deal and `lost` do not count |
+| New conversations, by source | Contacts whose first ever conversation is in the window, by `Contact.source`. A conversation with no linked contact is a conversation but not in this breakdown |
+| Open offers | `proposal` + `negotiation` now, per currency, never summed across them |
+| Overdue tasks | The briefing's query, counted; the target is 0 |
+
+Four rates over the last **180 days** (the top of the issue's 3 to 6 months,
+because the counts are small), each carried with both counts and `null` rather
+than 0 when there is nothing to divide by:
+
+| Rate | Out of | Advanced |
+|---|---|---|
+| Letter → reply | letters sent | a later inbound interaction shares a contact, organization or deal |
+| Reply → meeting | contacts whose first inbound is in the window | a conversation at or after it |
+| Meeting → offer | contacts whose first conversation is in the window | a deal with that `contact_id` entered `proposal` or `negotiation` at or after it |
+| Offer → won | deals first entering `proposal` or `negotiation` in the window | later entered a won stage |
+
+Not here yet, and absent rather than zero: sequence steps due (#548),
+keep-in-touch contacts (#551) and anything LinkedIn (there is no such
+interaction kind).
+
 ---
 
 ## Endpoint

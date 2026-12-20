@@ -188,36 +188,40 @@ pure helpers. S3 is faked in memory for the document tests; the real S3 round-tr
 ## The morning briefing
 
 Overdue tasks, today's plan, the sources due to be swept and the people still
-waiting to be written to, posted to Slack on weekday mornings — the same
+waiting to be written to, sent by mail or posted to Slack on weekday mornings — the same
 information the dashboard's "Upcoming" panel holds, pushed, so it is visible
 without an open browser tab. A waiting capture is the one thing here with no due
 date and no other way to resurface, which is why it is in the message at all.
 
-`backend/app/briefing.py` gathers and renders it; `scripts/send_briefing.py`
-runs it. There is no endpoint and no scheduler inside the API: a loop in the
-API would fire once per replica, and a delivery that quietly stops looks
-exactly like a quiet week. In the cluster it is a CronJob
-(`charts/tinycrm/templates/briefing-cronjob.yaml`) running the backend image,
-so a failed briefing is a failed Job.
+`backend/app/briefing.py` gathers and renders it, and the worker sends it
+(`app/jobs/briefing.py`): by mail, in Slack or both, as each user chooses
+under **Notifications** on the account page. Mail is the default. The same page
+has the Monday **outreach digest** (a mail with last week's letters, replies and
+conversations, and how far the work gets) and a "Send now" button for each. A
+failed delivery is a failed job on the System page. `scripts/send_briefing.py`
+renders or posts the Slack message by hand. There is no scheduler inside the
+API: a loop in the API would fire once per replica.
 
 ```bash
 cd backend
-uv run python scripts/send_briefing.py --dry-run   # print it, send nothing
-uv run python scripts/send_briefing.py             # needs SLACK_WEBHOOK_URL
+uv run python scripts/send_briefing.py --dry-run   # print the Slack message, send nothing
+uv run python scripts/send_briefing.py             # post to Slack; needs SLACK_WEBHOOK_URL
 ```
 
-Three settings, all in `.env.example`: `SLACK_WEBHOOK_URL` (Slack → Apps →
-Incoming Webhooks; without it a real send exits 2 rather than doing nothing),
-`BRIEFING_TIMEZONE` and `APP_URL` for the link in the message.
+Settings, all in `.env.example`: `SCHEDULED_BRIEFINGS_ENABLED` (off by default,
+so a local worker never mails anyone), `BRIEFING_SCHEDULE` and
+`WEEKLY_DIGEST_SCHEDULE`, `SLACK_WEBHOOK_URL` (Slack → Apps → Incoming
+Webhooks; for the users who chose Slack), the Brevo settings for mail,
+`BRIEFING_TIMEZONE` and `APP_URL` for the links.
 
 **`BRIEFING_TIMEZONE` is not cosmetic.** The task form files a due date as
 23:59 local, which is 21:59Z in summer — so a briefing that computed "today"
 in UTC would put a task due tonight in tomorrow's message. The day boundary is
 the operator's, and the window is 23 or 25 hours long across a DST switch.
 
-One webhook, one channel, so every user's briefing lands in the same place.
-That is the single-operator shape this app is built for; a second real user
-needs a destination per user first.
+One webhook, one channel, so every user's Slack briefing lands in the same
+place. That is the single-operator shape this app is built for; mail goes to
+each user's own address.
 
 ## CI/CD
 
