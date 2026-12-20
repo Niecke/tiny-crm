@@ -3,14 +3,18 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
+from procrastinate.exceptions import ProcrastinateException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import current_active_user, mfa
 from app.auth.sessions import close_sessions
-from app.auth.throttle import claim_login_attempt, clear_login
+from app.auth.throttle import claim_login_attempt, claim_send_now, clear_login
 from app.auth.users import User, UserManager, current_session_id, get_user_manager
+from app.config import settings
 from app.db import get_session
 from app.export import build_export, iter_file
+from app.jobs.briefing import enqueue_now
+from app.mail import MailSender, get_mail_sender
 from app.ratelimit import enforce_login_rate_limit, locked_out
 from app.schemas.user import (
     MfaCode,
@@ -19,6 +23,7 @@ from app.schemas.user import (
     MfaRecoveryCodes,
     MfaSetup,
     PasswordChange,
+    SendNowRead,
     UserPreferences,
     UserRead,
 )
@@ -46,7 +51,62 @@ async def update_preferences(
 
     Not a credential: no password, no rate limit, and every session stays open.
     """
-    return await user_manager.user_db.update(user, {"ui_theme": body.ui_theme})
+    changes = body.model_dump(exclude_unset=True)
+    if not changes:
+        return user
+    return await user_manager.user_db.update(user, changes)
+
+
+async def _send_now(
+    kind: str,
+    digest: bool,
+    user: User,
+    user_manager: UserManager,
+    mail_sender: MailSender | None,
+) -> SendNowRead:
+    needs_mail = digest or user.briefing_channel in ("email", "both")
+    if needs_mail and mail_sender is None:
+        raise _conflict("MAIL_NOT_CONFIGURED: " + ", ".join(settings.missing_mail_settings()))
+    # Charged before queueing, so a double click cannot reach Brevo or Slack twice.
+    wait = await claim_send_now(user_manager.db, kind, user.id)
+    if wait is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="SEND_NOW_TOO_SOON",
+            headers={"Retry-After": str(wait)},
+        )
+    try:
+        return SendNowRead(queued=await enqueue_now(user, digest=digest))
+    except ProcrastinateException:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="QUEUE_UNAVAILABLE"
+        ) from None
+
+
+@router.post("/me/briefing/send", response_model=SendNowRead, status_code=status.HTTP_202_ACCEPTED)
+async def send_briefing_now(
+    user: User = Depends(current_active_user),
+    user_manager: UserManager = Depends(get_user_manager),
+    mail_sender: MailSender | None = Depends(get_mail_sender),
+) -> SendNowRead:
+    """Queue today's briefing for the account's own channel(s) now (#550).
+
+    The worker sends it, as it sends the scheduled one, so a failure is a
+    failed job on the System page. Works whether or not the schedule or the
+    briefing is switched on. At most one a minute.
+    """
+    return await _send_now("send-briefing", False, user, user_manager, mail_sender)
+
+
+@router.post("/me/digest/send", response_model=SendNowRead, status_code=status.HTTP_202_ACCEPTED)
+async def send_digest_now(
+    user: User = Depends(current_active_user),
+    user_manager: UserManager = Depends(get_user_manager),
+    mail_sender: MailSender | None = Depends(get_mail_sender),
+) -> SendNowRead:
+    """Queue the weekly outreach digest for the account's own mailbox now. As
+    `send_briefing_now`."""
+    return await _send_now("send-digest", True, user, user_manager, mail_sender)
 
 
 @router.get(

@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.config import settings
 from app.main import app
 from app.metrics import Period
-from app.models import Capture, Deal, DealStageEvent, Interaction, Task
+from app.models import Capture, Contact, Deal, DealStageEvent, Interaction, Task
 from app.routers.briefing import current_time
 from tests.conftest import Account
 
@@ -283,6 +283,7 @@ async def test_groups_that_cannot_be_computed_yet_are_absent(
         "attention",
         "activity",
         "trends",
+        "outreach",
     }
 
 
@@ -806,6 +807,28 @@ def _everything(account: Account) -> list[Any]:
             done=True,
             occurred_at=berlin("2026-09-02T10:00"),
         ),
+        Interaction(
+            user_id=account.id,
+            subject="Letter",
+            kind="letter",
+            done=True,
+            occurred_at=berlin("2026-08-26T10:00"),
+        ),
+        Interaction(
+            user_id=account.id,
+            subject="Reply",
+            kind="email",
+            direction="inbound",
+            done=True,
+            occurred_at=berlin("2026-08-27T10:00"),
+        ),
+        Interaction(
+            user_id=account.id,
+            subject="Meeting",
+            kind="meeting",
+            done=True,
+            occurred_at=berlin("2026-08-28T10:00"),
+        ),
         Capture(user_id=account.id, raw="Jane", name="Jane", created_at=berlin("2026-09-01T09:00")),
         Capture(
             user_id=account.id,
@@ -846,3 +869,281 @@ async def test_another_users_rows_are_absent_from_every_total(
     assert alice_body["outcomes"]["won"][0]["count"] == 1
     assert alice_body["outcomes"]["lost"][0]["count"] == 1
     assert bob_body["outcomes"]["won"][0]["count"] == 2
+    # The outreach group too: Bob's figures are twice Alice's, none of hers in them.
+    outreach = alice_body["outreach"]
+    assert outreach["last_week"]["letters_sent"] == 1
+    assert outreach["last_week"]["inbound"] == 1
+    assert outreach["last_week"]["conversations"] == 1
+    assert outreach["overdue_tasks"] == 1
+    assert bob_body["outreach"]["last_week"]["letters_sent"] == 2
+    assert bob_body["outreach"]["overdue_tasks"] == 2
+
+
+# --- G · Outreach ------------------------------------------------------------
+#
+# Today is Friday 4 September 2026. The last complete week is Monday 24 to
+# Sunday 30 August; the 90 days run from 6 June up to, not including, today;
+# the rates look back 180 days, to 8 March.
+
+
+def _done(account: Account, subject: str, at: str, **fields: Any) -> Interaction:
+    fields.setdefault("done", True)
+    return Interaction(user_id=account.id, subject=subject, occurred_at=berlin(at), **fields)
+
+
+async def _outreach(client: AsyncClient, account: Account, period: str = "quarter") -> Any:
+    return (await _metrics(client, account, period))["outreach"]
+
+
+async def test_the_windows_are_resolved_and_ignore_the_period(
+    client: AsyncClient, alice: Account, pinned_clock: Callable[[datetime], None]
+) -> None:
+    body = await _outreach(client, alice)
+
+    assert (body["last_week"]["start"], body["last_week"]["end"]) == ("2026-08-24", "2026-08-31")
+    assert (body["last_90_days"]["start"], body["last_90_days"]["end"]) == (
+        "2026-06-06",
+        "2026-09-04",
+    )
+    assert (body["rates"]["start"], body["rates"]["end"]) == ("2026-03-08", "2026-09-04")
+    assert await _outreach(client, alice, "week") == body
+    assert await _outreach(client, alice, "year") == body
+
+
+async def test_a_row_counts_in_the_week_it_falls_in_by_local_time(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    letter: dict[str, Any] = {"kind": "letter", "direction": "outbound"}
+    await _seed(
+        session_factory,
+        _done(alice, "First minute", "2026-08-24T00:00", **letter),
+        _done(alice, "Last minute", "2026-08-30T23:59", **letter),
+        _done(alice, "Just before", "2026-08-23T23:59", **letter),
+        _done(alice, "Just after", "2026-08-31T00:00", **letter),
+        # Not done yet, archived, and not outbound: none is a letter sent.
+        _done(alice, "Planned", "2026-08-25T10:00", done=False, **letter),
+        _done(alice, "Archived", "2026-08-25T10:00", archived_at=NOW, **letter),
+        _done(alice, "Received", "2026-08-25T10:00", kind="letter", direction="inbound"),
+        _done(alice, "A mail", "2026-08-25T10:00", kind="email"),
+    )
+
+    body = await _outreach(client, alice)
+
+    assert body["last_week"]["letters_sent"] == 2
+    assert body["last_90_days"]["letters_sent"] == 4
+
+
+async def test_the_ninety_days_end_at_the_start_of_today(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    inbound: dict[str, Any] = {"direction": "inbound", "kind": "email"}
+    await _seed(
+        session_factory,
+        _done(alice, "Yesterday late", "2026-09-03T23:59", **inbound),
+        _done(alice, "This morning", "2026-09-04T00:00", **inbound),
+        _done(alice, "Oldest day", "2026-06-06T00:00", **inbound),
+        _done(alice, "Day before that", "2026-06-05T23:59", **inbound),
+    )
+
+    body = await _outreach(client, alice)
+
+    assert body["last_90_days"]["inbound"] == 2
+    assert body["last_week"]["inbound"] == 0
+
+
+async def test_conversations_are_meetings_and_calls_with_somebody_else(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    await _seed(
+        session_factory,
+        _done(alice, "Call", "2026-08-25T10:00", kind="call"),
+        _done(alice, "Meeting", "2026-08-25T11:00", kind="meeting", direction="inbound"),
+        _done(alice, "Stand-up", "2026-08-25T12:00", kind="meeting", direction="internal"),
+        _done(alice, "Mail", "2026-08-25T13:00", kind="email"),
+        _done(alice, "Not yet", "2026-08-25T14:00", kind="call", done=False),
+    )
+
+    assert (await _outreach(client, alice))["last_week"]["conversations"] == 2
+
+
+async def test_a_deal_moved_forward_counts_once_and_creation_and_loss_do_not(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    moved = _deal(alice, "Moved twice", "negotiation")
+    _event(moved, "lead", berlin("2026-08-20T09:00"))
+    _event(moved, "qualified", berlin("2026-08-25T09:00"), "lead")
+    _event(moved, "proposal", berlin("2026-08-26T09:00"), "qualified")
+    created = _deal(alice, "Created", "lead")
+    _event(created, "lead", berlin("2026-08-25T09:00"))
+    lost = _deal(alice, "Lost", "lost")
+    _event(lost, "lost", berlin("2026-08-25T09:00"), "proposal")
+    back = _deal(alice, "Moved back", "lead")
+    _event(back, "lead", berlin("2026-08-25T09:00"), "proposal")
+    old = _deal(alice, "Moved a month ago", "proposal")
+    _event(old, "proposal", berlin("2026-07-25T09:00"), "lead")
+    archived = _deal(alice, "Archived", "proposal", archived_at=NOW)
+    _event(archived, "proposal", berlin("2026-08-25T09:00"), "lead")
+    await _seed(session_factory, moved, created, lost, back, old, archived)
+
+    body = await _outreach(client, alice)
+
+    assert body["last_week"]["deals_moved_forward"] == 1
+    assert body["last_90_days"]["deals_moved_forward"] == 2
+
+
+async def test_new_conversations_are_counted_by_the_contacts_source(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    referred = Contact(user_id=alice.id, name="Referred", source="referral")
+    unknown = Contact(user_id=alice.id, name="Unknown")
+    known = Contact(user_id=alice.id, name="Known for a year", source="event")
+    both = Contact(user_id=alice.id, name="Two meetings", source="referral")
+    await _seed(
+        session_factory,
+        referred,
+        unknown,
+        known,
+        both,
+        _done(alice, "A", "2026-08-25T10:00", kind="call", contacts=[referred]),
+        _done(alice, "B", "2026-08-25T10:00", kind="call", contacts=[unknown]),
+        # Spoken to before: not a new conversation, this week or any.
+        _done(alice, "C", "2026-01-10T10:00", kind="meeting", contacts=[known]),
+        _done(alice, "D", "2026-08-26T10:00", kind="meeting", contacts=[known]),
+        # Twice in the window is still one new contact.
+        _done(alice, "E", "2026-08-25T10:00", kind="call", contacts=[both]),
+        _done(alice, "F", "2026-08-27T10:00", kind="call", contacts=[both]),
+    )
+
+    week = (await _outreach(client, alice))["last_week"]
+
+    assert week["conversations"] == 5
+    assert week["new_conversations_by_source"] == [
+        {"source": "referral", "count": 2},
+        {"source": None, "count": 1},
+    ]
+
+
+async def test_open_offers_are_not_added_across_currencies(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    await _seed(
+        session_factory,
+        _deal(alice, "Proposal", "proposal", value="1000.00"),
+        _deal(alice, "Negotiation", "negotiation", value="500.00"),
+        _deal(alice, "Dollars", "proposal", value="300.00", currency="USD"),
+        _deal(alice, "Open-ended", "proposal", value=None),
+        _deal(alice, "Qualified", "qualified", value="9999.00"),
+        _deal(alice, "Archived", "proposal", value="9999.00", archived_at=NOW),
+    )
+
+    offers = (await _outreach(client, alice))["open_offers"]
+
+    assert offers == [
+        {"currency": "EUR", "count": 3, "value": "1500.00", "open_ended": 1},
+        {"currency": "USD", "count": 1, "value": "300.00", "open_ended": 0},
+    ]
+
+
+async def test_overdue_tasks_are_the_briefings(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    await _seed(
+        session_factory,
+        Task(user_id=alice.id, title="Late", due_date=berlin("2026-09-03T23:59")),
+        Task(user_id=alice.id, title="Today", due_date=berlin("2026-09-04T23:59")),
+        Task(user_id=alice.id, title="Done", due_date=berlin("2026-09-01T10:00"), done=True),
+    )
+
+    assert (await _outreach(client, alice))["overdue_tasks"] == 1
+
+
+async def test_a_rate_with_nothing_to_divide_by_is_null_and_still_has_its_counts(
+    client: AsyncClient, alice: Account, pinned_clock: Callable[[datetime], None]
+) -> None:
+    rates = (await _outreach(client, alice))["rates"]
+
+    for name in ("letter_to_reply", "reply_to_meeting", "meeting_to_offer", "offer_to_won"):
+        assert rates[name] == {"rate": None, "advanced": 0, "out_of": 0}
+
+
+async def test_the_four_rates_carry_both_counts(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    anna = Contact(user_id=alice.id, name="Anna")
+    ben = Contact(user_id=alice.id, name="Ben")
+    cara = Contact(user_id=alice.id, name="Cara")
+    # Anna writes back to a letter, meets, and is sent an offer that is won.
+    # Ben was written to and never answered. Cara's reply is from before the
+    # window, so she is not counted as a first reply in it.
+    sent_anna = _done(alice, "Letter to Anna", "2026-06-01T10:00", kind="letter", contacts=[anna])
+    sent_ben = _done(alice, "Letter to Ben", "2026-06-02T10:00", kind="letter", contacts=[ben])
+    offer = _deal(alice, "Anna's deal", "won")
+    offer.contact = anna
+    _event(offer, "lead", berlin("2026-06-05T09:00"))
+    _event(offer, "proposal", berlin("2026-07-01T09:00"), "lead")
+    _event(offer, "won", berlin("2026-07-20T09:00"), "proposal")
+    stuck = _deal(alice, "Stuck", "proposal")
+    stuck.contact = ben
+    _event(stuck, "proposal", berlin("2026-08-01T09:00"), "lead")
+    await _seed(
+        session_factory,
+        anna,
+        ben,
+        cara,
+        sent_anna,
+        sent_ben,
+        _done(
+            alice,
+            "Anna answers",
+            "2026-06-10T10:00",
+            kind="email",
+            direction="inbound",
+            contacts=[anna],
+        ),
+        _done(alice, "Call with Anna", "2026-06-20T10:00", kind="call", contacts=[anna]),
+        _done(alice, "Call with Ben", "2026-06-21T10:00", kind="call", contacts=[ben]),
+        _done(
+            alice,
+            "Cara answers long ago",
+            "2025-01-10T10:00",
+            kind="email",
+            direction="inbound",
+            contacts=[cara],
+        ),
+        _done(alice, "Call with Cara", "2026-06-22T10:00", kind="call", contacts=[cara]),
+        offer,
+        stuck,
+    )
+
+    rates = (await _outreach(client, alice))["rates"]
+
+    assert rates["letter_to_reply"] == {"rate": 0.5, "advanced": 1, "out_of": 2}
+    assert rates["reply_to_meeting"] == {"rate": 1.0, "advanced": 1, "out_of": 1}
+    # Anna, Ben and Cara were all first spoken to in the window; only Anna and
+    # Ben have a deal that went to an offer afterwards.
+    assert rates["meeting_to_offer"] == {"rate": 0.667, "advanced": 2, "out_of": 3}
+    assert rates["offer_to_won"] == {"rate": 0.5, "advanced": 1, "out_of": 2}

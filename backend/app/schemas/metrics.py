@@ -241,6 +241,77 @@ class TrendMetrics(BaseModel):
     deals_opened_weekly: list[WeekCount]
 
 
+# --- Outreach -----------------------------------------------------------------
+
+
+class SourceCount(BaseModel):
+    source: str | None
+    count: int
+
+
+class OutreachCounts(BaseModel):
+    """What was done in one window. Planned and archived rows are not counted."""
+
+    # First day, and the day after the last: both dates in the operator's timezone.
+    start: date
+    end: date
+    # Letters sent: kind `letter`, outbound, done.
+    letters_sent: int
+    # Anything that came in, of any kind.
+    inbound: int
+    # Meetings and calls, not internal ones.
+    conversations: int
+    # Distinct deals that moved to a later pipeline stage; creating a deal and
+    # losing it do not count.
+    deals_moved_forward: int
+    # Contacts whose first ever conversation is in the window, by the source
+    # on the contact. `source` is None for those with none recorded.
+    new_conversations_by_source: list[SourceCount]
+
+
+class Rate(BaseModel):
+    """A rate with both of its counts: "25% · 3 of 12" is honest where 25% is
+    not, because the counts here are small. `rate` is None, not 0, when there is
+    nothing to divide by."""
+
+    rate: float | None
+    advanced: int
+    out_of: int
+
+
+class OutreachRates(BaseModel):
+    """How far the work gets, over `start` to `end` (the last 180 days)."""
+
+    start: date
+    end: date
+    # Of the letters sent, how many were answered: a later inbound interaction
+    # shares a contact, organization or deal.
+    letter_to_reply: Rate
+    # Of the contacts who first wrote back, how many then had a conversation.
+    reply_to_meeting: Rate
+    # Of the contacts first spoken to, how many got an offer on a deal.
+    meeting_to_offer: Rate
+    # Of the deals that first reached an offer, how many were then won.
+    offer_to_won: Rate
+
+
+class OutreachMetrics(BaseModel):
+    """Is the outreach working. Always the same fixed windows, whatever
+    `period` was asked for: a week is too small a sample for a rate.
+
+    What cannot be computed yet (sequence steps, keep-in-touch, LinkedIn) is
+    not a field here, as with the other groups."""
+
+    # The last complete ISO week, and the 90 days before today.
+    last_week: OutreachCounts
+    last_90_days: OutreachCounts
+    # Proposal and negotiation as of now, per currency; never added across.
+    open_offers: list[MoneyByCurrency]
+    # Open tasks due before today (the briefing's "Overdue").
+    overdue_tasks: int
+    rates: OutreachRates
+
+
 class DashboardMetrics(BaseModel):
     period: PeriodRead
     pipeline: PipelineMetrics
@@ -249,3 +320,4 @@ class DashboardMetrics(BaseModel):
     attention: AttentionMetrics
     activity: ActivityMetrics
     trends: TrendMetrics
+    outreach: OutreachMetrics
