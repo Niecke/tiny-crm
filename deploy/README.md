@@ -500,6 +500,44 @@ SUSPEND) after each reconcile; suspend again if it flipped back.
 measured data (runbook 22.1.7). Raise it in the patch if the data grows past
 half of that.
 
+## CrowdSec AppSec allowlist
+
+Every release's Helm chart contains `files/crowdsec-appsec-rules.yaml`: a
+CrowdSec AppSec rule that flags a request when the Host is the production
+host (`ingress.host`) and the method or path is not one tinyCRM serves. It is
+generated from the app, so it cannot drift from it: the FastAPI routes
+(including hidden ones), the React routes in `routeTree.gen.ts` and the files in
+`frontend-next/public/`. It is not a template, so installing the chart applies
+nothing to the cluster. Staging has another host and is not covered.
+
+**Regenerate** after adding or changing a route or page. A backend test fails
+and prints the command when the file is stale:
+
+```bash
+cd backend && uv run python scripts/export_appsec_rules.py > ../charts/tinycrm/files/crowdsec-appsec-rules.yaml
+```
+
+**Fetch it for a release**, the same version as the app you deploy:
+
+```bash
+helm pull oci://ghcr.io/niecke/tiny-crm/charts/tinycrm --version X.Y.Z --untar
+# tinycrm/files/crowdsec-appsec-rules.yaml
+```
+
+**Rolling it out** (the loading itself lives in the infrastructure repo):
+
+- Load it under `outofband_rules` first. [Out-of-band rules do not block](https://docs.crowdsec.net/docs/appsec/intro);
+  they only raise alerts. Move it to `inband_rules` only after a quiet period
+  without false positives. Expect hits for `/favicon.ico`,
+  `/apple-touch-icon.png` and `/.well-known/…`, which the app has no file for.
+  Once blocking, a mistyped frontend URL gets the WAF's 403 instead of the app's page.
+- The bouncer middleware must come **before** `strip-api` on the ingress, because the
+  rules match the public path (`/api/…`). Traefik applies middlewares
+  [in declaration order](https://doc.traefik.io/traefik/v3.1/routing/routers/).
+- Deploy the rule file together with, or before, the app version it belongs to;
+  while they differ, new routes are flagged.
+- `OPTIONS` is not allowed: the client is same-origin and sends no preflight.
+
 ## Operating it
 
 ```bash

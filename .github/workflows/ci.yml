@@ -75,7 +75,9 @@ jobs:
           changed="$(git diff --name-only "$BASE...$HEAD")"
           echo "$changed"
 
-          if echo "$changed" | grep -qE '^(backend/|frontend-next/|mcp/|backup/|ci/|compose\.ci\.yml|\.github/workflows/ci\.yml)'; then
+          # The chart's CrowdSec rule file and the host it is generated for are
+          # checked by a backend test, so a chart-only edit to them must run it.
+          if echo "$changed" | grep -qE '^(backend/|frontend-next/|mcp/|backup/|ci/|compose\.ci\.yml|charts/tinycrm/files/|charts/tinycrm/values\.yaml|\.github/workflows/ci\.yml)'; then
             echo "code=true" >> "$GITHUB_OUTPUT"
             echo "Application code touched — running the full pipeline." >> "$GITHUB_STEP_SUMMARY"
           else
