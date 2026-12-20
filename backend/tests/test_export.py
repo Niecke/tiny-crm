@@ -274,4 +274,5 @@ async def test_lead_candidates_and_blocks_are_exported_for_the_caller_only(
 
     assert _ids(archive, "lead_candidates.json") == {mine_id}
     assert _ids(archive, "lead_blocks.json") == {block_id}
+    assert "expires_on" in _read(archive, "lead_blocks.json")[0]
     assert _read(archive, "manifest.json")["counts"]["lead_blocks"] == 1
