@@ -21,6 +21,7 @@ deploy it is in
 | **Contact** | A person. Address book + the fields that decide whether an approach is worth making. | organization (FK), interactions, projects, documents, tasks, deals, profiles |
 | **Organization** | A company. Where a switchboard number and `office@` address belong. | contacts (FK), deals, interactions, documents, watches, profiles |
 | **Deal** | An opportunity, from first sniff to finished engagement — direct, or a public tender. | contact + organization (FK), interactions, documents, tasks, projects |
+| **Letter** | A letter written on a deal as Markdown, editable until it is marked as sent. | deal (FK), the interaction that logs its sending |
 | **Task** | A to-do, optionally repeating. | contact, deal, interaction, profile (FKs), projects |
 | **Interaction** | One touchpoint: call, meeting, email, note. Past = log, future = plan. | contacts, organizations, deals, projects |
 | **Project** | A named piece of work with a start and end. | deal (FK), contacts, tasks, documents, interactions |
@@ -372,6 +373,68 @@ tender" box that shows the tender section and relabels the organization
 board card shows "Tender · due …", in the warning tone for the last three days;
 the list has a kind filter. Every open tender's deadline is in the morning
 briefing.
+
+### Letters on a deal (#535)
+
+A deal has letters of its own: written in the browser as Markdown with a
+preview, frozen when they are marked as sent. `GET|POST /letters/` · `GET|PATCH|DELETE /letters/{id}` · `POST /letters/{id}/send` ·
+`POST /letters/{id}/duplicate` · `GET /letters/{id}/markdown`. A letter is `Versioned` (a stale
+save is a 409 and shows the usual notice) but not a `Record`: no archive, search
+or change history, and it is erased with its deal.
+
+**Fields.** The keys of `briefe/vorlage.md` in niecke-it-consulting, as columns:
+`recipient_company` (`empfaenger_firma`), `recipient_contact`
+(`empfaenger_ansprechpartner`), `recipient_address` (`empfaenger_adresse`),
+`recipient_city` (`empfaenger_plz_ort`, postcode and city in one line),
+`subject` (`betreff`), `letter_date` (`datum`, empty = the day it is printed),
+`language` (`sprache`, `de` or `en`, empty = German), `qr_code`, `qr_url`,
+`created_by` (`erstellt_von`) and the Markdown `body`. A value is one line of at
+most 300 characters (a line break would break the file), `qr_url` starts with
+`http://` or `https://`, the body has up to 20,000 characters.
+
+**A new draft is prefilled** from the deal and stored as plain text, never as a
+placeholder: the company (the deal's organization, else the contact's), the
+contact line (`z. H. {name}`, `Attn. {name}` in English), the contact's street
+and postcode/city or else the organization's one-line address split at its last
+line break or comma, the language of the contact if it is English, and the
+generator's own salutation and closing. Gender is never guessed; the salutation
+is the neutral one and is edited by hand. A letter can be started on a live deal
+in an open stage (`draft` to `negotiation`) whose organization and contact are
+not do-not-contact.
+
+**Mark as sent** (`POST /letters/{id}/send`) needs a company, a subject and a
+text (422), and a sent date that is not in the future (default: today in
+`BRIEFING_TIMEZONE`). In one transaction it links a done, outbound `letter`
+interaction of that day on the deal that no letter uses yet, or creates one
+(with an optional follow-up task, as when logging a letter by hand); creating it
+moves a `draft` deal to `lead`. It sets `sent_on` and, if empty, `letter_date`.
+A second call is a 409. A sent letter is read-only (PATCH is a 409, the page
+shows text); deleting the interaction leaves it sent.
+
+**Also.** `POST /letters/{id}/duplicate` makes a new editable draft on the same
+deal without the sent date, letter date, interaction and source file.
+`GET /letters/{id}/markdown` downloads the letter in the `vorlage.md` format,
+which the generator reads; a parsed file written out again is byte-identical
+(comments are not kept). `DELETE` removes a draft or a sent letter; the
+interaction stays. The deal page has a Letters tab (newest first, with the
+count); the editor is `deals/{id}/letters/{letterId}`. Letters are in the data
+export (`letters.json`). The PDF is not produced here yet: it comes from the
+downloaded file and the existing generator.
+
+**Import of letters already sent.**
+`python -m app.cli import-letters EMAIL PATH... [--apply]` loads letter files
+as sent letters. `PATH` is a list of Markdown files, or a single `-` for a tar
+archive on stdin (`deploy/README.md`; regular `*.md` members only, read in
+memory). Without `--apply` it is a dry run: the same code, rolled back. Every
+file counts as sent, so pass only letters that went out. The company is matched
+to exactly one live organization by `company_key`, the deal is its newest open
+outbound deal, else its newest deal. A letter whose organization is missing or
+ambiguous, or without a deal, is listed as unmatched; an unreadable or unknown
+key file is listed and left out. A letter is found again by file name and letter
+date and then skipped, never overwritten. A matching interaction of that day on
+the deal, organization or contact is linked; without one the letter is imported
+anyway and listed under "No letter interaction that day". No organization, deal
+or interaction is ever created or changed.
 
 ---
 
@@ -920,7 +983,7 @@ the export reads every table, and the erase is archive-then-`DELETE`.
 
 **Export.** `GET /users/me/export`, or **Export all data** on the Account page,
 downloads `tinycrm-export-<date>.zip`. It holds one JSON file per record type —
-`contacts`, `organizations`, `deals`, `deal_stage_events`, `tasks`,
+`contacts`, `organizations`, `deals`, `deal_stage_events`, `letters`, `tasks`,
 `interactions`, `projects`, `profiles`, `documents`, `watches`, `watch_checks`, `captures`,
 `lead_candidates`, `lead_blocks`, `proposals`, `history` (the change log) — each a list of rows in the shape the
 API returns them in, links as id lists. **Archived records are included.**
