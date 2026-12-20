@@ -31,6 +31,7 @@ from app.auth.users import User
 from app.briefing import DayWindow, briefing_queries
 from app.config import settings
 from app.db import get_session
+from app.lead_privacy import redact_person_names
 from app.models import Contact, Deal, DealStageEvent, Interaction, Organization, Task
 from app.models.deal import OPEN_STAGES
 from app.models.interaction import interaction_contacts, interaction_organizations
@@ -38,6 +39,7 @@ from app.models.proposal import AgentProposal
 from app.models.search import SEARCHABLES
 from app.proposals import (
     check_applies,
+    check_not_already_proposed,
     check_references,
     entity_label,
     load_target,
@@ -489,9 +491,16 @@ async def submit_proposal(
         target = await load_target(session, body.entity_type, body.target_id, user)
         require_live(target, entity_label(body.entity_type))
     parents = await check_references(session, payload, user)
+    if body.entity_type == "lead_candidate":
+        # Before check_applies, so its lock outlives that savepoint's rollback.
+        await check_not_already_proposed(session, payload, user)
     await check_applies(
         session, body.entity_type, body.action, body.target_id, payload, user, parents
     )
+    reason = body.reason
+    if body.entity_type == "lead_candidate":
+        # Like the report: no names of people until a letter has gone out (GDPR.md).
+        reason = redact_person_names(reason)[0]
     proposal = AgentProposal(
         user_id=user.id,
         api_token_id=request.state.api_token_id,
@@ -499,7 +508,7 @@ async def submit_proposal(
         action=body.action,
         target_id=body.target_id,
         proposed_payload=payload,
-        reason=body.reason,
+        reason=reason,
         # The id the record will get on approval; other proposals may use it.
         entity_id=uuid4() if body.action == "create" else None,
         depends_on=parents,

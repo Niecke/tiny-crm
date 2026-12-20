@@ -639,8 +639,9 @@ well, and an archived source cannot be swept.
 
 Where companies found by research or a lead-gen agent are kept before they are a
 relationship (#531). They are deliberately **not** organizations: a candidate is
-somebody you have read about, not somebody you deal with. The only way in is the
-import below; the only candidate write is **promote** (#534). The legal side
+somebody you have read about, not somebody you deal with. There are two ways in:
+the import below and an **agent proposal** that you approve (#533); the only
+other candidate write is **promote** (#534). The legal side
 (legitimate-interest assessment, record of processing, what to do when an
 objection arrives) is in [GDPR.md](GDPR.md).
 
@@ -653,6 +654,26 @@ schema), `verdict` (`hot` / `warm` / `watch` / `not_a_fit`), `category`
 `contacted` / `dnc`) with the objection date and note, and
 `promoted_organization_id` once it became an organization (cleared, not
 deleted, if that organization is deleted).
+
+**Agent proposals** (#533). `POST /v1/agent/proposals` with `entity_type`
+`lead_candidate` and action `create` stages a candidate in Approvals; only
+approval writes the row, always with status `checked` and the reserved
+`entity_id` as its id. `company_name`, `source` and `collected_on` are required
+(422 when missing, null or blank; a `collected_on` later than tomorrow UTC is
+422); `status`, `contacted_at`, `dnc_at`, `dnc_note` and
+`promoted_organization_id` are refused as unknown fields, and an update or
+archive is 422. A `source_url` must be http(s), a `firmenbuch_number` must parse
+(stored as `299732h`), and `entry_angle` goes through the same name redaction as
+the import (`app/lead_privacy.py`) before it is stored. The company is refused
+with **409** and a readable reason, at submission (nothing is stored) and again
+on approval (the proposal stays pending, nothing is written), when it is on the
+block list, matches a do-not-contact candidate (same Firmenbuch number, name or
+domain: a different postcode does not get around it), is already a candidate
+(same Firmenbuch number, or same name with agreeing postcodes and no differing
+numbers: the importer's rule), or is a live organization (a do-not-contact one
+says so). At submission only, a pending proposal of the same company is also a
+409. A rejected proposal does not count. Archived organizations are not
+checked. Every check is the caller's own data only.
 
 `GET /leads/` lists the caller's candidates, best score first (unscored last),
 then by name, filtered by `status`, `verdict`, `category`, `min_score`, `city`,
@@ -1206,11 +1227,13 @@ proposals they stage for approval, #321.
   `tinycrm_get_deal`, `tinycrm_get_today_tasks`, and the proposal tools
   `tinycrm_propose_contact_creation`, `tinycrm_propose_contact_update`,
   `tinycrm_propose_deal_update`, `tinycrm_propose_task_creation`,
-  `tinycrm_propose_interaction_log`; `TINYCRM_URL` and `TINYCRM_API_TOKEN`. See
+  `tinycrm_propose_interaction_log`, `tinycrm_propose_lead_candidate_creation`
+  (`source` and `collected_on` required; a 409 means skip the company);
+  `TINYCRM_URL` and `TINYCRM_API_TOKEN`. See
   `mcp/README.md`. Checked by the `MCP server checks` CI job.
 - **Proposals and approvals** (#321). An agent never writes to the CRM: it
   stages a change in `agent_proposals` (entity `contact`, `organization`,
-  `deal`, `task` or `interaction`; action `create`, `update` or `archive`;
+  `deal`, `task`, `interaction` or `lead_candidate`; action `create`, `update` or `archive`;
   payload; a required `reason`; the submitting token). The payload is checked at
   once against the entity's own Create (or, for an update, Update) schema, and
   every id in it (and the target) must be the caller's: 422 for an invalid
@@ -1225,7 +1248,13 @@ proposals they stage for approval, #321.
   `deal_id`, `interaction_id` (422 otherwise, as a `missing_link` entry with
   `loc` `["payload"]` in the same list as any other payload error; updates keep
   their links). Both rules also apply to a reviewer's edited payload on approve.
-  Every payload error in a proposal 422 has a `loc` starting with `"payload"`
+  A user may have at most 200 pending lead proposals; further submissions get 429 until some are decided.
+  Blocking a company marks its user's pending lead proposals `invalid`. A reviewer
+  who edits one pending lead into another pending lead's company is not caught
+  until the second approval, which is 409.
+  A `lead_candidate` can only be proposed as a **create** (422 for an update or
+  archive); its duplicate, do-not-contact and block-list refusals are 409 (see
+  Lead candidates). Every payload error in a proposal 422 has a `loc` starting with `"payload"`
   (a schema error on `occurred_at` is `["payload", "occurred_at"]`).
   - *Approvals* (`/approvals`, nav badge with the pending count): one card per
     proposal with the agent's reason and token name. A create previews every
@@ -1238,6 +1267,8 @@ proposals they stage for approval, #321.
     normal form prefilled, and saving it approves with the edited payload (kept
     in `applied_payload`; the agent's original stays in `proposed_payload`).
     Tabs Pending / Approved / Rejected / Invalid; a decided card links to the record.
+    A lead candidate card shows verdict and category by name, the source as a link
+    and the report as Markdown; its Edit form is a lead form.
   - API, session login only (a token gets 401): `GET /proposals/` (`status`,
     default `pending`; `entity_type`; oldest first; paged, with `current` values
     for updates, `token_name` and a `labels` map of ids to names),

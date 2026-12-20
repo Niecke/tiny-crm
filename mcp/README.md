@@ -77,6 +77,7 @@ one `POST` each and need a token with the `propose` scope.
 | `tinycrm_propose_contact_update` | `contact_id`, `changes` (object of contact fields), `reason` | `POST /v1/agent/proposals` |
 | `tinycrm_propose_deal_update` | `deal_id`, `changes` (object of deal fields), `reason` | `POST /v1/agent/proposals` |
 | `tinycrm_propose_task_creation` | `title`, `reason`, and at least one of `contact_id`, `deal_id`; optional `due_date`, `priority`, `description` | `POST /v1/agent/proposals` |
+| `tinycrm_propose_lead_candidate_creation` | `company_name`, `source`, `collected_on` (ISO date), `reason`; optional `address`, `postal_code`, `city`, `industry`, `firmenbuch_number`, `domain`, `source_url`, `score` (0-10), `verdict`, `category`, `entry_angle` | `POST /v1/agent/proposals` |
 | `tinycrm_propose_interaction_log` | `subject`, `occurred_at`, `reason`, and at least one id in `contact_ids`, `organization_ids` or `deal_ids`; optional `kind` (default `note`), `notes` | `POST /v1/agent/proposals` |
 
 Search covers contacts, organizations and **open** deals (not won, lost or
@@ -188,6 +189,9 @@ A tool call fails (the client shows it as a tool error) with:
 - `this token may not propose changes — create one with 'Allow proposing changes'` —
   HTTP 403, from a propose tool called with a read-only token;
 - `invalid proposal: <detail>` — HTTP 422: the payload failed the entity's validation;
+- `tinyCRM answered 409: <reason>` — a lead candidate tinyCRM refuses: on the block list, marked
+  do not contact, already a lead or an organization, or already proposed. Skip that company;
+  retrying gives the same answer;
 - `not found` — HTTP 404: no such id, or it belongs to another account;
 - `tinyCRM answered <status>: <detail>` — anything else, e.g. a search shorter than two characters;
 - `could not reach tinyCRM: <error>` — network failure.

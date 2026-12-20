@@ -25,23 +25,29 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.archive import mark_archived
 from app.audit import check_version
 from app.auth.users import User
+from app.db import one_at_a_time
+from app.leads import domain_key, lead_lock_key, same_company
 from app.models import Contact, Deal, Interaction, Organization, Project, Task
+from app.models.lead import LeadCandidate
 from app.models.proposal import AgentProposal
-from app.routers import contacts, deals, interactions, organizations, tasks
+from app.routers import contacts, deals, interactions, leads, organizations, tasks
 from app.schemas.contact import ContactCreate, ContactRead, ContactUpdate
 from app.schemas.deal import DealCreate, DealRead, DealUpdate
 from app.schemas.interaction import InteractionCreate, InteractionRead, InteractionUpdate
+from app.schemas.lead import LeadCandidateCreate, LeadCandidateRead
 from app.schemas.organization import OrganizationCreate, OrganizationRead, OrganizationUpdate
 from app.schemas.proposal import EntityType, ProposalAction
 from app.schemas.task import TaskCreate, TaskRead, TaskUpdate
 
 # entity type -> (Create, Update, Read) schemas.
-SCHEMAS: dict[EntityType, tuple[type[BaseModel], type[BaseModel], type[BaseModel]]] = {
+# A lead candidate has no Update schema: it can only be proposed as a create.
+SCHEMAS: dict[EntityType, tuple[type[BaseModel], type[BaseModel] | None, type[BaseModel]]] = {
     "contact": (ContactCreate, ContactUpdate, ContactRead),
     "organization": (OrganizationCreate, OrganizationUpdate, OrganizationRead),
     "deal": (DealCreate, DealUpdate, DealRead),
     "task": (TaskCreate, TaskUpdate, TaskRead),
     "interaction": (InteractionCreate, InteractionUpdate, InteractionRead),
+    "lead_candidate": (LeadCandidateCreate, None, LeadCandidateRead),
 }
 
 # Create proposals of these types must link to at least one other record (#417):
@@ -59,6 +65,7 @@ MODELS: dict[EntityType, tuple[Any, str, str]] = {
     "deal": (Deal, "title", "Deal"),
     "task": (Task, "title", "Task"),
     "interaction": (Interaction, "subject", "Interaction"),
+    "lead_candidate": (LeadCandidate, "company_name", "Lead candidate"),
 }
 
 # Payload fields that hold the id of another record, and what they point at.
@@ -118,6 +125,10 @@ def validate_payload(
     The result is what gets stored: JSON-safe and holding only the fields that
     were sent, so approving it later means exactly what the agent asked for.
     """
+    if entity_type == "lead_candidate" and action != "create":
+        raise HTTPException(
+            status_code=422, detail="A lead candidate can only be proposed as a create"
+        )
     if action == "archive":
         if payload:
             raise HTTPException(status_code=422, detail="An archive takes no payload")
@@ -131,6 +142,7 @@ def validate_payload(
     if action == "update" and not payload:
         raise HTTPException(status_code=422, detail="An update needs at least one field")
     schema = create_schema if action == "create" else update_schema
+    assert schema is not None  # a lead candidate's update was refused above
     # The schemas ignore unknown fields, which suits the web forms but turned a
     # misspelt field (`contact_id` for `contact_ids`) into a silently dropped
     # one (#417). Refuse them here, in pydantic's own error shape, together
@@ -224,6 +236,58 @@ async def check_references(
                 raise HTTPException(status_code=404, detail=f"Unknown id in {field}")
             parents.update(p.id for p in reserved.values())
     return sorted(parents)
+
+
+MAX_PENDING_LEAD_PROPOSALS = 200
+
+
+async def check_not_already_proposed(
+    session: AsyncSession, payload: dict[str, Any], user: User
+) -> None:
+    """409 when a pending lead-candidate proposal of this user is the same company.
+
+    Called at submission only, and before `check_applies`: its savepoint rolls
+    back, and PostgreSQL releases a lock taken inside a rolled-back savepoint, so
+    the lock must be taken outside it to last until commit. Not called on
+    approval, where the proposal would match itself. Limit: a reviewer who edits
+    a pending proposal into the same company as another pending one is not
+    checked here; approving the second then fails with 409 "Already a lead
+    candidate", so no duplicate row is written.
+    """
+    await one_at_a_time(session, lead_lock_key(user.id))
+    new = LeadCandidateCreate.model_validate(payload)
+    new_domain = domain_key(new.domain)
+    pending = await session.scalars(
+        select(AgentProposal).where(
+            AgentProposal.user_id == user.id,
+            AgentProposal.status == "pending",
+            AgentProposal.entity_type == "lead_candidate",
+            AgentProposal.action == "create",
+        )
+    )
+    pending_rows = list(pending)
+    if len(pending_rows) >= MAX_PENDING_LEAD_PROPOSALS:
+        raise HTTPException(
+            status_code=429,
+            detail=(
+                f"More than {MAX_PENDING_LEAD_PROPOSALS} lead proposals are waiting for "
+                "approval; review them before proposing more"
+            ),
+        )
+    for other in pending_rows:
+        old = other.proposed_payload
+        if same_company(
+            name_a=new.company_name,
+            firmenbuch_a=new.firmenbuch_number,
+            postcode_a=new.postal_code,
+            name_b=str(old.get("company_name", "")),
+            firmenbuch_b=old.get("firmenbuch_number"),
+            postcode_b=old.get("postal_code"),
+        ) or (new_domain is not None and domain_key(old.get("domain")) == new_domain):
+            raise HTTPException(
+                status_code=409,
+                detail=f"Already proposed and waiting for approval: {new.company_name}",
+            )
 
 
 async def pending_reservations(
@@ -398,6 +462,10 @@ async def apply(
                 created = await interactions.apply_create(
                     session, cast(InteractionCreate, body), user, id=proposal.entity_id
                 )
+            case "lead_candidate":
+                created = await leads.apply_create(
+                    session, cast(LeadCandidateCreate, body), user, id=proposal.entity_id
+                )
         return cast(UUID, created.id)
 
     target_id = proposal.target_id
@@ -409,6 +477,8 @@ async def apply(
         mark_archived(session, row, True, user)
         return target_id
 
+    if update_schema is None:
+        raise HTTPException(status_code=409, detail="This kind of record cannot be updated")
     update = update_schema.model_validate({**payload, "version": version})
     match entity_type:
         case "contact":
@@ -425,6 +495,8 @@ async def apply(
             await interactions.apply_update(
                 session, target_id, cast(InteractionUpdate, update), user
             )
+        case "lead_candidate":
+            raise HTTPException(status_code=409, detail="This kind of record cannot be updated")
     return target_id
 
 

@@ -80,6 +80,7 @@ async function invalidateAfterDecision(queryClient: QueryClient, proposal: Propo
       Promise.all([qc.invalidateQueries({ queryKey: ['organizations'] }), qc.invalidateQueries({ queryKey: ['contacts'] })]),
     deal: invalidateDeals,
     task: invalidateTasks,
+    lead_candidate: (qc: QueryClient) => qc.invalidateQueries({ queryKey: ['leads'] }),
     // A letter or email can also file its follow-up task and move a draft deal.
     interaction: (qc: QueryClient) =>
       Promise.all([invalidateInteractions(qc), invalidateTasks(qc), invalidateDeals(qc)]),

@@ -5170,7 +5170,7 @@ export interface components {
              * Entity Type
              * @enum {string}
              */
-            entity_type: "contact" | "organization" | "deal" | "task" | "interaction";
+            entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate";
             /**
              * Action
              * @enum {string}
@@ -5217,7 +5217,7 @@ export interface components {
              * Entity Type
              * @enum {string}
              */
-            entity_type: "contact" | "organization" | "deal" | "task" | "interaction";
+            entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate";
             /**
              * Action
              * @enum {string}
@@ -7188,7 +7188,7 @@ export interface operations {
         parameters: {
             query?: {
                 status?: "pending" | "approved" | "rejected" | "invalid";
-                entity_type?: ("contact" | "organization" | "deal" | "task" | "interaction") | null;
+                entity_type?: ("contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate") | null;
                 skip?: number;
                 limit?: number;
             };

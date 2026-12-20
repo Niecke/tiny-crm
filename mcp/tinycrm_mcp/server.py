@@ -324,6 +324,59 @@ async def tinycrm_propose_interaction_log(
     return await _propose("interaction", "create", payload, reason)
 
 
+@server.tool()
+async def tinycrm_propose_lead_candidate_creation(
+    company_name: str,
+    source: str,
+    collected_on: str,
+    reason: str,
+    address: str | None = None,
+    postal_code: str | None = None,
+    city: str | None = None,
+    industry: str | None = None,
+    firmenbuch_number: str | None = None,
+    domain: str | None = None,
+    source_url: str | None = None,
+    score: int | None = None,
+    verdict: str | None = None,
+    category: str | None = None,
+    entry_angle: str | None = None,
+) -> dict[str, Any]:
+    """Propose a new lead candidate: a company that might become a client or partner.
+
+    Nothing is created until the operator approves it. `source` is where the data
+    was found (e.g. "WKO Firmen A-Z") and `collected_on` the day it was found, an
+    ISO date (2026-12-01); both are required. `source_url` is the page, `domain`
+    the company's website. Send `city` and `industry` whenever known: the Leads
+    filters use them. `score` is 0-10, `verdict` one of hot, warm, watch,
+    not_a_fit, `category` client or partner, `entry_angle` a short report on the
+    company — facts about the company, not the names of the people behind it.
+    `reason` is why, shown next to the proposal.
+
+    A 409 (`tinyCRM answered 409: ...`) means tinyCRM will not take this company:
+    it is on the block list, marked do not contact, already a lead or an
+    organization, or already proposed. Skip it; do not retry. Returns
+    `{id, status, entity_id, hint}`.
+    """
+    payload = _given(
+        company_name=company_name,
+        source=source,
+        collected_on=collected_on,
+        address=address,
+        postal_code=postal_code,
+        city=city,
+        industry=industry,
+        firmenbuch_number=firmenbuch_number,
+        domain=domain,
+        source_url=source_url,
+        score=score,
+        verdict=verdict,
+        category=category,
+        entry_angle=entry_angle,
+    )
+    return await _propose("lead_candidate", "create", payload, reason)
+
+
 def main() -> None:
     url = os.environ.get("TINYCRM_URL", "").strip()
     token = os.environ.get("TINYCRM_API_TOKEN", "").strip()

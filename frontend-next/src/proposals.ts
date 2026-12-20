@@ -4,6 +4,7 @@ import type { ProposalEntity, ProposalRead, ProposalStatus } from './api/types'
 import { contactQuery } from './contacts'
 import { dealQuery } from './deals'
 import { interactionQuery } from './interactions'
+import { leadQuery } from './leads'
 import { organizationQuery } from './organizations'
 import { taskQuery } from './tasks'
 
@@ -57,6 +58,8 @@ export function targetRecord(queryClient: QueryClient, api: Api, type: ProposalE
       return queryClient.fetchQuery(taskQuery(api, id))
     case 'interaction':
       return queryClient.fetchQuery(interactionQuery(api, id))
+    case 'lead_candidate':
+      return queryClient.fetchQuery(leadQuery(api, id))
   }
 }
 
@@ -68,6 +71,7 @@ export const entityKeys: Record<ProposalEntity, string> = {
   deal: 'deals',
   task: 'tasks',
   interaction: 'interactions',
+  lead_candidate: 'leads',
 }
 
 export const entityLabels: Record<ProposalEntity, string> = {
@@ -76,6 +80,7 @@ export const entityLabels: Record<ProposalEntity, string> = {
   deal: 'deal',
   task: 'task',
   interaction: 'interaction',
+  lead_candidate: 'lead candidate',
 }
 
 const fieldNames: Record<string, string> = {
@@ -91,6 +96,9 @@ const fieldNames: Record<string, string> = {
   due_date: 'Due',
   occurred_at: 'When',
   duration_minutes: 'Duration (minutes)',
+  collected_on: 'Collected',
+  source_url: 'Source URL',
+  entry_angle: 'Report',
 }
 
 // "job_title" -> "Job title". A few fields read better than their key does.

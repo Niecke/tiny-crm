@@ -105,3 +105,60 @@ describe('ProposalCard chains', () => {
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
   })
 })
+
+describe('ProposalCard lead candidate', () => {
+  const lead = {
+    ...update,
+    id: 'p9',
+    entity_type: 'lead_candidate',
+    action: 'create',
+    target_id: null,
+    entity_id: 'l1',
+    proposed_payload: {
+      company_name: 'Foo GmbH',
+      source: 'WKO',
+      collected_on: '2026-12-01',
+      source_url: 'https://wko.at/foo',
+      verdict: 'not_a_fit',
+      category: 'partner',
+      entry_angle: 'Some **bold** claim',
+    },
+    current: null,
+    target_label: null,
+  } as ProposalRead
+
+  test('shows every field with labels, a link and a rendered report', () => {
+    render(
+      <ul>
+        <ProposalCard proposal={lead} labels={{}} onApprove={() => {}} onReject={() => {}} />
+      </ul>,
+    )
+    expect(screen.getByText('New lead candidate')).toBeInTheDocument()
+    expect(screen.getByText('Not a fit')).toBeInTheDocument()
+    expect(screen.queryByText('not_a_fit')).toBeNull()
+    expect(screen.getByText('Partner')).toBeInTheDocument()
+    expect(screen.getByText('Collected')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'https://wko.at/foo' })).toHaveAttribute('href', 'https://wko.at/foo')
+    expect(screen.getByText('bold').tagName).toBe('STRONG')
+  })
+
+  test('a javascript: source URL is never made a javascript: link', () => {
+    const bad = { ...lead, proposed_payload: { ...lead.proposed_payload, source_url: 'javascript:alert(1)' } } as ProposalRead
+    render(
+      <ul>
+        <ProposalCard proposal={bad} labels={{}} onApprove={() => {}} onReject={() => {}} />
+      </ul>,
+    )
+    expect(screen.getByRole('link', { name: 'javascript:alert(1)' }).getAttribute('href')).not.toMatch(/^javascript:/)
+  })
+
+  test('an approved one links to the lead', () => {
+    const approved = { ...lead, status: 'approved', target_id: 'l1' } as ProposalRead
+    render(
+      <ul>
+        <ProposalCard proposal={approved} labels={{}} onApprove={() => {}} onReject={() => {}} />
+      </ul>,
+    )
+    expect(screen.getByRole('link', { name: 'Open the lead' })).toBeInTheDocument()
+  })
+})

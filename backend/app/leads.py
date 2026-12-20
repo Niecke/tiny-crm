@@ -1,9 +1,12 @@
 """Lead candidates: the block list, objections and retention (GDPR.md).
 
-The lead-database import (`app.importers.lead_database`) is the first write
-path: it calls `is_blocked` before inserting a `LeadCandidate` and writes the
-`LeadBlock` of every do-not-contact company. Agent proposals (#3) must do the
-same; the database does not enforce it, because the key is computed in Python.
+Two paths write lead candidates, and both must keep the block list: the
+lead-database import (`app.importers.lead_database`) and an approved agent
+proposal (`app.routers.leads.apply_create`). The import calls `is_blocked` before
+inserting and writes the `LeadBlock` of every do-not-contact company; a proposal
+goes through `check_new_candidate`. The database enforces neither, because the
+keys are computed in Python. `same_company` is the one definition of "the same
+company" that both use.
 
 `block_company` is the objection: it records the block and erases the lead
 data of that company in one transaction. `purge_expired` is the nightly
@@ -16,6 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from uuid import UUID
 
+from fastapi import HTTPException
 from sqlalchemy import and_, delete, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,6 +37,7 @@ from app.models.interaction import (
 )
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.organization import Organization
+from app.models.proposal import AgentProposal
 
 # Constants, not settings: GDPR.md must state the same numbers.
 CANDIDATE_RETENTION_YEARS = 2
@@ -142,7 +147,7 @@ async def block_company(
     """
     # The import's lock, so an import cannot insert the candidate again between
     # the delete and the commit.
-    await one_at_a_time(session, f"import-leads:{user.id}")
+    await one_at_a_time(session, lead_lock_key(user.id))
     key = company_key(company_name)
     blocked_at = datetime(blocked_on.year, blocked_on.month, blocked_on.day, tzinfo=UTC)
 
@@ -181,6 +186,19 @@ async def block_company(
                 record_update(session, user, org, before)
     for candidate in candidates:
         await session.delete(candidate)
+    # Proposals hold the same lead data (name, address, report) in any status,
+    # so they go with the candidates: GDPR.md promises deletion at once.
+    for proposal in await session.scalars(
+        select(AgentProposal)
+        .where(
+            AgentProposal.user_id == user.id,
+            AgentProposal.entity_type == "lead_candidate",
+        )
+        .with_for_update()
+    ):
+        names = (proposal.proposed_payload, proposal.applied_payload or {})
+        if any(company_key(str(p.get("company_name", ""))) == key for p in names):
+            await session.delete(proposal)
     await session.flush()
     return block
 
@@ -189,6 +207,7 @@ async def block_company(
 class PurgeCounts:
     candidates: int = 0
     blocks: int = 0
+    proposals: int = 0
 
 
 def _years_before(now: datetime, years: int) -> datetime:
@@ -225,6 +244,17 @@ async def purge_expired(session: AsyncSession, now: datetime) -> PurgeCounts:
             continue
         await session.delete(candidate)
         counts.candidates += 1
+
+    # Decided proposals keep a copy of the lead data; pending ones are still
+    # in the inbox and stay until decided.
+    result = await session.execute(
+        delete(AgentProposal).where(
+            AgentProposal.entity_type == "lead_candidate",
+            AgentProposal.status != "pending",
+            AgentProposal.created_at < cutoff,
+        )
+    )
+    counts.proposals = result.rowcount  # type: ignore[attr-defined]
 
     block_cutoff = _years_before(now, BLOCK_RETENTION_YEARS)
     result = await session.execute(delete(LeadBlock).where(LeadBlock.blocked_at < block_cutoff))
@@ -294,3 +324,90 @@ async def matching_organizations(session: AsyncSession, lead: LeadCandidate) -> 
         if company_key(org.name) == name
         or (domain is not None and domain_key(org.domain) == domain)
     ]
+
+
+def lead_lock_key(user_id: UUID) -> str:
+    """The advisory lock every writer of a user's lead candidates takes: the
+    import, a block and an approved proposal wait for each other."""
+    return f"import-leads:{user_id}"
+
+
+def postcodes_agree(a: str | None, b: str | None) -> bool:
+    """Postcodes agree when equal or when one side has none."""
+    return a is None or b is None or a == b
+
+
+def same_company(
+    *,
+    name_a: str,
+    firmenbuch_a: str | None,
+    postcode_a: str | None,
+    name_b: str,
+    firmenbuch_b: str | None,
+    postcode_b: str | None,
+) -> bool:
+    """Whether two lead records are the same company.
+
+    Equal Firmenbuch numbers are the same company; two different numbers never
+    are. Otherwise the name keys must be equal and the postcodes agree.
+    """
+    if firmenbuch_a and firmenbuch_b:
+        return firmenbuch_a == firmenbuch_b
+    return company_key(name_a) == company_key(name_b) and postcodes_agree(postcode_a, postcode_b)
+
+
+def _same_candidate(a: LeadCandidate, b: LeadCandidate) -> bool:
+    return same_company(
+        name_a=a.company_name,
+        firmenbuch_a=a.firmenbuch_number,
+        postcode_a=a.postal_code,
+        name_b=b.company_name,
+        firmenbuch_b=b.firmenbuch_number,
+        postcode_b=b.postal_code,
+    )
+
+
+async def check_new_candidate(session: AsyncSession, lead: LeadCandidate) -> None:
+    """409 unless `lead` may become a new candidate of its user. Does not add it.
+
+    In order: the block list; a do-not-contact candidate (deliberately broader
+    than the duplicate rule: a different postcode or number does not get around
+    an objection); any other candidate that is the same company; a live
+    organization. The caller holds `lead_lock_key`.
+    """
+    if await is_blocked(session, lead.user_id, lead.company_name):
+        raise HTTPException(status_code=409, detail="This company is on the block list")
+    name = company_key(lead.company_name)
+    domain = domain_key(lead.domain)
+    existing = list(
+        await session.scalars(
+            select(LeadCandidate)
+            .where(LeadCandidate.user_id == lead.user_id)
+            .order_by(LeadCandidate.company_name, LeadCandidate.id)
+        )
+    )
+    for other in existing:
+        if other.status == "dnc" and (
+            (lead.firmenbuch_number and other.firmenbuch_number == lead.firmenbuch_number)
+            or company_key(other.company_name) == name
+            or (domain is not None and domain_key(other.domain) == domain)
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail=f"This company is marked do not contact: {other.company_name}",
+            )
+    for other in existing:
+        if _same_candidate(lead, other):
+            raise HTTPException(
+                status_code=409, detail=f"Already a lead candidate: {other.company_name}"
+            )
+    organizations = await matching_organizations(session, lead)
+    if any(o.do_not_contact for o in organizations):
+        raise HTTPException(
+            status_code=409,
+            detail="An organization with this name or domain is marked do not contact",
+        )
+    if organizations:
+        raise HTTPException(
+            status_code=409, detail=f"Already an organization: {organizations[0].name}"
+        )

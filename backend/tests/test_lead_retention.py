@@ -16,6 +16,7 @@ from app.models.deal import Deal
 from app.models.interaction import Interaction
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.organization import Organization
+from app.models.proposal import AgentProposal
 from tests.conftest import Account
 
 RunJobs = Callable[[], Awaitable[None]]
@@ -222,7 +223,7 @@ async def test_the_job_logs_counts_and_no_company_name(
     await run_jobs()
 
     text = caplog.text
-    assert "deleted 1 candidate(s) and 1 expired block(s)" in text
+    assert "deleted 1 candidate(s), 0 proposal(s) and 1 expired block(s)" in text
     assert "Secret" not in text and "Hidden" not in text
     assert await _names(session_factory) == set()
 
@@ -236,3 +237,34 @@ async def test_other_users_data_is_purged_by_the_same_run(
         await session.commit()
 
     assert await _purge(session_factory) == (2, 0)
+
+
+async def test_decided_lead_proposals_expire_with_the_candidates(
+    session_factory: async_sessionmaker[AsyncSession], alice: Account
+) -> None:
+    def proposal(status: str, created_at: datetime) -> AgentProposal:
+        return AgentProposal(
+            user_id=alice.id,
+            entity_type="lead_candidate",
+            action="create",
+            status=status,
+            proposed_payload={"company_name": "Old GmbH"},
+            reason="r",
+            created_at=created_at,
+        )
+
+    async with session_factory() as session:
+        session.add_all(
+            [
+                proposal("approved", JUST_OVER),
+                proposal("rejected", JUST_OVER),
+                proposal("pending", JUST_OVER),
+                proposal("approved", JUST_INSIDE),
+            ]
+        )
+        await session.commit()
+        counts = await purge_expired(session, NOW)
+        await session.commit()
+        left = sorted(await session.scalars(select(AgentProposal.status)))
+    assert counts.proposals == 2
+    assert left == ["approved", "pending"]

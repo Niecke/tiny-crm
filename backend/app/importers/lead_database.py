@@ -27,7 +27,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import one_at_a_time
 from app.lead_privacy import redact_person_names
-from app.leads import company_key, is_blocked, normalize_fn
+from app.leads import (
+    company_key,
+    is_blocked,
+    lead_lock_key,
+    normalize_fn,
+    same_company,
+)
 from app.models.lead import LEAD_CATEGORIES, LEAD_VERDICTS, LeadBlock, LeadCandidate
 
 SOURCE = "lead-gen database"
@@ -283,10 +289,6 @@ def read_leads(path: Path) -> list[SourceLead]:
         conn.close()
 
 
-def _postcodes_agree(a: str | None, b: str | None) -> bool:
-    return a is None or b is None or a == b
-
-
 class _Index:
     """The user's candidates by Firmenbuch number and by name key."""
 
@@ -305,13 +307,14 @@ class _Index:
         if lead.firmenbuch_number and (hit := self.by_fn.get(lead.firmenbuch_number)):
             return hit
         for candidate in self.by_key.get(company_key(lead.name), []):
-            if (
-                lead.firmenbuch_number
-                and candidate.firmenbuch_number
-                and lead.firmenbuch_number != candidate.firmenbuch_number
+            if same_company(
+                name_a=lead.name,
+                firmenbuch_a=lead.firmenbuch_number,
+                postcode_a=lead.postal_code,
+                name_b=candidate.company_name,
+                firmenbuch_b=candidate.firmenbuch_number,
+                postcode_b=candidate.postal_code,
             ):
-                continue
-            if _postcodes_agree(lead.postal_code, candidate.postal_code):
                 return candidate
         return None
 
@@ -337,7 +340,7 @@ async def import_leads(
     """Import `leads` for `user_id`; commit if `apply`, else roll everything back."""
     report = LeadImportReport(read=len(leads))
     try:
-        await one_at_a_time(session, f"import-leads:{user_id}")
+        await one_at_a_time(session, lead_lock_key(user_id))
         index = _Index(
             list(
                 await session.scalars(select(LeadCandidate).where(LeadCandidate.user_id == user_id))

@@ -1,12 +1,24 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
 import { type ReactNode, useState } from 'react'
-import type { ContactRead, DealRead, InteractionRead, OrganizationRead, ProposalRead, TaskRead } from '../api/types'
+import type {
+  ContactRead,
+  DealRead,
+  InteractionRead,
+  LeadRead,
+  OrganizationRead,
+  ProposalRead,
+  TaskRead,
+} from '../api/types'
 import { formatDateTime } from '../format'
-import { type Approval, actionTitle, diffRows, targetRecord } from '../proposals'
+import { categoryLabel, verdictLabel } from '../leads'
+import { safeUrl } from '../watches'
+import { type Approval, actionTitle, diffRows, fieldLabel, targetRecord } from '../proposals'
 import { ContactForm } from './ContactForm'
 import { DealForm } from './DealForm'
 import { InteractionForm } from './InteractionForm'
+import { LeadForm } from './LeadForm'
+import { Markdown } from './Markdown'
 import { OrganizationForm } from './OrganizationForm'
 import { TaskForm } from './TaskForm'
 import { Button } from './ui/Button'
@@ -151,6 +163,7 @@ function ProposalBody({ proposal, labels }: { proposal: ProposalRead; labels: La
       </p>
     )
   }
+  if (proposal.entity_type === 'lead_candidate') return <LeadPreview proposal={proposal} />
   const rows = diffRows(proposal, labels)
   if (proposal.action === 'create') {
     return (
@@ -191,6 +204,47 @@ function ProposalBody({ proposal, labels }: { proposal: ProposalRead; labels: La
   )
 }
 
+// A lead candidate create, every proposed field: labels for verdict and
+// category, the source URL as a link, the report as Markdown.
+function LeadPreview({ proposal }: { proposal: ProposalRead }) {
+  const values = proposal.applied_payload ?? proposal.proposed_payload
+  const { entry_angle: report, source_url: url, verdict, category, ...rest } = values
+  const text = (value: unknown) => (value === null || value === undefined || value === '' ? '—' : String(value))
+  const rows: [string, ReactNode][] = Object.entries(rest).map(([key, value]) => [fieldLabel(proposal.entity_type, key), text(value)])
+  if (verdict !== undefined) rows.push(['Verdict', typeof verdict === 'string' ? verdictLabel(verdict) : '—'])
+  if (category !== undefined) rows.push(['Category', typeof category === 'string' ? categoryLabel(category) : '—'])
+  if (url !== undefined) {
+    rows.push([
+      'Source URL',
+      typeof url === 'string' && url ? (
+        <a href={safeUrl(url)} target="_blank" rel="noreferrer">
+          {url}
+        </a>
+      ) : (
+        '—'
+      ),
+    ])
+  }
+  return (
+    <>
+      <dl className="proposal-fields">
+        {rows.map(([field, value]) => (
+          <div key={field}>
+            <dt>{field}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {typeof report === 'string' && report && (
+        <div className="proposal-report">
+          <h3 className="proposal-report-title">Report</h3>
+          <Markdown>{report}</Markdown>
+        </div>
+      )}
+    </>
+  )
+}
+
 const recordLinks = {
   contact: (id: string) => <Link to="/contacts/$contactId" params={{ contactId: id }}>Open the contact</Link>,
   organization: (id: string) => (
@@ -200,6 +254,7 @@ const recordLinks = {
   ),
   deal: (id: string) => <Link to="/deals/$dealId" params={{ dealId: id }}>Open the deal</Link>,
   task: (id: string) => <Link to="/tasks/$taskId" params={{ taskId: id }}>Open the task</Link>,
+  lead_candidate: (id: string) => <Link to="/leads/$leadId" params={{ leadId: id }}>Open the lead</Link>,
   interaction: (id: string) => (
     <Link to="/interactions/$interactionId" params={{ interactionId: id }}>
       Open the interaction
@@ -378,6 +433,8 @@ function EditForm({
       return <DealForm {...common} initial={initial as unknown as DealRead} />
     case 'task':
       return <TaskForm {...common} initial={initial as unknown as TaskRead} />
+    case 'lead_candidate':
+      return <LeadForm {...common} initial={initial as unknown as LeadRead} />
     case 'interaction':
       return (
         <InteractionForm

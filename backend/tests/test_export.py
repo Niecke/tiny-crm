@@ -276,3 +276,28 @@ async def test_lead_candidates_and_blocks_are_exported_for_the_caller_only(
     assert _ids(archive, "lead_blocks.json") == {block_id}
     assert "expires_on" in _read(archive, "lead_blocks.json")[0]
     assert _read(archive, "manifest.json")["counts"]["lead_blocks"] == 1
+
+
+async def test_a_lead_candidate_proposal_is_exported(client: AsyncClient, alice: Account) -> None:
+    token = await client.post(
+        "/users/me/api-tokens/",
+        json={"name": "leadgen", "scopes": ["read", "propose"]},
+        headers=alice.headers,
+    )
+    proposal = await client.post(
+        "/v1/agent/proposals",
+        json={
+            "entity_type": "lead_candidate",
+            "action": "create",
+            "payload": {"company_name": "Foo GmbH", "source": "WKO", "collected_on": "2026-12-01"},
+            "reason": "Found by research",
+        },
+        headers={"Authorization": f"Bearer {token.json()['token']}"},
+    )
+    assert proposal.status_code == 201, proposal.text
+
+    archive = await _download(client, alice)
+
+    (row,) = _read(archive, "proposals.json")
+    assert row["entity_type"] == "lead_candidate"
+    assert row["proposed_payload"]["company_name"] == "Foo GmbH"
