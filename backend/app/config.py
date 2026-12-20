@@ -79,10 +79,27 @@ class Settings(BaseSettings):
     s3_bucket: str = "tinycrm-documents"
     s3_region: str = "us-east-1"
 
-    # Morning briefing to Slack (app/briefing.py, sent by scripts/send_briefing.py
-    # from a CronJob). Unset means there is nowhere to send it, and the script
-    # says so and exits non-zero rather than silently doing nothing.
+    # Morning briefing to Slack (app/briefing.py), for the accounts that chose
+    # Slack or both. Sent by the worker (app/jobs/briefing.py) and by hand by
+    # scripts/send_briefing.py. Unset means there is nowhere to send it: the
+    # job fails and says which variable to set, rather than silently doing
+    # nothing.
     slack_webhook_url: str | None = None
+    # Whether the worker sends the weekday briefing and the Monday digest on
+    # schedule (#550). Off by default, so a worker started on a laptop against a
+    # copy of the data never mails anyone; the chart turns it on with
+    # `briefing.enabled`. The "Send now" buttons work either way.
+    scheduled_briefings_enabled: bool = False
+    # When, as cron expressions in BRIEFING_TIMEZONE. An invalid one stops the
+    # worker at import, which is louder than a briefing that never comes.
+    briefing_schedule: str = "0 7 * * 1-5"
+    weekly_digest_schedule: str = "0 7 * * 1"
+    # A briefing or digest more than this long after its slot is dropped: a
+    # morning briefing read at lunchtime answers a question nobody is asking.
+    # Above the retry schedule's total (app/jobs/mail.py).
+    briefing_max_age_seconds: int = 60 * 60
+    # At most one "Send now" per account and kind in this long.
+    send_now_cooldown_seconds: int = 60
     # What "today" means in the briefing. Task due dates are filed as 23:59
     # local time, which is the previous day in UTC for half the year, so the
     # day boundary has to be the operator's, not the server's.

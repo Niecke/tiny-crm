@@ -377,8 +377,8 @@ waiting=$(curl -fsS "$API/captures/count" "${auth[@]}" | json "['new']")
 [ "$waiting" = "0" ] || fail "expected the worked capture to leave the inbox, got $waiting"
 
 step "the morning briefing renders from the same image the API runs"
-# No endpoint to drive: the briefing is a CronJob running this script against
-# the database. --dry-run proves the whole path inside the built image —
+# No endpoint to drive: the worker sends it, and this script renders the Slack
+# message by hand against the database. --dry-run proves the whole path inside the built image —
 # script imports app, reaches Postgres, resolves the timezone (tzdata has to
 # be in the image) and renders — without needing a Slack webhook.
 briefing=$($COMPOSE exec -T backend python scripts/send_briefing.py --dry-run)
