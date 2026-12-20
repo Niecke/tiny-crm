@@ -575,22 +575,20 @@ async def test_send_now_for_slack_only_needs_no_mail_settings(
     assert response.json() == {"queued": ["send_briefing_slack"]}
 
 
-async def test_send_now_for_slack_without_a_webhook_says_so(
+async def test_send_now_for_slack_queues_even_without_a_webhook_in_the_api(
     session_factory: Sessions,
     client: AsyncClient,
     alice: Account,
     outbox: Outbox,
     monkeypatch: pytest.MonkeyPatch,
-    job_queue: InMemoryConnector,
 ) -> None:
+    # The webhook is the worker's variable; the API cannot tell if it is set.
     monkeypatch.setattr(settings, "slack_webhook_url", None)
-    await _choose(session_factory, alice, briefing_channel="both")
+    await _choose(session_factory, alice, briefing_channel="slack")
 
     response = await client.post("/users/me/briefing/send", headers=alice.headers)
 
-    assert response.status_code == 409
-    assert response.json()["detail"].startswith("SLACK_NOT_CONFIGURED")
-    assert job_queue.jobs == {}
+    assert response.status_code == 202
 
 
 async def test_a_queue_that_cannot_be_reached_does_not_start_the_cooldown(

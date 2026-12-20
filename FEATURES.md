@@ -1072,9 +1072,9 @@ Existing accounts start on `email`, so the Slack briefing stops until its user
 picks Slack or Both. There is one webhook (`SLACK_WEBHOOK_URL`), so **every**
 Slack briefing goes to that one channel: an account that picks Slack or Both
 puts its deals, contact names and task titles there. Only give the webhook to a
-channel everyone with an account may read. "Send now" for Slack answers 409
-`SLACK_NOT_CONFIGURED` when the webhook is unset, and a 503 `QUEUE_UNAVAILABLE`
-does not start the one-minute cooldown.
+channel everyone with an account may read. "Send now" for Slack queues the job even
+when the API has no webhook (only the worker has it); a missing one is a failed
+job on the System page. A 503 `QUEUE_UNAVAILABLE` does not start the one-minute cooldown.
 
 **The Monday digest** is a mail at 07:00 on Mondays to every active user who has
 it enabled, whatever channel their briefing uses. It is rendered from

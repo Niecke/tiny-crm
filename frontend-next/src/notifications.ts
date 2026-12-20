@@ -73,6 +73,7 @@ export function sendNowError(error: Error): string {
     if (error.status === 429) return 'Sent a moment ago. Try again in a minute.'
     const detail = typeof error.detail === 'string' ? error.detail : ''
     if (detail.startsWith('MAIL_NOT_CONFIGURED')) return 'Mail is not set up on this server.'
+    if (detail.startsWith('SLACK_NOT_CONFIGURED')) return 'Slack is not set up on this server.'
     if (error.status === 503) return 'The job queue is not reachable. Try again shortly.'
   }
   return error.message

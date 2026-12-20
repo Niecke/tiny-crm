@@ -399,7 +399,10 @@ def _mrkdwn(line: Line) -> str:
 
 
 def _is_web_url(url: str) -> bool:
-    return urlsplit(url).scheme.lower() in ("http", "https")
+    try:
+        return urlsplit(url).scheme.lower() in ("http", "https")
+    except ValueError:  # "http://[abc": user input, shown as plain text
+        return False
 
 
 def _plain_text(line: Line) -> str:

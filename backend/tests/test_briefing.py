@@ -997,6 +997,29 @@ def test_only_web_addresses_become_links_in_the_mail(alice: Account) -> None:
     assert "javascript:" not in mail.text
 
 
+def test_a_malformed_url_does_not_break_the_mail(alice: Account) -> None:
+    briefing = Briefing(
+        user=_user(alice),
+        window=WINDOW,
+        captures_waiting=[
+            _capture(alice, "Broken", berlin("2026-09-01T09:00"), url="http://[abc"),
+        ],
+    )
+
+    mail = briefing_mail(briefing, "https://crm.example.com")
+
+    assert "Broken" in mail.html
+    assert "Broken" in mail.text
+    assert "http://[abc" not in mail.html
+
+
+def test_rates_round_half_up_like_the_page() -> None:
+    from app.digest import format_rate
+    from app.schemas.metrics import Rate
+
+    assert format_rate(Rate(rate=0.125, advanced=1, out_of=8)) == "13% · 1 of 8"
+
+
 # --- Delivery ----------------------------------------------------------------
 
 

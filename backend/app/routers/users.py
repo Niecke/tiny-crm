@@ -67,8 +67,8 @@ async def _send_now(
     needs_mail = digest or user.briefing_channel in ("email", "both")
     if needs_mail and mail_sender is None:
         raise _conflict("MAIL_NOT_CONFIGURED: " + ", ".join(settings.missing_mail_settings()))
-    if not digest and user.briefing_channel in ("slack", "both") and not settings.slack_webhook_url:
-        raise _conflict("SLACK_NOT_CONFIGURED: SLACK_WEBHOOK_URL")
+    # Slack's webhook lives in the worker's environment, not the API's: the
+    # worker job reports a missing one, and it shows on the System page.
     # Charged before queueing, so a double click cannot reach Brevo or Slack twice.
     wait = await claim_send_now(user_manager.db, kind, user.id)
     if wait is not None:

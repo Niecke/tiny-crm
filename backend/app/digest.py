@@ -8,6 +8,7 @@ Sent by the worker (app/jobs/briefing.py).
 
 from __future__ import annotations
 
+import math
 from datetime import timedelta
 
 from app.auth.users import User
@@ -19,7 +20,7 @@ from app.schemas.metrics import MoneyByCurrency, OutreachMetrics, Rate
 def format_rate(rate: Rate) -> str:
     """ "25% · 3 of 12", or "– · 0 of 0": both counts are always there, and
     nothing to divide by is not a rate of zero."""
-    shown = "–" if rate.rate is None else f"{round(rate.rate * 100)}%"
+    shown = "–" if rate.rate is None else f"{math.floor(rate.rate * 100 + 0.5)}%"
     return f"{shown} · {rate.advanced} of {rate.out_of}"
 
 
