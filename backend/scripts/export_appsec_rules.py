@@ -42,82 +42,38 @@ API_PREFIX = "/api"
 # paths. (GET /tags/ is hidden too; the optional trailing slash covers it.)
 HIDDEN_API_ROUTES: dict[str, set[str]] = {
     "GET": {"/calendar/{token}.ics", "/google/callback"},
+    # A client may probe the feed with HEAD; allowed so the token in the path
+    # does not end up in WAF alerts.
+    "HEAD": {"/calendar/{token}.ics"},
 }
 
-# Pages of the React app (FileRoutesByFullPath in
-# frontend-next/src/routeTree.gen.ts, `$param` written as {id}; /x and /x/ are
-# one entry). A test compares this list with the route tree.
-FRONTEND_PAGES = [
-    "/",
-    "/account",
-    "/account/api-tokens",
-    "/account/mfa",
-    "/account/password",
-    "/account/stage-probabilities",
-    "/approvals",
-    "/capture",
-    "/contacts",
-    "/contacts/new",
-    "/contacts/scan",
-    "/contacts/{id}",
-    "/contacts/{id}/edit",
-    "/deals",
-    "/deals/new",
-    "/deals/{id}",
-    "/deals/{id}/edit",
-    "/documents",
-    "/documents/new",
-    "/documents/{id}",
-    "/forgot-password",
-    "/inbox",
-    "/inbox/{id}",
-    "/interactions",
-    "/interactions/new",
-    "/interactions/{id}",
-    "/leads",
-    "/leads/{id}",
-    "/login",
-    "/numbers",
-    "/organizations",
-    "/organizations/new",
-    "/organizations/{id}",
-    "/organizations/{id}/edit",
-    "/profiles",
-    "/profiles/new",
-    "/profiles/{id}",
-    "/profiles/{id}/edit",
-    "/projects",
-    "/projects/new",
-    "/projects/{id}",
-    "/projects/{id}/edit",
-    "/reset-password",
-    "/search",
-    "/system",
-    "/tasks",
-    "/tasks/new",
-    "/tasks/{id}",
-    "/watches",
-    "/watches/new",
-    "/watches/{id}",
-    "/watches/{id}/edit",
-]
+# The frontend allowances are read from their sources, so adding or removing a
+# page or a file in public/ shows up when the rule file is regenerated (and the
+# staleness test fails until it is):
+#   pages -> FileRoutesByFullPath in frontend-next/src/routeTree.gen.ts
+#            (`$param` becomes {param}; /x and /x/ end up as one regex)
+#   files -> every file of frontend-next/public/, served as it is
+ROUTE_TREE = REPO_ROOT / "frontend-next" / "src" / "routeTree.gen.ts"
+PUBLIC_DIR = REPO_ROOT / "frontend-next" / "public"
 
-# Files of frontend-next/public/, served as they are. A test compares this
-# list with the directory.
-FRONTEND_PUBLIC_FILES = [
-    "/favicon.svg",
-    "/icons/icon-192.png",
-    "/icons/icon-512.png",
-    "/icons/icon-maskable-192.png",
-    "/icons/icon-maskable-512.png",
-    "/manifest.json",
-    "/react-aria-pressable.css",
-    "/robots.txt",
-    "/theme-boot.js",
-    "/zod-jitless.js",
-]
 
-# Not in public/: index.html comes from the build, config.json is mounted by
+def frontend_pages() -> list[str]:
+    source = ROUTE_TREE.read_text()
+    block = source.split("export interface FileRoutesByFullPath {")[1].split("}")[0]
+    pages = [re.sub(r"\$(\w+)", r"{\1}", p) for p in re.findall(r"'([^']+)':", block)]
+    assert pages, f"no routes found in {ROUTE_TREE}"
+    return sorted(set(pages))
+
+
+def frontend_public_files() -> list[str]:
+    files = [
+        "/" + p.relative_to(PUBLIC_DIR).as_posix() for p in PUBLIC_DIR.rglob("*") if p.is_file()
+    ]
+    assert files, f"no files found in {PUBLIC_DIR}"
+    return sorted(files)
+
+
+# Not in public/ (or the route tree): index.html comes from the build, config.json is mounted by
 # the chart, version.json is written by the Dockerfile, and assets/ holds the
 # hashed bundles.
 FRONTEND_GENERATED = [
@@ -166,7 +122,7 @@ def build_allowlist() -> dict[str, set[str]]:
     allowed: dict[str, set[str]] = {}
     for method, templates in _api_methods().items():
         allowed.setdefault(method, set()).update(template_to_regex(t) for t in templates)
-    frontend = FRONTEND_PAGES + FRONTEND_PUBLIC_FILES + FRONTEND_GENERATED
+    frontend = frontend_pages() + frontend_public_files() + FRONTEND_GENERATED
     for method in FRONTEND_METHODS:
         bucket = allowed.setdefault(method, set())
         bucket.update(template_to_regex(t) for t in frontend)
@@ -183,12 +139,13 @@ def ingress_host() -> str:
 
 
 def _host_condition(host: str) -> dict[str, Any]:
-    # The Host header may carry a port. One AppSec engine can serve several
-    # sites; without this condition the rule would flag all of them.
+    # The Host header may carry a port and a trailing dot (the absolute form).
+    # One AppSec engine can serve several sites; without this condition the
+    # rule would flag all of them.
     return {
         "zones": ["HEADERS"],
         "variables": ["Host"],
-        "match": {"type": "regex", "value": rf"(?i)\A{re.escape(host)}(?::[0-9]+)?\z"},
+        "match": {"type": "regex", "value": rf"(?i)\A{re.escape(host)}\.?(?::[0-9]+)?\z"},
     }
 
 

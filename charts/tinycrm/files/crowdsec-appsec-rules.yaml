@@ -9,7 +9,7 @@ rules:
     - Host
     match:
       type: regex
-      value: (?i)\Acrm\.niecke\-it\.de(?::[0-9]+)?\z
+      value: (?i)\Acrm\.niecke\-it\.de\.?(?::[0-9]+)?\z
   - zones:
     - METHOD
     match:
@@ -23,7 +23,7 @@ rules:
     - Host
     match:
       type: regex
-      value: (?i)\Acrm\.niecke\-it\.de(?::[0-9]+)?\z
+      value: (?i)\Acrm\.niecke\-it\.de\.?(?::[0-9]+)?\z
   - zones:
     - METHOD
     match:
@@ -69,6 +69,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/leads/blocks/[^/]+/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/organizations/[^/]+/?\z
       not: true
   - zones:
@@ -108,7 +114,7 @@ rules:
     - Host
     match:
       type: regex
-      value: (?i)\Acrm\.niecke\-it\.de(?::[0-9]+)?\z
+      value: (?i)\Acrm\.niecke\-it\.de\.?(?::[0-9]+)?\z
   - zones:
     - METHOD
     match:
@@ -131,6 +137,12 @@ rules:
     match:
       type: regex
       value: \A/account/api\-tokens/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/account/blocked\-companies/?\z
       not: true
   - zones:
     - URI
@@ -877,7 +889,7 @@ rules:
     - Host
     match:
       type: regex
-      value: (?i)\Acrm\.niecke\-it\.de(?::[0-9]+)?\z
+      value: (?i)\Acrm\.niecke\-it\.de\.?(?::[0-9]+)?\z
   - zones:
     - METHOD
     match:
@@ -905,6 +917,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/account/blocked\-companies/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/account/mfa/?\z
       not: true
   - zones:
@@ -918,6 +936,12 @@ rules:
     match:
       type: regex
       value: \A/account/stage\-probabilities/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/calendar/[^/]+\.ics/?\z
       not: true
   - zones:
     - URI
@@ -1298,7 +1322,7 @@ rules:
     - Host
     match:
       type: regex
-      value: (?i)\Acrm\.niecke\-it\.de(?::[0-9]+)?\z
+      value: (?i)\Acrm\.niecke\-it\.de\.?(?::[0-9]+)?\z
   - zones:
     - METHOD
     match:
@@ -1371,7 +1395,7 @@ rules:
     - Host
     match:
       type: regex
-      value: (?i)\Acrm\.niecke\-it\.de(?::[0-9]+)?\z
+      value: (?i)\Acrm\.niecke\-it\.de\.?(?::[0-9]+)?\z
   - zones:
     - METHOD
     match:
@@ -1585,6 +1609,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/leads/blocks/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/organizations/?\z
       not: true
   - zones:
@@ -1750,7 +1780,7 @@ rules:
     - Host
     match:
       type: regex
-      value: (?i)\Acrm\.niecke\-it\.de(?::[0-9]+)?\z
+      value: (?i)\Acrm\.niecke\-it\.de\.?(?::[0-9]+)?\z
   - zones:
     - METHOD
     match:

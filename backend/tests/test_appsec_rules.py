@@ -178,3 +178,21 @@ def test_other_hosts_are_never_flagged() -> None:
     assert allowed("GET", "/wp-admin", host="other.example.org")
     assert flagged("GET", "/wp-admin", host=HOST + ":443")
     assert flagged("GET", "/wp-admin", host=HOST.upper())
+
+
+def test_calendar_feed_allows_head() -> None:
+    assert allowed("HEAD", "/api/calendar/abc.ics")
+    assert allowed("GET", "/api/calendar/abc.ics")
+
+
+def test_host_with_trailing_dot_is_still_covered() -> None:
+    assert flagged("GET", "/wp-admin", host=HOST + ".")
+    assert flagged("GET", "/wp-admin", host=HOST + ".:443")
+    assert allowed("GET", "/api/health", host=HOST + ".")
+
+
+def test_frontend_allowances_come_from_their_sources() -> None:
+    assert gen.frontend_pages() == sorted(set(gen.frontend_pages()))
+    assert "/account/blocked-companies" in gen.frontend_pages()
+    assert "/contacts/{contactId}/edit" in gen.frontend_pages()
+    assert "/icons/icon-192.png" in gen.frontend_public_files()
