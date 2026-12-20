@@ -114,6 +114,14 @@ _SCHEMA_QUERIES = {
         FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
         JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname = 'public' AND a.attnum > 0 AND NOT a.attisdropped""",
+    "defaults": """
+        SELECT d.adrelid::regclass::text || '.' || a.attname || ' ' ||
+               pg_get_expr(d.adbin, d.adrelid)
+        FROM pg_attrdef d
+        JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+        JOIN pg_class c ON c.oid = d.adrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public'""",
+    "indexes": "SELECT tablename || ' ' || indexdef FROM pg_indexes WHERE schemaname = 'public'",
     "functions": """
         SELECT p.oid::regprocedure::text || ' ' || md5(p.prosrc) FROM pg_proc p
         JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'""",

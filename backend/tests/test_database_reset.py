@@ -57,3 +57,59 @@ async def test_schema_difference_reports_an_added_table(
     difference = schema_difference(before, after)
     assert "+ relations: reset_probe r" in difference
     assert all(line.startswith("+ ") for line in difference)
+
+
+async def _difference_after(
+    session_factory: async_sessionmaker[AsyncSession], change: list[str], undo: list[str]
+) -> list[str]:
+    engine = session_factory.kw["bind"]
+    async with engine.connect() as conn:
+        before = await schema_snapshot(conn)
+    async with engine.begin() as conn:
+        for statement in change:
+            await conn.execute(text(statement))
+    try:
+        async with engine.connect() as conn:
+            after = await schema_snapshot(conn)
+    finally:
+        async with engine.begin() as conn:
+            for statement in undo:
+                await conn.execute(text(statement))
+    return schema_difference(before, after)
+
+
+async def test_schema_difference_reports_a_changed_column_default(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory.kw["bind"].begin() as conn:
+        await conn.execute(text("CREATE TABLE reset_probe (flag boolean DEFAULT false)"))
+    try:
+        difference = await _difference_after(
+            session_factory,
+            ["ALTER TABLE reset_probe ALTER COLUMN flag SET DEFAULT true"],
+            ["ALTER TABLE reset_probe ALTER COLUMN flag SET DEFAULT false"],
+        )
+    finally:
+        async with session_factory.kw["bind"].begin() as conn:
+            await conn.execute(text("DROP TABLE reset_probe"))
+    assert "+ defaults: reset_probe.flag true" in difference
+    assert "- defaults: reset_probe.flag false" in difference
+
+
+async def test_schema_difference_reports_a_replaced_index(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory.kw["bind"].begin() as conn:
+        await conn.execute(text("CREATE TABLE reset_probe (a integer, b integer)"))
+        await conn.execute(text("CREATE INDEX reset_probe_ix ON reset_probe (a)"))
+    try:
+        difference = await _difference_after(
+            session_factory,
+            ["DROP INDEX reset_probe_ix", "CREATE INDEX reset_probe_ix ON reset_probe (b)"],
+            ["DROP INDEX reset_probe_ix", "CREATE INDEX reset_probe_ix ON reset_probe (a)"],
+        )
+    finally:
+        async with session_factory.kw["bind"].begin() as conn:
+            await conn.execute(text("DROP TABLE reset_probe"))
+    assert any(line.startswith("+ indexes:") and "(b)" in line for line in difference)
+    assert any(line.startswith("- indexes:") and "(a)" in line for line in difference)
