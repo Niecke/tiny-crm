@@ -1,5 +1,5 @@
 import type { components } from '../api/schema'
-import type { ContactRead, DealRead, ProfileRead, WatchRead } from '../api/types'
+import type { ContactRead, DealRead, LeadRead, ProfileRead, WatchRead } from '../api/types'
 
 // Complete records as the API returns them, with only the fields a test is
 // about overridden. Typed against the generated schema, so a field the
@@ -110,6 +110,33 @@ export const profile = (overrides: Partial<ProfileRead> = {}): ProfileRead => ({
   created_at: '2026-09-01T08:00:00Z',
   updated_at: '2026-09-01T08:00:00Z',
   version: 1,
+  ...overrides,
+})
+
+export const lead = (overrides: Partial<LeadRead> = {}): LeadRead => ({
+  id: 'lead-1',
+  company_name: 'Foo GmbH',
+  address: null,
+  postal_code: null,
+  city: null,
+  industry: null,
+  firmenbuch_number: null,
+  domain: null,
+  source: 'WKO',
+  source_url: null,
+  collected_on: '2026-12-01',
+  score: 8,
+  verdict: 'hot',
+  category: 'client',
+  entry_angle: null,
+  status: 'checked',
+  contacted_at: null,
+  dnc_at: null,
+  dnc_note: null,
+  promoted_organization_id: null,
+  organization_name: null,
+  created_at: '2026-12-01T08:00:00Z',
+  updated_at: '2026-12-01T08:00:00Z',
   ...overrides,
 })
 

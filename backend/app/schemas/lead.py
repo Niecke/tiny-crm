@@ -1,8 +1,10 @@
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from app.schemas.deal import DealRead
 
 LeadVerdict = Literal["hot", "warm", "watch", "not_a_fit"]
 LeadCategory = Literal["client", "partner"]
@@ -47,5 +49,29 @@ class LeadBlockRead(BaseModel):
     blocked_at: datetime
     note: str | None
     created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class LeadPromote(BaseModel):
+    # Left out, the deal is named after the company.
+    deal_title: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+        | None
+    ) = None
+    # Left out, a new organization is created from the candidate.
+    organization_id: UUID | None = None
+
+
+class LeadPromoteResult(BaseModel):
+    lead: LeadCandidateRead
+    deal: DealRead
+
+
+class LeadOrganizationMatch(BaseModel):
+    id: UUID
+    name: str
+    domain: str | None
+    do_not_contact: bool
 
     model_config = ConfigDict(from_attributes=True)
