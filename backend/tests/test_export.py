@@ -301,3 +301,23 @@ async def test_a_lead_candidate_proposal_is_exported(client: AsyncClient, alice:
     (row,) = _read(archive, "proposals.json")
     assert row["entity_type"] == "lead_candidate"
     assert row["proposed_payload"]["company_name"] == "Foo GmbH"
+
+
+async def test_letters_of_the_caller_only_are_exported(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    object_store: dict[str, bytes],
+) -> None:
+    mine_deal = await create_resource(client, alice, "/deals/", {"title": "Mine", "stage": "draft"})
+    their_deal = await create_resource(
+        client, bob, "/deals/", {"title": "Theirs", "stage": "draft"}
+    )
+    mine = await create_resource(client, alice, "/letters/", {"deal_id": mine_deal["id"]})
+    await create_resource(client, bob, "/letters/", {"deal_id": their_deal["id"]})
+
+    archive = await _download(client, alice)
+
+    assert _ids(archive, "letters.json") == {mine["id"]}
+    assert _read(archive, "letters.json")[0]["body"].startswith("Sehr geehrte")
+    assert _read(archive, "manifest.json")["counts"]["letters"] == 1
