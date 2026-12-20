@@ -26,6 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import one_at_a_time
+from app.lead_privacy import redact_person_names
 from app.leads import company_key, is_blocked, normalize_fn
 from app.models.lead import LEAD_CATEGORIES, LEAD_VERDICTS, LeadBlock, LeadCandidate
 
@@ -173,6 +174,13 @@ def _first_url(raw: object) -> str | None:
 
 
 def _entry_angle(row: sqlite3.Row) -> str | None:
+    text = _report_text(row)
+    # A candidate is a company: names of people stay out until a letter has
+    # informed them (GDPR.md).
+    return redact_person_names(text)[0] if text else None
+
+
+def _report_text(row: sqlite3.Row) -> str | None:
     if report := _text(row["report_md"]):
         return report
     parts = []

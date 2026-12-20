@@ -635,12 +635,14 @@ well, and an archived source cannot be swept.
 ## Lead candidates — companies found, not yet known
 
 `GET /leads/` · `GET /leads/{id}` · `GET /leads/{id}/organization-matches` ·
-`POST /leads/{id}/promote` · `GET /leads/blocks`
+`POST /leads/{id}/promote` · `GET|POST /leads/blocks` · `DELETE /leads/blocks/{id}`
 
 Where companies found by research or a lead-gen agent are kept before they are a
 relationship (#531). They are deliberately **not** organizations: a candidate is
 somebody you have read about, not somebody you deal with. The only way in is the
-import below; the only write is **promote** (#534).
+import below; the only candidate write is **promote** (#534). The legal side
+(legitimate-interest assessment, record of processing, what to do when an
+objection arrives) is in [GDPR.md](GDPR.md).
 
 A candidate has the company name, address, postal code, city, industry, a
 mandatory `source` and `collected_on` (where and when the data came from, GDPR
@@ -680,13 +682,41 @@ not contacting.
 the same `company_key` name or the same domain (scheme, `www.` and path ignored).
 It informs and never blocks; the promote dialog offers them.
 
-**Block list.** `lead_blocks` holds companies that must never become a
-candidate again, with a reason (`objection` / `deleted` / `other`), the date and
-a note; `GET /leads/blocks` lists them. Names are compared by
+**Block list.** `lead_blocks` holds companies that must not become a
+candidate again **until the block expires** (3 years after its date), with a
+reason (`objection` / `deleted` / `other`), the date and a note;
+`GET /leads/blocks` lists them with `expires_on`. Names are compared by
 `app.leads.company_key`: case, whitespace, punctuation and a trailing legal form
 (GmbH, e.U., OG, KG, AG, SE, FlexCo, "GmbH & Co KG", the spellings of
 "Gesellschaft m.b.H.") do not count. The database does not
 enforce the list — every write path must call `is_blocked` before inserting.
+
+**Objections.** `POST /leads/blocks` (`company_name`, `reason` default
+`objection`, `blocked_on` default today and not in the future, `note`) writes
+the block and **deletes the caller's candidates of that company** (same
+`company_key`, any spelling) in one transaction, under the import's advisory
+lock. A promoted candidate leaves its organization in place, archived or not,
+with `do_not_contact = true` and a change-history entry. Posting a company that
+is already blocked updates its block; an `objection` is never replaced by
+`deleted` or `other` (409). `DELETE /leads/blocks/{id}` removes a block entered
+by mistake (another user's is a 404); the erased lead data does not come back.
+Deals, contacts and documents of an organization are not touched.
+**Account → Blocked companies** lists the blocks with their expiry date, records
+a new one after a confirmation and removes one.
+
+**Retention.** The worker job `purge_lead_data` (daily 03:37, default queue)
+deletes candidates two calendar years after the last contact — `contacted_at`,
+else `collected_on`; for a promoted candidate also the newest interaction
+(archived ones too) of its organization, its deals or its contacts — and blocks
+three years after `blocked_at`. It never deletes organizations, deals, contacts
+or interactions, adds no block, logs counts only and finds nothing on a second
+run. The periods are `CANDIDATE_RETENTION_YEARS` and `BLOCK_RETENTION_YEARS`.
+
+**No names of people in reports.** The import strips names of natural persons
+(next to a title or role), personal profile links and personal e-mail addresses
+from `entry_angle` (`app/lead_privacy.py`). `python -m app.cli redact-lead-reports
+EMAIL [--apply]` does the same for stored reports; without `--apply` it is a dry
+run. It is a filter on cues, not a name recogniser: GDPR.md says what it misses.
 
 **Import of the lead-gen database** (#532).
 `python -m app.cli import-leads EMAIL PATH [--apply]` loads the companies of the
@@ -898,9 +928,11 @@ Erasing is per record. Deleting a contact does not delete the documents filed
 under them (the links are `SET NULL`); a person's documents have to be deleted
 one by one, and so do the interactions and tasks that name them in free text.
 
-**Retention.** Nothing is purged automatically. A record stays until it is
+**Retention.** Apart from lead candidates and blocks, which a nightly job
+deletes after fixed periods (Lead candidates, above), nothing is purged
+automatically. A record stays until it is
 deleted by hand, archived or not: archiving takes it out of the lists, it does
-not start a clock. Once erased, it is gone from the database and the bucket at
+not start a clock. Once erased or purged, it is gone from the database and the bucket at
 once, but copies remain in backups until those expire:
 
 - **Off-site backup** (`backup` in `charts/tinycrm/values.yaml`): a daily
@@ -908,6 +940,8 @@ once, but copies remain in backups until those expire:
   **14 days**. That rule is set on the bucket by hand, outside this repository.
 - **Hetzner server snapshots** hold the database as well. Their retention is
   set in Hetzner, not here, and is not recorded in this repository.
+
+Backups keep purged lead data too, and a restore brings it back.
 
 So erased data is fully gone at most 14 days later from the off-site backup,
 and when the last server snapshot taken before the erase is rotated out.
