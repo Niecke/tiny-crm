@@ -439,8 +439,9 @@ is kept only for `http:`, `https:`, `mailto:` and `tel:`. Typst code in any fiel
 is printed, never run; the template never calls `eval`, and no file or URL is
 read. The render runs in a child process with an empty environment, 10 s CPU,
 1 GiB address space and a 15 s wall-clock limit, one at a time per API process.
-A letter over 20 000 characters, 300 paragraphs and items, or 6 nested lists and
-quotes is a 422; a timeout is a 504, any other render failure a 500. A letter
+A letter over 20 000 characters, 300 paragraphs and items, 6 nested lists and
+quotes, or 10 nested bold, italic and links is a 422 (a link target over 2 000
+characters loses the link, the text stays); a timeout is a 504, any other render failure a 500. A letter
 is meant to fit one page; a longer one prints on more.
 
 **Import of letters already sent.**
