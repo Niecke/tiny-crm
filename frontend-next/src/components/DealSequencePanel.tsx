@@ -8,6 +8,7 @@ import {
   channelLabel,
   dealEnrollmentsQuery,
   endedLabel,
+  fillPlaceholders,
   invalidateSequences,
   skipStep,
   startSequence,
@@ -51,7 +52,7 @@ export function DealSequencePanel({ api, deal, now }: { api: Api; deal: DealRead
         ) : (
           <>
             {last && (
-              <p className="muted">
+              <p className="muted sequence-last">
                 Last sequence: {last.template_name}, <strong>{endedLabel(last).toLowerCase()}</strong>
                 {last.ended_at ? ` on ${formatDateTime(last.ended_at)}` : ''}.
               </p>
@@ -90,7 +91,7 @@ function ActiveSequence({ api, enrollment, now }: { api: Api; enrollment: Sequen
             <span className={late ? 'late' : undefined}>{formatDateTime(enrollment.next_due)}</span>
           </>
         )}
-        {enrollment.current_task_id && (
+        {enrollment.current_task_id && !enrollment.current_task_archived && (
           <>
             {' · '}
             <Link to="/tasks/$taskId" params={{ taskId: enrollment.current_task_id }}>
@@ -108,15 +109,15 @@ function ActiveSequence({ api, enrollment, now }: { api: Api; enrollment: Sequen
         {enrollment.steps.map((s) => (
           <li key={s.id} data-state={s.status}>
             <span>
-              {s.position}. {s.title}
+              {s.position}. {fillPlaceholders(s.title, enrollment)}
             </span>
-            <span className="muted small">
+            <span className="muted small sequence-state">
               {channelLabel(s.channel)} · {stepStateLabel(s)}
             </span>
           </li>
         ))}
       </ol>
-      <div className="form-actions">
+      <div className="form-actions sequence-actions">
         <Button variant="quiet" onPress={() => setConfirming('skip')}>
           Skip step
         </Button>
@@ -180,7 +181,7 @@ function StartSequence({ api, dealId }: { api: Api; dealId: string }) {
           {start.error.message}
         </p>
       )}
-      <div className="form-actions">
+      <div className="form-actions sequence-start">
         <Button onPress={() => start.mutate(selected)} isDisabled={start.isPending}>
           {start.isPending ? 'Starting…' : 'Start sequence'}
         </Button>

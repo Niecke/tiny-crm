@@ -30,7 +30,7 @@ describe('DealSequencePanel', () => {
     renderPanel([enrollment()])
 
     expect(await screen.findByText('Letter + LinkedIn')).toBeInTheDocument()
-    expect(screen.getByRole('list', { name: 'Steps' })).toHaveTextContent('Send letter to {contact}')
+    expect(screen.getByRole('list', { name: 'Steps' })).toHaveTextContent('Send letter to Maria Huber')
     expect(screen.getByRole('button', { name: 'Skip step' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Start sequence' })).not.toBeInTheDocument()
   })

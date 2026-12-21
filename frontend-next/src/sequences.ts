@@ -33,6 +33,18 @@ export const endActionOptions: { value: EndAction; label: string }[] = [
 ]
 
 export const PLACEHOLDERS = ['{contact}', '{organization}', '{deal}']
+// A step's title as the task shows it: the same fallbacks as the backend.
+export function fillPlaceholders(
+  text: string,
+  e: Pick<SequenceEnrollmentRead, 'contact_name' | 'organization_name' | 'deal_title'>,
+) {
+  const who = e.contact_name ?? e.organization_name ?? e.deal_title
+  return text
+    .replaceAll('{contact}', who)
+    .replaceAll('{organization}', e.organization_name ?? e.deal_title)
+    .replaceAll('{deal}', e.deal_title)
+}
+
 export const MAX_STEPS = 20
 export const DEFAULT_REVISIT_DAYS = 180
 

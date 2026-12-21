@@ -3975,7 +3975,35 @@ textarea.input {
 .sequence-progress [data-state='cancelled'] {
   color: var(--color-text-muted);
 }
+/* The deal panel is narrow: the state goes under the title, not beside it. */
+.sequence-progress li {
+  flex-wrap: wrap;
+  column-gap: 0.5rem;
+  row-gap: 0;
+}
+.sequence-progress li > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sequence-actions {
+  margin-top: var(--space-3, 0.75rem);
+  flex-wrap: wrap;
+}
+.sequence-last {
+  margin: 0 0 var(--space-3, 0.75rem);
+}
+.sequence-start {
+  margin-top: var(--space-3, 0.75rem);
+}
+.row-meta.row-late {
+  color: var(--color-danger);
+  white-space: nowrap;
+}
 @media (max-width: 40rem) {
+  /* Keep the last step clear of the floating add button. */
+  .sequence-progress {
+    padding-right: 3.5rem;
+  }
   .sequence-step-fields {
     grid-template-columns: 1fr;
   }
