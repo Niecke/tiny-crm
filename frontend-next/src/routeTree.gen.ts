@@ -20,6 +20,7 @@ import { Route as AuthedDealsRouteRouteImport } from './routes/_authed/deals/rou
 import { Route as AuthedDocumentsRouteRouteImport } from './routes/_authed/documents/route'
 import { Route as AuthedInboxRouteRouteImport } from './routes/_authed/inbox/route'
 import { Route as AuthedInteractionsRouteRouteImport } from './routes/_authed/interactions/route'
+import { Route as AuthedKeepInTouchRouteImport } from './routes/_authed/keep-in-touch'
 import { Route as AuthedLeadsRouteRouteImport } from './routes/_authed/leads/route'
 import { Route as AuthedNumbersRouteImport } from './routes/_authed/numbers'
 import { Route as AuthedOrganizationsRouteRouteImport } from './routes/_authed/organizations/route'
@@ -128,6 +129,11 @@ const AuthedInboxRouteRoute = AuthedInboxRouteRouteImport.update({
 const AuthedInteractionsRouteRoute = AuthedInteractionsRouteRouteImport.update({
   id: '/interactions',
   path: '/interactions',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedKeepInTouchRoute = AuthedKeepInTouchRouteImport.update({
+  id: '/keep-in-touch',
+  path: '/keep-in-touch',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedLeadsRouteRoute = AuthedLeadsRouteRouteImport.update({
@@ -440,6 +446,7 @@ export interface FileRoutesByFullPath {
   '/tasks': typeof AuthedTasksRouteRouteWithChildren
   '/watches': typeof AuthedWatchesRouteRouteWithChildren
   '/capture': typeof AuthedCaptureRoute
+  '/keep-in-touch': typeof AuthedKeepInTouchRoute
   '/numbers': typeof AuthedNumbersRoute
   '/search': typeof AuthedSearchRoute
   '/system': typeof AuthedSystemRoute
@@ -495,6 +502,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
   '/capture': typeof AuthedCaptureRoute
+  '/keep-in-touch': typeof AuthedKeepInTouchRoute
   '/numbers': typeof AuthedNumbersRoute
   '/search': typeof AuthedSearchRoute
   '/system': typeof AuthedSystemRoute
@@ -564,6 +572,7 @@ export interface FileRoutesById {
   '/_authed/tasks': typeof AuthedTasksRouteRouteWithChildren
   '/_authed/watches': typeof AuthedWatchesRouteRouteWithChildren
   '/_authed/capture': typeof AuthedCaptureRoute
+  '/_authed/keep-in-touch': typeof AuthedKeepInTouchRoute
   '/_authed/numbers': typeof AuthedNumbersRoute
   '/_authed/search': typeof AuthedSearchRoute
   '/_authed/system': typeof AuthedSystemRoute
@@ -634,6 +643,7 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/watches'
     | '/capture'
+    | '/keep-in-touch'
     | '/numbers'
     | '/search'
     | '/system'
@@ -689,6 +699,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/reset-password'
     | '/capture'
+    | '/keep-in-touch'
     | '/numbers'
     | '/search'
     | '/system'
@@ -757,6 +768,7 @@ export interface FileRouteTypes {
     | '/_authed/tasks'
     | '/_authed/watches'
     | '/_authed/capture'
+    | '/_authed/keep-in-touch'
     | '/_authed/numbers'
     | '/_authed/search'
     | '/_authed/system'
@@ -893,6 +905,13 @@ declare module '@tanstack/react-router' {
       path: '/interactions'
       fullPath: '/interactions'
       preLoaderRoute: typeof AuthedInteractionsRouteRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/keep-in-touch': {
+      id: '/_authed/keep-in-touch'
+      path: '/keep-in-touch'
+      fullPath: '/keep-in-touch'
+      preLoaderRoute: typeof AuthedKeepInTouchRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/leads': {
@@ -1481,6 +1500,7 @@ interface AuthedRouteChildren {
   AuthedTasksRouteRoute: typeof AuthedTasksRouteRouteWithChildren
   AuthedWatchesRouteRoute: typeof AuthedWatchesRouteRouteWithChildren
   AuthedCaptureRoute: typeof AuthedCaptureRoute
+  AuthedKeepInTouchRoute: typeof AuthedKeepInTouchRoute
   AuthedNumbersRoute: typeof AuthedNumbersRoute
   AuthedSearchRoute: typeof AuthedSearchRoute
   AuthedSystemRoute: typeof AuthedSystemRoute
@@ -1507,6 +1527,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedTasksRouteRoute: AuthedTasksRouteRouteWithChildren,
   AuthedWatchesRouteRoute: AuthedWatchesRouteRouteWithChildren,
   AuthedCaptureRoute: AuthedCaptureRoute,
+  AuthedKeepInTouchRoute: AuthedKeepInTouchRoute,
   AuthedNumbersRoute: AuthedNumbersRoute,
   AuthedSearchRoute: AuthedSearchRoute,
   AuthedSystemRoute: AuthedSystemRoute,

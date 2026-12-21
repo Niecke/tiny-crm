@@ -8,6 +8,7 @@ import { InteractionCalendar } from '../../components/InteractionCalendar'
 import { NumbersSummary, WeeklyDealsPanel } from '../../components/NumbersSummary'
 import { PriorityBadge } from '../../components/PriorityBadge'
 import { formatTime } from '../../format'
+import { keepInTouchQuery } from '../../keepInTouch'
 
 const openDealsQuery = (api: Api) =>
   queryOptions({
@@ -177,6 +178,9 @@ function InteractionRow({
 function Queues({ briefing }: { briefing: BriefingRead | undefined }) {
   const { api } = Route.useRouteContext()
   const openDeals = useQuery(openDealsQuery(api))
+  // The list's own total, so this count and /keep-in-touch cannot disagree: the
+  // briefing leaves out a contact whose only reason is a lost deal it lists.
+  const keepInTouch = useQuery(keepInTouchQuery(api))
 
   const captures = briefing?.captures_waiting
   const oldest = captures?.reduce((max, c) => Math.max(max, c.days_waiting), 0)
@@ -198,6 +202,7 @@ function Queues({ briefing }: { briefing: BriefingRead | undefined }) {
           hint={neverSwept ? `${neverSwept} never swept` : undefined}
           alert
         />
+        <Queue label="Keep in touch" count={keepInTouch.data?.total} alert />
         <Queue label="Open deals" count={openDeals.data} />
       </ul>
     </aside>

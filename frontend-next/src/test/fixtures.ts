@@ -1,6 +1,7 @@
 import type { components } from '../api/schema'
 import type {
   ContactRead,
+  KeepInTouchRead,
   DealRead,
   LeadRead,
   LetterRead,
@@ -206,6 +207,8 @@ export const outreach = (overrides: Partial<OutreachMetrics> = {}): OutreachMetr
     last_90_days: { ...counts, start: '2026-06-06', end: '2026-09-04' },
     open_offers: [],
     overdue_tasks: 0,
+    keep_in_touch_due: 0,
+    partnerships: { active: 0, total: 0 },
     rates: {
       start: '2026-03-08',
       end: '2026-09-04',
@@ -217,3 +220,21 @@ export const outreach = (overrides: Partial<OutreachMetrics> = {}): OutreachMetr
     ...overrides,
   }
 }
+
+export const keepInTouchRow = (overrides: Partial<KeepInTouchRead> = {}): KeepInTouchRead => ({
+  contact: contact({ keep_in_touch_days: 90, organization_name: 'ACME' }),
+  reasons: ['interval'],
+  last_contact_at: '2026-06-01T10:00:00Z',
+  days_quiet: 95,
+  last_interaction: {
+    id: 'interaction-1',
+    kind: 'call',
+    direction: 'outbound',
+    subject: 'About the framework contract',
+    occurred_at: '2026-06-01T10:00:00Z',
+  },
+  open_deals: [],
+  lost_deal: null,
+  project: null,
+  ...overrides,
+})

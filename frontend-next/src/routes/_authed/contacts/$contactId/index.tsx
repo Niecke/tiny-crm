@@ -27,6 +27,7 @@ import {
   sourceOptions,
 } from '../../../../contacts'
 import { formatDay, localDay } from '../../../../format'
+import { intervalText } from '../../../../keepInTouch'
 import { linkedDealsQuery, stageLabel, stageTone, valueSummary } from '../../../../deals'
 import { linkedTasksQuery, useToggleDone } from '../../../../tasks'
 import { TaskList } from '../../../../components/TaskList'
@@ -459,6 +460,12 @@ function ContactFacts({ contact: c }: { contact: ContactRead }) {
       {c.known_day_rate && (
         <Fact label="Known day rate">
           {c.known_day_rate} {c.rate_currency}
+        </Fact>
+      )}
+      {(c.keep_in_touch_days != null || c.keep_in_touch_snoozed_until) && (
+        <Fact label="Keep in touch">
+          {intervalText(c.keep_in_touch_days)}
+          {c.keep_in_touch_snoozed_until && ` · snoozed until ${formatDay(c.keep_in_touch_snoozed_until)}`}
         </Fact>
       )}
       {c.source && <Fact label="Source">{labelOf(sourceOptions, c.source)}</Fact>}

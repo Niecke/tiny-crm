@@ -1784,6 +1784,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/keep-in-touch/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Due
+         * @description Contacts due to hear from me, longest without contact first.
+         */
+        get: operations["list_due_keep_in_touch__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/keep-in-touch/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Interval By Tag
+         * @description Set (or switch off) the interval on every live contact with all the tags.
+         */
+        post: operations["set_interval_by_tag_keep_in_touch_bulk_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/keep-in-touch/{contact_id}/snooze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Snooze
+         * @description Hide the contact from the list for 30 days (or `days`).
+         */
+        post: operations["snooze_keep_in_touch__contact_id__snooze_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/keep-in-touch/{contact_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop
+         * @description Switch the interval off and set the current reactivation reasons aside.
+         *
+         *     Only a lost deal or project that ends *after* today brings the contact back.
+         */
+        post: operations["stop_keep_in_touch__contact_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/metrics/dashboard": {
         parameters: {
             query?: never;
@@ -3132,6 +3214,26 @@ export interface components {
             /** Days Late */
             days_late: number;
         };
+        /** BriefingKeepInTouch */
+        BriefingKeepInTouch: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Organization Name */
+            organization_name: string | null;
+            /** Days Quiet */
+            days_quiet: number;
+            /** Reasons */
+            reasons: ("interval" | "revisit_deal" | "completed_project")[];
+            /** Last Subject */
+            last_subject: string | null;
+            /** Project Name */
+            project_name: string | null;
+        };
         /** BriefingOverdueDeal */
         BriefingOverdueDeal: {
             /**
@@ -3187,6 +3289,8 @@ export interface components {
             tender_deadlines: components["schemas"]["BriefingTenderDeadline"][];
             /** Revisit Deals */
             revisit_deals: components["schemas"]["BriefingRevisitDeal"][];
+            /** Keep In Touch */
+            keep_in_touch: components["schemas"]["BriefingKeepInTouch"][];
         };
         /** BriefingRevisitDeal */
         BriefingRevisitDeal: {
@@ -3361,7 +3465,7 @@ export interface components {
              */
             lifecycle_status: ("lead" | "prospect" | "customer" | "former") | null;
             /** Relation Type */
-            relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority") | null;
+            relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority" | "former_colleague" | "network") | null;
             /** Source */
             source?: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
             /** Birthday */
@@ -3633,7 +3737,7 @@ export interface components {
             /** Lifecycle Status */
             lifecycle_status?: ("lead" | "prospect" | "customer" | "former") | null;
             /** Relation Type */
-            relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority") | null;
+            relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority" | "former_colleague" | "network") | null;
             /** Source */
             source?: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
             /** Preferred Language */
@@ -3661,6 +3765,8 @@ export interface components {
              * @default false
              */
             do_not_contact: boolean;
+            /** Keep In Touch Days */
+            keep_in_touch_days?: number | null;
             /**
              * Tags
              * @default []
@@ -3712,7 +3818,7 @@ export interface components {
             /** Lifecycle Status */
             lifecycle_status?: ("lead" | "prospect" | "customer" | "former") | null;
             /** Relation Type */
-            relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority") | null;
+            relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority" | "former_colleague" | "network") | null;
             /** Source */
             source?: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
             /** Preferred Language */
@@ -3740,6 +3846,8 @@ export interface components {
              * @default false
              */
             do_not_contact: boolean;
+            /** Keep In Touch Days */
+            keep_in_touch_days?: number | null;
             /**
              * Tags
              * @default []
@@ -3754,6 +3862,10 @@ export interface components {
             id: string;
             /** Organization Name */
             organization_name?: string | null;
+            /** Keep In Touch Snoozed Until */
+            keep_in_touch_snoozed_until?: string | null;
+            /** Keep In Touch Stopped On */
+            keep_in_touch_stopped_on?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -3800,7 +3912,7 @@ export interface components {
             /** Lifecycle Status */
             lifecycle_status?: ("lead" | "prospect" | "customer" | "former") | null;
             /** Relation Type */
-            relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority") | null;
+            relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority" | "former_colleague" | "network") | null;
             /** Source */
             source?: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
             /** Preferred Language */
@@ -3821,6 +3933,8 @@ export interface components {
             consent_source?: string | null;
             /** Do Not Contact */
             do_not_contact?: boolean | null;
+            /** Keep In Touch Days */
+            keep_in_touch_days?: number | null;
             /** Tags */
             tags?: string[] | null;
             /** Notes */
@@ -4441,6 +4555,116 @@ export interface components {
             /** Workers */
             workers: components["schemas"]["WorkerRead"][];
         };
+        /**
+         * KeepInTouchBulk
+         * @description Set the interval on every live contact carrying all of `tags`.
+         */
+        KeepInTouchBulk: {
+            /** Tags */
+            tags: string[];
+            /** Keep In Touch Days */
+            keep_in_touch_days: number | null;
+        };
+        /** KeepInTouchBulkResult */
+        KeepInTouchBulkResult: {
+            /** Updated */
+            updated: number;
+        };
+        /** KeepInTouchDeal */
+        KeepInTouchDeal: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "draft" | "lead" | "qualified" | "proposal" | "negotiation" | "won" | "running" | "completed" | "lost";
+        };
+        /** KeepInTouchInteraction */
+        KeepInTouchInteraction: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "call" | "meeting" | "event" | "email" | "letter" | "note" | "other";
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "outbound" | "inbound" | "internal";
+            /** Subject */
+            subject: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+        };
+        /** KeepInTouchLostDeal */
+        KeepInTouchLostDeal: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Lost Category */
+            lost_category: ("price" | "timing" | "scope" | "competitor" | "no_response" | "other") | null;
+            /**
+             * Revisit At
+             * Format: date
+             */
+            revisit_at: string;
+        };
+        /** KeepInTouchProject */
+        KeepInTouchProject: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+        };
+        /** KeepInTouchRead */
+        KeepInTouchRead: {
+            contact: components["schemas"]["ContactRead"];
+            /** Reasons */
+            reasons: ("interval" | "revisit_deal" | "completed_project")[];
+            /** Last Contact At */
+            last_contact_at: string | null;
+            /** Days Quiet */
+            days_quiet: number;
+            last_interaction: components["schemas"]["KeepInTouchInteraction"] | null;
+            /** Open Deals */
+            open_deals: components["schemas"]["KeepInTouchDeal"][];
+            lost_deal: components["schemas"]["KeepInTouchLostDeal"] | null;
+            project: components["schemas"]["KeepInTouchProject"] | null;
+        };
+        /** KeepInTouchSnooze */
+        KeepInTouchSnooze: {
+            /**
+             * Days
+             * @default 30
+             */
+            days: number;
+        };
         /** LeadBlockCreate */
         LeadBlockCreate: {
             /** Company Name */
@@ -4969,7 +5193,7 @@ export interface components {
          * @description Is the outreach working. Always the same fixed windows, whatever
          *     `period` was asked for: a week is too small a sample for a rate.
          *
-         *     What cannot be computed yet (sequence steps, keep-in-touch, LinkedIn) is
+         *     What cannot be computed yet (sequence steps, LinkedIn) is
          *     not a field here, as with the other groups.
          */
         OutreachMetrics: {
@@ -4979,6 +5203,9 @@ export interface components {
             open_offers: components["schemas"]["MoneyByCurrency"][];
             /** Overdue Tasks */
             overdue_tasks: number;
+            /** Keep In Touch Due */
+            keep_in_touch_due: number;
+            partnerships: components["schemas"]["PartnershipMetrics"];
             rates: components["schemas"]["OutreachRates"];
         };
         /**
@@ -5060,6 +5287,17 @@ export interface components {
         Page_InteractionRead_: {
             /** Items */
             items: components["schemas"]["InteractionRead"][];
+            /** Total */
+            total: number;
+            /** Skip */
+            skip: number;
+            /** Limit */
+            limit: number;
+        };
+        /** Page[KeepInTouchRead] */
+        Page_KeepInTouchRead_: {
+            /** Items */
+            items: components["schemas"]["KeepInTouchRead"][];
             /** Total */
             total: number;
             /** Skip */
@@ -5176,6 +5414,17 @@ export interface components {
             skip: number;
             /** Limit */
             limit: number;
+        };
+        /**
+         * PartnershipMetrics
+         * @description Partners as parties, not as people: the organizations of the contacts
+         *     whose type is `partner`, a partner with no organization counting as one.
+         */
+        PartnershipMetrics: {
+            /** Active */
+            active: number;
+            /** Total */
+            total: number;
         };
         /** PasswordChange */
         PasswordChange: {
@@ -6602,7 +6851,7 @@ export interface operations {
                 search?: string | null;
                 organization_id?: string | null;
                 lifecycle_status?: ("lead" | "prospect" | "customer" | "former") | null;
-                relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority") | null;
+                relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority" | "former_colleague" | "network") | null;
                 source?: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
                 country?: string | null;
                 works_with_freelancers?: ("yes" | "no" | "unknown") | null;
@@ -10333,6 +10582,137 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BriefingRead"];
+                };
+            };
+        };
+    };
+    list_due_keep_in_touch__get: {
+        parameters: {
+            query?: {
+                skip?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_KeepInTouchRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_interval_by_tag_keep_in_touch_bulk_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeepInTouchBulk"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeepInTouchBulkResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    snooze_keep_in_touch__contact_id__snooze_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["KeepInTouchSnooze"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_keep_in_touch__contact_id__stop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

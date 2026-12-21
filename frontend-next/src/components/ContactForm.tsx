@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useRef, useState } from 'react'
 import { type Control, Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import type { ContactCreate, ContactRead } from '../api/types'
@@ -14,6 +14,7 @@ import {
   sourceOptions,
   useDuplicateContacts,
 } from '../contacts'
+import { DEFAULT_INTERVAL_DAYS, intervalOptions } from '../keepInTouch'
 import { createOrganization } from '../organizations'
 import { DuplicateWarning } from './DuplicateWarning'
 import { OrganizationPicker } from './RecordPickers'
@@ -62,6 +63,8 @@ const formSchema = z
     consent_since: z.string(),
     consent_source: optional,
     do_not_contact: z.boolean(),
+    // '' is off; otherwise a number of days, from the select.
+    keep_in_touch_days: z.string(),
     tags: optional,
     notes: optional,
   })
@@ -104,6 +107,7 @@ const toBody = (v: FormOutput): ContactCreate => ({
   consent_since: v.consent_since || null,
   consent_source: v.consent_source || null,
   do_not_contact: v.do_not_contact,
+  keep_in_touch_days: v.keep_in_touch_days ? Number(v.keep_in_touch_days) : null,
   tags: splitTags(v.tags),
   notes: orNull(v.notes),
 })
@@ -133,6 +137,7 @@ const toDefaults = (c?: ContactRead, organizationId?: string): FormInput => ({
   consent_since: c?.consent_since ?? '',
   consent_source: c?.consent_source ?? '',
   do_not_contact: c?.do_not_contact ?? false,
+  keep_in_touch_days: c?.keep_in_touch_days == null ? '' : String(c.keep_in_touch_days),
   tags: c?.tags.join(', ') ?? '',
   notes: c?.notes ?? '',
 })
@@ -161,13 +166,24 @@ export function ContactForm({
   error: Error | null
   cancel: ReactNode
 }) {
-  const { control, handleSubmit, setValue } = useForm<FormInput, unknown, FormOutput>({
+  const { control, handleSubmit, setValue, getValues } = useForm<FormInput, unknown, FormOutput>({
     resolver: zodResolver(formSchema),
     defaultValues: toDefaults(initial, organization?.id),
   })
   // A new organization made from here is chosen at once; the picker is keyed
   // on it so it restarts showing the new name.
   const [created, setCreated] = useState<{ id: string; name: string } | null>(null)
+  // A contact that becomes a customer or a partner is kept in touch with every
+  // 90 days, unless the interval was already set or touched here. The server
+  // applies the same default, but this form always sends the field, so it
+  // would never get the chance (#551).
+  // Chosen by hand, even if the choice was Off: then it is not filled in again.
+  const intervalTouched = useRef(false)
+  const suggestInterval = (becomesClose: boolean) => {
+    if (!becomesClose || getValues('keep_in_touch_days') !== '') return
+    if (intervalTouched.current) return
+    setValue('keep_in_touch_days', String(DEFAULT_INTERVAL_DAYS), { shouldDirty: false })
+  }
   const orgLabel = created?.name ?? initial?.organization_name ?? organization?.name ?? null
 
   return (
@@ -234,7 +250,10 @@ export function ContactForm({
                 emptyLabel="Not set"
                 options={lifecycleOptions}
                 value={field.value}
-                onChange={field.onChange}
+                onChange={(v) => {
+                  field.onChange(v)
+                  suggestInterval(v === 'customer')
+                }}
               />
             )}
           />
@@ -247,7 +266,27 @@ export function ContactForm({
                 emptyLabel="Not set"
                 options={relationOptions}
                 value={field.value}
-                onChange={field.onChange}
+                onChange={(v) => {
+                  field.onChange(v)
+                  suggestInterval(v === 'customer' || v === 'partner')
+                }}
+              />
+            )}
+          />
+        </div>
+        <div className="form-row">
+          <Controller
+            control={control}
+            name="keep_in_touch_days"
+            render={({ field }) => (
+              <Select
+                label="Keep in touch"
+                options={intervalOptions(initial?.keep_in_touch_days)}
+                value={field.value}
+                onChange={(v) => {
+                  intervalTouched.current = true
+                  field.onChange(v)
+                }}
               />
             )}
           />
