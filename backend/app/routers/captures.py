@@ -17,6 +17,7 @@ from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.interaction import Interaction
 from app.models.organization import Organization
+from app.routers import interactions
 from app.routers.deals import apply_stage
 from app.schemas.capture import (
     CaptureConvert,
@@ -28,7 +29,7 @@ from app.schemas.capture import (
     CaptureUpdate,
 )
 from app.schemas.contact import ContactRead
-from app.schemas.interaction import InteractionRead
+from app.schemas.interaction import InteractionCreate, InteractionRead
 from app.schemas.page import Page
 from app.stage_probabilities import read_deal, stage_defaults
 
@@ -301,22 +302,26 @@ async def convert_capture(
     interaction: Interaction | None = None
     if body.interaction is not None:
         occurred_at = body.interaction.occurred_at or datetime.now(UTC)
-        interaction = Interaction(
-            user_id=user.id,
-            kind=body.interaction.kind,
-            subject=body.interaction.subject,
-            notes=body.interaction.notes,
-            occurred_at=occurred_at,
-            # Anything logged in the past already happened — the same rule the
-            # interaction form applies. Without it the briefing would list
-            # every outreach under "planned, never confirmed" the next morning.
-            done=occurred_at <= datetime.now(UTC),
+        # The same body and the same code as POST /interactions/, so a message
+        # logged in triage cannot differ from one logged on the contact page.
+        interaction = await interactions.apply_create(
+            session,
+            InteractionCreate(
+                kind=body.interaction.kind,
+                subject=body.interaction.subject,
+                notes=body.interaction.notes,
+                occurred_at=occurred_at,
+                # Anything logged in the past already happened — the same rule
+                # the interaction form applies. Without it the briefing would
+                # list every outreach under "planned, never confirmed" the next
+                # morning.
+                done=occurred_at <= datetime.now(UTC),
+                contact_ids=[contact.id],
+                # So "every message about this lead" has an answer.
+                deal_ids=[] if deal is None else [deal.id],
+            ),
+            user,
         )
-        interaction.contacts.append(contact)
-        if deal is not None:
-            # So "every message about this lead" has an answer.
-            interaction.deals.append(deal)
-        session.add(interaction)
 
     before = snapshot(capture)
     capture.status = "converted"
