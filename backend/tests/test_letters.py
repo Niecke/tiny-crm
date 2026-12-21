@@ -833,6 +833,31 @@ async def test_a_letter_over_the_limits_is_422(
     assert response.status_code == 422
 
 
+async def test_a_letter_with_deeply_nested_emphasis_is_422(
+    client: AsyncClient,
+    alice: Account,
+    sender: LetterSender,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    letter = await _ready(client, alice, await _deal(client, alice))
+    async with session_factory() as session:
+        row = await session.get(Letter, UUID(letter["id"]))
+        assert row is not None
+        row.body = "*a _b " * 40 + "x" + " b_ a*" * 40
+        await session.commit()
+    response = await client.get(f"/letters/{letter['id']}/pdf", headers=alice.headers)
+    assert response.status_code == 422
+
+
+async def test_another_users_letter_is_404_even_without_a_sender(
+    client: AsyncClient, alice: Account, bob: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "letter_sender", None)
+    letter = await _ready(client, alice, await _deal(client, alice))
+    response = await client.get(f"/letters/{letter['id']}/pdf", headers=bob.headers)
+    assert response.status_code == 404
+
+
 @pytest.mark.parametrize(
     ("error", "status"),
     [

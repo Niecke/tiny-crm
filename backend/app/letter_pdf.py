@@ -38,6 +38,11 @@ RENDER_TIMEOUT_SECONDS = 15.0
 MAX_BODY_CHARS = 20_000
 MAX_BLOCKS = 300
 MAX_NESTING = 6
+# Bold, italic and links inside each other. Typst reads about 128 levels of JSON
+# and each level costs two, so this stays far below.
+MAX_INLINE_NESTING = 10
+# A longer link target is dropped (its text stays): Typst refuses about 8 000.
+MAX_LINK_CHARS = 2_000
 
 LINK_SCHEMES = ("http:", "https:", "mailto:", "tel:")
 
@@ -193,12 +198,19 @@ class _Walker:
                 if tok.type == "link_open":
                     node["href"] = tok.attrGet("href") or ""
                 node["c"] = []
+                if len(stack) >= MAX_INLINE_NESTING:
+                    raise LetterTooComplex(
+                        f"The letter nests bold, italic and links deeper than {MAX_INLINE_NESTING}"
+                    )
                 stack.append((node, cur))
                 cur = node["c"]
             elif tok.type in ("strong_close", "em_close", "link_close") and stack:
                 node, parent = stack.pop()
                 cur = parent
-                if node["t"] == "link" and not str(node["href"]).lower().startswith(LINK_SCHEMES):
+                if node["t"] == "link" and (
+                    not str(node["href"]).lower().startswith(LINK_SCHEMES)
+                    or len(str(node["href"])) > MAX_LINK_CHARS
+                ):
                     parent.extend(node["c"])  # keep the text, drop the link
                 elif node["t"] == "link" and not node["c"]:
                     continue

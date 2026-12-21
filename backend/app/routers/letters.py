@@ -194,13 +194,13 @@ async def download_letter_pdf(
     """The finished DIN 5008 letter, drafts and sent letters alike (a sent one
     is frozen, so it renders the same every time). Not stored: it is made on
     each request, in a separate process (app/letter_pdf.py)."""
+    letter = await _get_owned(session, letter_id, user)
     sender = settings.letter_sender
     if sender is None:
         raise HTTPException(
             status_code=503,
             detail="PDF download is not set up: LETTER_SENDER is not configured",
         )
-    letter = await _get_owned(session, letter_id, user)
     today = now.astimezone(ZoneInfo(settings.briefing_timezone)).date()
     try:
         data = letter_data(letter, sender, today)

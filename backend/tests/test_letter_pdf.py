@@ -300,6 +300,37 @@ def test_the_nesting_limit_for_lists_and_quotes() -> None:
         parse_markdown("> " * 20_000 + "x"[:1])
 
 
+def _nested_emphasis(levels: int) -> str:
+    # `*a _b ` opens two levels of emphasis each time.
+    return "*a _b " * (levels // 2) + "x" + " b_ a*" * (levels // 2)
+
+
+def test_the_nesting_limit_for_bold_italic_and_links() -> None:
+    n = letter_pdf.MAX_INLINE_NESTING
+    parse_markdown(_nested_emphasis(n))
+    with pytest.raises(LetterTooComplex):
+        parse_markdown(_nested_emphasis(n + 2))
+    # Far past the limit: a clear error, not a RecursionError.
+    with pytest.raises(LetterTooComplex):
+        parse_markdown(_nested_emphasis(3_000))
+    with pytest.raises(LetterTooComplex):
+        parse_markdown("**a __b " * 40 + "x" + " b__ a**" * 40)
+
+
+async def test_emphasis_at_the_limit_renders() -> None:
+    doc = await pdf_of(make_letter(body=_nested_emphasis(letter_pdf.MAX_INLINE_NESTING)))
+    assert "x" in text_of(doc)
+
+
+async def test_a_very_long_link_target_is_dropped_but_its_text_stays() -> None:
+    long = "http://example.com/" + "a" * 8_000
+    doc = await pdf_of(make_letter(body=f"[the text]({long}) and [ok](https://example.com/ok)"))
+    assert "the text" in text_of(doc)
+    uris = [link["uri"] for link in doc[0].get_links() if "uri" in link]
+    assert "https://example.com/ok" in uris
+    assert all(len(u) <= letter_pdf.MAX_LINK_CHARS for u in uris)
+
+
 def test_a_letter_over_the_limits_is_too_complex_for_letter_data() -> None:
     with pytest.raises(LetterTooComplex):
         letter_data(make_letter(body="x" * (letter_pdf.MAX_BODY_CHARS + 1)), SENDER, TODAY)
