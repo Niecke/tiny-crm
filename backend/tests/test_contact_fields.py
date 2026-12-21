@@ -447,3 +447,126 @@ async def test_a_channel_field_cannot_be_blanked(
     )
 
     assert patched.status_code == 422
+
+
+# --- Keep in touch (#551) -----------------------------------------------------
+
+
+async def test_the_interval_is_readable_writable_and_switched_off_by_null(
+    client: AsyncClient, alice: Account
+) -> None:
+    contact = await _contact(client, alice, keep_in_touch_days=45)
+    assert contact["keep_in_touch_days"] == 45
+    assert contact["keep_in_touch_snoozed_until"] is None
+    assert contact["keep_in_touch_stopped_on"] is None
+    changed = await client.patch(
+        f"/contacts/{contact['id']}", json={"keep_in_touch_days": 730}, headers=alice.headers
+    )
+    assert changed.json()["keep_in_touch_days"] == 730
+    off = await client.patch(
+        f"/contacts/{contact['id']}", json={"keep_in_touch_days": None}, headers=alice.headers
+    )
+    assert off.json()["keep_in_touch_days"] is None
+
+
+@pytest.mark.parametrize("days", [0, -1, 731])
+async def test_the_interval_is_bounded_to_one_to_730_days(
+    client: AsyncClient, alice: Account, days: int
+) -> None:
+    created = await client.post(
+        "/contacts/", json={"name": "Wrong", "keep_in_touch_days": days}, headers=alice.headers
+    )
+    assert created.status_code == 422
+    contact = await _contact(client, alice)
+    patched = await client.patch(
+        f"/contacts/{contact['id']}", json={"keep_in_touch_days": days}, headers=alice.headers
+    )
+    assert patched.status_code == 422
+
+
+@pytest.mark.parametrize("relation", ["former_colleague", "network"])
+async def test_the_two_new_relation_types_are_accepted(
+    client: AsyncClient, alice: Account, relation: str
+) -> None:
+    contact = await _contact(client, alice, relation_type=relation)
+    assert contact["relation_type"] == relation
+    listed = await client.get(
+        "/contacts/", params={"relation_type": relation}, headers=alice.headers
+    )
+    assert [c["id"] for c in listed.json()["items"]] == [contact["id"]]
+
+
+async def test_a_patch_cannot_set_the_snooze_or_the_stop_date(
+    client: AsyncClient, alice: Account
+) -> None:
+    contact = await _contact(client, alice)
+    patched = await client.patch(
+        f"/contacts/{contact['id']}",
+        json={
+            "keep_in_touch_snoozed_until": "2030-01-01",
+            "keep_in_touch_stopped_on": "2030-01-01",
+        },
+        headers=alice.headers,
+    )
+    assert patched.status_code == 200
+    assert patched.json()["keep_in_touch_snoozed_until"] is None
+    assert patched.json()["keep_in_touch_stopped_on"] is None
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{"relation_type": "customer"}, {"relation_type": "partner"}, {"lifecycle_status": "customer"}],
+)
+async def test_a_customer_or_partner_gets_90_days_on_create(
+    client: AsyncClient, alice: Account, fields: dict[str, str]
+) -> None:
+    assert (await _contact(client, alice, **fields))["keep_in_touch_days"] == 90
+
+
+async def test_other_contacts_and_explicit_values_are_left_alone_on_create(
+    client: AsyncClient, alice: Account
+) -> None:
+    assert (await _contact(client, alice, relation_type="network"))["keep_in_touch_days"] is None
+    assert (await _contact(client, alice, lifecycle_status="lead"))["keep_in_touch_days"] is None
+    explicit = await _contact(client, alice, relation_type="customer", keep_in_touch_days=30)
+    assert explicit["keep_in_touch_days"] == 30
+    off = await _contact(client, alice, relation_type="customer", keep_in_touch_days=None)
+    assert off["keep_in_touch_days"] is None
+
+
+async def test_becoming_a_customer_or_partner_gets_90_days_on_update(
+    client: AsyncClient, alice: Account
+) -> None:
+    contact = await _contact(client, alice)
+    promoted = await client.patch(
+        f"/contacts/{contact['id']}", json={"relation_type": "partner"}, headers=alice.headers
+    )
+    assert promoted.json()["keep_in_touch_days"] == 90
+    # Switched off afterwards, it stays off: saving a partner again is not
+    # becoming one.
+    await client.patch(
+        f"/contacts/{contact['id']}", json={"keep_in_touch_days": None}, headers=alice.headers
+    )
+    again = await client.patch(
+        f"/contacts/{contact['id']}",
+        json={"relation_type": "partner", "notes": "x"},
+        headers=alice.headers,
+    )
+    assert again.json()["keep_in_touch_days"] is None
+
+
+async def test_an_update_neither_overrides_a_set_interval_nor_an_explicit_null(
+    client: AsyncClient, alice: Account
+) -> None:
+    kept = await _contact(client, alice, keep_in_touch_days=30)
+    patched = await client.patch(
+        f"/contacts/{kept['id']}", json={"lifecycle_status": "customer"}, headers=alice.headers
+    )
+    assert patched.json()["keep_in_touch_days"] == 30
+    other = await _contact(client, alice)
+    explicit = await client.patch(
+        f"/contacts/{other['id']}",
+        json={"lifecycle_status": "customer", "keep_in_touch_days": None},
+        headers=alice.headers,
+    )
+    assert explicit.json()["keep_in_touch_days"] is None

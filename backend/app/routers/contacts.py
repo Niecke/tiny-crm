@@ -126,6 +126,44 @@ def _merge_rate_fields(contact: Contact, updates: dict[str, Any]) -> None:
     )
 
 
+# What a customer or a partner is kept in touch for, unless the request says
+# otherwise (#551). Nobody has to remember to switch it on for the people who
+# bring the work.
+KEEP_IN_TOUCH_DEFAULT_DAYS = 90
+_CLOSE_RELATIONS = ("customer", "partner")
+
+
+def _becomes_close(before: Contact | None, values: dict[str, Any]) -> bool:
+    """Whether `values` makes the contact a customer or a partner.
+
+    A real change: saving a customer that already was one is not "becoming" one,
+    so a contact whose interval was switched off stays off.
+    """
+    relation = values.get("relation_type")
+    status = values.get("lifecycle_status")
+    new_relation = relation in _CLOSE_RELATIONS and (
+        before is None or before.relation_type != relation
+    )
+    new_status = status == "customer" and (before is None or before.lifecycle_status != status)
+    return new_relation or new_status
+
+
+def with_default_interval(
+    values: dict[str, Any], *, sent: bool, before: Contact | None = None
+) -> dict[str, Any]:
+    """`values`, with 90 days for a contact that has just become a customer or
+    partner and whose request did not set the interval itself (`sent`).
+
+    An explicit `null` is an answer, and so is an interval that is already
+    there; only an empty one is filled.
+    """
+    if sent or (before is not None and before.keep_in_touch_days is not None):
+        return values
+    if _becomes_close(before, values):
+        return {**values, "keep_in_touch_days": KEEP_IN_TOUCH_DEFAULT_DAYS}
+    return values
+
+
 @router.get("/", response_model=Page[ContactRead])
 async def list_contacts(
     skip: int = Query(default=0, ge=0),
@@ -566,7 +604,10 @@ async def apply_create(
     """
     await _check_organization(session, body.organization_id, user)
     _reject_orphan_rate(body.known_day_rate, body.rate_currency)
-    contact = Contact(**body.model_dump(), user_id=user.id, **reserved_id(id))
+    values = with_default_interval(
+        body.model_dump(), sent="keep_in_touch_days" in body.model_fields_set
+    )
+    contact = Contact(**values, user_id=user.id, **reserved_id(id))
     session.add(contact)
     await session.flush()
     return contact
@@ -596,6 +637,7 @@ async def apply_update(
         await _check_organization(session, updates["organization_id"], user)
     if "known_day_rate" in updates or "rate_currency" in updates:
         _merge_rate_fields(contact, updates)
+    updates = with_default_interval(updates, sent="keep_in_touch_days" in updates, before=contact)
     before = snapshot(contact)
     # exclude_unset=True — only update fields the caller actually sent
     for field, value in updates.items():
@@ -624,6 +666,8 @@ _SLOT_PAIRS = (("email", "email_secondary"), ("phone", "phone_secondary"))
 # Bookkeeping and identity, never copied from the duplicate.
 _NOT_MERGED = frozenset(
     {"id", "user_id", "version", "created_at", "updated_at", "archived_at", "tags", "name"}
+    # Set by the keep-in-touch list's own actions, about this contact alone.
+    | {"keep_in_touch_snoozed_until", "keep_in_touch_stopped_on"}
     | {field for pair in _SLOT_PAIRS for field in pair}
 )
 
@@ -683,6 +727,10 @@ async def apply_merge(
     before = snapshot(survivor)
     for field in before:
         if field in _NOT_MERGED or field in _RATE_PAIR:
+            continue
+        # A stopped survivor stays stopped: the duplicate's interval would
+        # switch back on what the operator switched off.
+        if field == "keep_in_touch_days" and survivor.keep_in_touch_stopped_on is not None:
             continue
         if getattr(survivor, field) is None:
             setattr(survivor, field, getattr(duplicate, field))

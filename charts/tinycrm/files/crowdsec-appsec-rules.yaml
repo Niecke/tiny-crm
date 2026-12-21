@@ -334,6 +334,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/keep\-in\-touch/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/leads/?\z
       not: true
   - zones:
@@ -707,6 +713,12 @@ rules:
     match:
       type: regex
       value: \A/interactions/new/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/keep\-in\-touch/?\z
       not: true
   - zones:
     - URI
@@ -1146,6 +1158,12 @@ rules:
     match:
       type: regex
       value: \A/interactions/new/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/keep\-in\-touch/?\z
       not: true
   - zones:
     - URI
@@ -1640,6 +1658,24 @@ rules:
     match:
       type: regex
       value: \A/api/interactions/[^/]+/restore/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/keep\-in\-touch/[^/]+/snooze/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/keep\-in\-touch/[^/]+/stop/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/keep\-in\-touch/bulk/?\z
       not: true
   - zones:
     - URI

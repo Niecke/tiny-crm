@@ -17,6 +17,7 @@ from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.interaction import Interaction
 from app.models.organization import Organization
+from app.routers.contacts import with_default_interval
 from app.routers.deals import apply_stage
 from app.schemas.capture import (
     CaptureConvert,
@@ -251,7 +252,9 @@ async def convert_capture(
     if body.contact is not None:
         await _check_organization(session, body.contact.organization_id, user)
         contact = Contact(
-            **body.contact.model_dump(exclude={"source"}),
+            # CaptureContact has no interval of its own, so a customer or
+            # partner always gets the default (#551).
+            **with_default_interval(body.contact.model_dump(exclude={"source"}), sent=False),
             # The capture already knows where this person came from; the body
             # only has to say when it disagrees.
             source=body.contact.source or capture.source,
