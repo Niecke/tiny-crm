@@ -8,12 +8,15 @@ from app.archive import require_live
 from app.auth import current_active_user
 from app.auth.users import User
 from app.db import contains, count_rows, get_session, one_at_a_time, reserved_id
+from app.lead_overview import lead_overviews
 from app.leads import (
     ObjectionConflictError,
     block_company,
     check_new_candidate,
     is_blocked,
     lead_lock_key,
+    link_lead,
+    match_reasons,
     matching_organizations,
 )
 from app.models.lead import LeadBlock, LeadCandidate
@@ -27,9 +30,12 @@ from app.schemas.lead import (
     LeadCandidateCreate,
     LeadCandidateRead,
     LeadCategory,
+    LeadDeal,
+    LeadLink,
     LeadOrganizationMatch,
     LeadPromote,
     LeadPromoteResult,
+    LeadRead,
     LeadStatus,
     LeadVerdict,
 )
@@ -48,7 +54,33 @@ async def _get_owned(session: AsyncSession, lead_id: UUID, user: User) -> LeadCa
     return lead
 
 
-@router.get("/", response_model=Page[LeadCandidateRead])
+async def _read_leads(
+    session: AsyncSession, user: User, leads: list[LeadCandidate]
+) -> list[LeadRead]:
+    """The leads with their deal and last activity, read for all at once."""
+    overviews = await lead_overviews(
+        session,
+        user.id,
+        {lead.promoted_organization_id for lead in leads if lead.promoted_organization_id},
+    )
+    items: list[LeadRead] = []
+    for lead in leads:
+        item = LeadRead.model_validate(lead)
+        org_id = lead.promoted_organization_id
+        overview = overviews.get(org_id) if org_id else None
+        if overview is not None:
+            if overview.open_deal is not None:
+                item.open_deal = LeadDeal(
+                    id=overview.open_deal.id,
+                    title=overview.open_deal.title,
+                    stage=overview.open_deal.stage,
+                )
+            item.last_activity_on = overview.last_activity_on
+        items.append(item)
+    return items
+
+
+@router.get("/", response_model=Page[LeadRead])
 async def list_leads(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
@@ -61,7 +93,7 @@ async def list_leads(
     search: str | None = Query(default=None),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
-) -> Page[LeadCandidateRead]:
+) -> Page[LeadRead]:
     q = select(LeadCandidate).where(LeadCandidate.user_id == user.id)
     if status:
         q = q.where(LeadCandidate.status == status)
@@ -89,8 +121,8 @@ async def list_leads(
         .offset(skip)
         .limit(limit)
     )
-    return Page[LeadCandidateRead](
-        items=[LeadCandidateRead.model_validate(r) for r in result.scalars().all()],
+    return Page[LeadRead](
+        items=await _read_leads(session, user, list(result.scalars().all())),
         total=total,
         skip=skip,
         limit=limit,
@@ -162,13 +194,14 @@ async def delete_block(
     return Response(status_code=204)
 
 
-@router.get("/{lead_id}", response_model=LeadCandidateRead)
+@router.get("/{lead_id}", response_model=LeadRead)
 async def get_lead(
     lead_id: UUID,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
-) -> LeadCandidateRead:
-    return LeadCandidateRead.model_validate(await _get_owned(session, lead_id, user))
+) -> LeadRead:
+    lead = await _get_owned(session, lead_id, user)
+    return (await _read_leads(session, user, [lead]))[0]
 
 
 @router.get("/{lead_id}/organization-matches", response_model=list[LeadOrganizationMatch])
@@ -176,9 +209,19 @@ async def organization_matches(
     lead_id: UUID,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
-) -> list[Organization]:
-    """Organizations that look like this company. Informs, never blocks."""
-    return await matching_organizations(session, await _get_owned(session, lead_id, user))
+) -> list[LeadOrganizationMatch]:
+    """Organizations that look like this company, and why. Informs, never blocks."""
+    lead = await _get_owned(session, lead_id, user)
+    return [
+        LeadOrganizationMatch(
+            id=org.id,
+            name=org.name,
+            domain=org.domain,
+            do_not_contact=org.do_not_contact,
+            matched_by=match_reasons(lead, org),
+        )
+        for org in await matching_organizations(session, lead)
+    ]
 
 
 async def apply_create(
@@ -214,18 +257,11 @@ def _organization_body(lead: LeadCandidate) -> OrganizationCreate:
     )
 
 
-@router.post("/{lead_id}/promote", response_model=LeadPromoteResult, status_code=201)
-async def promote_lead(
-    lead_id: UUID,
-    body: LeadPromote,
-    session: AsyncSession = Depends(get_session),
-    user: User = Depends(current_active_user),
-) -> LeadPromoteResult:
-    """Make a candidate a relationship: an organization and a draft deal.
+async def _lock_linkable(session: AsyncSession, lead_id: UUID, user: User) -> LeadCandidate:
+    """The user's candidate, row-locked, if it may still be promoted or linked.
 
-    One transaction: the organization, the deal and the link are committed
-    together or not at all. The row lock makes a double click wait for the
-    first request, which then finds the candidate promoted and gets 409.
+    The lock makes a double click wait for the first request, which then finds
+    the candidate linked and gets 409.
     """
     lead = await session.scalar(
         select(LeadCandidate)
@@ -240,18 +276,61 @@ async def promote_lead(
         raise HTTPException(status_code=409, detail="This candidate is marked do not contact")
     if await is_blocked(session, user.id, lead.company_name):
         raise HTTPException(status_code=409, detail="This company is on the block list")
+    return lead
+
+
+async def _linkable_organization(
+    session: AsyncSession, organization_id: UUID, user: User
+) -> Organization:
+    """The user's live organization, if it may be written to."""
+    found = await session.get(Organization, organization_id)
+    if found is None or found.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    require_live(found, "Organization")
+    if found.do_not_contact:
+        raise HTTPException(status_code=409, detail="This organization is marked do not contact")
+    return found
+
+
+@router.post("/{lead_id}/link", response_model=LeadRead)
+async def link_lead_to_organization(
+    lead_id: UUID,
+    body: LeadLink,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> LeadRead:
+    """Link a candidate to an organization that already exists. Creates no
+    organization and no deal.
+
+    The same lock and checks as promote. A `checked` candidate whose
+    organization has been written to already becomes `contacted`.
+    """
+    lead = await _lock_linkable(session, lead_id, user)
+    organization = await _linkable_organization(session, body.organization_id, user)
+    await link_lead(session, lead, organization)
+    await session.commit()
+    await session.refresh(lead)
+    return (await _read_leads(session, user, [lead]))[0]
+
+
+@router.post("/{lead_id}/promote", response_model=LeadPromoteResult, status_code=201)
+async def promote_lead(
+    lead_id: UUID,
+    body: LeadPromote,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> LeadPromoteResult:
+    """Make a candidate a relationship: an organization and a draft deal.
+
+    One transaction: the organization, the deal and the link are committed
+    together or not at all. The row lock makes a double click wait for the
+    first request, which then finds the candidate promoted and gets 409.
+    """
+    lead = await _lock_linkable(session, lead_id, user)
 
     organization: Organization
     if body.organization_id is not None:
-        found = await session.get(Organization, body.organization_id)
-        if found is None or found.user_id != user.id:
-            raise HTTPException(status_code=404, detail="Organization not found")
-        require_live(found, "Organization")
-        if found.do_not_contact:
-            raise HTTPException(
-                status_code=409, detail="This organization is marked do not contact"
-            )
-        organization = found
+        organization = await _linkable_organization(session, body.organization_id, user)
     else:
         # Matches warn, but a DNC look-alike must not be bypassed by a clean copy.
         if any(m.do_not_contact for m in await matching_organizations(session, lead)):

@@ -21,6 +21,7 @@ from app.auth import current_active_user
 from app.auth.users import User
 from app.config import settings
 from app.db import count_rows, get_session
+from app.leads import mark_leads_contacted
 from app.letters import draft_from_deal, find_letter_interaction, to_markdown
 from app.models.deal import OPEN_STAGES, Deal
 from app.models.letter import Letter
@@ -267,6 +268,8 @@ async def send_letter(
         # A reused interaction was logged by hand: sending still takes a
         # drafted deal into the pipeline, as for a new one.
         interactions_router._advance_draft_deals(session, user, interaction, only=deal)
+        if interaction.direction == "outbound":
+            await mark_leads_contacted(session, user.id, [deal.id], interaction.occurred_at)
         has_task = await session.scalar(
             select(Task.id).where(Task.interaction_id == interaction.id).limit(1)
         )

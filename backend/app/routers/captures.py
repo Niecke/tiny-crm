@@ -12,6 +12,7 @@ from app.auth import current_active_user
 from app.auth.users import User
 from app.captures import parse_capture
 from app.db import contains, count_rows, get_session
+from app.leads import mark_leads_contacted
 from app.models.capture import Capture
 from app.models.contact import Contact
 from app.models.deal import Deal
@@ -28,7 +29,7 @@ from app.schemas.capture import (
     CaptureUpdate,
 )
 from app.schemas.contact import ContactRead
-from app.schemas.interaction import InteractionRead
+from app.schemas.interaction import OUTBOUND_KINDS, InteractionRead
 from app.schemas.page import Page
 from app.stage_probabilities import read_deal, stage_defaults
 
@@ -317,6 +318,14 @@ async def convert_capture(
             # So "every message about this lead" has an answer.
             interaction.deals.append(deal)
         session.add(interaction)
+        await session.flush()
+        if (
+            deal is not None
+            and interaction.kind in OUTBOUND_KINDS
+            and interaction.done
+            and interaction.direction == "outbound"
+        ):
+            await mark_leads_contacted(session, user.id, [deal.id], occurred_at)
 
     before = snapshot(capture)
     capture.status = "converted"
