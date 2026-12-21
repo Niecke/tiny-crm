@@ -44,12 +44,14 @@ from app.briefing import (
     send_briefings,
 )
 from app.config import settings
+from app.keep_in_touch import DueContact
 from app.main import app
 from app.models.capture import Capture
 from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.interaction import Interaction
 from app.models.organization import Organization
+from app.models.project import Project
 from app.models.task import Task
 from app.models.watch import Watch
 from app.routers.briefing import current_time
@@ -677,6 +679,74 @@ async def test_a_lost_deal_to_revisit_says_who_why_and_since_when(
     assert payload["text"] == "Fri 4 Sep: 2 to revisit"
 
 
+async def test_contacts_to_keep_in_touch_with_make_a_section_in_slack(
+    session_factory: async_sessionmaker[AsyncSession], alice: Account, bob: Account
+) -> None:
+    await _seed(
+        session_factory,
+        Contact(
+            user_id=alice.id,
+            name="Maria",
+            keep_in_touch_days=30,
+            created_at=datetime(2026, 7, 5, 8, 0),
+        ),
+        Contact(
+            user_id=bob.id,
+            name="Bob's",
+            keep_in_touch_days=30,
+            created_at=datetime(2026, 7, 5, 8, 0),
+        ),
+    )
+
+    briefing = await _briefing_for(session_factory, alice)
+    payload = render_slack(briefing)
+    text = _text_of(payload)
+
+    assert not briefing.is_empty
+    assert "*Keep in touch* (1)" in text
+    assert "• *Maria* · _61 days quiet_ · due to hear from you" in text
+    assert payload["text"] == "Fri 4 Sep: 1 to keep in touch"
+    assert "Bob" not in text
+
+
+async def test_a_contact_whose_only_reason_is_a_lost_deal_stays_in_that_section(
+    session_factory: async_sessionmaker[AsyncSession], alice: Account
+) -> None:
+    maria = Contact(user_id=alice.id, name="Maria", created_at=datetime(2026, 7, 5, 8, 0))
+    await _seed(
+        session_factory,
+        _deal(
+            alice,
+            "Not this quarter",
+            berlin("2026-06-01T09:00"),
+            stage="lost",
+            contact=maria,
+            revisit_at=date(2026, 9, 1),
+        ),
+    )
+
+    briefing = await _briefing_for(session_factory, alice)
+
+    assert [d.title for d in briefing.revisit_deals] == ["Not this quarter"]
+    assert briefing.keep_in_touch == []
+    assert "Keep in touch" not in _text_of(render_slack(briefing))
+
+
+async def test_a_finished_project_is_a_reason_to_keep_in_touch_with_its_name_on_the_line(
+    session_factory: async_sessionmaker[AsyncSession], alice: Account
+) -> None:
+    maria = Contact(user_id=alice.id, name="Maria", created_at=datetime(2025, 1, 5, 8, 0))
+    project = Project(
+        user_id=alice.id, name="Portal", start_date=date(2025, 1, 1), end_date=date(2025, 12, 1)
+    )
+    project.contacts.append(maria)
+    await _seed(session_factory, maria, project)
+
+    text = _text_of(render_slack(await _briefing_for(session_factory, alice)))
+
+    assert "project finished, gone quiet · project Portal" in text
+
+
 async def test_a_clear_day_is_empty(
     session_factory: async_sessionmaker[AsyncSession], alice: Account
 ) -> None:
@@ -882,6 +952,15 @@ def _every_section(alice: Account) -> Briefing:
         stalled_deals=[deal],
         overdue_deals=[deal],
         revisit_deals=[lost],
+        keep_in_touch=[
+            DueContact(
+                contact=maria,
+                reasons=["interval"],
+                last_contact_at=None,
+                days_quiet=45,
+                last_interaction=Interaction(subject="Rahmenvertrag"),
+            )
+        ],
     )
 
 
@@ -896,6 +975,7 @@ SECTION_TITLES = [
     "Deals with no next step",
     "Deals past expected close",
     "Lost deals to revisit",
+    "Keep in touch",
 ]
 
 
@@ -1451,3 +1531,34 @@ def test_an_invalid_webhook_is_permanent_and_is_not_quoted() -> None:
         post_to_slack("not-a-url-secret-token", {})
 
     assert "secret-token" not in str(excinfo.value)
+
+
+async def test_the_endpoint_lists_contacts_to_keep_in_touch_with(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    maria = Contact(
+        user_id=alice.id, name="Maria", keep_in_touch_days=30, created_at=datetime(2026, 7, 5, 8, 0)
+    )
+    call = _interaction(alice, "Rahmenvertrag", berlin("2026-07-20T10:00"), kind="call")
+    call.contacts.append(maria)
+    await _seed(
+        session_factory,
+        maria,
+        call,
+        Contact(user_id=bob.id, name="Bob's", keep_in_touch_days=30),
+    )
+
+    body = (await client.get("/briefing/", headers=alice.headers)).json()
+
+    [row] = body["keep_in_touch"]
+    assert (row["name"], row["days_quiet"], row["reasons"], row["last_subject"]) == (
+        "Maria",
+        46,
+        ["interval"],
+        "Rahmenvertrag",
+    )
+    assert (await client.get("/briefing/", headers=bob.headers)).json()["keep_in_touch"] == []

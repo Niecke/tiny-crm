@@ -17,11 +17,13 @@ from app.auth.users import User
 from app.briefing import Briefing, DayWindow, gather_briefing
 from app.config import settings
 from app.db import get_session
+from app.keep_in_touch import DueContact
 from app.models import Capture, Deal, Interaction, Task, Watch
 from app.schemas.briefing import (
     BriefingCapture,
     BriefingDeal,
     BriefingInteraction,
+    BriefingKeepInTouch,
     BriefingOverdueDeal,
     BriefingRead,
     BriefingRevisitDeal,
@@ -142,6 +144,18 @@ def _revisit_deal(deal: Deal, window: DayWindow) -> BriefingRevisitDeal:
     )
 
 
+def _keep_in_touch(due: DueContact) -> BriefingKeepInTouch:
+    return BriefingKeepInTouch(
+        id=due.contact.id,
+        name=due.contact.name,
+        organization_name=due.contact.organization_name,
+        days_quiet=due.days_quiet,
+        reasons=due.reasons,
+        last_subject=due.last_interaction.subject if due.last_interaction else None,
+        project_name=due.project.name if due.project else None,
+    )
+
+
 def to_read(briefing: Briefing) -> BriefingRead:
     window = briefing.window
     return BriefingRead(
@@ -159,6 +173,7 @@ def to_read(briefing: Briefing) -> BriefingRead:
         overdue_deals=[_overdue_deal(d, window) for d in briefing.overdue_deals],
         tender_deadlines=[_tender_deadline(d, window) for d in briefing.tender_deadlines],
         revisit_deals=[_revisit_deal(d, window) for d in briefing.revisit_deals],
+        keep_in_touch=[_keep_in_touch(d) for d in briefing.keep_in_touch],
     )
 
 

@@ -13,6 +13,7 @@ from datetime import timedelta
 
 from app.auth.users import User
 from app.briefing import account_notifications_url
+from app.keep_in_touch import DueContact
 from app.mail import Mail, render_mail
 from app.schemas.metrics import MoneyByCurrency, OutreachMetrics, Rate
 
@@ -37,7 +38,16 @@ def format_offers(offers: list[MoneyByCurrency]) -> str:
     return " · ".join(parts)
 
 
-def weekly_digest_mail(user: User, outreach: OutreachMetrics, app_url: str) -> Mail:
+# Names listed in the mail; the rest is "…and n more", with the link to the list.
+MAX_DUE_LISTED = 10
+
+
+def weekly_digest_mail(
+    user: User, outreach: OutreachMetrics, app_url: str, due: list[DueContact] | None = None
+) -> Mail:
+    """`due` is the first of the contacts counted in `outreach.keep_in_touch_due`,
+    longest quiet first; at most MAX_DUE_LISTED are named."""
+    listed = (due or [])[:MAX_DUE_LISTED]
     week = outreach.last_week
     last_day = week.end - timedelta(days=1)
     figures = [
@@ -71,6 +81,19 @@ def weekly_digest_mail(user: User, outreach: OutreachMetrics, app_url: str) -> M
             ],
             "offers": format_offers(outreach.open_offers),
             "overdue_tasks": outreach.overdue_tasks,
+            "keep_in_touch_due": outreach.keep_in_touch_due,
+            "keep_in_touch": [
+                {
+                    "name": d.contact.name,
+                    "organization": d.contact.organization_name,
+                    "days": d.days_quiet,
+                    "reactivate": "interval" not in d.reasons,
+                }
+                for d in listed
+            ],
+            "keep_in_touch_more": max(0, outreach.keep_in_touch_due - len(listed)),
+            "partnerships": outreach.partnerships,
+            "keep_in_touch_url": f"{base}/keep-in-touch",
             "rates": [
                 {"label": label, "text": format_rate(rate)}
                 for label, rate in (

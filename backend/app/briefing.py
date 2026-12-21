@@ -40,6 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.archive import live
 from app.auth.users import User
+from app.keep_in_touch import DueContact, load_due
 from app.mail import Mail, render_mail
 
 # The package, not the three modules this file names: a mapper is configured
@@ -181,6 +182,11 @@ class Briefing:
     # The "not this quarter" that was given a date: nothing else would ever
     # bring a lost deal back up.
     revisit_deals: list[Deal] = field(default_factory=list)
+    # Contacts nobody has been in touch with for as long as their interval, or
+    # worth waking up after a finished project, longest quiet first (#551). One
+    # whose only reason is a lost deal is left out: "Lost deals to revisit"
+    # above already has that deal.
+    keep_in_touch: list[DueContact] = field(default_factory=list)
 
     @property
     def recipient(self) -> str:
@@ -199,6 +205,7 @@ class Briefing:
             or self.overdue_deals
             or self.tender_deadlines
             or self.revisit_deals
+            or self.keep_in_touch
         )
 
 
@@ -313,6 +320,7 @@ async def gather_briefing(session: AsyncSession, user: User, window: DayWindow) 
         overdue_deals=list(await session.scalars(queries.overdue_deals)),
         tender_deadlines=list(await session.scalars(queries.tender_deadlines)),
         revisit_deals=list(await session.scalars(queries.revisit_deals)),
+        keep_in_touch=await load_due(session, user.id, window, skip_revisit_only=True),
     )
 
 
@@ -591,6 +599,32 @@ def _revisit_deal_line(deal: Deal, window: DayWindow) -> Line:
     return _join(parts)
 
 
+_REASON_TEXT = {
+    "interval": "due to hear from you",
+    "revisit_deal": "lost deal to revisit",
+    "completed_project": "project finished, gone quiet",
+}
+
+
+def _keep_in_touch_line(due: DueContact) -> Line:
+    """One contact due to hear from me: who, how long, and why now.
+
+    The last topic is on the line because "write to Maria" is easier with
+    "last: the framework contract" next to it.
+    """
+    contact = due.contact
+    parts = [_strong(contact.name)]
+    if contact.organization_name:
+        parts.append(_plain(contact.organization_name))
+    parts.append(_em(f"{_count(due.days_quiet, 'day')} quiet"))
+    parts.append(_plain(", ".join(_REASON_TEXT[r] for r in due.reasons)))
+    if due.last_interaction is not None:
+        parts.append(_plain(f"last: {due.last_interaction.subject}"))
+    if due.project is not None:
+        parts.append(_plain(f"project {due.project.name}"))
+    return _join(parts)
+
+
 def _capped(lines: list[str]) -> list[str]:
     if len(lines) <= MAX_LINES:
         return lines
@@ -607,7 +641,8 @@ CLEAR_DAY = (
     "Nothing due, nothing overdue, nothing to sweep, "
     "nobody waiting to be written to, no deal left "
     "without a next step or past its close date, "
-    "no tender deadline coming up, no lost deal to revisit. "
+    "no tender deadline coming up, no lost deal to revisit, "
+    "nobody to keep in touch with. "
     "Clear day."
 )
 
@@ -655,6 +690,10 @@ def briefing_sections(briefing: Briefing) -> list[Section]:
             "Lost deals to revisit",
             [_revisit_deal_line(d, window) for d in briefing.revisit_deals],
         ),
+        Section(
+            "Keep in touch",
+            [_keep_in_touch_line(d) for d in briefing.keep_in_touch],
+        ),
     ]
     return [section for section in sections if section.lines]
 
@@ -681,6 +720,7 @@ def briefing_summary(briefing: Briefing) -> str:
             (len(briefing.stalled_deals), "with no next step"),
             (len(briefing.overdue_deals), "past expected close"),
             (len(briefing.revisit_deals), "to revisit"),
+            (len(briefing.keep_in_touch), "to keep in touch"),
         ]
         summary = " · ".join(f"{n} {label}" for n, label in counts if n)
     return f"{window.today:%a} {window.today.day} {window.today:%b}: {summary}"
