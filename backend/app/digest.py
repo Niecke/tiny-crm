@@ -49,6 +49,11 @@ def weekly_digest_mail(user: User, outreach: OutreachMetrics, app_url: str) -> M
             week.deals_moved_forward,
             outreach.last_90_days.deals_moved_forward,
         ),
+        (
+            "Sequences stopped by a reply",
+            week.sequences_replied,
+            outreach.last_90_days.sequences_replied,
+        ),
     ]
     rates = outreach.rates
     base = app_url.rstrip("/")
@@ -71,6 +76,7 @@ def weekly_digest_mail(user: User, outreach: OutreachMetrics, app_url: str) -> M
             ],
             "offers": format_offers(outreach.open_offers),
             "overdue_tasks": outreach.overdue_tasks,
+            "sequence_steps_due": outreach.sequence_steps_due,
             "rates": [
                 {"label": label, "text": format_rate(rate)}
                 for label, rate in (
