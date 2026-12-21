@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { Cell, Column, Row, Table, TableBody, TableHeader } from 'react-aria-components'
 import { Pagination } from '../../../components/ui/Pagination'
 import { SearchField } from '../../../components/ui/SearchField'
 import { Select } from '../../../components/ui/Select'
 import { PAGE_SIZE } from '../../../contacts'
+import { stageLabel } from '../../../deals'
+import { formatDay } from '../../../format'
 import {
   displayDomain,
   leadsQuery,
@@ -146,6 +148,8 @@ function Leads() {
                 <Column className="col-optional">City</Column>
                 <Column className="col-optional">Industry</Column>
                 <Column className="col-status">Status</Column>
+                <Column className="col-optional col-deal">Deal</Column>
+                <Column className="col-optional col-activity">Last activity</Column>
               </TableHeader>
               <TableBody items={data.items}>
                 {(l) => (
@@ -183,6 +187,20 @@ function Leads() {
                         {statusLabel(l.status)}
                       </span>
                     </Cell>
+                    <Cell className="col-optional">
+                      {l.open_deal ? (
+                        <span className="cell-main">
+                          {/* The deal opens the deal; the row opens the lead. */}
+                          <Link to="/deals/$dealId" params={{ dealId: l.open_deal.id }} className="cell-title">
+                            {l.open_deal.title}
+                          </Link>
+                          <span className="cell-meta">{stageLabel(l.open_deal.stage)}</span>
+                        </span>
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                    </Cell>
+                    <Cell className="col-optional muted">{l.last_activity_on ? formatDay(l.last_activity_on) : '—'}</Cell>
                   </Row>
                 )}
               </TableBody>
