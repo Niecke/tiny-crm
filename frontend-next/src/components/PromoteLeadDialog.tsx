@@ -3,8 +3,10 @@ import { useRouteContext } from '@tanstack/react-router'
 import { useState } from 'react'
 import type { LeadPromoteResult, LeadRead } from '../api/types'
 import { invalidateAfterPromote, leadMatchesQuery, promoteLead } from '../leads'
+import { invalidateSequences, templatesQuery } from '../sequences'
 import { Button } from './ui/Button'
 import { Modal } from './ui/Modal'
+import { Select } from './ui/Select'
 import { TextField } from './ui/TextField'
 
 const NEW = ''
@@ -30,6 +32,9 @@ export function PromoteLeadDialog({
   })
   const [title, setTitle] = useState(lead.company_name)
   const [choice, setChoice] = useState(NEW)
+  // An outreach sequence to start on the new deal (#548); none by default.
+  const templates = useQuery({ ...templatesQuery(api), enabled: isOpen })
+  const [sequenceId, setSequenceId] = useState('')
 
   // A fresh start each time the dialog opens: no stale title or choice.
   const [wasOpen, setWasOpen] = useState(isOpen)
@@ -38,6 +43,7 @@ export function PromoteLeadDialog({
     if (isOpen) {
       setTitle(lead.company_name)
       setChoice(NEW)
+      setSequenceId('')
     }
   }
   // A choice that is no longer offered falls back to a new organization.
@@ -48,9 +54,11 @@ export function PromoteLeadDialog({
       promoteLead(api, lead.id, {
         deal_title: title.trim() || undefined,
         organization_id: chosen || undefined,
+        sequence_template_id: sequenceId || undefined,
       }),
     onSuccess: async (result) => {
       await invalidateAfterPromote(queryClient)
+      if (sequenceId) await invalidateSequences(queryClient)
       onPromoted(result)
     },
   })
@@ -92,6 +100,16 @@ export function PromoteLeadDialog({
             ))}
           </fieldset>
         )
+      )}
+
+      {templates.data && templates.data.items.length > 0 && (
+        <Select
+          label="Start sequence"
+          emptyLabel="None"
+          options={templates.data.items.map((t) => ({ value: t.id, label: t.name }))}
+          value={sequenceId}
+          onChange={setSequenceId}
+        />
       )}
 
       {promote.error && (

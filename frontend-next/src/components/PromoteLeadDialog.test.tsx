@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse } from 'msw'
 import { describe, expect, test, vi } from 'vitest'
-import { deal, lead } from '../test/fixtures'
+import { deal, lead, sequenceTemplate } from '../test/fixtures'
 import { withQueryClient } from '../test/query'
 import { http, server, testApi } from '../test/server'
 import { PromoteLeadDialog } from './PromoteLeadDialog'
@@ -19,9 +19,12 @@ const match = (over: Partial<{ id: string; name: string; do_not_contact: boolean
   ...over,
 })
 
-function setup(matches: ReturnType<typeof match>[]) {
+function setup(matches: ReturnType<typeof match>[], templates = [sequenceTemplate()]) {
   const bodies: unknown[] = []
   server.use(
+    http.get('/sequences/templates', () =>
+      HttpResponse.json({ items: templates, total: templates.length, skip: 0, limit: 200 }),
+    ),
     http.get('/leads/{lead_id}/organization-matches', () => HttpResponse.json(matches)),
     http.post('/leads/{lead_id}/promote', async ({ request }) => {
       bodies.push(await request.json())
@@ -49,6 +52,29 @@ describe('PromoteLeadDialog', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Promote' }))
     await waitFor(() => expect(onPromoted).toHaveBeenCalled())
     expect(bodies).toEqual([{ deal_title: 'Foo GmbH', organization_id: 'org-1' }])
+  })
+
+  test('no sequence is started unless one is chosen', async () => {
+    const { bodies, onPromoted } = setup([])
+    expect(await screen.findByRole('button', { name: /Start sequence/ })).toHaveTextContent('None')
+    await userEvent.click(screen.getByRole('button', { name: 'Promote' }))
+    await waitFor(() => expect(onPromoted).toHaveBeenCalled())
+    expect(bodies).toEqual([{ deal_title: 'Foo GmbH' }])
+  })
+
+  test('a chosen sequence is started with the promote', async () => {
+    const { bodies, onPromoted } = setup([])
+    await userEvent.click(await screen.findByRole('button', { name: /Start sequence/ }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Letter + LinkedIn' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Promote' }))
+    await waitFor(() => expect(onPromoted).toHaveBeenCalled())
+    expect(bodies).toEqual([{ deal_title: 'Foo GmbH', sequence_template_id: 'template-1' }])
+  })
+
+  test('there is no choice when there are no sequences', async () => {
+    setup([], [])
+    await screen.findByRole('button', { name: 'Promote' })
+    expect(screen.queryByRole('button', { name: /Start sequence/ })).not.toBeInTheDocument()
   })
 
   test('a do-not-contact match cannot be chosen', async () => {

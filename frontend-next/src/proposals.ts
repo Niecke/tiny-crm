@@ -60,6 +60,9 @@ export function targetRecord(queryClient: QueryClient, api: Api, type: ProposalE
       return queryClient.fetchQuery(interactionQuery(api, id))
     case 'lead_candidate':
       return queryClient.fetchQuery(leadQuery(api, id))
+    case 'sequence_enrollment':
+      // Only ever a create: there is no record to edit.
+      return Promise.resolve(null)
   }
 }
 
@@ -72,6 +75,7 @@ export const entityKeys: Record<ProposalEntity, string> = {
   task: 'tasks',
   interaction: 'interactions',
   lead_candidate: 'leads',
+  sequence_enrollment: 'sequences',
 }
 
 export const entityLabels: Record<ProposalEntity, string> = {
@@ -81,9 +85,11 @@ export const entityLabels: Record<ProposalEntity, string> = {
   task: 'task',
   interaction: 'interaction',
   lead_candidate: 'lead candidate',
+  sequence_enrollment: 'sequence',
 }
 
 const fieldNames: Record<string, string> = {
+  sequence_template_id: 'Sequence',
   organization_id: 'Organization',
   contact_id: 'Contact',
   deal_id: 'Deal',
