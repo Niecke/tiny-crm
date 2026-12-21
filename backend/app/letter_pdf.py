@@ -1,0 +1,350 @@
+"""Letters as PDF (#536): the letter data and the render in a child process.
+
+The look is the DIN 5008 letter of niecke-it-consulting (`templates/letter/`).
+Letter text is data only. It is parsed as Markdown here, in Python, into a small
+tree of allowed nodes (paragraph, heading, lists, quote, code, and text, code,
+strong, emphasis, line break, link); the template draws exactly those and never
+calls `eval`. Raw HTML, images and reference links are switched off in the
+parser, so they print as the text typed. A link survives only with a web, mail
+or phone scheme. Nothing a letter says can run Typst code, read a file or load
+a URL.
+
+The compiler runs in a separate process (`letter_render_child.py`) with an
+empty environment, a CPU and memory limit and a wall-clock limit, one at a time
+per API process.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import sys
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from markdown_it import MarkdownIt
+from markdown_it.token import Token
+
+from app.config import LetterSender
+
+logger = logging.getLogger(__name__)
+
+CHILD_SCRIPT = Path(__file__).resolve().parent / "letter_render_child.py"
+RENDER_TIMEOUT_SECONDS = 15.0
+
+# What a letter may hold. The form allows less; imported letters may not.
+MAX_BODY_CHARS = 20_000
+MAX_BLOCKS = 300
+MAX_NESTING = 6
+
+LINK_SCHEMES = ("http:", "https:", "mailto:", "tel:")
+
+# The language of the letter (`Letter.language`, NULL is German) → its default
+# closing, the date line and the month names. Written out, not `strftime`,
+# which follows the locale of the server.
+CLOSING = {"de": "Mit besten Grüßen aus Wien,", "en": "Best regards,"}
+MONTHS_EN = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
+# The generator treats a last paragraph with one of these as the closing.
+CLOSING_MARKERS = (
+    "mit besten grüßen",
+    "mit freundlichen grüßen",
+    "freundliche grüße",
+    "beste grüße",
+    "best regards",
+    "kind regards",
+    "sincerely",
+    "warm regards",
+)
+
+Node = dict[str, Any]
+
+
+class LetterTooComplex(ValueError):
+    """The letter is longer or more nested than a letter should be."""
+
+
+class LetterRenderError(RuntimeError):
+    """The compiler timed out, crashed or did not produce a PDF."""
+
+    def __init__(self, message: str, *, timeout: bool = False) -> None:
+        super().__init__(message)
+        self.timeout = timeout
+
+
+# ── Markdown → tree ─────────────────────────────────────────────────────────
+
+
+def _parser() -> MarkdownIt:
+    md = MarkdownIt("commonmark", {"html": False})
+    # image: `![x](file)` prints as `!` and an ordinary link; nothing is loaded.
+    # reference: `[a]: url` lines stay text. html_*: tags print as typed.
+    md.disable(["image", "html_block", "html_inline", "reference"])
+    return md
+
+
+_MD = _parser()
+
+
+class _Walker:
+    def __init__(self) -> None:
+        self.blocks = 0
+
+    def count(self) -> None:
+        self.blocks += 1
+        if self.blocks > MAX_BLOCKS:
+            raise LetterTooComplex(f"The letter has more than {MAX_BLOCKS} paragraphs and items")
+
+    def blocks_of(self, tokens: list[Token], depth: int) -> list[Node]:
+        """The block nodes of a flat token list (one nesting level at a time)."""
+        out: list[Node] = []
+        i = 0
+        while i < len(tokens):
+            tok = tokens[i]
+            end = self._close(tokens, i)
+            inner = tokens[i + 1 : end]
+            if tok.type == "paragraph_open":
+                self.count()
+                out.append({"t": "p", "c": self.inline(inner[0].children or [])})
+            elif tok.type == "heading_open":
+                self.count()
+                out.append({"t": "h", "c": self.inline(inner[0].children or [])})
+            elif tok.type in ("bullet_list_open", "ordered_list_open"):
+                if depth + 1 > MAX_NESTING:
+                    raise LetterTooComplex(f"The letter nests lists more than {MAX_NESTING} deep")
+                items = []
+                for item in self._children(tokens, i, end, "list_item_open"):
+                    self.count()
+                    items.append(self.blocks_of(item, depth + 1))
+                if tok.type == "bullet_list_open":
+                    out.append({"t": "ul", "items": items})
+                else:
+                    start = int(tok.attrGet("start") or 1)
+                    out.append({"t": "ol", "start": start, "items": items})
+            elif tok.type == "blockquote_open":
+                if depth + 1 > MAX_NESTING:
+                    raise LetterTooComplex(f"The letter nests quotes more than {MAX_NESTING} deep")
+                self.count()
+                out.append({"t": "quote", "c": self.blocks_of(inner, depth + 1)})
+            elif tok.type in ("fence", "code_block"):
+                self.count()
+                out.append({"t": "code", "v": tok.content.rstrip("\n")})
+                end = i  # leaf token: no closing token
+            elif tok.type == "hr":
+                end = i
+            i = end + 1
+        return out
+
+    @staticmethod
+    def _close(tokens: list[Token], i: int) -> int:
+        """The index of the token that closes the one at `i` (itself for a leaf)."""
+        tok = tokens[i]
+        if tok.nesting != 1:
+            return i
+        level = 0
+        for j in range(i, len(tokens)):
+            level += tokens[j].nesting
+            if level == 0:
+                return j
+        return len(tokens) - 1
+
+    def _children(
+        self, tokens: list[Token], start: int, end: int, open_type: str
+    ) -> list[list[Token]]:
+        """The token lists of the direct children of the container at `start`."""
+        items: list[list[Token]] = []
+        j = start + 1
+        while j < end:
+            close = self._close(tokens, j)
+            if tokens[j].type == open_type:
+                items.append(tokens[j + 1 : close])
+            j = close + 1
+        return items
+
+    def inline(self, tokens: list[Token]) -> list[Node]:
+        """The inline nodes of one paragraph."""
+        out: list[Node] = []
+        stack: list[tuple[Node, list[Node]]] = []
+        cur = out
+        for tok in tokens:
+            if tok.type == "text":
+                cur.append({"t": "text", "v": tok.content})
+            elif tok.type == "code_inline":
+                cur.append({"t": "code", "v": tok.content})
+            elif tok.type in ("softbreak", "hardbreak"):
+                # A soft break is a space in a paragraph, as in HTML.
+                cur.append({"t": "br"} if tok.type == "hardbreak" else {"t": "text", "v": " "})
+            elif tok.type in ("strong_open", "em_open", "link_open"):
+                node: Node = {"t": {"strong_open": "strong", "em_open": "em"}.get(tok.type, "link")}
+                if tok.type == "link_open":
+                    node["href"] = tok.attrGet("href") or ""
+                node["c"] = []
+                stack.append((node, cur))
+                cur = node["c"]
+            elif tok.type in ("strong_close", "em_close", "link_close") and stack:
+                node, parent = stack.pop()
+                cur = parent
+                if node["t"] == "link" and not str(node["href"]).lower().startswith(LINK_SCHEMES):
+                    parent.extend(node["c"])  # keep the text, drop the link
+                elif node["t"] == "link" and not node["c"]:
+                    continue
+                else:
+                    parent.append(node)
+            # Anything else (images, html) is switched off in the parser.
+        return out
+
+
+def parse_markdown(text: str) -> list[Node]:
+    """The block nodes of a letter text. Raises `LetterTooComplex`."""
+    if len(text) > MAX_BODY_CHARS:
+        raise LetterTooComplex(f"The letter text is longer than {MAX_BODY_CHARS} characters")
+    tokens = _MD.parse(text)
+    return _Walker().blocks_of(tokens, 0)
+
+
+def _plain(nodes: list[Node]) -> str:
+    out = []
+    for n in nodes:
+        if n["t"] in ("text", "code"):
+            out.append(n["v"])
+        elif n["t"] == "br":
+            out.append(" ")
+        else:
+            out.append(_plain(n.get("c", [])))
+    return "".join(out)
+
+
+def _text_node(value: str) -> list[Node]:
+    return [{"t": "text", "v": value}]
+
+
+# ── Letter → data ───────────────────────────────────────────────────────────
+
+
+def date_line(day: date, language: str) -> str:
+    if language == "en":
+        return f"Vienna, {MONTHS_EN[day.month - 1]} {day.day:02d}, {day.year}"
+    return f"Wien, am {day.day:02d}.{day.month:02d}.{day.year}"
+
+
+def letter_data(letter: Any, sender: LetterSender, today: date) -> dict[str, Any]:
+    """The data the template draws, from anything with the `Letter` columns as
+    attributes. Follows `erzeuge_brief_pdf` of the existing generator.
+
+    Raises `LetterTooComplex`.
+    """
+    language = "en" if letter.language == "en" else "de"
+    day = letter.letter_date or today
+
+    lines = [
+        line
+        for line in (
+            letter.recipient_company,
+            letter.recipient_contact,
+            letter.recipient_address,
+            letter.recipient_city,
+        )
+        if line and line.strip()
+    ]
+    # The template reads line 0.
+    if not lines:
+        lines = [" "]
+
+    blocks = parse_markdown(letter.body or "")
+    # A trailing line that is the sender's own name is drawn by the closing block.
+    if (
+        blocks
+        and blocks[-1]["t"] == "p"
+        and _plain(blocks[-1]["c"]).strip().lower() == sender.inhaber.strip().lower()
+    ):
+        blocks.pop()
+    closing: Node = {"t": "p", "c": _text_node(CLOSING[language])}
+    if blocks and blocks[-1]["t"] == "p":
+        last = _plain(blocks[-1]["c"]).lower()
+        if any(marker in last for marker in CLOSING_MARKERS):
+            closing = blocks.pop()
+
+    qr_url = (letter.qr_url or sender.termin_url) if letter.qr_code else None
+    return {
+        "absender": sender.model_dump(),
+        "empfaenger": lines,
+        "datum": date_line(day, language),
+        "betreff": letter.subject or " ",
+        "absaetze": blocks,
+        "gruss": closing,
+        "qr_url": qr_url or None,
+    }
+
+
+# ── Render ──────────────────────────────────────────────────────────────────
+
+# The API is one uvicorn process per pod, so one render at a time here means
+# one at a time per pod. Created on first use, inside the running loop.
+_render_slot: asyncio.Semaphore | None = None
+
+
+def _slot() -> asyncio.Semaphore:
+    global _render_slot
+    if _render_slot is None:
+        _render_slot = asyncio.Semaphore(1)
+    return _render_slot
+
+
+async def _stop(proc: asyncio.subprocess.Process) -> None:
+    if proc.returncode is None:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+    await proc.wait()
+
+
+async def render_letter(data: dict[str, Any], *, timeout: float | None = None) -> bytes:
+    """The PDF of `letter_data`. Raises `LetterRenderError`."""
+    payload = json.dumps(data).encode()
+    limit = RENDER_TIMEOUT_SECONDS if timeout is None else timeout
+    async with _slot():
+        # env={}: the child has neither the database URL nor any key. -I: it
+        # ignores the user site and the working directory too.
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-I",
+            str(CHILD_SCRIPT),
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            env={},
+        )
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(payload), timeout=limit)
+        except TimeoutError:
+            await _stop(proc)
+            logger.error("letter render timed out after %ss", limit)
+            raise LetterRenderError("The PDF took too long to render", timeout=True) from None
+        except BaseException:
+            # Also a cancelled request: never leave the child running.
+            await _stop(proc)
+            raise
+    if proc.returncode != 0 or not stdout.startswith(b"%PDF-"):
+        # The exit code and the start of stderr, never the letter text.
+        logger.error(
+            "letter render failed: exit code %s, stderr %r",
+            proc.returncode,
+            stderr[:300].decode("utf-8", "replace"),
+        )
+        raise LetterRenderError("The PDF could not be rendered")
+    return stdout

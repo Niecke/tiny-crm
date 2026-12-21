@@ -9,9 +9,12 @@ from httpx2 import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.config import LetterSender, settings
+from app.letter_pdf import LetterRenderError
 from app.main import app
 from app.models import Deal, DealStageEvent, Interaction, Task
 from app.models.letter import Letter
+from app.routers import letters as letters_router
 from app.routers.briefing import current_time
 from tests.conftest import Account, create_resource, erase
 
@@ -751,3 +754,114 @@ async def test_a_draft_is_listed_by_the_day_it_was_created(
         "items"
     ]
     assert [i["id"] for i in items][0] == draft["id"]
+
+
+# --- PDF (#536) -----------------------------------------------------------------------
+
+_SENDER = LetterSender(
+    firma="Beispiel GmbH",
+    inhaber="Erika Mustermann",
+    adresse_zeile1="Musterweg 1",
+    adresse_zeile2="1010 Wien",
+    ort_kurz="1010 Wien",
+    email="office@beispiel.example",
+    web="beispiel.example",
+    gisa="00000000",
+    fn="FN 000000 a",
+    gericht="Handelsgericht Wien",
+    tagline="Beratung und Software",
+    rolle="Geschäftsführung",
+    termin_url="https://beispiel.example/termin",
+)
+
+
+@pytest.fixture
+def sender(monkeypatch: pytest.MonkeyPatch) -> LetterSender:
+    monkeypatch.setattr(settings, "letter_sender", _SENDER)
+    return _SENDER
+
+
+async def test_the_pdf_of_a_draft_is_an_attachment(
+    client: AsyncClient, alice: Account, sender: LetterSender
+) -> None:
+    letter = await _ready(client, alice, await _deal(client, alice))
+    letter = await _fill(client, alice, letter, letter_date="2026-12-20")
+    response = await client.get(f"/letters/{letter['id']}/pdf", headers=alice.headers)
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="2026-12-20_foo_gmbh.pdf"'
+    )
+    assert response.content.startswith(b"%PDF-")
+
+
+async def test_a_sent_letter_and_a_letter_on_an_archived_deal_render_too(
+    client: AsyncClient, alice: Account, sender: LetterSender
+) -> None:
+    deal = await _deal(client, alice)
+    letter = await _ready(client, alice, deal)
+    assert (await _send(client, alice, letter)).status_code == 200
+    await client.post(f"/deals/{deal['id']}/archive", headers=alice.headers)
+    response = await client.get(f"/letters/{letter['id']}/pdf", headers=alice.headers)
+    assert response.status_code == 200
+    assert response.content.startswith(b"%PDF-")
+
+
+async def test_without_a_sender_the_pdf_is_503_and_names_the_variable(
+    client: AsyncClient, alice: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "letter_sender", None)
+    letter = await _ready(client, alice, await _deal(client, alice))
+    response = await client.get(f"/letters/{letter['id']}/pdf", headers=alice.headers)
+    assert response.status_code == 503
+    assert "LETTER_SENDER" in response.json()["detail"]
+
+
+async def test_a_letter_over_the_limits_is_422(
+    client: AsyncClient,
+    alice: Account,
+    sender: LetterSender,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    letter = await _ready(client, alice, await _deal(client, alice))
+    async with session_factory() as session:
+        row = await session.get(Letter, UUID(letter["id"]))
+        assert row is not None
+        row.body = "> " * 30 + "x"
+        await session.commit()
+    response = await client.get(f"/letters/{letter['id']}/pdf", headers=alice.headers)
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (LetterRenderError("The PDF took too long to render", timeout=True), 504),
+        (LetterRenderError("The PDF could not be rendered"), 500),
+    ],
+)
+async def test_a_failed_render_is_a_clear_5xx(
+    client: AsyncClient,
+    alice: Account,
+    sender: LetterSender,
+    monkeypatch: pytest.MonkeyPatch,
+    error: LetterRenderError,
+    status: int,
+) -> None:
+    async def fail(data: dict[str, Any]) -> bytes:
+        raise error
+
+    monkeypatch.setattr(letters_router, "render_letter", fail)
+    letter = await _ready(client, alice, await _deal(client, alice))
+    response = await client.get(f"/letters/{letter['id']}/pdf", headers=alice.headers)
+    assert response.status_code == status
+    assert response.json()["detail"] == str(error)
+
+
+async def test_the_pdf_of_another_users_letter_is_404_and_anonymous_is_401(
+    client: AsyncClient, alice: Account, bob: Account, sender: LetterSender
+) -> None:
+    letter = await _ready(client, alice, await _deal(client, alice))
+    own = f"/letters/{letter['id']}/pdf"
+    assert (await client.get(own, headers=bob.headers)).status_code == 404
+    assert (await client.get(own)).status_code == 401

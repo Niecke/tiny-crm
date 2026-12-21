@@ -37,6 +37,8 @@ dependencies = [
     # procrastinate's driver; the app itself stays on asyncpg. [binary] brings
     # its own libpq, which the slim base image does not have.
     "psycopg[binary]>=3.3.6",
+    "typst==0.15.2",
+    "markdown-it-py>=4.2.0",
 ]
 
 [dependency-groups]
