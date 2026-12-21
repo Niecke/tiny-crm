@@ -41,10 +41,11 @@ deploy it is in
 phone_secondary, website · street, postal_code, city, country · birthday,
 preferred_language · lifecycle_status, relation_type, source ·
 known_day_rate + rate_currency, works_with_freelancers · first_contact_basis,
-consent_since, consent_source, do_not_contact · tags, notes.
+consent_since, consent_source, do_not_contact · keep_in_touch_days · tags, notes.
 
 **Two axes, not one.** `relation_type` (`customer` / `partner` /
-`subcontracting_target` / `contracting_authority`) is *what this party is to
+`subcontracting_target` / `contracting_authority` / `former_colleague` /
+`network`) is *what this party is to
 me*; `lifecycle_status` (`lead` / `prospect` / `customer` / `former`) is *how
 far along we are*. They filter together, so "partners we have not approached
 yet" is one request — the row a single collapsed column would lose.
@@ -76,6 +77,23 @@ ECG-list lookup, no legal advice; `tel:` links are not gated.
 **Codes are normalised.** `country` is ISO 3166-1 alpha-2 upper-cased,
 `preferred_language` ISO 639-1 lower-cased, so a filter cannot split "AT",
 "at" and "Austria" into three countries.
+
+**Keep in touch (#551).** `keep_in_touch_days` (1–730, `null` = off, 422
+outside) is how many days of silence make the contact due on `/keep-in-touch`.
+`keep_in_touch_snoozed_until` and `keep_in_touch_stopped_on` are read-only on
+`/contacts`: only the list's snooze and stop write them. A contact that
+*becomes* a customer or a partner (`relation_type` or `lifecycle_status`
+changes to it) gets 90 days if the request does not send the interval itself
+and none is set; an explicit `null` stays off. This applies to create, update,
+an approved agent proposal and converting a capture. A merge fills a blank
+interval from the duplicate, but not on a survivor that was stopped, and never
+copies the two dates. The contact form has a "Keep in touch" select (Off / 30 /
+90 / 180 / 365 days, an interval that is not a preset is shown as its own
+option) and fills in 90 days when type or status becomes customer or partner
+and the field was left alone, because the form always sends the field.
+`/contacts` with a tag filter (live list) has **Keep in touch…**, which sets
+the interval on every live contact carrying all the tags (`POST
+/keep-in-touch/bulk`); the other filters do not narrow it.
 
 **Filters.** `?search` (name, job title, organization name — #269) · `?organization_id` · `?lifecycle_status` ·
 `?relation_type` · `?source` · `?country` · `?works_with_freelancers=yes|no|unknown` · `?tag` (see Tags).
@@ -1095,7 +1113,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | Route | What it does |
 |---|---|
 | `/` | Dashboard: four headline numbers from `GET /metrics/dashboard` (open pipeline and committed work per currency with their open-ended counts, deals won this quarter, stalled and overdue deals), each linking to the page that explains it, above today's tasks and plans from `GET /briefing` and the waiting queues, with a month calendar under the queues (Monday first, previous / next / Today; a solid dot on days with logged interactions, a ring on days with planned ones, the neighbouring months' days in the grid shown muted with their dots, and a day opens a popover listing its interactions with time (in the briefing's timezone, like today's list), kind, subject and links to the contacts and organizations); new deals per week for the last ten weeks run across the full width between the two. Task titles and interaction subjects link to their pages. The numbers fail on their own: today's list never waits for them. |
-| `/numbers` | The dashboard's aggregates from `GET /metrics/dashboard`, with a Week / Month / Quarter / Year switch (`?period=`). One panel per question in DASHBOARD.md, each marked "Now" or the period. Attention counts link to the list behind them (`/deals` scoped "No next step" or "Past expected close", the inbox, today's briefing). The **Outreach** panel (`#outreach`, so `/numbers#outreach` scrolls to it) follows "Am I doing the work": last week and last 90 days side by side, open offers per currency, overdue tasks, new conversations by source and the four rates as "25% · 3 of 12" (a dash when there is nothing to divide by). It ignores the period switch and says so; sequence steps and keep-in-touch are `Pending` placeholders naming #548 and #551. Anything not measurable yet is a dashed skeleton naming the issue it waits on, never a zero. |
+| `/numbers` | The dashboard's aggregates from `GET /metrics/dashboard`, with a Week / Month / Quarter / Year switch (`?period=`). One panel per question in DASHBOARD.md, each marked "Now" or the period. Attention counts link to the list behind them (`/deals` scoped "No next step" or "Past expected close", the inbox, today's briefing). The **Outreach** panel (`#outreach`, so `/numbers#outreach` scrolls to it) follows "Am I doing the work": last week and last 90 days side by side, open offers per currency, overdue tasks, new conversations by source and the four rates as "25% · 3 of 12" (a dash when there is nothing to divide by). It ignores the period switch and says so; keep-in-touch contacts due (linking to `/keep-in-touch`) and active partnerships ("1 of 3 · goal 1–2") are figures, and sequence steps are a `Pending` placeholder naming #548. Anything not measurable yet is a dashed skeleton naming the issue it waits on, never a zero. |
 | `/search` | Every type's hits for `?q=`, ten each, with "Show all" paging through one type. |
 | `/inbox` | The inbox: captures oldest-first beside a triage panel. **Open link** opens the profile in a new tab; one form files the person, opens a deal at stage Lead and logs that you wrote to them, then advances to the next capture. Filing a new person warns about contacts with the same email or a similar name, with **Use this contact** to file under one of them instead. Nav badge counts what is waiting. |
 | `/capture` | Where Android's share sheet lands. Saves what was shared, then offers "Add another" or the inbox. Outside the app shell — arrived at from outside, not navigated to. |
@@ -1106,6 +1124,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/organizations` | List beside detail: contacts at the company, add-someone-here, attached documents and interactions. |
 | `/projects` | Project list and detail with its contacts, tasks, documents and interactions. |
 | `/documents` | Upload, pdf.js viewer, markdown render, replace content, attach anywhere. |
+| `/keep-in-touch` | Who to write to (#551), nav entry after Contacts. `GET /keep-in-touch/` (paged) lists the due contacts, longest without contact first: name, organization, days since the last contact, the last interaction's topic, open deals, the reason in words, and for a reactivation a "Reactivate" badge with the lost deal or finished project linked. **Logged contact** opens `/interactions/new?contactId=…` (plus `dealId` for a lost deal) and returns here after saving, which takes the contact off the list; **Snooze 30 days** acts at once; **Stop** asks first. "Nobody is due." when empty. The dashboard's Waiting panel counts the same list. |
 | `/interactions` | "Planned" vs. "Activity log". "Follow up" on a tile creates a task carrying the interaction and the person. A List / Calendar switch (`?view=calendar`) shows them by month (the dashboard's grid) or by week (`?span=week`, seven Monday-first columns). |
 | `/account`, `/account/password`, `/account/stage-probabilities`, `/health`, `/login` | Profile with the Appearance switch (Classic / New, see below), a *Notifications* panel (`#notifications`: the morning briefing on/off with an Email / Slack / Both switch, the Monday digest on/off, each saved at once, and a "Send now" button for each that queues the send and shows "Queued" or the error), password change, the default win probability per stage in play, health, sign-in. The account page's *Calendar feed* panel turns the private `.ics` link on, shows it once with a copy button, resets it or turns it off (both with a confirm), and shows when it was made and last fetched. |
 
@@ -1144,7 +1163,8 @@ Weekday mornings, 07:00 in `BRIEFING_TIMEZONE`, one briefing per user: overdue
 tasks, what is due today, today's planned interactions, planned interactions
 never confirmed, the sources due to be swept, the people still waiting to be
 written to, the deals with no next step, the deals past their expected close
-date, the tender deadlines coming up and the lost deals due to be revisited.
+date, the tender deadlines coming up, the lost deals due to be revisited and the
+contacts to keep in touch with.
 
 **Where it goes is each user's choice** (#550), under **Notifications** on
 `/account`: `email` (the default), `slack` or `both`, and an on/off switch for
@@ -1166,7 +1186,9 @@ it enabled, whatever channel their briefing uses. It is rendered from
 `outreach_metrics` (`app/metrics.py`), the function behind the Outreach panel on
 `/numbers` (`outreach` in `GET /metrics/dashboard`), so the mail and the page
 agree. Both mails end with a link to `/account#notifications` to change or stop
-them; the digest also links to `/numbers#outreach`.
+them; the digest also links to `/numbers#outreach`. It also lists the first ten
+contacts due on `/keep-in-touch` (with "…and n more" and a link) and the active
+partnerships against the goal of one or two.
 
 **Sent by the worker** (`app/jobs/briefing.py`, #286), on the mail queue, as
 jobs: two dispatchers (`dispatch_briefings`, `dispatch_weekly_digests`) run at
@@ -1242,6 +1264,32 @@ first. Each line has who it was with, the lost category when there is one, and
 since when it has been due. `revisit_due_on` is the one predicate, so the
 dashboard can count the same rows; reopening a deal clears its revisit date.
 
+**Keep in touch** (#551, "Keep in touch" after "Lost deals to revisit"): the
+contacts on `/keep-in-touch` (see Screens), longest quiet first, one line each
+with the organization, the days quiet, the reason and the last topic. A contact
+whose only reason is a lost deal is left out, because "Lost deals to revisit"
+has that deal. `GET /briefing` returns them as `keep_in_touch`.
+
+**Who is due** (`app/keep_in_touch.py`, one definition for the list, the
+briefing, the dashboard count and the digest; days are calendar days in
+`BRIEFING_TIMEZONE`). *Last contact* is the latest live, non-`internal`
+interaction with the contact that happened: before the start of today, or
+earlier today and `done` (an older row counts without `done`, as for
+`?sort=last_contact`; a call planned for this afternoon does not count yet).
+Archived and `do_not_contact` contacts and those snoozed past today are never
+listed. Three reasons, a contact with several is one row:
+`interval` (an interval is set and the last contact, or `created_at` when
+there was none, is at least that many days ago), `revisit_deal` (a live lost
+deal of the contact has a `revisit_at` that has come and nothing was logged
+with the contact on or after it) and `completed_project` (no interval; the
+contact is on finished projects only and 180 days have passed since the later
+of the last contact and the newest end date). The last two are the
+reactivation reasons and need no interval. **Snooze** hides the contact for 30
+days (`days` 1–365); **stop** switches the interval off, clears the snooze and
+stores the day, after which a reactivation reason counts only if its
+`revisit_at` or project `end_date` is later. Both write the contact's change
+history. Sequences are not part of this (#548).
+
 ```bash
 cd backend
 uv run python scripts/send_briefing.py --dry-run   # print the Slack message, send nothing
@@ -1277,12 +1325,12 @@ resolved. One response, one model per group from [DASHBOARD.md](DASHBOARD.md)
 | `attention` (D) | now | stalled deals, overdue deals, overdue tasks, unconfirmed interactions, waiting captures (with the oldest's age), each with the list request behind it |
 | `activity` (E) | period | interactions that happened, by kind; deals opened; captures converted and dismissed; tasks created and tasks completed |
 | `trends` | last 10 weeks | deals opened per ISO week in local time, oldest first, zeros included; the running week is marked `complete: false` |
-| `outreach` (G) | fixed windows | **Is the outreach working** (#550); `?period=` does not change it. For the last complete ISO week and the last 90 days (ending at the start of today): letters sent (kind `letter`, outbound, done), inbound (any kind), conversations (meetings and calls, not internal), distinct deals moved to a later pipeline stage (creation and `lost` do not count), and the contacts whose first ever conversation falls in the window by `Contact.source` (`null` = not recorded). Now: open offers (`proposal` + `negotiation`) per currency, never added across, and overdue tasks (the briefing's query). Four rates over the last 180 days, each `{rate, advanced, out_of}` with `rate` null when `out_of` is 0: letter → reply, reply → meeting, meeting → offer, offer → won. Rows that are planned, archived or another user's are not counted. The weekly digest mail renders this same result |
+| `outreach` (G) | fixed windows | **Is the outreach working** (#550); `?period=` does not change it. For the last complete ISO week and the last 90 days (ending at the start of today): letters sent (kind `letter`, outbound, done), inbound (any kind), conversations (meetings and calls, not internal), distinct deals moved to a later pipeline stage (creation and `lost` do not count), and the contacts whose first ever conversation falls in the window by `Contact.source` (`null` = not recorded). Now: open offers (`proposal` + `negotiation`) per currency, never added across, overdue tasks (the briefing's query), `keep_in_touch_due` (the size of `/keep-in-touch`, #551) and `partnerships` `{active, total}` (the distinct organizations of live contacts with `relation_type = partner`, a partner with none counting as one; active = a non-internal conversation in the last 90 days). Four rates over the last 180 days, each `{rate, advanced, out_of}` with `rate` null when `out_of` is 0: letter → reply, reply → meeting, meeting → offer, offer → won. Rows that are planned, archived or another user's are not counted. The weekly digest mail renders this same result |
 
 **Money is a pair and never crosses currencies:** every amount is a `Decimal`
 string beside the count of deals with no derivable amount, grouped by
 currency. **A group that cannot be computed yet is absent, not zero** —
-`delivery` (F), and within the groups lost reasons, win rate by source and revisits (#118) and reply direction (#135). Within `outreach`, sequence steps (#548), keep-in-touch contacts (#551) and anything LinkedIn (there is no such interaction kind) are absent until they exist.
+`delivery` (F), and within the groups lost reasons, win rate by source and revisits (#118) and reply direction (#135). Within `outreach`, sequence steps (#548) and anything LinkedIn (there is no such interaction kind) are absent until they exist.
 The attention counts run the briefing's own queries
 (`briefing_queries`), so the two cannot disagree about what is late. **Nothing
 archived is counted**, in any group: every number links to a list, and no list
