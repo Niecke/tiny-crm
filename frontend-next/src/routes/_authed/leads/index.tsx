@@ -154,7 +154,7 @@ function Leads() {
               <TableBody items={data.items}>
                 {(l) => (
                   <Row id={l.id} className="table-row">
-                    <Cell>
+                    <Cell className="col-company">
                       <span className="cell-main">
                         <span className="cell-title">
                           {l.company_name}

@@ -2350,7 +2350,14 @@ textarea.input {
 
 /* The leads list: the company gets the room, the short columns stay narrow. */
 .leads-table .col-company {
-  width: 26%;
+  width: 28%;
+}
+
+/* A long name wraps the badge to a second line instead of clipping it. */
+.leads-table .col-company .cell-title {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .leads-table .col-short {
@@ -2362,15 +2369,15 @@ textarea.input {
 }
 
 .leads-table .col-optional {
-  width: 13%;
+  width: 9%;
 }
 
 .leads-table .col-deal {
-  width: 17%;
+  width: 20%;
 }
 
 .leads-table .col-activity {
-  width: 8rem;
+  width: 9.5rem;
 }
 
 /* The two ways to use a suggested organization sit together. */
