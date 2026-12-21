@@ -497,6 +497,13 @@ top); `?upcoming=false` the past log newest-first.
 
 Attaches many-to-many to **contacts, organizations, deals and projects**.
 
+**Log this email** (#131). No mailbox is synced: the contact page has a **Log
+this email** button that opens the interaction form as a Mail linked to that
+contact, outbound and dated now, with a deal optionally picked there. It posts
+the ordinary `POST /interactions/`; `/captures/{id}/convert` builds the same
+body and runs the same code. It is offered whatever the contact's first-contact
+basis, since it records a mail rather than sending one.
+
 **Follow-up for outreach** (#254). `POST` takes an optional `follow_up_days`
 (1–365) for a `letter` or `email` (422 for any other kind; not stored, not on
 PATCH). It files one open task in the same transaction: due on the local day of

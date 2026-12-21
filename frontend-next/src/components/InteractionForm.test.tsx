@@ -99,6 +99,33 @@ describe('InteractionForm follow-up', () => {
   })
 })
 
+// #131: "Log this email" opens the form on a sent mail to that contact.
+describe('InteractionForm preset for logging an email', () => {
+  test('sends a done, outbound email linked to the contact', async () => {
+    const onSubmit = vi.fn<(body: InteractionCreate) => void>()
+    const { wrapper } = withQueryClient()
+    render(
+      <InteractionForm
+        preset={{ kind: 'email', contact_id: 'contact-1' }}
+        onSubmit={onSubmit}
+        submitLabel="Save"
+        pending={false}
+        error={null}
+        cancel={null}
+      />,
+      { wrapper },
+    )
+    await fillSubjectAndSave(userEvent.setup())
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      kind: 'email',
+      direction: 'outbound',
+      done: true,
+      contact_ids: ['contact-1'],
+    })
+  })
+})
+
 const storedLetter: InteractionRead = {
   id: 'interaction-1',
   kind: 'letter',

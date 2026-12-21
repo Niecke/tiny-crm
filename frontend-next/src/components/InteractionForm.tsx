@@ -84,7 +84,9 @@ const toBody = (v: FormOutput, creating: boolean): InteractionCreate => ({
   project_ids: v.project_ids,
 });
 
-export type InteractionPreset = Partial<Record<`${LinkKind}_id`, string>>;
+export type InteractionPreset = Partial<Record<`${LinkKind}_id`, string>> & {
+  kind?: InteractionCreate["kind"];
+};
 
 const nowLocal = () => toLocalDateTime(new Date().toISOString());
 
@@ -97,7 +99,7 @@ const toDefaults = (
   preset: InteractionPreset,
   creating: boolean,
 ): FormInput => ({
-  kind: i?.kind ?? "note",
+  kind: i?.kind ?? preset.kind ?? "note",
   direction: i?.direction ?? "outbound",
   subject: i?.subject ?? "",
   notes: i?.notes ?? "",
@@ -132,7 +134,8 @@ export function InteractionForm({
   // A new entry, even when prefilled: an agent's create proposal opened for
   // "Save and approve" offers the follow-up like a blank form does.
   creating?: boolean;
-  // A new entry opened from a record page starts linked to that record.
+  // A new entry opened from a record page starts linked to that record, and
+  // "Log this email" also starts it as a mail.
   preset?: InteractionPreset;
   onSubmit: (body: InteractionCreate) => void;
   submitLabel: string;

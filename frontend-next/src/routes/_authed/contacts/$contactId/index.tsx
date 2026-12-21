@@ -148,6 +148,10 @@ function ContactDetail() {
         </div>
         {!c.archived_at && (
           <div className="header-actions">
+            {/* Records a mail already written, so not gated like mailto: (#125). */}
+            <Link to="/interactions/new" search={{ contactId, log: 'email' }} className="button button-quiet">
+              Log this email
+            </Link>
             <Button
               variant="quiet"
               onPress={() => void handleExport(c.name)}

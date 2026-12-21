@@ -16,6 +16,9 @@ const searchSchema = z.object({
   organizationId: z.string().optional().catch(undefined),
   dealId: z.string().optional().catch(undefined),
   projectId: z.string().optional().catch(undefined),
+  // "Log this email" (#131). Not `kind`, which is the list's filter and is
+  // carried through this page.
+  log: z.enum(['email']).optional().catch(undefined),
 })
 
 export const Route = createFileRoute('/_authed/interactions/new')({
@@ -25,7 +28,7 @@ export const Route = createFileRoute('/_authed/interactions/new')({
 
 function NewInteraction() {
   const { api } = Route.useRouteContext()
-  const { contactId, organizationId, dealId, projectId, ...filters } = Route.useSearch()
+  const { contactId, organizationId, dealId, projectId, log, ...filters } = Route.useSearch()
   const queryClient = useQueryClient()
   const leave = useLeave({ to: '/interactions', search: filters })
 
@@ -50,10 +53,16 @@ function NewInteraction() {
         ← Interactions
       </Link>
       <header className="page-header">
-        <h1>Log interaction</h1>
+        <h1>{log ? 'Log this email' : 'Log interaction'}</h1>
       </header>
       <InteractionForm
-        preset={{ contact_id: contactId, organization_id: organizationId, deal_id: dealId, project_id: projectId }}
+        preset={{
+          kind: log,
+          contact_id: contactId,
+          organization_id: organizationId,
+          deal_id: dealId,
+          project_id: projectId,
+        }}
         onSubmit={(body) => mutation.mutate(body)}
         submitLabel="Save"
         pending={mutation.isPending}
