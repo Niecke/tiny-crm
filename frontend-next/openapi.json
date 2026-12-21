@@ -11303,6 +11303,10 @@
             },
             "type": "array",
             "title": "Keep In Touch"
+          },
+          "keep_in_touch_total": {
+            "type": "integer",
+            "title": "Keep In Touch Total"
           }
         },
         "type": "object",
@@ -11319,7 +11323,8 @@
           "overdue_deals",
           "tender_deadlines",
           "revisit_deals",
-          "keep_in_touch"
+          "keep_in_touch",
+          "keep_in_touch_total"
         ],
         "title": "BriefingRead"
       },

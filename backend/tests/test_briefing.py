@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auth.users import User
 from app.briefing import (
+    KEEP_IN_TOUCH_LISTED,
     MAX_LINES,
     Briefing,
     DayWindow,
@@ -1562,3 +1563,28 @@ async def test_the_endpoint_lists_contacts_to_keep_in_touch_with(
         "Rahmenvertrag",
     )
     assert (await client.get("/briefing/", headers=bob.headers)).json()["keep_in_touch"] == []
+
+
+async def test_the_endpoint_caps_the_keep_in_touch_rows_and_counts_all_of_them(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    await _seed(
+        session_factory,
+        *[
+            Contact(
+                user_id=alice.id,
+                name=f"Contact {n:03}",
+                keep_in_touch_days=30,
+                created_at=datetime(2026, 1, 5, 8, 0),
+            )
+            for n in range(KEEP_IN_TOUCH_LISTED + 7)
+        ],
+    )
+
+    body = (await client.get("/briefing/", headers=alice.headers)).json()
+
+    assert len(body["keep_in_touch"]) == KEEP_IN_TOUCH_LISTED
+    assert body["keep_in_touch_total"] == KEEP_IN_TOUCH_LISTED + 7

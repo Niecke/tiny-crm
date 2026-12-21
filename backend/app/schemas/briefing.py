@@ -146,3 +146,5 @@ class BriefingRead(BaseModel):
     # Contacts due to hear from me, longest quiet first. One whose only reason
     # is a lost deal is not here: it is in `revisit_deals`.
     keep_in_touch: list[BriefingKeepInTouch]
+    # All of them; `keep_in_touch` is the first 50.
+    keep_in_touch_total: int

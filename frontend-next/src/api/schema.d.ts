@@ -3291,6 +3291,8 @@ export interface components {
             revisit_deals: components["schemas"]["BriefingRevisitDeal"][];
             /** Keep In Touch */
             keep_in_touch: components["schemas"]["BriefingKeepInTouch"][];
+            /** Keep In Touch Total */
+            keep_in_touch_total: number;
         };
         /** BriefingRevisitDeal */
         BriefingRevisitDeal: {

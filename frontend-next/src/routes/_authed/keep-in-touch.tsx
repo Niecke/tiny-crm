@@ -46,7 +46,7 @@ function KeepInTouch() {
         <p className="muted">Loading…</p>
       ) : error ? (
         <p className="form-error">{error.message}</p>
-      ) : data.items.length === 0 ? (
+      ) : data.items.length === 0 && page === 1 ? (
         <p className="today-clear">Nobody is due.</p>
       ) : (
         <>

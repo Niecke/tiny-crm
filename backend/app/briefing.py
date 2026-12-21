@@ -40,7 +40,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.archive import live
 from app.auth.users import User
-from app.keep_in_touch import DueContact, load_due
+from app.db import count_rows
+from app.keep_in_touch import DueContact, due_contacts, load_due
 from app.mail import Mail, render_mail
 
 # The package, not the three modules this file names: a mapper is configured
@@ -62,6 +63,8 @@ MAX_LINES = 15
 # about the least a bid can be written in, so a deadline further out is not yet
 # news, and one inside it is something to plan the next days around.
 TENDER_HORIZON_DAYS = 14
+# Rows of keep-in-touch contacts the briefing carries; the total is counted apart.
+KEEP_IN_TOUCH_LISTED = 50
 
 # How long to wait for Slack before giving up. The job is retried, so this only
 # has to be long enough for a slow response, not an outage.
@@ -187,6 +190,14 @@ class Briefing:
     # whose only reason is a lost deal is left out: "Lost deals to revisit"
     # above already has that deal.
     keep_in_touch: list[DueContact] = field(default_factory=list)
+    # How many are due in all: `keep_in_touch` holds only the first
+    # KEEP_IN_TOUCH_LISTED, because the first bulk interval can make hundreds
+    # of old contacts due at once.
+    keep_in_touch_total: int = 0
+
+    @property
+    def keep_in_touch_count(self) -> int:
+        return max(self.keep_in_touch_total, len(self.keep_in_touch))
 
     @property
     def recipient(self) -> str:
@@ -320,7 +331,12 @@ async def gather_briefing(session: AsyncSession, user: User, window: DayWindow) 
         overdue_deals=list(await session.scalars(queries.overdue_deals)),
         tender_deadlines=list(await session.scalars(queries.tender_deadlines)),
         revisit_deals=list(await session.scalars(queries.revisit_deals)),
-        keep_in_touch=await load_due(session, user.id, window, skip_revisit_only=True),
+        keep_in_touch=await load_due(
+            session, user.id, window, limit=KEEP_IN_TOUCH_LISTED, skip_revisit_only=True
+        ),
+        keep_in_touch_total=await count_rows(
+            session, due_contacts(user.id, window, skip_revisit_only=True)
+        ),
     )
 
 
@@ -720,7 +736,7 @@ def briefing_summary(briefing: Briefing) -> str:
             (len(briefing.stalled_deals), "with no next step"),
             (len(briefing.overdue_deals), "past expected close"),
             (len(briefing.revisit_deals), "to revisit"),
-            (len(briefing.keep_in_touch), "to keep in touch"),
+            (briefing.keep_in_touch_count, "to keep in touch"),
         ]
         summary = " · ".join(f"{n} {label}" for n, label in counts if n)
     return f"{window.today:%a} {window.today.day} {window.today:%b}: {summary}"

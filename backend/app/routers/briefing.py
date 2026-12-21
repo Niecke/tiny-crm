@@ -174,6 +174,7 @@ def to_read(briefing: Briefing) -> BriefingRead:
         tender_deadlines=[_tender_deadline(d, window) for d in briefing.tender_deadlines],
         revisit_deals=[_revisit_deal(d, window) for d in briefing.revisit_deals],
         keep_in_touch=[_keep_in_touch(d) for d in briefing.keep_in_touch],
+        keep_in_touch_total=briefing.keep_in_touch_count,
     )
 
 
