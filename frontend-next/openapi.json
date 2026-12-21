@@ -3890,6 +3890,51 @@
         }
       }
     },
+    "/letters/{letter_id}/pdf": {
+      "get": {
+        "tags": [
+          "letters"
+        ],
+        "summary": "Download Letter Pdf",
+        "description": "The finished DIN 5008 letter, drafts and sent letters alike (a sent one\nis frozen, so it renders the same every time). Not stored: it is made on\neach request, in a separate process (app/letter_pdf.py).",
+        "operationId": "download_letter_pdf_letters__letter_id__pdf_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "letter_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Letter Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The letter as a PDF",
+            "content": {
+              "application/pdf": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/letters/{letter_id}/send": {
       "post": {
         "tags": [

@@ -4,6 +4,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
+import { HttpResponse } from "msw";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
@@ -91,5 +92,73 @@ describe("letter page", () => {
 
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ version: 1 });
+  }, 20000);
+
+  function renderLetterPage(id: string) {
+    const { queryClient } = withQueryClient();
+    const router = createRouter({
+      routeTree,
+      history: createMemoryHistory({
+        initialEntries: [`/deals/deal-1/letters/${id}`],
+      }),
+      context: {
+        api: testApi(),
+        config: { apiUrl: "http://api.test" },
+        queryClient,
+      } as never,
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+  }
+
+  test("the PDF button is off while there are unsaved changes", async () => {
+    server.use(
+      http.get("/users/me", ({ response }) => response(200).json(me())),
+      http.get("/letters/{letter_id}", ({ response }) =>
+        response(200).json(letter({ id: "a" })),
+      ),
+    );
+    renderLetterPage("a");
+    const button = await screen.findByRole(
+      "button",
+      { name: "Download PDF" },
+      { timeout: 5000 },
+    );
+    expect(button).toBeEnabled();
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Subject" }), "!");
+    await waitFor(() => expect(button).toBeDisabled());
+  }, 20000);
+
+  test("a refused PDF shows the reason on the page", async () => {
+    server.use(
+      http.get("/users/me", ({ response }) => response(200).json(me())),
+      http.get("/letters/{letter_id}", ({ response }) =>
+        response(200).json(letter({ id: "a" })),
+      ),
+      http.get("/letters/{letter_id}/pdf", ({ response }) =>
+        response.untyped(
+          HttpResponse.json(
+            {
+              detail:
+                "PDF download is not set up: LETTER_SENDER is not configured",
+            },
+            { status: 503 },
+          ),
+        ),
+      ),
+    );
+    renderLetterPage("a");
+    await userEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: "Download PDF" },
+        { timeout: 5000 },
+      ),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("LETTER_SENDER");
   }, 20000);
 });
