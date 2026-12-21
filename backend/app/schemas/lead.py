@@ -167,6 +167,8 @@ class LeadPromote(BaseModel):
     ) = None
     # Left out, a new organization is created from the candidate.
     organization_id: UUID | None = None
+    # Left out, no sequence starts on the new deal (#548).
+    sequence_template_id: UUID | None = None
 
 
 class LeadPromoteResult(BaseModel):

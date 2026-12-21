@@ -44,6 +44,9 @@ class InteractionCreate(InteractionLinks):
     # An instruction, not a stored field: for a letter or email, also create a
     # follow-up task due this many days after `occurred_at` (#254).
     follow_up_days: int | None = Field(default=None, ge=1, le=365)
+    # Another instruction, instead of a single follow-up: start this sequence
+    # on the first linked deal (#548).
+    sequence_template_id: UUID | None = None
 
     @model_validator(mode="after")
     def _follow_up_only_for_outreach(self) -> Self:
@@ -51,6 +54,15 @@ class InteractionCreate(InteractionLinks):
         # when it is made, not when the operator approves it.
         if self.follow_up_days is not None and self.kind not in OUTBOUND_KINDS:
             raise ValueError("follow_up_days is only for outreach: kind letter or email.")
+        if self.sequence_template_id is not None:
+            if self.follow_up_days is not None:
+                raise ValueError("Use either follow_up_days or sequence_template_id, not both.")
+            if self.kind not in OUTBOUND_KINDS or self.direction != "outbound":
+                raise ValueError(
+                    "sequence_template_id is only for outbound outreach: kind letter or email."
+                )
+            if not self.deal_ids:
+                raise ValueError("sequence_template_id needs a linked deal in deal_ids.")
         return self
 
 

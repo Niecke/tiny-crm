@@ -1,18 +1,17 @@
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import AwareDatetime
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import sequences
 from app.archive import archived_is, require_archived, require_live, set_archived
 from app.audit import check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
 from app.auth.users import User
-from app.config import settings
 from app.db import contains, count_rows, get_session, reserved_id
 from app.links import filter_by_link, load_scoped
 from app.models.contact import Contact
@@ -27,6 +26,7 @@ from app.models.interaction import (
 from app.models.organization import Organization
 from app.models.project import Project
 from app.models.task import Task
+from app.recurrence import follow_up_due as follow_up_due  # re-exported: letters.py, tests
 from app.routers.deals import apply_stage
 from app.schemas.interaction import (
     OUTBOUND_KINDS,
@@ -191,22 +191,6 @@ def _is_sent_outreach(interaction: Interaction) -> bool:
     return interaction.kind in OUTBOUND_KINDS and interaction.done
 
 
-def follow_up_due(occurred_at: datetime, days: int) -> datetime:
-    """`days` calendar days after `occurred_at`, at 23:59 in the operator's zone.
-
-    The same convention as the task form's end-of-local-day due dates, and the
-    zone the briefing counts its days in, so the task lands in the briefing of
-    exactly that day — DST changes in between included.
-    """
-    zone = ZoneInfo(settings.briefing_timezone)
-    if occurred_at.tzinfo is None:
-        # A naive timestamp is read as UTC, as the database stores it, not in
-        # whatever zone the server process happens to run in.
-        occurred_at = occurred_at.replace(tzinfo=UTC)
-    day = occurred_at.astimezone(zone).date() + timedelta(days=days)
-    return datetime.combine(day, time(23, 59), tzinfo=zone)
-
-
 def follow_up_title(interaction: Interaction) -> str:
     """The task title: `Follow up on outreach letter to Maria Muster (ACME)`.
 
@@ -261,8 +245,12 @@ async def apply_create(
     """
     # InteractionCreate itself refuses follow_up_days on any other kind.
     link_fields = {field for field, *_ in LINKS}
+    template = None
+    if body.sequence_template_id is not None:
+        # Before anything is added, so a foreign template is a plain 404.
+        template = await sequences.get_owned_template(session, body.sequence_template_id, user)
     interaction = Interaction(
-        **body.model_dump(exclude=link_fields | {"follow_up_days"}),
+        **body.model_dump(exclude=link_fields | {"follow_up_days", "sequence_template_id"}),
         user_id=user.id,
         **reserved_id(id),
     )
@@ -271,6 +259,19 @@ async def apply_create(
     if _is_sent_outreach(interaction):
         _advance_draft_deals(session, user, interaction)
     await session.flush()
+
+    if template is not None:
+        # The first linked deal, as for the follow-up task. Sent outreach is
+        # the first step already done; a planned one is not.
+        await sequences.enroll(
+            session,
+            user,
+            interaction.deals[0],
+            template,
+            started_at=interaction.occurred_at,
+            first_done_channel=interaction.kind if interaction.done else None,
+        )
+    await sequences.stop_for_reply(session, user, interaction)
 
     if body.follow_up_days is not None:
         # The links come from the relationships just loaded through
@@ -321,6 +322,9 @@ async def apply_update(
     # in the same save moves too. A later edit of a sent letter moves nothing.
     if not was_sent and _is_sent_outreach(interaction):
         _advance_draft_deals(session, user, interaction)
+    # After links and fields are set. Safe on every save: only an inbound
+    # entry from after the sequence started counts.
+    await sequences.stop_for_reply(session, user, interaction)
     return interaction
 
 
