@@ -106,11 +106,11 @@ describe('requests', () => {
     server.use(
       http.get('/letters/{letter_id}/pdf', ({ response }) =>
         response.untyped(
-          HttpResponse.json({ detail: 'PDF download is not set up: LETTER_SENDER is not configured' }, { status: 503 }),
+          HttpResponse.json({ detail: 'PDF download is not set up: an admin must fill in the company data under Account → Company' }, { status: 503 }),
         ),
       ),
     )
-    await expect(downloadLetterPdf(testApi(), 'letter-1')).rejects.toThrow('LETTER_SENDER')
+    await expect(downloadLetterPdf(testApi(), 'letter-1')).rejects.toThrow('Account → Company')
     expect(save).not.toHaveBeenCalled()
     save.mockRestore()
   })

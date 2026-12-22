@@ -166,6 +166,18 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/account/company/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/account/letter\-sender/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/account/mfa/?\z
       not: true
   - zones:
@@ -185,6 +197,12 @@ rules:
     match:
       type: regex
       value: \A/account/stage\-probabilities/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/admin/company/?\z
       not: true
   - zones:
     - URI
@@ -521,6 +539,12 @@ rules:
     match:
       type: regex
       value: \A/api/users/me/export/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/users/me/letter\-sender/?\z
       not: true
   - zones:
     - URI
@@ -1020,6 +1044,18 @@ rules:
     match:
       type: regex
       value: \A/account/blocked\-companies/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/account/company/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/account/letter\-sender/?\z
       not: true
   - zones:
     - URI
@@ -2024,6 +2060,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/admin/company/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/deals/stage\-probabilities/?\z
       not: true
   - zones:
@@ -2031,6 +2073,12 @@ rules:
     match:
       type: regex
       value: \A/api/documents/[^/]+/content/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/users/me/letter\-sender/?\z
       not: true
   - zones:
     - URI

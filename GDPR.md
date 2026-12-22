@@ -65,7 +65,9 @@ Business data of companies is public in the Firmenbuch and in the WKO directory.
   (`backend/app/templates/letter/letter.typ`); the copy in the operator's
   niecke-it-consulting repository no longer feeds the app. The notice is at the
   bottom of page 1 of every letter PDF, in German or English (`privacy_notice`
-  in `backend/app/letter_pdf.py` holds the text). Imported letters are the
+  in `backend/app/letter_pdf.py` holds the default text; the company settings,
+  Account → Company, can replace the link and each text, and the operator
+  answers for what a replacement says). Imported letters are the
   exception: they were sent without it, so their PDF does not show it.
   **The first letter must not go out before the privacy page the notice links to
   is online and the operator has approved the wording.**
@@ -169,7 +171,7 @@ occasional. This record is kept on the assumption that the exemption does not ap
 
 - Approve sections 2 to 6 and date them.
 - Before the first letter, publish the privacy page the Art. 14 notice links to
-  (`/datenschutz` on the `web` address of the letter sender). It should name the
+  (by default `/datenschutz` on the company's `web` address). It should name the
   recipients of the data, such as the hosting provider (Art. 14(1)(e)): the short
   notice does not.
 - Before the first letter, approve the wording of the notice (`privacy_notice` in

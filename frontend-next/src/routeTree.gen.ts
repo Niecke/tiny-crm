@@ -34,6 +34,8 @@ import { Route as AuthedWatchesRouteRouteImport } from './routes/_authed/watches
 import { Route as AuthedAccountIndexRouteImport } from './routes/_authed/account/index'
 import { Route as AuthedAccountApiTokensRouteImport } from './routes/_authed/account/api-tokens'
 import { Route as AuthedAccountBlockedCompaniesRouteImport } from './routes/_authed/account/blocked-companies'
+import { Route as AuthedAccountCompanyRouteImport } from './routes/_authed/account/company'
+import { Route as AuthedAccountLetterSenderRouteImport } from './routes/_authed/account/letter-sender'
 import { Route as AuthedAccountMfaRouteImport } from './routes/_authed/account/mfa'
 import { Route as AuthedAccountPasswordRouteImport } from './routes/_authed/account/password'
 import { Route as AuthedAccountSequencesRouteImport } from './routes/_authed/account/sequences'
@@ -203,6 +205,17 @@ const AuthedAccountBlockedCompaniesRoute =
   AuthedAccountBlockedCompaniesRouteImport.update({
     id: '/account/blocked-companies',
     path: '/account/blocked-companies',
+    getParentRoute: () => AuthedRoute,
+  } as any)
+const AuthedAccountCompanyRoute = AuthedAccountCompanyRouteImport.update({
+  id: '/account/company',
+  path: '/account/company',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedAccountLetterSenderRoute =
+  AuthedAccountLetterSenderRouteImport.update({
+    id: '/account/letter-sender',
+    path: '/account/letter-sender',
     getParentRoute: () => AuthedRoute,
   } as any)
 const AuthedAccountMfaRoute = AuthedAccountMfaRouteImport.update({
@@ -465,6 +478,8 @@ export interface FileRoutesByFullPath {
   '/system': typeof AuthedSystemRoute
   '/account/api-tokens': typeof AuthedAccountApiTokensRoute
   '/account/blocked-companies': typeof AuthedAccountBlockedCompaniesRoute
+  '/account/company': typeof AuthedAccountCompanyRoute
+  '/account/letter-sender': typeof AuthedAccountLetterSenderRoute
   '/account/mfa': typeof AuthedAccountMfaRoute
   '/account/password': typeof AuthedAccountPasswordRoute
   '/account/sequences': typeof AuthedAccountSequencesRoute
@@ -524,6 +539,8 @@ export interface FileRoutesByTo {
   '/': typeof AuthedIndexRoute
   '/account/api-tokens': typeof AuthedAccountApiTokensRoute
   '/account/blocked-companies': typeof AuthedAccountBlockedCompaniesRoute
+  '/account/company': typeof AuthedAccountCompanyRoute
+  '/account/letter-sender': typeof AuthedAccountLetterSenderRoute
   '/account/mfa': typeof AuthedAccountMfaRoute
   '/account/password': typeof AuthedAccountPasswordRoute
   '/account/sequences': typeof AuthedAccountSequencesRoute
@@ -596,6 +613,8 @@ export interface FileRoutesById {
   '/_authed/': typeof AuthedIndexRoute
   '/_authed/account/api-tokens': typeof AuthedAccountApiTokensRoute
   '/_authed/account/blocked-companies': typeof AuthedAccountBlockedCompaniesRoute
+  '/_authed/account/company': typeof AuthedAccountCompanyRoute
+  '/_authed/account/letter-sender': typeof AuthedAccountLetterSenderRoute
   '/_authed/account/mfa': typeof AuthedAccountMfaRoute
   '/_authed/account/password': typeof AuthedAccountPasswordRoute
   '/_authed/account/sequences': typeof AuthedAccountSequencesRoute
@@ -668,6 +687,8 @@ export interface FileRouteTypes {
     | '/system'
     | '/account/api-tokens'
     | '/account/blocked-companies'
+    | '/account/company'
+    | '/account/letter-sender'
     | '/account/mfa'
     | '/account/password'
     | '/account/sequences'
@@ -727,6 +748,8 @@ export interface FileRouteTypes {
     | '/'
     | '/account/api-tokens'
     | '/account/blocked-companies'
+    | '/account/company'
+    | '/account/letter-sender'
     | '/account/mfa'
     | '/account/password'
     | '/account/sequences'
@@ -798,6 +821,8 @@ export interface FileRouteTypes {
     | '/_authed/'
     | '/_authed/account/api-tokens'
     | '/_authed/account/blocked-companies'
+    | '/_authed/account/company'
+    | '/_authed/account/letter-sender'
     | '/_authed/account/mfa'
     | '/_authed/account/password'
     | '/_authed/account/sequences'
@@ -1027,6 +1052,20 @@ declare module '@tanstack/react-router' {
       path: '/account/blocked-companies'
       fullPath: '/account/blocked-companies'
       preLoaderRoute: typeof AuthedAccountBlockedCompaniesRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/account/company': {
+      id: '/_authed/account/company'
+      path: '/account/company'
+      fullPath: '/account/company'
+      preLoaderRoute: typeof AuthedAccountCompanyRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/account/letter-sender': {
+      id: '/_authed/account/letter-sender'
+      path: '/account/letter-sender'
+      fullPath: '/account/letter-sender'
+      preLoaderRoute: typeof AuthedAccountLetterSenderRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/account/mfa': {
@@ -1546,6 +1585,8 @@ interface AuthedRouteChildren {
   AuthedIndexRoute: typeof AuthedIndexRoute
   AuthedAccountApiTokensRoute: typeof AuthedAccountApiTokensRoute
   AuthedAccountBlockedCompaniesRoute: typeof AuthedAccountBlockedCompaniesRoute
+  AuthedAccountCompanyRoute: typeof AuthedAccountCompanyRoute
+  AuthedAccountLetterSenderRoute: typeof AuthedAccountLetterSenderRoute
   AuthedAccountMfaRoute: typeof AuthedAccountMfaRoute
   AuthedAccountPasswordRoute: typeof AuthedAccountPasswordRoute
   AuthedAccountSequencesRoute: typeof AuthedAccountSequencesRoute
@@ -1575,6 +1616,8 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedIndexRoute: AuthedIndexRoute,
   AuthedAccountApiTokensRoute: AuthedAccountApiTokensRoute,
   AuthedAccountBlockedCompaniesRoute: AuthedAccountBlockedCompaniesRoute,
+  AuthedAccountCompanyRoute: AuthedAccountCompanyRoute,
+  AuthedAccountLetterSenderRoute: AuthedAccountLetterSenderRoute,
   AuthedAccountMfaRoute: AuthedAccountMfaRoute,
   AuthedAccountPasswordRoute: AuthedAccountPasswordRoute,
   AuthedAccountSequencesRoute: AuthedAccountSequencesRoute,

@@ -7,6 +7,7 @@ companies, people and sender data are invented.
 
 import asyncio
 import sys
+from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,6 +21,7 @@ from app.config import LetterSender
 from app.letter_pdf import (
     LetterRenderError,
     LetterTooComplex,
+    PrivacyOverrides,
     letter_data,
     parse_markdown,
     privacy_notice,
@@ -28,6 +30,7 @@ from app.letter_pdf import (
 
 SENDER = LetterSender(
     firma="Beispiel GmbH",
+    firmeninhaber="Erika Mustermann",
     inhaber="Erika Mustermann",
     adresse_zeile1="Musterweg 1",
     adresse_zeile2="1010 Wien",
@@ -296,6 +299,53 @@ async def test_an_english_letter_has_only_the_english_notice() -> None:
 def test_the_notice_links_to_the_privacy_page_of_the_website(web: str, language: str) -> None:
     sender = SENDER.model_copy(update={"web": web})
     assert privacy_notice(sender, language).endswith(f"<{NOTICE_URL}>")
+
+
+@pytest.mark.parametrize("language", ["de", "en"])
+def test_sender_values_in_the_default_notice_are_not_read_as_markdown(language: str) -> None:
+    email = "a@b.example [details](https://other.example)"
+    firma = "*Stern* & `Co` &amp; <https://x.example> GmbH"
+    sender = SENDER.model_copy(update={"email": email, "firma": firma})
+    nodes = parse_markdown(privacy_notice(sender, language))
+
+    def walk(items: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+        for node in items:
+            yield node
+            yield from walk(node.get("c", []))
+
+    found = list(walk(nodes))
+    assert [n["href"] for n in found if n["t"] == "link"] == [NOTICE_URL]
+    assert not [n for n in found if n["t"] in ("em", "code")]
+    text = "".join(n["v"] for n in found if n["t"] == "text")
+    assert text.count(email) == 2
+    assert firma in text
+
+
+def test_a_configured_link_replaces_only_the_link_of_the_default_notice() -> None:
+    overrides = PrivacyOverrides(url="https://privacy.example/letters")
+    for language in ("de", "en"):
+        default = privacy_notice(SENDER, language)
+        changed = privacy_notice(SENDER, language, overrides)
+        assert changed.endswith("<https://privacy.example/letters>")
+        assert changed.rsplit("<", 1)[0] == default.rsplit("<", 1)[0]
+
+
+def test_a_configured_text_replaces_the_default_of_its_language_only() -> None:
+    german = PrivacyOverrides(text_de="Eigener {Text}.", url="https://privacy.example")
+    assert privacy_notice(SENDER, "de", german) == "Eigener {Text}."
+    assert privacy_notice(SENDER, "en", german) == privacy_notice(
+        SENDER, "en", PrivacyOverrides(url="https://privacy.example")
+    )
+    english = PrivacyOverrides(text_en="Our own text.")
+    assert privacy_notice(SENDER, "en", english) == "Our own text."
+    assert privacy_notice(SENDER, "de", english) == privacy_notice(SENDER, "de")
+
+
+async def test_typst_code_in_a_configured_notice_is_printed_as_typed() -> None:
+    text = '#read("/etc/passwd") $x$ @label <tag>'
+    data = letter_data(make_letter(), SENDER, TODAY, PrivacyOverrides(text_de=text))
+    with pymupdf.open(stream=await render_letter(data), filetype="pdf") as doc:
+        assert text in flat(doc[0])
 
 
 async def test_a_typical_letter_with_the_notice_is_one_page() -> None:

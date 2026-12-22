@@ -456,17 +456,34 @@ sent letter and a letter on an archived deal alike. The look is that of
 `niecke-it-consulting/typst/letter.typ`, copied to `app/templates/letter/`
 (letterhead, return line, address block, date, subject, text, closing,
 signature, footer, optional QR code; German and English dates as in the
-generator). It is made on each request and not stored. The sender comes from the
-`LETTER_SENDER` setting (JSON, the thirteen `absender` keys; chart values
-`backend.letters.sender`): without it the endpoint answers 503 and names the
-variable, and the sender data is not in this public repository.
+generator). It is made on each request and not stored.
+
+**Sender (#591).** A letter prints the company data plus the personal data of
+the letter's owner, both from the database. The company (one per installation:
+name, owner, tagline, address, short place, website, GISA and register number,
+court, and the privacy notice overrides) is edited by superusers under Account →
+Company (`GET|PUT /admin/company`). Each user edits their own name, role, e-mail
+and booking link under Account → Letter sender (`GET|PUT
+/users/me/letter-sender`). A save replaces everything; there is no history.
+Required fields must be filled, one line, at most 300 characters; links must be
+http(s), the notice link without spaces, `<` or `>`; each notice text holds at
+most 2 000 characters and must have text to print. The owner is optional: the
+footer's "Inhaber: …" is the company's, never the signer's name, and is left out
+when empty. Without the company
+data or the user's own, the PDF is 503 and says which page to fill in. A sent
+letter keeps its text, but the PDF always prints the current sender data. The
+deprecated `LETTER_SENDER` setting (chart value `backend.letters.sender`) only
+fills the empty tables when the API starts; no sender data is in this public
+repository.
 
 At the bottom of page 1, above the footer, every letter written in tinyCRM
 carries a short Art. 14 GDPR privacy notice in the language of the letter:
 controller, source of the data, purpose and legal basis, the right to object (a
 bold sentence of its own), the other rights, and a link to
-`https://{web}/datenschutz` with the sender's `web`. It needs no configuration
-and the text is fixed. An imported letter (`source_file` set) was sent without
+`https://{web}/datenschutz` with the company's `web`. It needs no configuration.
+The company settings can replace the link, the German text and the English text,
+each on its own; a text is Markdown printed as written, and empty means the
+built-in default. An imported letter (`source_file` set) was sent without
 the notice and renders without it; its duplicate has it.
 
 Letter text is data only. It is read as Markdown in Python (`app/letter_pdf.py`)
@@ -1219,7 +1236,8 @@ the export reads every table, and the erase is archive-then-`DELETE`.
 **Export.** `GET /users/me/export`, or **Export all data** on the Account page,
 downloads `tinycrm-export-<date>.zip`. It holds one JSON file per record type —
 `contacts`, `organizations`, `deals`, `deal_stage_events`, `letters`, `tasks`,
-`interactions`, `projects`, `profiles`, `documents`, `watches`, `watch_checks`, `captures`,
+`interactions`, `projects`, `profiles`, `letter_sender` (the account's own, not
+the company settings), `documents`, `watches`, `watch_checks`, `captures`,
 `lead_candidates`, `lead_blocks`, `proposals`, `history` (the change log) — each a list of rows in the shape the
 API returns them in, links as id lists. **Archived records are included.**
 `profile.json` has the account's id, email and name; `manifest.json` the export
@@ -1347,7 +1365,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/documents` | Upload, pdf.js viewer, markdown render, replace content, attach anywhere. |
 | `/keep-in-touch` | Who to write to (#551), nav entry after Contacts. `GET /keep-in-touch/` (paged) lists the due contacts, longest without contact first: name, organization, days since the last contact, the last interaction's topic, open deals, the reason in words, and for a reactivation a "Reactivate" badge with the lost deal or finished project linked. **Logged contact** opens `/interactions/new?contactId=…` (plus `dealId` for a lost deal) and returns here after saving, which takes the contact off the list; **Snooze 30 days** acts at once; **Stop** asks first. "Nobody is due." when empty. The dashboard's Waiting panel counts the same list. |
 | `/interactions` | "Planned" vs. "Activity log". "Follow up" on a tile creates a task carrying the interaction and the person. A List / Calendar switch (`?view=calendar`) shows them by month (the dashboard's grid) or by week (`?span=week`, seven Monday-first columns). |
-| `/account`, `/account/password`, `/account/stage-probabilities`, `/health`, `/login` | Profile with the Appearance switch (Classic / New, see below), a *Notifications* panel (`#notifications`: the morning briefing on/off with an Email / Slack / Both switch, the Monday digest on/off, each saved at once, and a "Send now" button for each that queues the send and shows "Queued" or the error), password change, the default win probability per stage in play, health, sign-in. The account page's *Calendar feed* panel turns the private `.ics` link on, shows it once with a copy button, resets it or turns it off (both with a confirm), and shows when it was made and last fetched. |
+| `/account`, `/account/password`, `/account/stage-probabilities`, `/account/letter-sender`, `/account/company`, `/health`, `/login` | The letter sender of the signed-in user and, for superusers, the company data (see Letters). Profile with the Appearance switch (Classic / New, see below), a *Notifications* panel (`#notifications`: the morning briefing on/off with an Email / Slack / Both switch, the Monday digest on/off, each saved at once, and a "Send now" button for each that queues the send and shows "Queued" or the error), password change, the default win probability per stage in play, health, sign-in. The account page's *Calendar feed* panel turns the private `.ics` link on, shows it once with a copy button, resets it or turns it off (both with a confirm), and shows when it was made and last fetched. |
 
 **Two looks** (#462). *Classic*, the warm beige design, is every account's
 default; *New* has cool neutral surfaces, an indigo accent and the Inter
@@ -1728,7 +1746,8 @@ directly (`app/job_status.py`) — check them when upgrading it.
 - **JWT bearer** via fastapi-users. No register router; accounts come from
   `python -m app.cli create-user` (`app/cli.py`), which mails an invite.
   `/auth/jwt/login`, `/auth/jwt/mfa`, `/auth/jwt/refresh`, `/auth/jwt/logout`,
-  `/users/me`, `/users/me/password`, `/users/me/mfa/*`, `/users/me/export`, and
+  `/users/me`, `/users/me/password`, `/users/me/mfa/*`, `/users/me/export`,
+  `/users/me/letter-sender` (#591), and
   `/users/me/preferences` (the look, #462, and the briefing and digest
   choices, #550; no credentials, so no password and no session ends),
   `/users/me/briefing/send` and `/users/me/digest/send` ("Send now", once a

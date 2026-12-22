@@ -19,7 +19,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
+import string
 import sys
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -68,12 +71,34 @@ MONTHS_EN = (
 )
 
 
-def privacy_notice(sender: LetterSender, language: str) -> str:
-    """The Art. 14 GDPR notice at the foot of a letter, as Markdown. The privacy
-    page it links to is `/datenschutz` on the sender's own website."""
+@dataclass(frozen=True)
+class PrivacyOverrides:
+    """What the company settings put in place of the default privacy notice."""
+
+    url: str | None = None
+    text_de: str | None = None
+    text_en: str | None = None
+
+
+def _literal(value: str) -> str:
+    """`value` as Markdown that prints it as written."""
+    return re.sub(f"([{re.escape(string.punctuation)}])", r"\\\1", value)
+
+
+def privacy_notice(
+    sender: LetterSender, language: str, overrides: PrivacyOverrides = PrivacyOverrides()
+) -> str:
+    """The Art. 14 GDPR notice at the foot of a letter, as Markdown. A text of
+    the company's own is printed as written. The privacy page the default text
+    links to is the configured one, else `/datenschutz` on the sender's website."""
+    custom = overrides.text_en if language == "en" else overrides.text_de
+    if custom:
+        return custom
     web = sender.web.strip().removeprefix("https://").removeprefix("http://").rstrip("/")
-    url = f"https://{web}/datenschutz"
-    controller = f"{sender.firma}, {sender.adresse_zeile1}, {sender.adresse_zeile2}, {sender.email}"
+    url = overrides.url or f"https://{web}/datenschutz"
+    email = _literal(sender.email)
+    company = (sender.firma, sender.adresse_zeile1, sender.adresse_zeile2)
+    controller = ", ".join([*map(_literal, company), email])
     # The right to object is a bold sentence of its own: Art. 21(4) wants it
     # apart from the other information.
     if language == "en":
@@ -84,7 +109,7 @@ def privacy_notice(sender: LetterSender, language: str) -> str:
             "processed for postal advertising to businesses on the basis of our legitimate "
             "interest (Art. 6(1)(f) GDPR). They are deleted 2 years after the last contact. "
             "**You may object to this processing at any time** (Art. 21 GDPR), informally by "
-            f"e-mail to {sender.email}. You also have the right of access, rectification, "
+            f"e-mail to {email}. You also have the right of access, rectification, "
             "erasure and restriction, and the right to lodge a complaint with the Austrian Data "
             f"Protection Authority (Datenschutzbehörde, dsb.gv.at). More: <{url}>"
         )
@@ -95,7 +120,7 @@ def privacy_notice(sender: LetterSender, language: str) -> str:
         "berechtigten Interesses (Art. 6 Abs. 1 lit. f DSGVO) für Briefwerbung an Unternehmen "
         "verarbeitet und 2 Jahre nach dem letzten Kontakt gelöscht. "
         "**Sie können dieser Verarbeitung jederzeit widersprechen** (Art. 21 DSGVO), formlos an "
-        f"{sender.email}. Sie haben außerdem das Recht auf Auskunft, Berichtigung, Löschung und "
+        f"{email}. Sie haben außerdem das Recht auf Auskunft, Berichtigung, Löschung und "
         "Einschränkung sowie auf Beschwerde bei der Datenschutzbehörde (dsb.gv.at). "
         f"Mehr: <{url}>"
     )
@@ -286,6 +311,16 @@ def _plain(nodes: list[Node]) -> str:
     return "".join(out)
 
 
+def has_text(nodes: list[Node]) -> bool:
+    """Whether these block or inline nodes print anything but blank space."""
+    return any(
+        (n["t"] in ("text", "code") and n["v"].strip() != "")
+        or has_text(n.get("c", []))
+        or any(has_text(item) for item in n.get("items", []))
+        for n in nodes
+    )
+
+
 def _text_node(value: str) -> list[Node]:
     return [{"t": "text", "v": value}]
 
@@ -314,7 +349,12 @@ def date_line(day: date, language: str) -> str:
     return f"Wien, am {day.day:02d}.{day.month:02d}.{day.year}"
 
 
-def letter_data(letter: Any, sender: LetterSender, today: date) -> dict[str, Any]:
+def letter_data(
+    letter: Any,
+    sender: LetterSender,
+    today: date,
+    overrides: PrivacyOverrides = PrivacyOverrides(),
+) -> dict[str, Any]:
     """The data the template draws, from anything with the `Letter` columns as
     attributes. Follows `erzeuge_brief_pdf` of the existing generator.
 
@@ -354,7 +394,9 @@ def letter_data(letter: Any, sender: LetterSender, today: date) -> dict[str, Any
 
     # An imported letter was sent before, without the notice: its PDF must not
     # claim otherwise. Its duplicate has no `source_file` and gets it.
-    notice = None if letter.source_file else parse_markdown(privacy_notice(sender, language))
+    notice = (
+        None if letter.source_file else parse_markdown(privacy_notice(sender, language, overrides))
+    )
 
     qr_url = (letter.qr_url or sender.termin_url) if letter.qr_code else None
     return {

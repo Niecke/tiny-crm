@@ -43,6 +43,7 @@ from app.models.document import Document
 from app.models.interaction import Interaction
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.letter import Letter
+from app.models.letter_sender import UserLetterSender
 from app.models.organization import Organization
 from app.models.profile import Profile
 from app.models.project import Project
@@ -60,6 +61,7 @@ from app.schemas.document import DocumentRead
 from app.schemas.interaction import InteractionRead
 from app.schemas.lead import LeadBlockRead, LeadCandidateRead
 from app.schemas.letter import LetterRead
+from app.schemas.letter_sender import UserLetterSenderRead
 from app.schemas.profile import ProfileRead
 from app.schemas.sequence import SequenceTemplateRead
 from app.schemas.task import TaskRead
@@ -122,6 +124,11 @@ async def _records(session: AsyncSession, user: User) -> dict[str, list[Row]]:
         .order_by(DealStageEvent.changed_at, DealStageEvent.id)
     )
 
+    # One row or none, keyed by the user: not something `rows` can order.
+    letter_senders = await session.execute(
+        select(UserLetterSender).where(UserLetterSender.user_id == uid)
+    )
+
     return {
         "contacts": _dump([ContactRead.model_validate(r) for r in await rows(Contact)]),
         "organizations": _dump(
@@ -140,6 +147,9 @@ async def _records(session: AsyncSession, user: User) -> dict[str, list[Row]]:
             for e in stage_events.scalars().all()
         ],
         "letters": _dump([LetterRead.model_validate(r) for r in await rows(Letter)]),
+        "letter_sender": _dump(
+            [UserLetterSenderRead.model_validate(r) for r in letter_senders.scalars().all()]
+        ),
         "tasks": _dump([TaskRead.model_validate(r) for r in await rows(Task)]),
         "interactions": _dump([InteractionRead.model_validate(r) for r in await rows(Interaction)]),
         "projects": _dump([projects._to_read(r) for r in await rows(Project)]),
