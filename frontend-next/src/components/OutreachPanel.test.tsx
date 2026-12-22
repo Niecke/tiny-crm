@@ -3,6 +3,10 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { outreach } from '../test/fixtures'
 import { OutreachPanel } from './OutreachPanel'
 
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ to, children }: { to: string; children: React.ReactNode }) => <a href={to}>{children}</a>,
+}))
+
 afterEach(() => {
   window.history.replaceState(null, '', '/')
 })
@@ -33,6 +37,17 @@ describe('OutreachPanel', () => {
 
     const row = screen.getByRole('row', { name: /Letters sent/ })
     expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['2', '17'])
+  })
+
+  test('shows the sequence figures from the same response', () => {
+    const data = outreach({ sequence_steps_due: 4 })
+    data.last_week.sequences_replied = 1
+    data.last_90_days.sequences_replied = 6
+    render(<OutreachPanel outreach={data} />)
+
+    const row = screen.getByRole('row', { name: /Sequences stopped by a reply/ })
+    expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['1', '6'])
+    expect(screen.getByText('Sequence steps due by Sunday').closest('li')).toHaveTextContent('4')
   })
 
   test('says it ignores the period switch', () => {
@@ -73,8 +88,21 @@ describe('OutreachPanel', () => {
   test('marks what is not built yet, with the issue it waits on', () => {
     render(<OutreachPanel outreach={outreach()} />)
 
-    expect(screen.getByRole('link', { name: '#548' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '#551' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '#550' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '#551' })).not.toBeInTheDocument()
+  })
+
+  test('shows who is due for keep-in-touch, linked to the list', () => {
+    render(<OutreachPanel outreach={outreach({ keep_in_touch_due: 7 })} />)
+
+    const row = screen.getByText('Keep in touch due').closest('li')!
+    expect(within(row).getByRole('link', { name: '7' })).toHaveAttribute('href', '/keep-in-touch')
+  })
+
+  test('shows active partnerships against their total and the goal', () => {
+    render(<OutreachPanel outreach={outreach({ partnerships: { active: 1, total: 3 } })} />)
+
+    expect(screen.getByText('Active partnerships').closest('li')).toHaveTextContent('1 of 3 · goal 1–2')
   })
 
   test('scrolls to itself when the page was opened at #outreach', () => {

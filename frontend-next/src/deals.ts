@@ -413,6 +413,8 @@ export const invalidateDeals = (queryClient: QueryClient) =>
     queryClient.invalidateQueries({ queryKey: ['briefing'] }),
     queryClient.invalidateQueries({ queryKey: ['tasks'] }),
     queryClient.invalidateQueries({ queryKey: ['contacts', 'timeline'] }),
+    // A lost deal's revisit date is a reason on the keep-in-touch list (#551).
+    queryClient.invalidateQueries({ queryKey: ['keep-in-touch'] }),
   ])
 
 // The operator's default probability per stage in play (#120).

@@ -7,7 +7,7 @@ was. So most tests check the other tables as well as the proposal.
 
 import asyncio
 import uuid
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -403,6 +403,24 @@ async def test_approving_a_contact_create_makes_the_contact(
     assert contact["name"] == "Maria"
     assert contact["organization_id"] == org_id
     assert await count(session_factory, Contact) == 1
+
+
+async def test_approving_a_customer_contact_gets_the_keep_in_touch_default(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    created = await staged(
+        client, agent, "contact", "create", {"name": "Maria", "relation_type": "customer"}
+    )
+    body = (await client.post(f"{INBOX}{created}/approve", headers=alice.headers)).json()
+    contact = (await client.get(f"/contacts/{body['target_id']}", headers=alice.headers)).json()
+    assert contact["keep_in_touch_days"] == 90
+    other = await create_resource(client, alice, "/contacts/", {"name": "Lena"})
+    update = await staged(
+        client, agent, "contact", "update", {"relation_type": "partner"}, target_id=other["id"]
+    )
+    await client.post(f"{INBOX}{update}/approve", headers=alice.headers)
+    after = (await client.get(f"/contacts/{other['id']}", headers=alice.headers)).json()
+    assert after["keep_in_touch_days"] == 90
 
 
 async def test_approving_a_deal_update_runs_the_stage_rules(
@@ -1789,3 +1807,203 @@ async def test_a_lead_proposal_reason_is_stored_without_person_names(
         assert stored is not None
     assert "Muster" not in stored.reason.replace("max.muster@foo.at", "")
     assert "[name removed]" in stored.reason
+
+
+# ---- sequence enrollments (#548) ----
+
+
+async def _sequence_template(client: AsyncClient, account: Account) -> str:
+    created = await create_resource(
+        client,
+        account,
+        "/sequences/templates",
+        {
+            "name": "Letters",
+            "steps": [
+                {
+                    "offset_days": 0,
+                    "channel": "letter",
+                    "title": "Send letter to {contact}",
+                    "note": None,
+                    "only_if_previous_done": False,
+                }
+            ],
+        },
+    )
+    return str(created["id"])
+
+
+async def test_approving_a_sequence_enrollment_starts_the_sequence(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    template_id = await _sequence_template(client, alice)
+    deal = await create_resource(client, alice, "/deals/", {"title": "Rollout", "stage": "draft"})
+    proposal_id = await staged(
+        client,
+        agent,
+        "sequence_enrollment",
+        "create",
+        {"sequence_template_id": template_id, "deal_id": deal["id"]},
+    )
+    pending = await client.get(f"{INBOX}?status=pending", headers=alice.headers)
+    assert pending.status_code == 200
+    # Nothing starts before approval.
+    none_yet = await client.get(
+        "/sequences/enrollments", params={"deal_id": deal["id"]}, headers=alice.headers
+    )
+    assert none_yet.json()["total"] == 0
+
+    approved = await client.post(f"{INBOX}{proposal_id}/approve", headers=alice.headers)
+
+    assert approved.status_code == 200, approved.text
+    started = await client.get(
+        "/sequences/enrollments", params={"deal_id": deal["id"]}, headers=alice.headers
+    )
+    [enrollment] = started.json()["items"]
+    assert enrollment["id"] == approved.json()["target_id"]
+    assert enrollment["template_name"] == "Letters"
+    assert enrollment["current_position"] == 1
+
+
+async def test_a_sequence_enrollment_can_only_be_proposed_as_a_create(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    for action in ("update", "archive"):
+        response = await submit(
+            client,
+            agent,
+            "sequence_enrollment",
+            action,
+            {} if action == "archive" else {"deal_id": str(uuid.uuid4())},
+            target_id=str(uuid.uuid4()),
+        )
+        assert response.status_code == 422, response.text
+
+
+async def test_a_foreign_template_or_deal_in_an_enrollment_is_404(
+    client: AsyncClient, alice: Account, bob: Account, agent: dict[str, str]
+) -> None:
+    mine = await _sequence_template(client, alice)
+    theirs = await _sequence_template(client, bob)
+    my_deal = await create_resource(client, alice, "/deals/", {"title": "Mine", "stage": "draft"})
+    their_deal = await create_resource(
+        client, bob, "/deals/", {"title": "Theirs", "stage": "draft"}
+    )
+
+    for template_id, deal_id in ((theirs, my_deal["id"]), (mine, their_deal["id"])):
+        response = await submit(
+            client,
+            agent,
+            "sequence_enrollment",
+            "create",
+            {"sequence_template_id": template_id, "deal_id": deal_id},
+        )
+        assert response.status_code == 404, response.text
+
+
+async def test_an_enrollment_that_could_never_start_is_refused_at_submission(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    template_id = await _sequence_template(client, alice)
+    qualified = await create_resource(
+        client, alice, "/deals/", {"title": "Running", "stage": "qualified"}
+    )
+
+    response = await submit(
+        client,
+        agent,
+        "sequence_enrollment",
+        "create",
+        {"sequence_template_id": template_id, "deal_id": qualified["id"]},
+    )
+
+    assert response.status_code == 409, response.text
+
+
+async def test_an_enrollment_can_follow_a_pending_deal_proposal(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    template_id = await _sequence_template(client, alice)
+    _, deal_entity = await reserve(client, agent, "deal", {"title": "Rollout"})
+    enrollment_proposal = await staged(
+        client,
+        agent,
+        "sequence_enrollment",
+        "create",
+        {"sequence_template_id": template_id, "deal_id": deal_entity},
+    )
+
+    approved = await client.post(f"{INBOX}{enrollment_proposal}/approve", headers=alice.headers)
+
+    assert approved.status_code == 200, approved.text
+    deal = await client.get(f"/deals/{deal_entity}", headers=alice.headers)
+    assert deal.status_code == 200
+    started = await client.get(
+        "/sequences/enrollments", params={"deal_id": deal_entity}, headers=alice.headers
+    )
+    assert started.json()["total"] == 1
+
+
+async def test_an_interaction_proposal_can_start_a_sequence_and_a_foreign_template_is_404(
+    client: AsyncClient, alice: Account, bob: Account, agent: dict[str, str]
+) -> None:
+    template_id = await _sequence_template(client, alice)
+    foreign = await _sequence_template(client, bob)
+    deal = await create_resource(client, alice, "/deals/", {"title": "Rollout", "stage": "draft"})
+    payload = {
+        "subject": "Letter out",
+        "kind": "letter",
+        "occurred_at": "2026-11-10T10:00:00Z",
+        "done": True,
+        "deal_ids": [deal["id"]],
+    }
+
+    refused = await submit(
+        client, agent, "interaction", "create", {**payload, "sequence_template_id": foreign}
+    )
+    assert refused.status_code == 404
+
+    proposal_id = await staged(
+        client, agent, "interaction", "create", {**payload, "sequence_template_id": template_id}
+    )
+    approved = await client.post(f"{INBOX}{proposal_id}/approve", headers=alice.headers)
+    assert approved.status_code == 200, approved.text
+    started = await client.get(
+        "/sequences/enrollments", params={"deal_id": deal["id"]}, headers=alice.headers
+    )
+    assert started.json()["items"][0]["steps"][0]["status"] == "done"
+
+
+async def test_an_approved_inbound_interaction_stops_the_sequence(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    template_id = await _sequence_template(client, alice)
+    deal = await create_resource(client, alice, "/deals/", {"title": "Rollout", "stage": "draft"})
+    started = await client.post(
+        "/sequences/enrollments",
+        json={"sequence_template_id": template_id, "deal_id": deal["id"]},
+        headers=alice.headers,
+    )
+    assert started.status_code == 201
+    proposal_id = await staged(
+        client,
+        agent,
+        "interaction",
+        "create",
+        {
+            "subject": "They wrote back",
+            "kind": "email",
+            "direction": "inbound",
+            "occurred_at": (datetime.now(UTC) + timedelta(seconds=5)).isoformat(),
+            "done": True,
+            "deal_ids": [deal["id"]],
+        },
+    )
+
+    approved = await client.post(f"{INBOX}{proposal_id}/approve", headers=alice.headers)
+
+    assert approved.status_code == 200, approved.text
+    ended = await client.get(
+        "/sequences/enrollments", params={"deal_id": deal["id"]}, headers=alice.headers
+    )
+    assert ended.json()["items"][0]["status"] == "replied"

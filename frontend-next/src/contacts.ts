@@ -35,6 +35,8 @@ export const relationOptions: { value: Relation; label: string }[] = [
   { value: 'partner', label: 'Partner' },
   { value: 'subcontracting_target', label: 'Subcontracting target' },
   { value: 'contracting_authority', label: 'Contracting authority' },
+  { value: 'former_colleague', label: 'Former colleague' },
+  { value: 'network', label: 'Network' },
 ]
 
 export const sourceOptions: { value: Source; label: string }[] = [
@@ -306,4 +308,6 @@ export const invalidateContacts = (queryClient: QueryClient) =>
     queryClient.invalidateQueries({ queryKey: ['contacts'] }),
     queryClient.invalidateQueries({ queryKey: ['organizations'] }),
     queryClient.invalidateQueries({ queryKey: ['tags'] }),
+    // The interval, the archive and the do-not-contact flag decide who is due.
+    queryClient.invalidateQueries({ queryKey: ['keep-in-touch'] }),
   ])

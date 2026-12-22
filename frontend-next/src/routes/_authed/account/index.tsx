@@ -6,6 +6,7 @@ import { meQuery } from '../../../auth'
 import { CalendarFeedCard } from '../../../components/CalendarFeedCard'
 import { DataExportCard } from '../../../components/DataExportCard'
 import { GoogleSyncCard } from '../../../components/GoogleSyncCard'
+import { MailInboxCard } from '../../../components/MailInboxCard'
 import { NotificationsCard } from '../../../components/NotificationsCard'
 import { Segmented } from '../../../components/ui/Segmented'
 import { formatDateTime, formatTimeAgo } from '../../../format'
@@ -105,6 +106,9 @@ function AccountPage() {
         <Link to="/account/stage-probabilities" className="button button-quiet">
           Stage probabilities
         </Link>
+        <Link to="/account/sequences" className="button button-quiet">
+          Sequences
+        </Link>
         <Link to="/account/api-tokens" className="button button-quiet">
           API tokens
         </Link>
@@ -126,6 +130,7 @@ function AccountPage() {
       )}
       <GoogleSyncCard />
       <CalendarFeedCard />
+      <MailInboxCard />
       <DataExportCard api={api} />
     </div>
   )

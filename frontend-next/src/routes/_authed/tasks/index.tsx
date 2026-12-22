@@ -10,6 +10,7 @@ import { SearchField } from '../../../components/ui/SearchField'
 import { Select } from '../../../components/ui/Select'
 import { PAGE_SIZE } from '../../../contacts'
 import { formatDay, localDay } from '../../../format'
+import { sequenceNotice } from '../../../sequences'
 import { taskSortOptions, tasksQuery, useToggleDone } from '../../../tasks'
 import { useDebounced } from '../../../useDebounced'
 
@@ -34,7 +35,7 @@ function TasksList() {
   const { data, error, isPending, isPlaceholderData } = useQuery(
     tasksQuery(api, { q: search, done, tags, sort, archived, page }),
   )
-  const { toggle, pendingId, error: toggleError, repeated } = useToggleDone(api)
+  const { toggle, pendingId, error: toggleError, repeated, sequence } = useToggleDone(api)
   const [now] = useState(() => Date.now())
 
   return (
@@ -93,6 +94,11 @@ function TasksList() {
       {repeated && (
         <p className="notice" role="status">
           Repeated: “{repeated.title}” is due again {formatDay(localDay(repeated.due))}.
+        </p>
+      )}
+      {sequence && (
+        <p className="notice" role="status">
+          {sequenceNotice(sequence)}
         </p>
       )}
       {toggleError && (

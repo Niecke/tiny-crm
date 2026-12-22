@@ -12,6 +12,7 @@ starting Monday 31 August.
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 from datetime import date, datetime
 from decimal import Decimal
@@ -25,7 +26,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.config import settings
 from app.main import app
 from app.metrics import Period
-from app.models import Capture, Contact, Deal, DealStageEvent, Interaction, Project, Task
+from app.models import (
+    Capture,
+    Contact,
+    Deal,
+    DealStageEvent,
+    Interaction,
+    Organization,
+    Project,
+    Task,
+)
+from app.models.sequence import SequenceEnrollment, SequenceEnrollmentStep
 from app.routers.briefing import current_time
 from tests.conftest import Account
 
@@ -780,6 +791,10 @@ async def test_contacts_awaiting_a_reply(
     contact("Replied", letter, ("2026-08-10T10:00", {"kind": "email", "direction": "inbound"}))
     contact("Met", letter, ("2026-08-10T10:00", {"kind": "meeting"}))
     contact("Called", letter, ("2026-08-10T10:00", {"kind": "call", "done": False}))
+    # A call planned ahead that nobody confirmed is no answer either.
+    planned = {"kind": "call", "done": False, "created_at": berlin("2026-08-02T10:00")}
+    contact("Never called", letter, ("2026-08-10T10:00", planned))
+    contact("Flagged", letter, do_not_contact=True)
     contact("Unsent", ("2026-08-01T10:00", {"kind": "letter", "done": False}))
     contact("Put away", ("2026-08-01T10:00", {"kind": "letter", "archived_at": NOW}))
     contact("Too old", ("2026-06-05T23:59", {"kind": "letter"}))
@@ -791,6 +806,7 @@ async def test_contacts_awaiting_a_reply(
         "Edge",
         "Mailed",
         "Meets later",
+        "Never called",
         "Noted",
         "Stood up",
         "Twice",
@@ -824,6 +840,9 @@ async def test_untouched_prospects_and_customers(
     contact("Internal only", ("2026-08-01T10:00", {"direction": "internal"}))
     contact("Planned only", ("2026-09-10T10:00", {"done": False}))
     contact("Put away", ("2026-08-01T10:00", {"archived_at": NOW}))
+    stale = {"done": False, "created_at": berlin("2026-07-01T10:00")}
+    contact("Never confirmed", ("2026-08-01T10:00", stale))
+    contact("Confirmed", ("2026-08-01T10:00", {**stale, "done": True}))
     # Logged by an agent: not marked done, and contact all the same.
     contact("Logged", ("2026-08-01T10:00", {"done": False}))
     contact("Lead", lifecycle_status="lead")
@@ -837,6 +856,7 @@ async def test_untouched_prospects_and_customers(
         "Internal only",
         "Just outside",
         "Never",
+        "Never confirmed",
         "Planned only",
         "Put away",
     ]
@@ -1051,6 +1071,8 @@ async def test_a_quiet_project_has_had_no_activity_in_thirty_days(
     # 30 days before 4 September is 5 August, from local midnight.
     inside, outside = berlin("2026-08-05T00:00"), berlin("2026-08-04T23:59")
     old = datetime(2026, 1, 1, tzinfo=BERLIN)
+    # Planned ahead and never confirmed: the date passing is no activity.
+    unconfirmed = _project(alice, "Never confirmed", "2026-07-01")
 
     def task(title: str, created: datetime = old, **fields: Any) -> Task:
         return Task(user_id=alice.id, title=title, created=created, **fields)
@@ -1062,6 +1084,15 @@ async def test_a_quiet_project_has_had_no_activity_in_thirty_days(
     await _seed(
         session_factory,
         _done(alice, "Call", "2026-08-05T00:00", projects=[worked]),
+        _done(
+            alice,
+            "Planned call",
+            "2026-09-01T10:00",
+            done=False,
+            created_at=berlin("2026-08-01T10:00"),
+            projects=[unconfirmed],
+        ),
+        unconfirmed,
         _done(alice, "Next week", "2026-09-10T10:00", done=False, projects=[planned]),
         _done(alice, "Long ago", "2026-08-04T23:59", projects=[stale]),
         _done(alice, "Gone", "2026-09-01T10:00", archived_at=NOW, projects=[put_away]),
@@ -1090,6 +1121,7 @@ async def test_a_quiet_project_has_had_no_activity_in_thirty_days(
 
     assert await _listed(client, alice, "quiet_projects") == [
         "Archived activity",
+        "Never confirmed",
         "Planned only",
         "Silent",
         "Stale interaction",
@@ -1571,3 +1603,176 @@ async def test_the_four_rates_carry_both_counts(
     # Ben have a deal that went to an offer afterwards.
     assert rates["meeting_to_offer"] == {"rate": 0.667, "advanced": 2, "out_of": 3}
     assert rates["offer_to_won"] == {"rate": 0.5, "advanced": 1, "out_of": 2}
+
+
+async def test_keep_in_touch_due_is_the_size_of_the_list_and_only_the_users_own(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    old = datetime(2026, 5, 1, 8, 0)
+    await _seed(
+        session_factory,
+        Contact(user_id=alice.id, name="Due", keep_in_touch_days=30, created_at=old),
+        Contact(user_id=alice.id, name="Also due", keep_in_touch_days=30, created_at=old),
+        Contact(user_id=alice.id, name="Off", created_at=old),
+        Contact(
+            user_id=alice.id, name="Fresh", keep_in_touch_days=30, created_at=datetime(2026, 9, 1)
+        ),
+        Contact(user_id=bob.id, name="Bob's", keep_in_touch_days=30, created_at=old),
+    )
+
+    body = await _outreach(client, alice)
+    listed = (await client.get("/keep-in-touch/", headers=alice.headers)).json()
+
+    assert body["keep_in_touch_due"] == listed["total"] == 2
+    assert (await _outreach(client, bob))["keep_in_touch_due"] == 1
+
+
+async def test_partnerships_count_parties_and_those_with_a_recent_conversation(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    acme = Organization(user_id=alice.id, name="ACME")
+    quiet = Organization(user_id=alice.id, name="Quiet")
+    anna = Contact(user_id=alice.id, name="Anna", relation_type="partner", organization=acme)
+    # A second person at the same agency is not a second partnership.
+    ben = Contact(user_id=alice.id, name="Ben", relation_type="partner", organization=acme)
+    cleo = Contact(user_id=alice.id, name="Cleo", relation_type="partner", organization=quiet)
+    solo = Contact(user_id=alice.id, name="Solo", relation_type="partner")
+    gone = Contact(
+        user_id=alice.id,
+        name="Gone",
+        relation_type="partner",
+        archived_at=berlin("2026-08-01T09:00"),
+    )
+    customer = Contact(user_id=alice.id, name="Customer", relation_type="customer")
+    theirs = Contact(user_id=bob.id, name="Theirs", relation_type="partner")
+    await _seed(
+        session_factory,
+        anna,
+        ben,
+        cleo,
+        solo,
+        gone,
+        customer,
+        theirs,
+        # Anna was spoken to this month; Cleo only left a note to self, Solo
+        # last in the spring, and the customer does not count either way.
+        _done(alice, "Coffee", "2026-08-20T10:00", kind="meeting", contacts=[anna]),
+        _done(alice, "Note", "2026-08-25T10:00", direction="internal", contacts=[cleo]),
+        _done(alice, "Spring", "2026-04-01T10:00", contacts=[solo]),
+        _done(alice, "Sale", "2026-08-25T10:00", contacts=[customer]),
+        _done(bob, "Theirs", "2026-08-25T10:00", contacts=[theirs]),
+    )
+
+    body = await _outreach(client, alice)
+
+    assert body["partnerships"] == {"active": 1, "total": 3}
+    assert (await _outreach(client, bob))["partnerships"] == {"active": 1, "total": 1}
+
+
+# --- Sequences (#548) --------------------------------------------------------
+
+
+def _sequence(
+    account: Account,
+    deal: Deal,
+    *,
+    status: str = "active",
+    ended: str | None = None,
+    task: Task | None = None,
+) -> SequenceEnrollment:
+    enrollment = SequenceEnrollment(
+        user_id=account.id,
+        deal_id=deal.id,
+        template_name="Letters",
+        status=status,
+        started_at=berlin("2026-06-01T09:00"),
+        ended_at=berlin(ended) if ended else None,
+    )
+    enrollment.steps = [
+        SequenceEnrollmentStep(
+            position=1,
+            offset_days=0,
+            channel="letter",
+            title="Step",
+            status="open" if task is not None else "done",
+            task_id=task.id if task is not None else None,
+        )
+    ]
+    return enrollment
+
+
+async def test_replied_sequences_are_counted_by_the_day_they_ended(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    deals = [_deal(alice, f"Deal {n}") for n in range(5)]
+    theirs = _deal(bob, "Theirs")
+    await _seed(session_factory, *deals, theirs)
+    await _seed(
+        session_factory,
+        _sequence(alice, deals[0], status="replied", ended="2026-08-26T10:00"),
+        _sequence(alice, deals[1], status="replied", ended="2026-07-01T10:00"),
+        _sequence(alice, deals[2], status="stopped", ended="2026-08-26T10:00"),
+        _sequence(alice, deals[3], status="replied", ended="2026-05-01T10:00"),
+        _sequence(bob, theirs, status="replied", ended="2026-08-26T10:00"),
+    )
+
+    body = await _outreach(client, alice)
+
+    assert body["last_week"]["sequences_replied"] == 1
+    assert body["last_90_days"]["sequences_replied"] == 2
+
+
+async def test_sequence_steps_due_count_until_next_monday_and_include_overdue_ones(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    deals = [_deal(alice, f"Deal {n}") for n in range(6)]
+    tasks = [
+        Task(
+            id=uuid.uuid4(), user_id=alice.id, title="Overdue", due_date=berlin("2026-09-01T23:59")
+        ),
+        Task(
+            id=uuid.uuid4(), user_id=alice.id, title="Sunday", due_date=berlin("2026-09-06T23:59")
+        ),
+        Task(
+            id=uuid.uuid4(), user_id=alice.id, title="Monday", due_date=berlin("2026-09-07T00:00")
+        ),
+        Task(
+            id=uuid.uuid4(),
+            user_id=alice.id,
+            title="Done",
+            due_date=berlin("2026-09-02T23:59"),
+            done=True,
+        ),
+        Task(
+            id=uuid.uuid4(),
+            user_id=alice.id,
+            title="Archived",
+            due_date=berlin("2026-09-02T23:59"),
+            archived_at=NOW,
+        ),
+        Task(id=uuid.uuid4(), user_id=alice.id, title="Plain", due_date=berlin("2026-09-02T23:59")),
+    ]
+    await _seed(session_factory, *deals, *tasks)
+    await _seed(
+        session_factory,
+        *(_sequence(alice, d, task=t) for d, t in zip(deals[:5], tasks[:5], strict=True)),
+    )
+
+    body = await _outreach(client, alice)
+
+    assert body["sequence_steps_due"] == 2

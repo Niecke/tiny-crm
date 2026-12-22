@@ -101,8 +101,8 @@ filtered list — a number the operator cannot act on is decoration.
 | Captures waiting, and the age of the oldest | `status == "new"`. Available today; the briefing already computes it ([briefing.py:179](backend/app/briefing.py#L179)) |
 | Overdue tasks | Available today, same source as the briefing |
 | Planned interactions never confirmed | Available today — the log is lying until these are resolved |
-| Contacts untouched for 90 days | The `?attention=untouched` filter. Worth touching: `lifecycle_status` `prospect` or `customer` and not `do_not_contact`. Untouched: no live, non-`internal`, past interaction since local midnight 90 days ago, and the contact was created before that. `done` is not checked, as in `?sort=last_contact` |
-| Contacts awaiting a reply | The `?attention=awaiting_reply` filter (#135): a sent (`done`) outbound `letter` or `email` since local midnight 90 days ago, with no later inbound interaction, meeting or call (not an `internal` one) with that contact. A second letter or a note does not clear it |
+| Contacts untouched for 90 days | The `?attention=untouched` filter. Worth touching: `lifecycle_status` `prospect` or `customer` and not `do_not_contact`. Untouched: no live, non-`internal`, past interaction since local midnight 90 days ago, and the contact was created before that. An entry counts if it is `done` or was filed after the fact (agent and API logs leave `done` false); a plan never confirmed does not |
+| Contacts awaiting a reply | The `?attention=awaiting_reply` filter (#135): a sent (`done`) outbound `letter` or `email` since local midnight 90 days ago, with no later inbound interaction, meeting or call (not an `internal` one) with that contact. A second letter or a note does not clear it, nor does a plan never confirmed (the same rule as untouched). `do_not_contact` contacts are left out |
 
 ### E · Am I doing the work
 
@@ -123,7 +123,7 @@ the cause was three months ago.
 |---|---|
 | Running engagements, count and value | An engagement is a project. Running now: `start_date <= today` and no `end_date` before today. Its value is that of the live deal linked to it (#119), per currency, each deal counted once; projects with no such deal are counted as `without_deal` |
 | Completed this period | Projects whose `end_date` is in the period and before today, valued the same way |
-| Projects with no activity in 30 days | The `?quiet=true` filter: running, started before local midnight 30 days ago, with no live past interaction linked to it and no linked task created or completed since. Documents, and interactions linked only to the deal, do not count |
+| Projects with no activity in 30 days | The `?quiet=true` filter: running, started before local midnight 30 days ago, with no live past interaction linked to it and no linked task created or completed since. Documents, interactions linked only to the deal, and plans never confirmed do not count |
 
 ### G · Is the outreach working
 
@@ -153,8 +153,13 @@ than 0 when there is nothing to divide by:
 | Meeting → offer | contacts whose first conversation is in the window | a deal with that `contact_id` entered `proposal` or `negotiation` at or after it |
 | Offer → won | deals first entering `proposal` or `negotiation` in the window | later entered a won stage |
 
-Not here yet, and absent rather than zero: sequence steps due (#548),
-keep-in-touch contacts (#551) and anything LinkedIn (there is no such
+Also here: contacts due to keep in touch with (#551), the size of
+`/keep-in-touch`, and active partnerships as "n of m", partners being the
+distinct organizations of live contacts of type `partner` (goal: one or two
+active). Sequences stopped by a reply and sequence steps due by Sunday (#548)
+are measured too.
+
+Not here yet, and absent rather than zero: anything LinkedIn (there is no such
 interaction kind).
 
 ---

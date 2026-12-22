@@ -8,7 +8,10 @@ amount stays a string and a date stays ISO 8601.
 What is left out, on purpose: credentials and sessions (password hash, MFA
 secret and recovery codes, API-token hashes, refresh sessions, Google OAuth
 tokens and the Google sync bookkeeping). None of it is data *about* anyone, and
-a copy of it in a downloaded file is a copy that can leak.
+a copy of it in a downloaded file is a copy that can leak. So are the mail
+inbox (`mail_inboxes`: its token hash and sender addresses) and the record of
+filed mails (`inbound_mails`: hashes only). The mails themselves are
+interactions and are exported as such.
 
 The archive is written to a spooled temporary file: in memory while small, on
 disk past SPOOL_BYTES, so a large document store does not have to fit in RAM.
@@ -44,9 +47,10 @@ from app.models.organization import Organization
 from app.models.profile import Profile
 from app.models.project import Project
 from app.models.proposal import AgentProposal
+from app.models.sequence import SequenceEnrollment, SequenceTemplate
 from app.models.task import Task
 from app.models.watch import Watch, WatchCheck
-from app.routers import organizations, projects, proposals, watches
+from app.routers import organizations, projects, proposals, sequences, watches
 from app.routers.documents import EXTENSIONS
 from app.schemas.audit import AuditEventRead
 from app.schemas.capture import CaptureRead
@@ -57,6 +61,7 @@ from app.schemas.interaction import InteractionRead
 from app.schemas.lead import LeadBlockRead, LeadCandidateRead
 from app.schemas.letter import LetterRead
 from app.schemas.profile import ProfileRead
+from app.schemas.sequence import SequenceTemplateRead
 from app.schemas.task import TaskRead
 from app.schemas.watch import WatchCheckRead
 from app.storage import get_object_stream
@@ -150,6 +155,12 @@ async def _records(session: AsyncSession, user: User) -> dict[str, list[Row]]:
         ),
         "lead_blocks": _dump([LeadBlockRead.model_validate(r) for r in await rows(LeadBlock)]),
         "proposals": _dump([proposals._read(p, name, {}) for p, name in proposal_rows.all()]),
+        "sequence_templates": _dump(
+            [SequenceTemplateRead.model_validate(r) for r in await rows(SequenceTemplate)]
+        ),
+        "sequence_enrollments": _dump(
+            await sequences.read_enrollments(session, await rows(SequenceEnrollment))
+        ),
         "history": _dump([AuditEventRead.model_validate(r) for r in await rows(AuditEvent)]),
     }
 

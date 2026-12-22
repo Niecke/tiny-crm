@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Cell, Column, Row, Table, TableBody, TableHeader } from 'react-aria-components'
 import { ArchivedToggle } from '../../../components/Archive'
 import { ImportVCardDialog } from '../../../components/ImportVCardDialog'
+import { KeepInTouchBulkDialog } from '../../../components/KeepInTouchBulkDialog'
 import { TagFilter } from '../../../components/TagFilter'
 import { Button } from '../../../components/ui/Button'
 import { Pagination } from '../../../components/ui/Pagination'
@@ -47,6 +48,7 @@ function ContactsList() {
     contactsQuery(api, { q: search, status, relation, tags, sort, attention, archived, page }),
   )
   const [exportError, setExportError] = useState<string | null>(null)
+  const [bulkOpen, setBulkOpen] = useState(false)
   const filtered = Boolean(search || status || relation || tags.length || attention)
 
   const handleExport = async () => {
@@ -67,6 +69,15 @@ function ContactsList() {
             Export vCards
           </Button>
           <ImportVCardDialog api={api} />
+          {/* Only for a tag filter on the live list: the bulk write reaches every live contact with these tags. */}
+          {tags.length > 0 && !archived && (
+            <>
+              <Button variant="quiet" onPress={() => setBulkOpen(true)}>
+                Keep in touch…
+              </Button>
+              {bulkOpen && <KeepInTouchBulkDialog api={api} tags={tags} isOpen onOpenChange={setBulkOpen} />}
+            </>
+          )}
           <Link to="/contacts/scan" search={filters} className="button button-quiet">
             Scan card
           </Link>

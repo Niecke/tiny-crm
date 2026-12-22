@@ -1,0 +1,439 @@
+"""Filing sent mail by BCC (#463): the webhook Brevo posts to, and what it files.
+
+The payload builder follows the sample on
+https://developers.brevo.com/docs/inbound-parse-webhooks.
+"""
+
+import logging
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from httpx2 import AsyncClient, Response
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app import inbound_mail
+from app.auth.mail_inbox import InboundMail, MailInbox
+from app.auth.users import User
+from app.config import settings
+from app.models.interaction import Interaction
+from tests.conftest import Account, create_resource, erase
+from tests.test_mail_inbox import DOMAIN, SECRET, URL, read, turn_on
+
+WEBHOOK = "/inbound-mail/brevo"
+BEARER = {"Authorization": f"Bearer {SECRET}"}
+ANNA = "anna@acme.example"
+
+
+@pytest.fixture(autouse=True)
+def configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "inbound_mail_domain", DOMAIN)
+    monkeypatch.setattr(settings, "inbound_mail_secret", SECRET)
+
+
+@pytest.fixture
+async def inbox(client: AsyncClient, alice: Account) -> str:
+    """Alice's inbox address."""
+    address: str = (await turn_on(client, alice))["address"]
+    return address
+
+
+def box(address: str) -> dict[str, str]:
+    return {"Name": "Some One", "Address": address}
+
+
+def mail(
+    inbox: str,
+    *,
+    sender: str = "alice@example.com",
+    to: tuple[str, ...] = (ANNA,),
+    cc: tuple[str, ...] = (),
+    **fields: object,
+) -> dict[str, Any]:
+    return {
+        "Uuid": ["f8d3a4b2-0000-0000-0000-000000000000"],
+        "MessageId": "<one@mail.example>",
+        "InReplyTo": None,
+        "From": box(sender),
+        "To": [box(a) for a in to],
+        "Recipients": [*to, *cc, inbox],
+        "Cc": [box(a) for a in cc],
+        "ReplyTo": None,
+        "SentAtDate": "Mon, 21 Dec 2026 10:30:00 +0100",
+        "Subject": "Our offer",
+        "RawHtmlBody": "<p>Hello <b>Anna</b></p>",
+        "RawTextBody": "Hello Anna (raw)",
+        "ExtractedMarkdownMessage": "Hello Anna",
+        "SpamScore": 3.3,
+        "Attachments": [{"Name": "offer.pdf", "DownloadToken": "x"}],
+        "Headers": {"Received": ["a", "b"]},
+        **fields,
+    }
+
+
+async def deliver(client: AsyncClient, *items: object) -> Response:
+    return await client.post(WEBHOOK, json={"items": list(items)}, headers=BEARER)
+
+
+async def filed(client: AsyncClient, account: Account, **params: str) -> list[dict[str, Any]]:
+    response = await client.get("/interactions/", params=params, headers=account.headers)
+    assert response.status_code == 200, response.text
+    items: list[dict[str, Any]] = response.json()["items"]
+    return items
+
+
+async def contact(
+    client: AsyncClient, account: Account, name: str, **fields: str
+) -> dict[str, Any]:
+    return await create_resource(client, account, "/contacts/", {"name": name, **fields})
+
+
+# --- who may post -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("unset", ["inbound_mail_domain", "inbound_mail_secret"])
+async def test_an_unconfigured_webhook_answers_503(
+    client: AsyncClient,
+    alice: Account,
+    inbox: str,
+    monkeypatch: pytest.MonkeyPatch,
+    unset: str,
+) -> None:
+    monkeypatch.setattr(settings, unset, None)
+
+    assert (await deliver(client, mail(inbox))).status_code == 503
+    assert await filed(client, alice) == []
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"Authorization": "Bearer wrong"},
+        {"Authorization": "Bearer "},
+        {"Authorization": f"Basic {SECRET}"},
+        {"Authorization": b"Bearer \xff"},
+    ],
+)
+async def test_without_the_secret_nothing_is_written(
+    client: AsyncClient, alice: Account, inbox: str, headers: dict[str, str]
+) -> None:
+    response = await client.post(WEBHOOK, json={"items": [mail(inbox)]}, headers=headers)
+
+    assert response.status_code == 401
+    assert await filed(client, alice) == []
+    assert (await read(client, alice))["last_used_at"] is None
+
+
+@pytest.mark.parametrize("body", [b"not json", b"[]", b'{"items": 1}'])
+async def test_a_body_without_items_is_refused(client: AsyncClient, body: bytes) -> None:
+    response = await client.post(WEBHOOK, content=body, headers=BEARER)
+    assert response.status_code == 400
+
+
+# --- what is filed ------------------------------------------------------------
+
+
+async def test_a_sent_mail_becomes_a_done_outbound_email(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    anna = await contact(client, alice, "Anna", email=ANNA)
+
+    assert (await deliver(client, mail(inbox))).status_code == 204
+
+    [entry] = await filed(client, alice)
+    assert entry["kind"] == "email"
+    assert entry["direction"] == "outbound"
+    assert entry["done"] is True
+    assert entry["subject"] == "Our offer"
+    assert entry["notes"] == "Hello Anna"
+    assert datetime.fromisoformat(entry["occurred_at"]) == datetime(2026, 12, 21, 9, 30, tzinfo=UTC)
+    assert entry["contact_ids"] == [anna["id"]]
+    assert entry["deal_ids"] == []
+    assert (await read(client, alice))["last_used_at"] is not None
+
+
+async def test_every_contact_in_to_and_cc_is_linked(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    anna = await contact(client, alice, "Anna", email="  Anna@ACME.example ")
+    ben = await contact(client, alice, "Ben", email="x@y.example", email_secondary="ben@b.example")
+    cleo = await contact(client, alice, "Cleo", email="cleo@c.example")
+    await contact(client, alice, "Dora", email="dora@d.example")
+    # The user's own address is never a match, even filed as a contact.
+    await contact(client, alice, "Myself", email=alice.email)
+
+    await deliver(
+        client,
+        mail(inbox, to=(ANNA, "BEN@b.example"), cc=("cleo@c.example", alice.email, ANNA)),
+    )
+
+    [entry] = await filed(client, alice)
+    assert sorted(entry["contact_ids"]) == sorted([anna["id"], ben["id"], cleo["id"]])
+
+
+async def test_archived_and_other_users_contacts_are_not_linked(
+    client: AsyncClient, alice: Account, bob: Account, inbox: str
+) -> None:
+    archived = await contact(client, alice, "Old Anna", email=ANNA)
+    await client.post(f"/contacts/{archived['id']}/archive", headers=alice.headers)
+    await contact(client, bob, "Bob's Anna", email=ANNA)
+
+    await deliver(client, mail(inbox))
+
+    [entry] = await filed(client, alice)
+    assert entry["contact_ids"] == []
+    assert await filed(client, bob) == []
+
+
+async def test_a_mail_matching_nobody_is_filed_unlinked(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    await deliver(client, mail(inbox))
+
+    [entry] = await filed(client, alice, unlinked="true")
+    assert entry["contact_ids"] == []
+    contacts = await client.get("/contacts/", headers=alice.headers)
+    assert contacts.json()["total"] == 0
+
+
+@pytest.mark.parametrize("shape", ["strings", "mailboxes"])
+async def test_both_shapes_of_recipients_and_an_upper_cased_address(
+    client: AsyncClient, alice: Account, inbox: str, shape: str
+) -> None:
+    shouted = inbox.upper()
+    recipients: list[object] = [shouted] if shape == "strings" else [box(shouted)]
+
+    await deliver(client, mail(inbox, Recipients=recipients))
+
+    assert len(await filed(client, alice)) == 1
+
+
+async def test_a_mail_to_two_inboxes_is_filed_for_each(
+    client: AsyncClient, alice: Account, bob: Account, inbox: str
+) -> None:
+    bobs = (await turn_on(client, bob))["address"]
+    await client.patch(URL, json={"senders": [alice.email]}, headers=bob.headers)
+
+    await deliver(client, mail(inbox, Recipients=[inbox, bobs]))
+
+    assert len(await filed(client, alice)) == 1
+    assert len(await filed(client, bob)) == 1
+
+
+async def test_only_the_users_own_senders_file(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    stranger = mail(inbox, sender="mallory@example.org")
+    assert (await deliver(client, stranger)).status_code == 204
+    assert await filed(client, alice) == []
+
+    await client.patch(URL, json={"senders": ["me@work.example"]}, headers=alice.headers)
+    await deliver(client, mail(inbox, sender="Me@Work.example"))
+
+    assert len(await filed(client, alice)) == 1
+
+
+@pytest.mark.parametrize(
+    "address",
+    ["0" * 32 + f"@{DOMAIN}", "{token}@elsewhere.example", f"@{DOMAIN}", "nonsense"],
+)
+async def test_an_unknown_address_files_nothing(
+    client: AsyncClient, alice: Account, inbox: str, address: str
+) -> None:
+    recipient = address.format(token=inbox.split("@")[0])
+
+    response = await deliver(client, mail(inbox, Recipients=[recipient]))
+
+    assert response.status_code == 204
+    assert await filed(client, alice) == []
+
+
+@pytest.mark.parametrize("retire", ["replace", "off"])
+async def test_a_retired_address_files_nothing(
+    client: AsyncClient, alice: Account, inbox: str, retire: str
+) -> None:
+    if retire == "replace":
+        await turn_on(client, alice)
+    else:
+        await client.delete(URL, headers=alice.headers)
+
+    await deliver(client, mail(inbox))
+
+    assert await filed(client, alice) == []
+
+
+async def test_an_inactive_user_files_nothing(
+    client: AsyncClient,
+    alice: Account,
+    inbox: str,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory() as session:
+        await session.execute(
+            update(User).where(User.id == alice.id).values(is_active=False)  # type: ignore[arg-type]
+        )
+        await session.commit()
+
+    assert (await deliver(client, mail(inbox))).status_code == 204
+
+    async with session_factory() as session:
+        assert (await session.scalars(select(Interaction))).all() == []
+
+
+# --- twice --------------------------------------------------------------------
+
+
+async def test_a_redelivery_files_nothing_even_after_a_delete(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    await deliver(client, mail(inbox))
+    assert (await deliver(client, mail(inbox))).status_code == 204
+    [entry] = await filed(client, alice)
+
+    deleted = await erase(client, alice, f"/interactions/{entry['id']}")
+    assert deleted.status_code == 204
+    await deliver(client, mail(inbox))
+
+    assert await filed(client, alice) == []
+
+
+async def test_without_a_message_id_the_content_tells_mails_apart(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    first = mail(inbox, MessageId="")
+    await deliver(client, first, first, mail(inbox, MessageId=None, Subject="Another"))
+
+    assert sorted(e["subject"] for e in await filed(client, alice)) == ["Another", "Our offer"]
+
+
+# --- dates, subject and text --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "sent_at",
+    [None, "", "yesterday", "Fri, 01 Jan 2100 10:00:00 +0000", "Fri, 31 Dec 9999 23:59:59 -0100"],
+)
+async def test_a_missing_bad_or_future_date_means_now(
+    client: AsyncClient, alice: Account, inbox: str, sent_at: str | None
+) -> None:
+    before = datetime.now(UTC)
+
+    await deliver(client, mail(inbox, SentAtDate=sent_at))
+
+    [entry] = await filed(client, alice)
+    occurred = datetime.fromisoformat(entry["occurred_at"])
+    assert before - timedelta(seconds=1) <= occurred <= datetime.now(UTC)
+
+
+async def test_a_date_without_a_zone_is_utc(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    await deliver(client, mail(inbox, SentAtDate="Mon, 21 Dec 2026 10:30:00 -0000"))
+
+    [entry] = await filed(client, alice)
+    assert datetime.fromisoformat(entry["occurred_at"]) == datetime(
+        2026, 12, 21, 10, 30, tzinfo=UTC
+    )
+
+
+async def test_an_empty_subject_and_the_text_fallback(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    await deliver(client, mail(inbox, Subject="  ", ExtractedMarkdownMessage=""))
+
+    [entry] = await filed(client, alice)
+    assert entry["subject"] == "(no subject)"
+    assert entry["notes"] == "Hello Anna (raw)"
+
+
+async def test_html_is_never_the_notes(client: AsyncClient, alice: Account, inbox: str) -> None:
+    await deliver(client, mail(inbox, ExtractedMarkdownMessage=None, RawTextBody=None))
+
+    [entry] = await filed(client, alice)
+    assert entry["notes"] is None
+
+
+async def test_long_text_is_cut_and_says_so(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    await deliver(client, mail(inbox, ExtractedMarkdownMessage="x" * 60_000))
+
+    [entry] = await filed(client, alice)
+    assert len(entry["notes"]) == 50_000
+    assert entry["notes"].endswith("x\n\n[truncated]")
+
+
+async def test_characters_the_database_refuses_are_dropped(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    response = await deliver(
+        client, mail(inbox, Subject="Nul\x00byte", ExtractedMarkdownMessage="a\x00b")
+    )
+
+    assert response.status_code == 204
+    [entry] = await filed(client, alice)
+    assert (entry["subject"], entry["notes"]) == ("Nulbyte", "ab")
+
+
+# --- failures and logs --------------------------------------------------------
+
+
+async def test_a_malformed_item_does_not_lose_the_others(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    response = await deliver(client, {"Subject": "no sender"}, "nonsense", mail(inbox))
+
+    assert response.status_code == 204
+    assert len(await filed(client, alice)) == 1
+
+
+async def test_an_unexpected_error_asks_for_a_retry_and_leaves_nothing(
+    client: AsyncClient,
+    alice: Account,
+    inbox: str,
+    monkeypatch: pytest.MonkeyPatch,
+    session_factory: async_sessionmaker[AsyncSession],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def broken(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("Our offer")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(inbound_mail, "apply_create", broken)
+        assert (await deliver(client, mail(inbox))).status_code == 429
+
+    assert "RuntimeError" in caplog.text
+    assert "Our offer" not in caplog.text
+    async with session_factory() as session:
+        assert (await session.scalars(select(InboundMail))).all() == []
+        assert (await session.scalars(select(Interaction))).all() == []
+        [row] = (await session.scalars(select(MailInbox))).all()
+        assert row.last_used_at is None
+
+    # The retry files it.
+    assert (await deliver(client, mail(inbox))).status_code == 204
+    assert len(await filed(client, alice)) == 1
+
+
+async def test_nothing_of_the_mail_reaches_the_logs(
+    client: AsyncClient, alice: Account, inbox: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    await contact(client, alice, "Anna", email=ANNA)
+    caplog.set_level(logging.DEBUG, logger="app")
+
+    await deliver(
+        client,
+        mail(inbox),
+        mail(inbox),
+        mail(inbox, sender="mallory@example.org"),
+        {"From": "mallory@example.org", "Subject": "Our offer"},
+    )
+
+    # Only the app's own records: the test client logs the URL it requested.
+    records = [r for r in caplog.records if r.name.startswith("app")]
+    assert any(r.name == "app.inbound_mail" for r in records)
+    logged = " ".join(f"{r.getMessage()} {getattr(r, 'fields', '')}" for r in records)
+    for secret in (inbox.split("@")[0], SECRET, ANNA, alice.email, "mallory", "offer", "Hello"):
+        assert secret not in logged

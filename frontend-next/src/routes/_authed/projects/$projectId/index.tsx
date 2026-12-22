@@ -33,6 +33,7 @@ import {
   statusOf,
   updateProject,
 } from '../../../../projects'
+import { sequenceNotice } from '../../../../sequences'
 import { createTask, invalidateTasks, taskQuery, useToggleDone } from '../../../../tasks'
 import { useSelectedTabInView } from '../../../../useSelectedTabInView'
 
@@ -214,6 +215,11 @@ function ProjectDetail() {
             {taskToggle.repeated && (
               <p className="notice" role="status">
                 Repeated: “{taskToggle.repeated.title}” is due again {formatDay(localDay(taskToggle.repeated.due))}.
+              </p>
+            )}
+            {taskToggle.sequence && (
+              <p className="notice" role="status">
+                {sequenceNotice(taskToggle.sequence)}
               </p>
             )}
             {tasksLoading ? (

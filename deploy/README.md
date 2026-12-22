@@ -371,6 +371,26 @@ not re-signed. In staging the same holds for `sha-<short>` tags promoted before
 - If Kyverno itself is the problem, it is operated from Niecke/infrastructure:
   see its runbook.
 
+## Service accounts
+
+No application pod needs the Kubernetes API, so none gets a token:
+`automountServiceAccountToken: false` is set on the accounts and on every pod
+spec, and the chart has no Role or RoleBinding.
+
+- `tinycrm`: backend, frontend, worker, backup and Google sync.
+- `tinycrm-migrate`: the migration Job. It is a hook of its own, because a
+  pre-upgrade hook runs before the release's regular manifests are applied.
+
+The database pods are the exception: CloudNativePG creates their account and
+they talk to the API.
+
+`tinycrm` carries `helm.sh/resource-policy: keep`, so that a rollback to a
+release without it cannot delete an account a Deployment still names.
+`helm uninstall` therefore leaves this one account, without any rights, behind.
+
+A new workload has to use one of these accounts and raise the counts in the
+"Helm chart" check (`.github/workflows/ci.yml`).
+
 ## Cutover
 
 Phase 7's DNS flip pairs with editing one line in
@@ -721,6 +741,9 @@ backend:
       termin_url: ...
 ```
 
+Every letter written in tinyCRM also carries an Art. 14 GDPR privacy notice that
+links to `https://<web>/datenschutz`: publish that page before the first letter.
+
 All thirteen keys are required. The chart writes them as JSON into the backend
 Secret and rolls the backend pods when they change. Staging's backend limit is
 256 Mi: a render runs in a child process that needs about 50 MiB, so watch the
@@ -824,6 +847,54 @@ in `deploy/flux/prod/helmrelease.yaml`.
 Links point at `https://<ingress.host>/reset-password`: the page exists only
 in the React client, so rolling `frontend` back to a `sha-` tag from before
 the cutover lands invites on an app that has no such page.
+
+### Turning on filing by BCC
+
+A user can put a private address in BCC and the sent mail is filed as an
+interaction (`app/inbound_mail.py`). Brevo's
+[inbound parsing](https://developers.brevo.com/docs/inbound-parse-webhooks)
+receives the mail and posts it to the backend. Until both values below are set,
+the feature is off.
+
+Once per environment:
+
+1. Choose a subdomain that receives no other mail, one per environment:
+   `inbox.example.com` for production, `inbox-staging.example.com` for staging.
+2. In Brevo, add and verify that domain.
+3. Give it two MX records: priority 10 `inbound1.sendinblue.com.` and priority
+   20 `inbound2.sendinblue.com.`.
+4. Generate a token, `openssl rand -hex 32`, and put both values where the
+   chart reads them. The secret goes into the `tinycrm-values` Secret; the
+   domain is not secret and may go under `values:` in the HelmRelease:
+
+   ```yaml
+   backend:
+     inboundMail:
+       domain: inbox.example.com
+       secret: ...
+   ```
+
+5. [Create the webhook](https://developers.brevo.com/reference/create-webhook),
+   with the same token:
+
+   ```bash
+   curl https://api.brevo.com/v3/webhooks \
+     -H "api-key: $BREVO_API_KEY" -H "content-type: application/json" \
+     -d '{
+       "type": "inbound",
+       "events": ["inboundEmailProcessed"],
+       "domain": "inbox.example.com",
+       "url": "https://crm.example.com/api/inbound-mail/brevo",
+       "auth": {"type": "bearer", "token": "..."}
+     }'
+   ```
+
+6. Turn the inbox on under Account and send one real mail with the address in
+   BCC. Do this on staging first: that Brevo lists a BCC'd address among the
+   envelope recipients is what the filing depends on.
+
+Brevo does not sign its payloads; the bearer token is the webhook's only
+credential. To rotate it, change the value and update the webhook's `auth`.
 
 ### Running admin CLI commands
 

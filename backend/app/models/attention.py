@@ -41,6 +41,21 @@ QUIET_DAYS = 30
 KEEP_IN_TOUCH = ("prospect", "customer")
 
 
+# How far past the moment it was filed an entry may be dated and still read as a
+# log of something that happened: a client's clock running a little ahead.
+CLOCK_SKEW = timedelta(minutes=5)
+
+
+def _happened(entry: type[Interaction]) -> ColumnElement[bool]:
+    """Confirmed, or filed after the fact.
+
+    Agent and API logs leave `done` false, so it cannot be required. But an
+    entry planned ahead and never confirmed is not contact just because its date
+    has passed: the briefing still lists it as unconfirmed.
+    """
+    return or_(entry.done.is_(True), entry.occurred_at <= entry.created_at + CLOCK_SKEW)
+
+
 def window_start(day: DayWindow, days: int) -> datetime:
     """Local midnight `days` calendar days before `day`."""
     return datetime.combine(day.today - timedelta(days=days), time.min, tzinfo=day.tz)
@@ -50,8 +65,9 @@ def awaiting_reply(since: datetime, now: datetime) -> ColumnElement[bool]:
     """A contact with a letter or mail sent since `since` and nothing back.
 
     Back means anything later that they sent, or a meeting or call with them. A
-    second letter or a note does not count. Matched by contact only, and `done`
-    is not asked of the answer: agent and API logs leave it false.
+    second letter or a note does not count, nor does a plan never confirmed
+    (`_happened`). Matched by contact only. A `do_not_contact` contact is not
+    one to chase.
     """
     sent, answer = aliased(Interaction), aliased(Interaction)
     on_sent = interaction_contacts.alias()
@@ -65,6 +81,7 @@ def awaiting_reply(since: datetime, now: datetime) -> ColumnElement[bool]:
             live(answer),
             answer.occurred_at > sent.occurred_at,
             answer.occurred_at < now,
+            _happened(answer),
             or_(
                 answer.direction == "inbound",
                 and_(answer.kind.in_(("meeting", "call")), answer.direction != "internal"),
@@ -72,7 +89,7 @@ def awaiting_reply(since: datetime, now: datetime) -> ColumnElement[bool]:
         )
         .correlate(Contact, sent)
     )
-    return (
+    waiting = (
         exists()
         .where(
             on_sent.c.contact_id == Contact.id,
@@ -88,13 +105,14 @@ def awaiting_reply(since: datetime, now: datetime) -> ColumnElement[bool]:
         )
         .correlate(Contact)
     )
+    return and_(Contact.do_not_contact == false(), waiting)
 
 
 def untouched(since: datetime, now: datetime) -> ColumnElement[bool]:
     """A prospect or customer, known since before `since`, with nothing since.
 
-    An internal entry is not contact with them, a planned one has not happened,
-    and `done` is not checked, as in `?sort=last_contact`.
+    An internal entry is not contact with them, and neither is a planned one that
+    has not happened or was never confirmed (`_happened`).
     """
     touched = (
         exists()
@@ -104,6 +122,7 @@ def untouched(since: datetime, now: datetime) -> ColumnElement[bool]:
             Interaction.user_id == Contact.user_id,
             live(Interaction),
             Interaction.direction != "internal",
+            _happened(Interaction),
             Interaction.occurred_at >= since,
             Interaction.occurred_at < now,
         )
@@ -137,6 +156,7 @@ def quiet_project(today: date, since: datetime, now: datetime) -> ColumnElement[
             interaction_projects.c.interaction_id == Interaction.id,
             Interaction.user_id == Project.user_id,
             live(Interaction),
+            _happened(Interaction),
             Interaction.occurred_at >= since,
             Interaction.occurred_at < now,
         )

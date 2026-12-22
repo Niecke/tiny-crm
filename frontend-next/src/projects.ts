@@ -91,5 +91,7 @@ export const invalidateProjects = (queryClient: QueryClient) =>
   Promise.all([
     queryClient.invalidateQueries({ queryKey: ['projects'] }),
     queryClient.invalidateQueries({ queryKey: ['deals'] }),
+    // A finished project is a reason on the keep-in-touch list (#551).
+    queryClient.invalidateQueries({ queryKey: ['keep-in-touch'] }),
     queryClient.invalidateQueries({ queryKey: ['documents'], predicate: (q) => q.queryKey[1] !== 'content' && q.queryKey[1] !== 'preview' }),
   ])

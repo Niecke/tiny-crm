@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import UnaryExpression
 
+from app import sequences
 from app.archive import archived_is, require_archived, require_live, set_archived
 from app.audit import check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
@@ -586,6 +587,7 @@ async def apply_update(session: AsyncSession, deal_id: UUID, body: DealUpdate, u
     lost = {field: sent_lost.get(field, getattr(deal, field)) for field in LOST_FIELDS}
 
     before = snapshot(deal)
+    previous_stage = deal.stage
     for field, value in updates.items():
         setattr(deal, field, value)
     # Runs last, so a probability sent alongside a close is overridden by the
@@ -596,6 +598,8 @@ async def apply_update(session: AsyncSession, deal_id: UUID, body: DealUpdate, u
     if "probability" in updates and stage not in DECIDED_STAGES:
         deal.probability = updates["probability"]
     record_update(session, user, deal, before)
+    if deal.stage != previous_stage:
+        await sequences.stop_for_stage(session, user, deal)
     return deal
 
 
@@ -661,8 +665,11 @@ async def change_stage(
     kept = {field for field in LOST_FIELDS if stays_lost and field not in body.model_fields_set}
     lost = {field: getattr(deal if field in kept else body, field) for field in LOST_FIELDS}
     before = snapshot(deal)
+    previous_stage = deal.stage
     apply_stage(deal, body.stage, lost["lost_reason"], lost["lost_category"], lost["revisit_at"])
     record_update(session, user, deal, before)
+    if deal.stage != previous_stage:
+        await sequences.stop_for_stage(session, user, deal)
 
     await session.commit()
     await session.refresh(deal)
