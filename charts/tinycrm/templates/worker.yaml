@@ -14,8 +14,9 @@
 # come with the migration Job like every other table.
 #
 # Its own Secret rather than the backend's: that one also carries the
-# object-store keys and the Anthropic key, none of which a mail job needs. A
-# task that does need one adds it here, and only then.
+# Anthropic key and the Google secrets, none of which a job here needs. A task
+# that does need one adds it here, and only then: the object-store keys come
+# with the Paperless token, since that job reads the file it uploads.
 apiVersion: v1
 kind: Secret
 metadata:
@@ -36,6 +37,13 @@ stringData:
   # A bearer credential: anyone holding it can post to the channel. It never
   # reaches the log — app/briefing.py keeps it out of its error messages.
   SLACK_WEBHOOK_URL: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.backend.paperless.token }}
+  # The Paperless hand-over (app/jobs/paperless.py): its API token, and the
+  # object-store keys to read the file.
+  PAPERLESS_API_TOKEN: {{ . | quote }}
+  S3_ACCESS_KEY: {{ required "s3.accessKey is required — the worker reads the file it sends to Paperless" $.Values.s3.accessKey | quote }}
+  S3_SECRET_KEY: {{ required "s3.secretKey is required — the worker reads the file it sends to Paperless" $.Values.s3.secretKey | quote }}
   {{- end }}
 ---
 apiVersion: apps/v1
@@ -61,7 +69,7 @@ spec:
       annotations:
         # Helm does not roll pods when only a referenced Secret changes, so a
         # rotated password would leave the running pods on the old one.
-        checksum/credentials: {{ printf "%s|%s|%s|%s" .Values.postgres.password $jwt .Values.backend.mail.brevoApiKey .Values.briefing.slackWebhookUrl | sha256sum }}
+        checksum/credentials: {{ printf "%s|%s|%s|%s|%s|%s" .Values.postgres.password $jwt .Values.backend.mail.brevoApiKey .Values.briefing.slackWebhookUrl .Values.backend.paperless.token (ternary .Values.s3.secretKey "" (not (empty .Values.backend.paperless.token))) | sha256sum }}
     spec:
       {{- with .Values.priorityClassName }}
       priorityClassName: {{ . | quote }}
@@ -115,6 +123,26 @@ spec:
             {{- end }}
             - name: MAIL_FROM_NAME
               value: {{ .Values.backend.mail.fromName | quote }}
+            # Handing documents to Paperless-ngx: the worker does the
+            # upload (app/jobs/paperless.py).
+            {{- with .Values.backend.paperless.apiUrl }}
+            - name: PAPERLESS_API_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.backend.paperless.publicUrl }}
+            - name: PAPERLESS_PUBLIC_URL
+              value: {{ . | quote }}
+            {{- end }}
+            - name: PAPERLESS_TAG
+              value: {{ .Values.backend.paperless.tag | quote }}
+            {{- if .Values.backend.paperless.token }}
+            - name: S3_ENDPOINT_URL
+              value: {{ .Values.s3.endpoint | quote }}
+            - name: S3_BUCKET
+              value: {{ .Values.s3.bucket | quote }}
+            - name: S3_REGION
+              value: {{ .Values.s3.region | quote }}
+            {{- end }}
             # The briefing and the Monday digest (app/jobs/briefing.py). The
             # tasks are always registered; this decides whether the schedule
             # sends anything, so a worker with `briefing.enabled: false`

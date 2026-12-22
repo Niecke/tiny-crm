@@ -44,6 +44,8 @@ services:
     command: ["python", "-m", "app.worker"]
     environment:
       DATABASE_URL: postgresql+asyncpg://crm:crm@db:5432/crm
+      # For the Paperless hand-over, which reads the file it uploads.
+      S3_ENDPOINT_URL: http://s3:7070
     depends_on:
       migrate:
         condition: service_completed_successfully
