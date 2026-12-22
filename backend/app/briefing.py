@@ -35,8 +35,9 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from markupsafe import Markup
-from sqlalchemy import Select, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import aliased
 
 from app.archive import live
 from app.auth.users import User
@@ -52,6 +53,7 @@ from app.mail import Mail, render_mail
 from app.models import Capture, Deal, Interaction, Task, Watch
 from app.models.deal import IN_PLAY_STAGES, OPEN_STAGES, overdue_on, revisit_due_on
 from app.models.next_step import next_step_exists
+from app.models.sequence import SequenceEnrollment, SequenceEnrollmentStep
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +143,15 @@ class DayWindow:
         return max(0, (self.today - day).days)
 
 
+@dataclass(frozen=True)
+class RepliedSequence:
+    """A sequence that ended because the other side answered (#548)."""
+
+    deal: Deal
+    template_name: str
+    ended_at: datetime
+
+
 @dataclass
 class Briefing:
     """One user's day, in the order it is worked."""
@@ -199,6 +210,20 @@ class Briefing:
     def keep_in_touch_count(self) -> int:
         return max(self.keep_in_touch_total, len(self.keep_in_touch))
 
+    # Sequences that ended as `replied` since the previous weekday, newest
+    # first: the answer has to be read and answered by a person (#548).
+    sequences_replied: list[RepliedSequence] = field(default_factory=list)
+    # Task id → (step, of how many) for the overdue and due-today tasks that are
+    # a sequence's current step.
+    sequence_steps: dict[UUID, tuple[int, int]] = field(default_factory=dict)
+
+    @property
+    def sequence_steps_due(self) -> int:
+        """How many of the overdue and due-today tasks are sequence steps."""
+        return sum(
+            1 for t in (*self.overdue_tasks, *self.tasks_today) if t.id in self.sequence_steps
+        )
+
     @property
     def recipient(self) -> str:
         return self.user.name or self.user.email
@@ -217,6 +242,7 @@ class Briefing:
             or self.tender_deadlines
             or self.revisit_deals
             or self.keep_in_touch
+            or self.sequences_replied
         )
 
 
@@ -315,14 +341,67 @@ def briefing_queries(user_id: UUID, window: DayWindow) -> BriefingQueries:
     )
 
 
+def previous_weekday_start(window: DayWindow) -> datetime:
+    """Local midnight of the weekday before `window`'s day: Monday looks back to Friday."""
+    day = window.today - timedelta(days=1)
+    while day.weekday() >= 5:
+        day -= timedelta(days=1)
+    return datetime.combine(day, time.min, tzinfo=window.tz)
+
+
+async def _sequence_steps(session: AsyncSession, tasks: list[Task]) -> dict[UUID, tuple[int, int]]:
+    """For each task that is a sequence's current step: which step of how many."""
+    ids = [t.id for t in tasks]
+    if not ids:
+        return {}
+    siblings = aliased(SequenceEnrollmentStep)
+    total = (
+        select(func.count())
+        .where(siblings.enrollment_id == SequenceEnrollmentStep.enrollment_id)
+        .scalar_subquery()
+    )
+    rows = await session.execute(
+        select(SequenceEnrollmentStep.task_id, SequenceEnrollmentStep.position, total).where(
+            SequenceEnrollmentStep.task_id.in_(ids), SequenceEnrollmentStep.status == "open"
+        )
+    )
+    return {task_id: (position, count) for task_id, position, count in rows.tuples()}
+
+
+async def _sequences_replied(
+    session: AsyncSession, user: User, window: DayWindow
+) -> list[RepliedSequence]:
+    rows = await session.execute(
+        select(SequenceEnrollment, Deal)
+        .join(Deal, Deal.id == SequenceEnrollment.deal_id)
+        .where(
+            SequenceEnrollment.user_id == user.id,
+            SequenceEnrollment.status == "replied",
+            SequenceEnrollment.ended_at >= previous_weekday_start(window),
+            SequenceEnrollment.ended_at < window.end,
+            live(Deal),
+        )
+        .order_by(SequenceEnrollment.ended_at.desc(), SequenceEnrollment.id.asc())
+    )
+    return [
+        RepliedSequence(deal=deal, template_name=e.template_name, ended_at=e.ended_at)
+        for e, deal in rows.tuples()
+        if e.ended_at is not None
+    ]
+
+
 async def gather_briefing(session: AsyncSession, user: User, window: DayWindow) -> Briefing:
     """Everything that wants `user`'s attention today."""
     queries = briefing_queries(user.id, window)
+    overdue_tasks = list(await session.scalars(queries.overdue_tasks))
+    tasks_today = list(await session.scalars(queries.tasks_today))
     return Briefing(
         user=user,
         window=window,
-        overdue_tasks=list(await session.scalars(queries.overdue_tasks)),
-        tasks_today=list(await session.scalars(queries.tasks_today)),
+        overdue_tasks=overdue_tasks,
+        tasks_today=tasks_today,
+        sequence_steps=await _sequence_steps(session, [*overdue_tasks, *tasks_today]),
+        sequences_replied=await _sequences_replied(session, user, window),
         interactions_today=list(await session.scalars(queries.interactions_today)),
         unconfirmed_interactions=list(await session.scalars(queries.unconfirmed_interactions)),
         watches_due=list(await session.scalars(queries.watches_due)),
@@ -469,11 +548,16 @@ def _late(days: int) -> list[Span]:
     return _em("1 day overdue" if days == 1 else f"{days} days overdue")
 
 
-def _task_line(task: Task, window: DayWindow) -> Line:
+def _task_line(
+    task: Task, window: DayWindow, steps: dict[UUID, tuple[int, int]] | None = None
+) -> Line:
     parts = [_strong(task.title)]
     about = " · ".join(p for p in (task.contact_name, task.deal_title) if p)
     if about:
         parts.append(_plain(about))
+    if steps is not None and task.id in steps:
+        position, count = steps[task.id]
+        parts.append(_plain(f"step {position} of {count}"))
     if task.due_date is not None and (late := window.days_late(task.due_date)):
         parts.append(_late(late))
     if task.recurrence_rule is not None:
@@ -649,6 +733,19 @@ def _keep_in_touch_line(due: DueContact) -> Line:
     return _join(parts)
 
 
+def _replied_sequence_line(replied: RepliedSequence, window: DayWindow) -> Line:
+    """One sequence the other side answered: the deal, whom, and which sequence."""
+    deal = replied.deal
+    parts = [_strong(deal.title)]
+    who = " · ".join(p for p in (deal.contact_name, deal.organization_name) if p)
+    if who:
+        parts.append(_plain(who))
+    parts.append(_plain(replied.template_name))
+    local = window.local(replied.ended_at)
+    parts.append(_em(f"replied {local:%a} {local.day} {local:%b}"))
+    return _join(parts)
+
+
 def _capped(lines: list[str], total: int) -> list[str]:
     shown = lines[:MAX_LINES]
     hidden = total - len(shown)
@@ -665,7 +762,7 @@ CLEAR_DAY = (
     "nobody waiting to be written to, no deal left "
     "without a next step or past its close date, "
     "no tender deadline coming up, no lost deal to revisit, "
-    "nobody to keep in touch with. "
+    "nobody to keep in touch with, no sequence stopped by a reply. "
     "Clear day."
 )
 
@@ -683,8 +780,18 @@ def briefing_sections(briefing: Briefing) -> list[Section]:
             "Tender deadlines",
             [_tender_deadline_line(d, window) for d in briefing.tender_deadlines],
         ),
-        Section("Overdue", [_task_line(t, window) for t in briefing.overdue_tasks]),
-        Section("Due today", [_task_line(t, window) for t in briefing.tasks_today]),
+        Section(
+            "Replied, sequence stopped",
+            [_replied_sequence_line(r, window) for r in briefing.sequences_replied],
+        ),
+        Section(
+            "Overdue",
+            [_task_line(t, window, briefing.sequence_steps) for t in briefing.overdue_tasks],
+        ),
+        Section(
+            "Due today",
+            [_task_line(t, window, briefing.sequence_steps) for t in briefing.tasks_today],
+        ),
         Section(
             "On the calendar today",
             [_interaction_line(i, window, with_date=False) for i in briefing.interactions_today],
@@ -738,6 +845,8 @@ def briefing_summary(briefing: Briefing) -> str:
             (len(briefing.tender_deadlines), "tender deadlines"),
             (len(briefing.overdue_tasks), "overdue"),
             (len(briefing.tasks_today), "due today"),
+            (briefing.sequence_steps_due, "sequence steps due"),
+            (len(briefing.sequences_replied), "replied"),
             (len(briefing.interactions_today), "on the calendar"),
             (len(briefing.unconfirmed_interactions), "unconfirmed"),
             (len(briefing.watches_due), "to sweep"),

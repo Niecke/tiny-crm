@@ -157,10 +157,11 @@ than 0 when there is nothing to divide by:
 Also here: contacts due to keep in touch with (#551), the size of
 `/keep-in-touch`, and active partnerships as "n of m", partners being the
 distinct organizations of live contacts of type `partner` (goal: one or two
-active).
+active). Sequences stopped by a reply and sequence steps due by Sunday (#548)
+are measured too.
 
-Not here yet, and absent rather than zero: sequence steps due (#548) and
-anything LinkedIn (there is no such interaction kind).
+Not here yet, and absent rather than zero: anything LinkedIn (there is no such
+interaction kind).
 
 ---
 

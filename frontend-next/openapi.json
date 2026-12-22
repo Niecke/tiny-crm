@@ -2081,7 +2081,8 @@
                     "deal",
                     "task",
                     "interaction",
-                    "lead_candidate"
+                    "lead_candidate",
+                    "sequence_enrollment"
                   ],
                   "type": "string"
                 },
@@ -4134,6 +4135,499 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LetterRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sequences/templates": {
+      "get": {
+        "tags": [
+          "sequences"
+        ],
+        "summary": "List Templates",
+        "operationId": "list_templates_sequences_templates_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Skip"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_SequenceTemplateRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "sequences"
+        ],
+        "summary": "Create Template",
+        "operationId": "create_template_sequences_templates_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SequenceTemplateCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SequenceTemplateRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sequences/templates/{template_id}": {
+      "get": {
+        "tags": [
+          "sequences"
+        ],
+        "summary": "Get Template",
+        "operationId": "get_template_sequences_templates__template_id__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Template Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SequenceTemplateRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "sequences"
+        ],
+        "summary": "Update Template",
+        "operationId": "update_template_sequences_templates__template_id__patch",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Template Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SequenceTemplateUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SequenceTemplateRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "sequences"
+        ],
+        "summary": "Delete Template",
+        "description": "Delete the template. Sequences already running keep their own copy.",
+        "operationId": "delete_template_sequences_templates__template_id__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Template Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sequences/enrollments": {
+      "get": {
+        "tags": [
+          "sequences"
+        ],
+        "summary": "List Enrollments",
+        "description": "Running sequences by step, then by when the step is due.\n\nThose on archived deals are left out unless asked for by `deal_id`.",
+        "operationId": "list_enrollments_sequences_enrollments_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deal_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Deal Id"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "active",
+                    "completed",
+                    "replied",
+                    "advanced",
+                    "stopped"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Skip"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_SequenceEnrollmentRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "sequences"
+        ],
+        "summary": "Create Enrollment",
+        "operationId": "create_enrollment_sequences_enrollments_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SequenceEnrollmentCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SequenceEnrollmentRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sequences/enrollments/{enrollment_id}/skip": {
+      "post": {
+        "tags": [
+          "sequences"
+        ],
+        "summary": "Skip Step",
+        "description": "Complete the current step without doing it and open the next.",
+        "operationId": "skip_step_sequences_enrollments__enrollment_id__skip_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "enrollment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Enrollment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SequenceEnrollmentRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sequences/enrollments/{enrollment_id}/stop": {
+      "post": {
+        "tags": [
+          "sequences"
+        ],
+        "summary": "Stop Sequence",
+        "description": "End the sequence by hand. The open task is put away; the deal stays as it is.",
+        "operationId": "stop_sequence_sequences_enrollments__enrollment_id__stop_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "enrollment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Enrollment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SequenceEnrollmentRead"
                 }
               }
             }
@@ -9173,6 +9667,36 @@
         ]
       }
     },
+    "/v1/agent/sequence-templates": {
+      "get": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Sequence Templates",
+        "description": "The operator's outreach sequences: the ids a sequence_template_id refers to (#548).",
+        "operationId": "sequence_templates_v1_agent_sequence_templates_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSequenceTemplates"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
     "/v1/agent/proposals": {
       "post": {
         "tags": [
@@ -10286,6 +10810,99 @@
           "hits"
         ],
         "title": "AgentSearch"
+      },
+      "AgentSequenceStep": {
+        "properties": {
+          "offset_days": {
+            "type": "integer",
+            "title": "Offset Days"
+          },
+          "channel": {
+            "type": "string",
+            "title": "Channel"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "only_if_previous_done": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Only If Previous Done"
+          }
+        },
+        "type": "object",
+        "required": [
+          "offset_days",
+          "channel",
+          "title"
+        ],
+        "title": "AgentSequenceStep"
+      },
+      "AgentSequenceTemplate": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/AgentSequenceStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "end_action": {
+            "type": "string",
+            "title": "End Action"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "steps",
+          "end_action"
+        ],
+        "title": "AgentSequenceTemplate"
+      },
+      "AgentSequenceTemplates": {
+        "properties": {
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/AgentSequenceTemplate"
+            },
+            "type": "array",
+            "title": "Templates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "templates"
+        ],
+        "title": "AgentSequenceTemplates"
       },
       "AgentStageEvent": {
         "properties": {
@@ -11458,6 +12075,19 @@
           "keep_in_touch_total": {
             "type": "integer",
             "title": "Keep In Touch Total"
+          },
+          "sequences_replied": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingRepliedSequence"
+            },
+            "type": "array",
+            "title": "Sequences Replied",
+            "default": []
+          },
+          "sequence_steps_due": {
+            "type": "integer",
+            "title": "Sequence Steps Due",
+            "default": 0
           }
         },
         "type": "object",
@@ -11478,6 +12108,60 @@
           "keep_in_touch_total"
         ],
         "title": "BriefingRead"
+      },
+      "BriefingRepliedSequence": {
+        "properties": {
+          "deal_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Deal Id"
+          },
+          "deal_title": {
+            "type": "string",
+            "title": "Deal Title"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Name"
+          },
+          "template_name": {
+            "type": "string",
+            "title": "Template Name"
+          },
+          "ended_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ended At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "deal_id",
+          "deal_title",
+          "contact_name",
+          "organization_name",
+          "template_name",
+          "ended_at"
+        ],
+        "title": "BriefingRepliedSequence"
       },
       "BriefingRevisitDeal": {
         "properties": {
@@ -11609,6 +12293,28 @@
           "days_late": {
             "type": "integer",
             "title": "Days Late"
+          },
+          "sequence_step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence Step"
+          },
+          "sequence_step_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence Step Count"
           }
         },
         "type": "object",
@@ -15802,6 +16508,18 @@
               }
             ],
             "title": "Follow Up Days"
+          },
+          "sequence_template_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence Template Id"
           }
         },
         "type": "object",
@@ -17012,6 +17730,18 @@
               }
             ],
             "title": "Organization Id"
+          },
+          "sequence_template_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence Template Id"
           }
         },
         "type": "object",
@@ -18460,6 +19190,11 @@
             },
             "type": "array",
             "title": "New Conversations By Source"
+          },
+          "sequences_replied": {
+            "type": "integer",
+            "title": "Sequences Replied",
+            "default": 0
           }
         },
         "type": "object",
@@ -18501,6 +19236,11 @@
           "partnerships": {
             "$ref": "#/components/schemas/PartnershipMetrics"
           },
+          "sequence_steps_due": {
+            "type": "integer",
+            "title": "Sequence Steps Due",
+            "default": 0
+          },
           "rates": {
             "$ref": "#/components/schemas/OutreachRates"
           }
@@ -18516,7 +19256,7 @@
           "rates"
         ],
         "title": "OutreachMetrics",
-        "description": "Is the outreach working. Always the same fixed windows, whatever\n`period` was asked for: a week is too small a sample for a rate.\n\nWhat cannot be computed yet (sequence steps, LinkedIn) is\nnot a field here, as with the other groups."
+        "description": "Is the outreach working. Always the same fixed windows, whatever\n`period` was asked for: a week is too small a sample for a rate.\n\nWhat cannot be computed yet (LinkedIn) is not a field here, as with the\nother groups."
       },
       "OutreachRates": {
         "properties": {
@@ -18957,6 +19697,68 @@
           "limit"
         ],
         "title": "Page[ProjectRead]"
+      },
+      "Page_SequenceEnrollmentRead_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SequenceEnrollmentRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "skip": {
+            "type": "integer",
+            "title": "Skip"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "skip",
+          "limit"
+        ],
+        "title": "Page[SequenceEnrollmentRead]"
+      },
+      "Page_SequenceTemplateRead_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SequenceTemplateRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "skip": {
+            "type": "integer",
+            "title": "Skip"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "skip",
+          "limit"
+        ],
+        "title": "Page[SequenceTemplateRead]"
       },
       "Page_TaskRead_": {
         "properties": {
@@ -20194,7 +20996,8 @@
               "deal",
               "task",
               "interaction",
-              "lead_candidate"
+              "lead_candidate",
+              "sequence_enrollment"
             ],
             "title": "Entity Type"
           },
@@ -20295,7 +21098,8 @@
               "deal",
               "task",
               "interaction",
-              "lead_candidate"
+              "lead_candidate",
+              "sequence_enrollment"
             ],
             "title": "Entity Type"
           },
@@ -20821,6 +21625,559 @@
         ],
         "title": "SendNowRead",
         "description": "What POST /users/me/briefing/send and /digest/send queued."
+      },
+      "SequenceEnrollmentCreate": {
+        "properties": {
+          "sequence_template_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Sequence Template Id"
+          },
+          "deal_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Deal Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sequence_template_id",
+          "deal_id"
+        ],
+        "title": "SequenceEnrollmentCreate"
+      },
+      "SequenceEnrollmentRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "deal_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Deal Id"
+          },
+          "sequence_template_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence Template Id"
+          },
+          "template_name": {
+            "type": "string",
+            "title": "Template Name"
+          },
+          "end_action": {
+            "type": "string",
+            "enum": [
+              "none",
+              "lost"
+            ],
+            "title": "End Action"
+          },
+          "end_revisit_days": {
+            "type": "integer",
+            "title": "End Revisit Days"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "completed",
+              "replied",
+              "advanced",
+              "stopped"
+            ],
+            "title": "Status"
+          },
+          "end_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "manual",
+                  "lost",
+                  "deal_archived",
+                  "do_not_contact"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Reason"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "deal_title": {
+            "type": "string",
+            "title": "Deal Title"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Name"
+          },
+          "step_count": {
+            "type": "integer",
+            "title": "Step Count"
+          },
+          "current_position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Position"
+          },
+          "current_task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Task Id"
+          },
+          "current_task_archived": {
+            "type": "boolean",
+            "title": "Current Task Archived"
+          },
+          "next_due": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/SequenceEnrollmentStepRead"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "deal_id",
+          "sequence_template_id",
+          "template_name",
+          "end_action",
+          "end_revisit_days",
+          "status",
+          "end_reason",
+          "started_at",
+          "ended_at",
+          "created_at",
+          "updated_at",
+          "deal_title",
+          "contact_name",
+          "organization_name",
+          "step_count",
+          "current_position",
+          "current_task_id",
+          "current_task_archived",
+          "next_due",
+          "steps"
+        ],
+        "title": "SequenceEnrollmentRead"
+      },
+      "SequenceEnrollmentStepRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          },
+          "offset_days": {
+            "type": "integer",
+            "title": "Offset Days"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "letter",
+              "linkedin_request",
+              "linkedin_message",
+              "email",
+              "call",
+              "other"
+            ],
+            "title": "Channel"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "only_if_previous_done": {
+            "type": "boolean",
+            "title": "Only If Previous Done"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "open",
+              "done",
+              "skipped",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "skip_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "manual",
+                  "previous_skipped",
+                  "email_not_allowed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skip Reason"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "position",
+          "offset_days",
+          "channel",
+          "title",
+          "note",
+          "only_if_previous_done",
+          "status",
+          "skip_reason",
+          "task_id",
+          "finished_at"
+        ],
+        "title": "SequenceEnrollmentStepRead"
+      },
+      "SequenceStep": {
+        "properties": {
+          "offset_days": {
+            "type": "integer",
+            "maximum": 365.0,
+            "minimum": 0.0,
+            "title": "Offset Days"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "letter",
+              "linkedin_request",
+              "linkedin_message",
+              "email",
+              "call",
+              "other"
+            ],
+            "title": "Channel"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "only_if_previous_done": {
+            "type": "boolean",
+            "title": "Only If Previous Done",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "offset_days",
+          "channel",
+          "title"
+        ],
+        "title": "SequenceStep",
+        "description": "One step of a template: a task that falls due `offset_days` after the one before."
+      },
+      "SequenceTemplateCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/SequenceStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "end_action": {
+            "type": "string",
+            "enum": [
+              "none",
+              "lost"
+            ],
+            "title": "End Action",
+            "default": "none"
+          },
+          "end_revisit_days": {
+            "type": "integer",
+            "maximum": 3650.0,
+            "minimum": 1.0,
+            "title": "End Revisit Days",
+            "default": 180
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "steps"
+        ],
+        "title": "SequenceTemplateCreate"
+      },
+      "SequenceTemplateRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/SequenceStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "end_action": {
+            "type": "string",
+            "enum": [
+              "none",
+              "lost"
+            ],
+            "title": "End Action"
+          },
+          "end_revisit_days": {
+            "type": "integer",
+            "title": "End Revisit Days"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "steps",
+          "end_action",
+          "end_revisit_days",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "SequenceTemplateRead"
+      },
+      "SequenceTemplateUpdate": {
+        "properties": {
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "steps": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SequenceStep"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steps"
+          },
+          "end_action": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "lost"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Action"
+          },
+          "end_revisit_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 3650.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Revisit Days"
+          }
+        },
+        "type": "object",
+        "title": "SequenceTemplateUpdate"
       },
       "SourceCount": {
         "properties": {
@@ -21478,6 +22835,16 @@
                 "type": "null"
               }
             ]
+          },
+          "sequence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskSequenceRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -21857,6 +23224,47 @@
           "version"
         ],
         "title": "TaskRead"
+      },
+      "TaskSequenceRead": {
+        "properties": {
+          "template_name": {
+            "type": "string",
+            "title": "Template Name"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "completed",
+              "replied",
+              "advanced",
+              "stopped"
+            ],
+            "title": "Status"
+          },
+          "next_task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deal_lost": {
+            "type": "boolean",
+            "title": "Deal Lost",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "template_name",
+          "status"
+        ],
+        "title": "TaskSequenceRead",
+        "description": "What ticking off a sequence task did, for the notice on the screen."
       },
       "TaskUpdate": {
         "properties": {

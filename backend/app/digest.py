@@ -59,6 +59,11 @@ def weekly_digest_mail(
             week.deals_moved_forward,
             outreach.last_90_days.deals_moved_forward,
         ),
+        (
+            "Sequences stopped by a reply",
+            week.sequences_replied,
+            outreach.last_90_days.sequences_replied,
+        ),
     ]
     rates = outreach.rates
     base = app_url.rstrip("/")
@@ -94,6 +99,7 @@ def weekly_digest_mail(
             "keep_in_touch_more": max(0, outreach.keep_in_touch_due - len(listed)),
             "partnerships": outreach.partnerships,
             "keep_in_touch_url": f"{base}/keep-in-touch",
+            "sequence_steps_due": outreach.sequence_steps_due,
             "rates": [
                 {"label": label, "text": format_rate(rate)}
                 for label, rate in (

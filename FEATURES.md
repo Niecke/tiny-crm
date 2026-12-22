@@ -23,6 +23,7 @@ deploy it is in
 | **Deal** | An opportunity, from first sniff to finished engagement — direct, or a public tender. | contact + organization (FK), interactions, documents, tasks, projects |
 | **Letter** | A letter written on a deal as Markdown, editable until it is marked as sent. | deal (FK), the interaction that logs its sending |
 | **Task** | A to-do, optionally repeating. | contact, deal, interaction, profile (FKs), projects |
+| **Sequence** | A reusable outreach plan (template), and a deal's running copy of it (enrollment). | deal (FK), one task per step |
 | **Interaction** | One touchpoint: call, meeting, email, note. Past = log, future = plan. | contacts, organizations, deals, projects |
 | **Project** | A named piece of work with a start and end. | deal (FK), contacts, tasks, documents, interactions |
 | **Document** | A file in S3 with metadata and a preview. | contacts, organizations, deals, projects |
@@ -524,6 +525,87 @@ NULLs last; the **Sort** selector on `/tasks` sets it.
 
 ---
 
+## Sequences — outreach with automatic next steps
+
+`GET|POST /sequences/templates` · `GET|PATCH|DELETE /sequences/templates/{id}` ·
+`GET|POST /sequences/enrollments` · `POST /sequences/enrollments/{id}/skip` ·
+`POST /sequences/enrollments/{id}/stop` (#548)
+
+A **sequence** is an ordered list of steps; a deal is **enrolled** in one and gets
+one task at a time. Completing a step's task opens the next, due `offset_days`
+later, until the list runs out.
+
+**Template.** `name`, `steps` (1 to 20), `end_action` (`none` or `lost`) and
+`end_revisit_days` (1 to 3650, default 180). A step has `offset_days` (0 to 365, from
+the previous step's completion, or from the start for the first), `channel` (`letter`,
+`linkedin_request`, `linkedin_message`, `email`, `call`, `other`), a `title`, an
+optional `note` and `only_if_previous_done`. The title may use `{contact}`,
+`{organization}` and `{deal}`; any other placeholder is a 422. The first step cannot be
+conditional. Every account starts with **Letter + LinkedIn** (six steps: letter, LinkedIn
+request, LinkedIn message, a second letter, another message and a final touch; end
+action `lost`, revisit after 180 days);
+existing accounts got it from the migration. `PATCH` takes the `version` like every
+update (409 on a stale one). Edit or delete a template as you like: a running
+enrollment holds its **own copy** of name, steps and end action.
+
+**Enrollment.** `POST /sequences/enrollments` with `sequence_template_id` and
+`deal_id`. One active enrollment per deal (a partial unique index, so two simultaneous
+starts cannot both win): a second is 409. A deal that is archived or past `lead` (only
+`draft` and `lead` qualify), a contact or organization on do-not-contact, and a
+template with an email step for a contact there is no basis to email, are 409 too. Only the **current** step has a task; its
+title is rendered once, from the deal's first contact, organization and the deal.
+Due dates are 23:59 in `BRIEFING_TIMEZONE` like a follow-up (`follow_up_due`).
+A step is `pending`, `open`, `done`, `skipped` or `cancelled`.
+
+* **Completing** the task (ticking it, or `PATCH /tasks/{id}` with `done`) completes
+  the step and opens the next. The response carries `sequence` (template name,
+  status, `next_task`, `deal_lost`), and the UI says what happened. Un-ticking a task
+  does not undo a step.
+* **Skip** archives the open task and moves on. `only_if_previous_done` steps are
+  skipped when the step before was skipped. **Email** steps are skipped, or refused
+  when started by hand, unless there is a basis to email the contact. The offsets of
+  skipped steps still count, so the calendar of the remaining steps does not move.
+* **Stop** archives the open task and ends the enrollment (`stopped`).
+* **End.** After the last step the enrollment is `completed`; with end action `lost`
+  the deal is set to lost, reason `no_response`, and a revisit date
+  `end_revisit_days` out (the reactivation list, #551). A task archived by hand leaves
+  the enrollment waiting: the deal page says so and offers skip or stop.
+* **Stops by itself.** An **inbound** interaction (any kind)
+  logged against the deal, its contact or, for a deal without a contact, its
+  organization, that happened after the start and is not planned for the future, ends it
+  as `replied`, and its open task is archived; the same when an existing interaction is
+  edited to become one. Moving the deal to another stage ends it as `advanced`,
+  losing it as `stopped` (reason `lost`), archiving it as `stopped` (`deal_archived`). A
+  contact put on do-not-contact stops the sequence when the current step is completed, instead of opening the next.
+* `GET /sequences/enrollments` takes `status` (default `active`), `deal_id`, `skip`
+  and `limit`; ordered by the current step, then due date; archived deals are left
+  out unless `deal_id` is given. Each item has `current_position`, `step_count`,
+  `next_due`, the deal's title and the contact and organization names, and `steps`.
+
+**Starting from other places.** `POST /interactions/` takes `sequence_template_id`
+instead of `follow_up_days` (not both; only an outbound letter or email, with a deal):
+the log entry counts as the first step when it happened (`done`), so the sequence
+carries on from step 2. The promote dialog and `POST /leads/{id}/promote` take it too.
+In the app: the Account page links to **Sequences** (the templates), `/sequences`
+lists what is running by step with late ones in red, the deal page has a **Sequence**
+panel, the interaction form offers *Follow-up task / Start sequence / Nothing* for a new
+letter or email (Nothing is preselected when the deal already runs one).
+
+**Agents.** `GET /v1/agent/sequence-templates`; the MCP server has
+`tinycrm_list_sequence_templates` and `tinycrm_propose_sequence_enrollment`, and
+`tinycrm_propose_interaction_log` takes `sequence_template_id`. An enrollment proposal
+is create-only (the type `sequence_enrollment`, payload `sequence_template_id` and
+`deal_id`); approving it starts the sequence, and a template of someone else's is
+refused when proposing. Export (the `sequence_templates` and `sequence_enrollments` files)
+and the briefing, weekly digest and outreach figures know sequences too: see below.
+
+**Not covered.** `call` steps only create a task; whether a cold call is allowed
+(§ 174 TKG in Austria) is for you to judge. Letters sent from the deal's letter editor
+do not start a sequence. A reply to the final touch arrives on a deal that is already
+lost; reopening it is by hand.
+
+---
+
 ## Interactions
 
 `GET|POST /interactions/` · `GET|PATCH|DELETE /interactions/{id}`
@@ -801,9 +883,11 @@ are empty for a candidate that is not linked. The list reads them for the whole
 page at once.
 
 **Promote.** `POST /leads/{id}/promote` (body: optional `deal_title`, optional
-`organization_id`) makes the candidate a relationship in one transaction: an
+`organization_id`, optional `sequence_template_id`) makes the candidate a relationship in one transaction: an
 organization, a deal in stage `draft` (source `outbound`, first stage event
-recorded) and `promoted_organization_id`. Answers 201 with `lead` and `deal`.
+recorded) and `promoted_organization_id`. Answers 201 with `lead` and `deal`. With `sequence_template_id` (#548) the new deal is
+enrolled in that sequence in the same transaction, so its first task exists when the
+answer arrives; an unknown or foreign template is a 404 and nothing is written.
 With `organization_id` the deal goes to that existing organization, which is not
 edited. Nothing is written, and the answer is 409, when the candidate is already
 promoted, has status `dnc` or is on the block list, or when the chosen
@@ -1187,7 +1271,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | Route | What it does |
 |---|---|
 | `/` | Dashboard: four headline numbers from `GET /metrics/dashboard` (open pipeline and committed work per currency with their open-ended counts, deals won this quarter, stalled and overdue deals), each linking to the page that explains it, above today's tasks and plans from `GET /briefing` and the waiting queues, with a month calendar under the queues (Monday first, previous / next / Today; a solid dot on days with logged interactions, a ring on days with planned ones, the neighbouring months' days in the grid shown muted with their dots, and a day opens a popover listing its interactions with time (in the briefing's timezone, like today's list), kind, subject and links to the contacts and organizations); new deals per week for the last ten weeks run across the full width between the two. Task titles and interaction subjects link to their pages. The numbers fail on their own: today's list never waits for them. |
-| `/numbers` | The dashboard's aggregates from `GET /metrics/dashboard`, with a Week / Month / Quarter / Year switch (`?period=`). One panel per question in DASHBOARD.md, each marked "Now" or the period. Attention counts link to the list behind them (`/deals` scoped "No next step" or "Past expected close", the inbox, today's briefing). The **Outreach** panel (`#outreach`, so `/numbers#outreach` scrolls to it) follows "Am I doing the work": last week and last 90 days side by side, open offers per currency, overdue tasks, new conversations by source and the four rates as "25% · 3 of 12" (a dash when there is nothing to divide by). It ignores the period switch and says so; keep-in-touch contacts due (linking to `/keep-in-touch`) and active partnerships ("1 of 3 · goal 1–2") are figures, and sequence steps are a `Pending` placeholder naming #548. Anything not measurable yet is a dashed skeleton naming the issue it waits on, never a zero. |
+| `/numbers` | The dashboard's aggregates from `GET /metrics/dashboard`, with a Week / Month / Quarter / Year switch (`?period=`). One panel per question in DASHBOARD.md, each marked "Now" or the period. Attention counts link to the list behind them (`/deals` scoped "No next step" or "Past expected close", the inbox, today's briefing). The **Outreach** panel (`#outreach`, so `/numbers#outreach` scrolls to it) follows "Am I doing the work": last week and last 90 days side by side, open offers per currency, overdue tasks, new conversations by source and the four rates as "25% · 3 of 12" (a dash when there is nothing to divide by). It also shows sequences stopped by a reply and the sequence steps due by Sunday. It ignores the period switch and says so; keep-in-touch contacts due (linking to `/keep-in-touch`) and active partnerships ("1 of 3 · goal 1–2") are figures, and the LinkedIn figures are a `Pending` placeholder naming #550. Anything not measurable yet is a dashed skeleton naming the issue it waits on, never a zero. |
 | `/search` | Every type's hits for `?q=`, ten each, with "Show all" paging through one type. |
 | `/inbox` | The inbox: captures oldest-first beside a triage panel. **Open link** opens the profile in a new tab; one form files the person, opens a deal at stage Lead and logs that you wrote to them, then advances to the next capture. Filing a new person warns about contacts with the same email or a similar name, with **Use this contact** to file under one of them instead. Nav badge counts what is waiting. |
 | `/capture` | Where Android's share sheet lands. Saves what was shared, then offers "Add another" or the inbox. Outside the app shell — arrived at from outside, not navigated to. |
@@ -1232,6 +1316,8 @@ Shared components worth knowing (`frontend-next/src/components/`):
 ---
 
 ## The morning briefing and the weekly digest
+
+Sequence tasks show "step n of m" in the briefing (`sequence_step`, `sequence_step_count`); a section **Replied, sequence stopped** lists the deals whose sequence a reply ended since the previous weekday (`sequences_replied`), and `sequence_steps_due` counts the steps due today. The weekly digest has two more figures, "Sequences stopped by a reply" and "Sequence steps due by Sunday".
 
 Weekday mornings, 07:00 in `BRIEFING_TIMEZONE`, one briefing per user: overdue
 tasks, what is due today, today's planned interactions, planned interactions
@@ -1362,7 +1448,8 @@ reactivation reasons and need no interval. **Snooze** hides the contact for 30
 days (`days` 1–365); **stop** switches the interval off, clears the snooze and
 stores the day, after which a reactivation reason counts only if its
 `revisit_at` or project `end_date` is later. Both write the contact's change
-history. Sequences are not part of this (#548).
+history. The list does not look at outreach sequences (#548): a contact in a
+running one is still listed when due.
 
 ```bash
 cd backend
@@ -1404,7 +1491,7 @@ resolved. One response, one model per group from [DASHBOARD.md](DASHBOARD.md)
 **Money is a pair and never crosses currencies:** every amount is a `Decimal`
 string beside the count of deals with no derivable amount, grouped by
 currency. **A group that cannot be computed yet is absent, not zero** —
-`delivery` (F), and within the groups lost reasons, win rate by source and revisits (#118) and reply direction (#135). Within `outreach`, sequence steps (#548) and anything LinkedIn (there is no such interaction kind) are absent until they exist.
+`delivery` (F), and within the groups lost reasons, win rate by source and revisits (#118) and reply direction (#135). Within `outreach`, anything LinkedIn (there is no such interaction kind) are absent until they exist. `outreach` also has `sequences_replied` per window (enrollments ended by a reply, counted by their end, live deals only) and `sequence_steps_due` (open step tasks due before next Monday, overdue ones included).
 The attention counts run the briefing's own queries
 (`briefing_queries`), so the two cannot disagree about what is late. **Nothing
 archived is counted**, in any group: every number links to a list, and no list

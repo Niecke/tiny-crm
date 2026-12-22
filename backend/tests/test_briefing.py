@@ -38,6 +38,8 @@ from app.briefing import (
     SlackDeliveryError,
     TransientSlackError,
     briefing_mail,
+    briefing_sections,
+    briefing_summary,
     escape,
     gather_briefing,
     post_to_slack,
@@ -53,6 +55,7 @@ from app.models.deal import Deal
 from app.models.interaction import Interaction
 from app.models.organization import Organization
 from app.models.project import Project
+from app.models.sequence import SequenceEnrollment, SequenceEnrollmentStep
 from app.models.task import Task
 from app.models.watch import Watch
 from app.routers.briefing import current_time
@@ -1615,3 +1618,112 @@ async def test_the_endpoint_caps_the_keep_in_touch_rows_and_counts_all_of_them(
 
     assert len(body["keep_in_touch"]) == KEEP_IN_TOUCH_LISTED
     assert body["keep_in_touch_total"] == KEEP_IN_TOUCH_LISTED + 7
+
+
+# --- Sequences (#548) ---------------------------------------------------------
+
+
+def _enrollment(
+    account: Account,
+    deal: Deal,
+    *,
+    status: str = "active",
+    open_task: Task | None = None,
+    ended_at: datetime | None = None,
+    steps: int = 3,
+    open_position: int = 2,
+) -> SequenceEnrollment:
+    enrollment = SequenceEnrollment(
+        user_id=account.id,
+        deal_id=deal.id,
+        template_name="Letter + LinkedIn",
+        status=status,
+        started_at=berlin("2026-08-20T09:00"),
+        ended_at=ended_at,
+    )
+    enrollment.steps = [
+        SequenceEnrollmentStep(
+            position=position,
+            offset_days=1,
+            channel="letter",
+            title="Step",
+            status="open" if open_task is not None and position == open_position else "pending",
+            task_id=open_task.id if open_task is not None and position == open_position else None,
+        )
+        for position in range(1, steps + 1)
+    ]
+    return enrollment
+
+
+async def test_a_sequence_step_says_which_step_it_is_and_is_counted(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    the_deal = _deal(alice, "ACME", berlin("2026-08-23T09:00"), id=uuid.uuid4())
+    due = _task(alice, "Send LinkedIn request", berlin("2026-09-03T23:59"), id=uuid.uuid4())
+    plain = _task(alice, "Plain", berlin("2026-09-04T23:59"), id=uuid.uuid4())
+    await _seed(session_factory, the_deal, due, plain)
+    await _seed(session_factory, _enrollment(alice, the_deal, open_task=due))
+
+    briefing = await _briefing_for(session_factory, alice)
+
+    assert briefing.sequence_steps == {due.id: (2, 3)}
+    assert briefing.sequence_steps_due == 1
+    [overdue] = [s for s in briefing_sections(briefing) if s.title == "Overdue"]
+    assert "step 2 of 3" in "".join(span.text for span in overdue.lines[0])
+    assert "1 sequence steps due" in briefing_summary(briefing)
+    body = (await client.get("/briefing/", headers=alice.headers)).json()
+    assert body["sequence_steps_due"] == 1
+    [row] = body["overdue_tasks"]
+    assert (row["sequence_step"], row["sequence_step_count"]) == (2, 3)
+    assert body["tasks_today"][0]["sequence_step"] is None
+
+
+async def test_a_sequence_that_ended_in_a_reply_is_listed_since_the_previous_weekday(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    fresh = _deal(alice, "Answered", berlin("2026-08-23T09:00"), id=uuid.uuid4())
+    old = _deal(alice, "Answered long ago", berlin("2026-08-23T09:00"), id=uuid.uuid4())
+    other = _deal(alice, "Stopped by hand", berlin("2026-08-23T09:00"), id=uuid.uuid4())
+    await _seed(session_factory, fresh, old, other)
+    await _seed(
+        session_factory,
+        _enrollment(alice, fresh, status="replied", ended_at=berlin("2026-09-03T16:00")),
+        _enrollment(alice, old, status="replied", ended_at=berlin("2026-09-02T16:00")),
+        _enrollment(alice, other, status="stopped", ended_at=berlin("2026-09-03T16:00")),
+    )
+
+    briefing = await _briefing_for(session_factory, alice)
+
+    assert [r.deal.title for r in briefing.sequences_replied] == ["Answered"]
+    assert not briefing.is_empty
+    [section] = [s for s in briefing_sections(briefing) if s.title == "Replied, sequence stopped"]
+    assert "Answered" in "".join(span.text for span in section.lines[0])
+    body = (await client.get("/briefing/", headers=alice.headers)).json()
+    assert [r["deal_title"] for r in body["sequences_replied"]] == ["Answered"]
+
+
+async def test_on_a_monday_the_replies_since_friday_are_listed(
+    session_factory: async_sessionmaker[AsyncSession], alice: Account
+) -> None:
+    monday = DayWindow.containing(berlin("2026-09-07T07:00"), BERLIN)
+    friday_reply = _deal(alice, "Friday", berlin("2026-08-23T09:00"), id=uuid.uuid4())
+    thursday_reply = _deal(alice, "Thursday", berlin("2026-08-23T09:00"), id=uuid.uuid4())
+    await _seed(session_factory, friday_reply, thursday_reply)
+    await _seed(
+        session_factory,
+        _enrollment(alice, friday_reply, status="replied", ended_at=berlin("2026-09-04T15:00")),
+        _enrollment(alice, thursday_reply, status="replied", ended_at=berlin("2026-09-03T15:00")),
+    )
+
+    async with session_factory() as session:
+        user = await session.get(User, alice.id)
+        assert user is not None
+        briefing = await gather_briefing(session, user, monday)
+
+    assert [r.deal.title for r in briefing.sequences_replied] == ["Friday"]

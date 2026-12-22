@@ -6,8 +6,8 @@ snooze date and the day the list's "stop" was used (#551).
 Expand only: three nullable columns, no backfill. The previous release does not
 know them and does not need them; NULL is "off" everywhere.
 
-Revision ID: e6f7a8b9c0d1
-Revises: d5e6f7a8b9c0
+Revision ID: f7a8b9c0d1e2
+Revises: e6f7a8b9c0d1
 Create Date: 2026-12-21 10:00:00.000000
 
 """
@@ -19,8 +19,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "e6f7a8b9c0d1"
-down_revision: str | Sequence[str] | None = "d5e6f7a8b9c0"
+revision: str = "f7a8b9c0d1e2"
+down_revision: str | Sequence[str] | None = "e6f7a8b9c0d1"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

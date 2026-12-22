@@ -124,6 +124,17 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, UUID]):
                 reason=f"Password should be at least {MIN_PASSWORD_LENGTH} characters"
             )
 
+    async def on_after_register(self, user: User, request: Request | None = None) -> None:
+        """Give the new account the default outreach sequence (#548).
+
+        `create` has already committed the user, so this commits its own row.
+        """
+        # Imported here: app.sequences imports this module for `User`.
+        from app.sequences import seed_default_template
+
+        seed_default_template(self.db, user.id)
+        await self.db.commit()
+
     # The token hooks log that something happened, never the token itself: it is
     # a credential, and logs end up in places a mailbox does not.
     async def on_after_forgot_password(

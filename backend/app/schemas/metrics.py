@@ -267,6 +267,9 @@ class OutreachCounts(BaseModel):
     # Contacts whose first ever conversation is in the window, by the source
     # on the contact. `source` is None for those with none recorded.
     new_conversations_by_source: list[SourceCount]
+    # Sequences that ended because the other side answered (#548), by the day
+    # they ended.
+    sequences_replied: int = 0
 
 
 class Rate(BaseModel):
@@ -308,8 +311,8 @@ class OutreachMetrics(BaseModel):
     """Is the outreach working. Always the same fixed windows, whatever
     `period` was asked for: a week is too small a sample for a rate.
 
-    What cannot be computed yet (sequence steps, LinkedIn) is
-    not a field here, as with the other groups."""
+    What cannot be computed yet (LinkedIn) is not a field here, as with the
+    other groups."""
 
     # The last complete ISO week, and the 90 days before today.
     last_week: OutreachCounts
@@ -322,6 +325,9 @@ class OutreachMetrics(BaseModel):
     keep_in_touch_due: int
     # The goal is one or two active agency partnerships.
     partnerships: PartnershipMetrics
+    # Sequence steps whose task is due before next Monday, overdue ones
+    # included (#548).
+    sequence_steps_due: int = 0
     rates: OutreachRates
 
 

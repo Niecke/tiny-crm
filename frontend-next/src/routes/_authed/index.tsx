@@ -60,14 +60,42 @@ function Dashboard() {
 // that were planned and never confirmed.
 function TodayList({ briefing }: { briefing: BriefingRead }) {
   const { overdue_tasks, tasks_today, interactions_today, unconfirmed_interactions, timezone } = briefing
+  const replied = briefing.sequences_replied ?? []
   const tasks = [...overdue_tasks, ...tasks_today]
 
-  if (tasks.length === 0 && interactions_today.length === 0 && unconfirmed_interactions.length === 0) {
+  if (
+    tasks.length === 0 &&
+    interactions_today.length === 0 &&
+    unconfirmed_interactions.length === 0 &&
+    replied.length === 0
+  ) {
     return <p className="today-clear">Nothing due today.</p>
   }
 
   return (
     <div className="today">
+      {replied.length > 0 && (
+        <Group
+          title="Replied, sequence stopped"
+          count={replied.length}
+          note="They answered, so the sequence ended and its open task was put away. Reply to them yourself."
+        >
+          {replied.map((r) => (
+            <li key={`${r.deal_id}-${r.ended_at}`}>
+              <span className="row-main">
+                <Link to="/deals/$dealId" params={{ dealId: r.deal_id }} className="row-link">
+                  {r.deal_title}
+                </Link>
+                <span className="row-meta">
+                  {[r.contact_name, r.organization_name, r.template_name].filter(Boolean).join(' · ')}
+                </span>
+              </span>
+              <span className="row-side muted">{formatShortDate(r.ended_at, timezone)}</span>
+            </li>
+          ))}
+        </Group>
+      )}
+
       {tasks.length > 0 && (
         <Group title="Tasks" count={tasks.length}>
           {tasks.map((t) => (
@@ -117,7 +145,8 @@ function Group({ title, count, note, children }: { title: string; count: number;
 }
 
 function TaskRow({ task }: { task: BriefingTask }) {
-  const about = [task.contact_name, task.deal_title, task.repeats && 'repeats'].filter(Boolean).join(' · ')
+  const step = task.sequence_step && task.sequence_step_count ? `step ${task.sequence_step} of ${task.sequence_step_count}` : null
+  const about = [task.contact_name, task.deal_title, step, task.repeats && 'repeats'].filter(Boolean).join(' · ')
   return (
     <li>
       <span className="row-main">
