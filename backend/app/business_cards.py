@@ -73,25 +73,20 @@ def sniff_image_type(data: bytes) -> ImageType | None:
 
 
 def jpeg_size(data: bytes) -> tuple[int, int] | None:
-    """(width, height) from a JPEG's frame header, without decoding the picture.
-    None if there is no such header where the markers say it should be.
+    """(width, height) from a JPEG's header, without decoding the picture.
+    None if MuPDF cannot read one.
+
+    MuPDF reads it with the libjpeg that decodes the photo later, so the two
+    cannot disagree. A marker parser of our own could be led to another size.
     """
-    i = 2  # past the start-of-image marker
-    while i + 4 <= len(data) and data[i] == 0xFF:
-        marker = data[i + 1]
-        if marker == 0xFF:  # fill byte
-            i += 1
-            continue
-        length = int.from_bytes(data[i + 2 : i + 4])
-        # SOF0-SOF15, leaving out DHT, JPG and DAC, which share the range.
-        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
-            height = int.from_bytes(data[i + 5 : i + 7])
-            width = int.from_bytes(data[i + 7 : i + 9])
-            return (width, height) if width and height else None
-        if length < 2:
-            break
-        i += 2 + length
-    return None
+    from pymupdf import mupdf
+
+    try:
+        image = mupdf.fz_new_image_from_buffer(mupdf.fz_new_buffer_from_copied_data(data))
+    except Exception:
+        # pymupdf's errors derive from Exception only.
+        return None
+    return image.w(), image.h()
 
 
 def _every_field_required(schema: dict[str, Any]) -> None:

@@ -390,6 +390,30 @@ def test_a_jpegs_size_is_read_from_its_header() -> None:
     assert jpeg_size(FRONT[:20]) is None
 
 
+def _disguised_jpeg(marker: int) -> bytes:
+    """A JPEG over the pixel bound that shows a 16x16 frame header to a parser
+    which reads a length after `marker`. libjpeg knows it has none, reads on and
+    finds the real one.
+    """
+    real = _jpeg(MAX_PHOTO_SIDE + 1, 8)
+    app0 = real[2:20]
+    start = b"\xff\xd8\xff" + bytes([marker]) + app0
+    # Such a parser takes APP0's marker, FF E0, for the length.
+    fake_at = 4 + int.from_bytes(app0[:2])
+    fake = b"\xff\xc0\x00\x11\x08\x00\x10\x00\x10\x03" + b"\x01\x11\x00" * 3
+    comment = bytes(fake_at - len(start) - 4) + fake
+    return start + b"\xff\xfe" + (len(comment) + 2).to_bytes(2) + comment + real[20:]
+
+
+DISGUISED = {"ff01": _disguised_jpeg(0x01), "ff00": _disguised_jpeg(0x00)}
+DISGUISED["ffd0"] = _disguised_jpeg(0xD0)
+
+
+@pytest.mark.parametrize("data", DISGUISED.values(), ids=DISGUISED.keys())
+def test_a_fake_frame_header_does_not_hide_the_real_size(data: bytes) -> None:
+    assert jpeg_size(data) == (MAX_PHOTO_SIDE + 1, 8)
+
+
 def test_a_very_narrow_photo_makes_no_huge_page() -> None:
     with pymupdf.open(stream=card_pdf([_jpeg(8, MAX_PHOTO_SIDE)]), filetype="pdf") as pdf:
         assert pdf[0].rect.height == pytest.approx(243)
@@ -507,8 +531,18 @@ async def test_another_user_cannot_see_the_cards_document(
         ([FRONT, _jpeg(8, MAX_PHOTO_SIDE + 1)], 413),
         ([JPEG], 422),
         ([FRONT, BACK, FRONT], 422),
+        *(([data], 413) for data in DISGUISED.values()),
     ],
-    ids=["png", "pdf-as-back", "too-large", "too-wide", "too-tall", "undecodable", "three"],
+    ids=[
+        "png",
+        "pdf-as-back",
+        "too-large",
+        "too-wide",
+        "too-tall",
+        "undecodable",
+        "three",
+        *DISGUISED,
+    ],
 )
 async def test_a_bad_photo_files_and_stores_nothing(
     client: AsyncClient,
