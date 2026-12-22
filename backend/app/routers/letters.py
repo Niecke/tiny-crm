@@ -12,6 +12,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi_users.router.common import ErrorModel
 from sqlalchemy import Date, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +23,7 @@ from app.auth.users import User
 from app.config import settings
 from app.db import count_rows, get_session
 from app.leads import mark_leads_contacted
+from app.letter_pdf import LetterRenderError, LetterTooComplex, letter_data, render_letter
 from app.letters import draft_from_deal, find_letter_interaction, to_markdown
 from app.models.deal import OPEN_STAGES, Deal
 from app.models.letter import Letter
@@ -94,12 +96,14 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", ascii_text.lower()).strip("_")[:60] or "letter"
 
 
-def _file_name(letter: Letter) -> str:
-    """`source_file` if the letter came from a file, else `{date}_{company}.md`."""
+def _file_name(letter: Letter, extension: str = "md") -> str:
+    """`source_file` if the letter came from a file, else `{date}_{company}.md`.
+    `extension` replaces the one of an imported file."""
     if letter.source_file:
-        return re.sub(r"[^A-Za-z0-9._-]+", "_", letter.source_file)
+        name = re.sub(r"[^A-Za-z0-9._-]+", "_", letter.source_file)
+        return name if extension == "md" else f"{name.removesuffix('.md')}.{extension}"
     day = letter.letter_date or letter.sent_on or letter.created_at.date()
-    return f"{day.isoformat()}_{_slug(letter.recipient_company)}.md"
+    return f"{day.isoformat()}_{_slug(letter.recipient_company)}.{extension}"
 
 
 @router.get("/", response_model=Page[LetterRead])
@@ -175,6 +179,67 @@ async def download_letter(
         content=to_markdown(letter),
         media_type="text/markdown; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{_file_name(letter)}"'},
+    )
+
+
+@router.get(
+    "/{letter_id}/pdf",
+    response_class=Response,
+    responses={
+        200: {"content": {"application/pdf": {}}, "description": "The letter as a PDF"},
+        404: {"model": ErrorModel, "description": "No such letter"},
+        422: {
+            "description": "Invalid ID, or the letter is too long or too deeply nested",
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "anyOf": [
+                            {"$ref": "#/components/schemas/ErrorModel"},
+                            {"$ref": "#/components/schemas/HTTPValidationError"},
+                        ]
+                    }
+                }
+            },
+        },
+        500: {"model": ErrorModel, "description": "The render failed"},
+        503: {"model": ErrorModel, "description": "No sender configured, or the renderer is busy"},
+        504: {"model": ErrorModel, "description": "The render took too long"},
+    },
+)
+async def download_letter_pdf(
+    letter_id: UUID,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+    now: datetime = Depends(current_time),
+) -> Response:
+    """The finished DIN 5008 letter, drafts and sent letters alike (a sent one
+    is frozen, so it renders the same every time). Not stored: it is made on
+    each request, in a separate process (app/letter_pdf.py)."""
+    letter = await _get_owned(session, letter_id, user)
+    sender = settings.letter_sender
+    if sender is None:
+        raise HTTPException(
+            status_code=503,
+            detail="PDF download is not set up: LETTER_SENDER is not configured",
+        )
+    today = now.astimezone(ZoneInfo(settings.briefing_timezone)).date()
+    try:
+        data = letter_data(letter, sender, today)
+    except LetterTooComplex as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    file_name = _file_name(letter, "pdf")
+    # Everything needed is read: give the connection back before the render,
+    # which may wait for another one.
+    await session.close()
+    try:
+        pdf = await render_letter(data)
+    except LetterRenderError as exc:
+        code = 503 if exc.busy else 504 if exc.timeout else 500
+        raise HTTPException(status_code=code, detail=str(exc)) from None
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{file_name}"'},
     )
 
 

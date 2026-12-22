@@ -12,6 +12,7 @@ import { invalidateDeals } from '../../../../../deals'
 import {
   deleteLetter,
   downloadLetter,
+  downloadLetterPdf,
   duplicateLetter,
   invalidateLetters,
   isSent,
@@ -63,6 +64,8 @@ function LetterPageInner() {
 
   const download = useMutation({ mutationFn: () => downloadLetter(api, letterId) })
 
+  const downloadPdf = useMutation({ mutationFn: () => downloadLetterPdf(api, letterId) })
+
   const remove = useMutation({
     mutationFn: () => deleteLetter(api, letterId),
     onSuccess: async () => {
@@ -101,7 +104,7 @@ function LetterPageInner() {
   // Acting on a letter that differs from what is saved would act on the
   // wrong text: save first.
   const busy = dirty && !sent
-  const actionError = duplicate.error ?? download.error ?? remove.error
+  const actionError = duplicate.error ?? downloadPdf.error ?? download.error ?? remove.error
 
   return (
     <div className="page page-narrow">
@@ -131,6 +134,9 @@ function LetterPageInner() {
           )}
           <Button variant="quiet" onPress={() => duplicate.mutate()} isDisabled={busy || duplicate.isPending}>
             Duplicate as new draft
+          </Button>
+          <Button onPress={() => downloadPdf.mutate()} isDisabled={busy || downloadPdf.isPending}>
+            {downloadPdf.isPending ? 'Rendering…' : 'Download PDF'}
           </Button>
           <Button variant="quiet" onPress={() => download.mutate()} isDisabled={busy || download.isPending}>
             Download Markdown

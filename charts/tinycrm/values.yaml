@@ -121,6 +121,14 @@ backend:
     # Secret, never in git.
     secret: ""
 
+  # Letter PDFs (app/letter_pdf.py): the sender printed on them. Optional —
+  # without it the PDF download answers 503. The values are the company's
+  # address and register data: they belong in the private tinycrm-values
+  # Secret, never in git. Keys: firma, inhaber, adresse_zeile1, adresse_zeile2,
+  # ort_kurz, email, web, gisa, fn, gericht, tagline, rolle, termin_url.
+  letters:
+    sender: {}
+
   resources:
     requests:
       cpu: 100m

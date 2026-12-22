@@ -380,7 +380,7 @@ briefing.
 
 A deal has letters of its own: written in the browser as Markdown with a
 preview, frozen when they are marked as sent. `GET|POST /letters/` · `GET|PATCH|DELETE /letters/{id}` · `POST /letters/{id}/send` ·
-`POST /letters/{id}/duplicate` · `GET /letters/{id}/markdown`. A letter is `Versioned` (a stale
+`POST /letters/{id}/duplicate` · `GET /letters/{id}/markdown` · `GET /letters/{id}/pdf`. A letter is `Versioned` (a stale
 save is a 409 and shows the usual notice) but not a `Record`: no archive, search
 or change history, and it is erased with its deal.
 
@@ -420,8 +420,34 @@ which the generator reads; a parsed file written out again is byte-identical
 (comments are not kept). `DELETE` removes a draft or a sent letter; the
 interaction stays. The deal page has a Letters tab (newest first, with the
 count); the editor is `deals/{id}/letters/{letterId}`. Letters are in the data
-export (`letters.json`). The PDF is not produced here yet: it comes from the
-downloaded file and the existing generator.
+export (`letters.json`).
+
+**PDF (#536).** `GET /letters/{id}/pdf` (button "Download PDF" on the letter
+page) returns the finished DIN 5008 letter as an attachment, for a draft, a
+sent letter and a letter on an archived deal alike. The look is that of
+`niecke-it-consulting/typst/letter.typ`, copied to `app/templates/letter/`
+(letterhead, return line, address block, date, subject, text, closing,
+signature, footer, optional QR code; German and English dates as in the
+generator). It is made on each request and not stored. The sender comes from the
+`LETTER_SENDER` setting (JSON, the thirteen `absender` keys; chart values
+`backend.letters.sender`): without it the endpoint answers 503 and names the
+variable, and the sender data is not in this public repository.
+
+Letter text is data only. It is read as Markdown in Python (`app/letter_pdf.py`)
+into a fixed set of nodes: paragraphs, headings (printed bold), bullet and
+numbered lists, quotes, code, bold, italic, code spans, line breaks and links.
+Raw HTML, images and reference links are off and print as the text typed; a link
+is kept only for `http:`, `https:`, `mailto:` and `tel:`. Typst code in any field
+is printed, never run; the template never calls `eval`, and no file or URL is
+read. The render runs in a child process with an empty environment, 10 s CPU,
+1 GiB address space and a 15 s wall-clock limit, one at a time per API process;
+a request that waits 15 s for its turn gets a 503. A last paragraph that starts
+or ends with a usual closing phrase is used as the closing, else the default is
+added.
+A letter over 20 000 characters, 300 paragraphs and items, 6 nested lists and
+quotes, or 10 nested bold, italic and links is a 422 (a link target over 2 000
+characters loses the link, the text stays); a timeout is a 504, any other render failure a 500. A letter
+is meant to fit one page; a longer one prints on more.
 
 **Import of letters already sent.**
 `python -m app.cli import-letters EMAIL PATH... [--apply]` loads letter files

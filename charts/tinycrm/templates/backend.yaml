@@ -31,6 +31,10 @@ stringData:
   # The bearer token Brevo's inbound webhook sends (app/routers/inbound_mail.py).
   INBOUND_MAIL_SECRET: {{ . | quote }}
   {{- end }}
+  {{- with .Values.backend.letters.sender }}
+  # The sender printed on letter PDFs (app/letter_pdf.py). Unset = no PDF.
+  LETTER_SENDER: {{ toJson . | quote }}
+  {{- end }}
   {{- with .Values.googleSync.clientSecret }}
   # The Google OAuth client's secret (app/google_client.py). Unset = no sync.
   GOOGLE_CLIENT_SECRET: {{ . | quote }}
@@ -78,7 +82,7 @@ spec:
       annotations:
         # Helm does not roll pods when only a referenced Secret changes, so a
         # rotated password would leave the running pods on the old one.
-        checksum/credentials: {{ printf "%s|%s|%s|%s|%s|%s|%s|%s" .Values.postgres.password $jwt $s3SecretKey .Values.backend.mail.brevoApiKey .Values.backend.businessCards.anthropicApiKey .Values.googleSync.clientSecret .Values.googleSync.tokenEncryptionKey .Values.backend.inboundMail.secret | sha256sum }}
+        checksum/credentials: {{ printf "%s|%s|%s|%s|%s|%s|%s|%s|%s" .Values.postgres.password $jwt $s3SecretKey .Values.backend.mail.brevoApiKey .Values.backend.businessCards.anthropicApiKey (toJson .Values.backend.letters.sender) .Values.googleSync.clientSecret .Values.googleSync.tokenEncryptionKey .Values.backend.inboundMail.secret | sha256sum }}
     spec:
       {{- with .Values.priorityClassName }}
       priorityClassName: {{ . | quote }}
