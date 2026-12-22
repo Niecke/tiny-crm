@@ -493,6 +493,13 @@ async def test_the_digest_says_what_numbers_says(
         f"{body['last_90_days']['letters_sent']}" in mail.text
     )
     assert f"Overdue tasks: {body['overdue_tasks']}" in mail.text
+    # The sequence figures (#548) come from the same numbers.
+    assert f"Sequence steps due by Sunday: {body['sequence_steps_due']}" in mail.text
+    assert (
+        f"Sequences stopped by a reply: {body['last_week']['sequences_replied']} / "
+        f"{body['last_90_days']['sequences_replied']}" in mail.text
+    )
+    assert "Sequences stopped by a reply" in mail.html
     # Nothing to divide by is not a rate of zero, and both counts are there.
     assert "Letter to reply: – · 0 of 0" in mail.text
     assert "Offer to won: – · 0 of 0" in mail.html

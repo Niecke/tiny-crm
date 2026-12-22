@@ -3,8 +3,10 @@ import { useRouteContext } from '@tanstack/react-router'
 import { useState } from 'react'
 import type { LeadPromoteResult, LeadRead } from '../api/types'
 import { invalidateAfterPromote, leadMatchesQuery, linkLead, matchedByLabel, promoteLead } from '../leads'
+import { invalidateSequences, templatesQuery } from '../sequences'
 import { Button } from './ui/Button'
 import { Modal } from './ui/Modal'
+import { Select } from './ui/Select'
 import { TextField } from './ui/TextField'
 
 const NEW = 'new'
@@ -33,6 +35,9 @@ export function PromoteLeadDialog({
     enabled: isOpen,
   })
   const [title, setTitle] = useState(lead.company_name)
+  // An outreach sequence to start on the new deal (#548); none by default.
+  const templates = useQuery({ ...templatesQuery(api), enabled: isOpen })
+  const [sequenceId, setSequenceId] = useState('')
   // `null` until the user picks: then the preselection of the matches applies.
   const [picked, setPicked] = useState<string | null>(null)
 
@@ -43,6 +48,7 @@ export function PromoteLeadDialog({
     if (isOpen) {
       setTitle(lead.company_name)
       setPicked(null)
+      setSequenceId('')
     }
   }
 
@@ -69,13 +75,17 @@ export function PromoteLeadDialog({
         promoted: await promoteLead(api, lead.id, {
           deal_title: title.trim() || undefined,
           organization_id: orgId || undefined,
+          sequence_template_id: sequenceId || undefined,
         }),
       }
     },
     onSuccess: async (result) => {
       await invalidateAfterPromote(queryClient)
       if (result.linked) onLinked?.(result.linked)
-      else if (result.promoted) onPromoted(result.promoted)
+      else if (result.promoted) {
+        if (sequenceId) await invalidateSequences(queryClient)
+        onPromoted(result.promoted)
+      }
     },
   })
 
@@ -122,6 +132,16 @@ export function PromoteLeadDialog({
             </label>
           </fieldset>
         )
+      )}
+
+      {!linking && templates.data && templates.data.items.length > 0 && (
+        <Select
+          label="Start sequence"
+          emptyLabel="None"
+          options={templates.data.items.map((t) => ({ value: t.id, label: t.name }))}
+          value={sequenceId}
+          onChange={setSequenceId}
+        />
       )}
 
       {promote.error && (

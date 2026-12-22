@@ -1,9 +1,11 @@
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import sequences
 from app.archive import require_live
 from app.auth import current_active_user
 from app.auth.users import User
@@ -353,6 +355,10 @@ async def promote_lead(
         ),
         user,
     )
+    if body.sequence_template_id is not None:
+        # Same transaction: if the sequence cannot start, nothing is promoted.
+        template = await sequences.get_owned_template(session, body.sequence_template_id, user)
+        await sequences.enroll(session, user, deal, template, started_at=datetime.now(UTC))
     lead.promoted_organization = organization
     await session.commit()
     await session.refresh(lead)

@@ -53,6 +53,10 @@ async def test_search_sends_the_query_with_the_token(mock: Mock) -> None:
         (lambda: server.tinycrm_get_pipeline(), "/api/v1/agent/deals/open"),
         (lambda: server.tinycrm_get_deal("d1"), "/api/v1/agent/deals/d1"),
         (lambda: server.tinycrm_get_today_tasks(), "/api/v1/agent/tasks/today"),
+        (
+            lambda: server.tinycrm_list_sequence_templates(),
+            "/api/v1/agent/sequence-templates",
+        ),
     ],
 )
 async def test_each_tool_reads_its_endpoint(mock: Mock, call: Any, path: str) -> None:
@@ -92,7 +96,7 @@ async def test_an_unreachable_server_is_a_tool_error() -> None:
         server._client = None
 
 
-async def test_the_server_lists_its_twelve_tools(mock: Mock) -> None:
+async def test_the_server_lists_its_fourteen_tools(mock: Mock) -> None:
     async with Client(server.server) as client:
         tools = {t.name: t for t in (await client.list_tools()).tools}
 
@@ -103,12 +107,14 @@ async def test_the_server_lists_its_twelve_tools(mock: Mock) -> None:
         "tinycrm_get_pipeline",
         "tinycrm_get_deal",
         "tinycrm_get_today_tasks",
+        "tinycrm_list_sequence_templates",
         "tinycrm_propose_contact_creation",
         "tinycrm_propose_contact_update",
         "tinycrm_propose_deal_update",
         "tinycrm_propose_task_creation",
         "tinycrm_propose_interaction_log",
         "tinycrm_propose_lead_candidate_creation",
+        "tinycrm_propose_sequence_enrollment",
     }
     assert tools["tinycrm_search"].input_schema["required"] == ["query"]
     assert all(t.description for t in tools.values())
@@ -248,6 +254,37 @@ async def test_a_contact_creation_leaves_out_what_was_not_given(mock: Mock) -> N
                     "follow_up_days": 10,
                 },
                 "reason": "Sent the letter",
+            },
+        ),
+        (
+            lambda: server.tinycrm_propose_interaction_log(
+                "Outreach",
+                "2026-11-10T10:00:00Z",
+                "Sent the letter",
+                kind="letter",
+                deal_ids=["d1"],
+                sequence_template_id="t1",
+            ),
+            {
+                "entity_type": "interaction",
+                "action": "create",
+                "payload": {
+                    "subject": "Outreach",
+                    "occurred_at": "2026-11-10T10:00:00Z",
+                    "kind": "letter",
+                    "deal_ids": ["d1"],
+                    "sequence_template_id": "t1",
+                },
+                "reason": "Sent the letter",
+            },
+        ),
+        (
+            lambda: server.tinycrm_propose_sequence_enrollment("t1", "d1", "Warm lead"),
+            {
+                "entity_type": "sequence_enrollment",
+                "action": "create",
+                "payload": {"sequence_template_id": "t1", "deal_id": "d1"},
+                "reason": "Warm lead",
             },
         ),
         (
