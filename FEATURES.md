@@ -136,10 +136,26 @@ company must never delete the people who worked there.
 **Read, check, then file — never in one step.** `scan` takes a photo of the
 card's front and, optionally, its back (multipart `front` / `back`; JPEG, PNG,
 GIF or WebP by their bytes, 5 MB a side) and returns a *draft*: the person, the
-company, and the company already on file it most likely is. Nothing is written
-and the photos are not kept. `import` files the corrected draft: either a new
-`organization` or `contact.organization_id` for one on file (both is a 422),
-created in one transaction so a refused contact never leaves a company behind.
+company, the company already on file it most likely is, and where the card sits
+in each photo (`front_box` / `back_box`: `[left, top, right, bottom]` in pixels,
+or `null`). Nothing is written and the photos are not kept. `import` files the
+corrected draft: either a new `organization` or `contact.organization_id` for
+one on file (both is a 422), created in one transaction so a refused contact
+never leaves a company behind.
+
+**The card is kept.** `import` also takes `photos`: up to two base64 JPEGs, front
+first, 5 MB each. They become one PDF, a page per side, filed on the new contact
+as the document `Business card – <name>`. A photo that is too large (413), not a
+JPEG (415), undecodable (422) or a third one (422) is refused before anything is
+written; if the object store refuses the file, the answer is **502** and no
+contact, company or document is filed. Without `photos` no document is made.
+
+**Cropping.** The model returns the card's edges along with the fields. The
+screen cuts each photo to them, with a 2% margin, and shows what will be stored;
+each cropped side can be switched back to the whole photo. A missing or
+nonsensical box never blocks anything — the whole photo is used. The crop is an
+upright rectangle: a tilted card keeps some background. A side the browser
+cannot turn into a JPEG is not stored, and the review says so.
 
 **The reading is Claude's.** `app/business_cards.py` sends the photos to the
 Anthropic API (`ANTHROPIC_API_KEY`, model `BUSINESS_CARD_MODEL`) and gets back a
@@ -518,6 +534,9 @@ malformed one is a 422.
 Attaches many-to-many to **contacts, organizations, deals and projects** — one
 framework agreement covers two deals, and the same NDA is filed against both
 the person and their company without being uploaded twice.
+
+A business card scan creates one too: the card's photos, filed on the new
+contact (Business card scanning).
 
 **Filters.** `?search` (title) · `?contact_id` · `?organization_id` ·
 `?deal_id` · `?project_id` · `?tag` (see Tags). Two at once narrow rather than widen.
@@ -946,8 +965,8 @@ object store refuses, the `DELETE` answers **502** and the row stays, so the
 erase can be run again; it is never half-reported as done.
 
 Erasing is per record. Deleting a contact does not delete the documents filed
-under them (the links are `SET NULL`); a person's documents have to be deleted
-one by one, and so do the interactions and tasks that name them in free text.
+under them (the links are `SET NULL`); a person's documents — the photos of
+their business card among them — have to be deleted one by one, and so do the interactions and tasks that name them in free text.
 
 **Retention.** Apart from lead candidates and blocks, which a nightly job
 deletes after fixed periods (Lead candidates, above), nothing is purged
