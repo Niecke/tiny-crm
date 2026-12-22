@@ -1748,7 +1748,7 @@ directly (`app/job_status.py`) — check them when upgrading it.
   by itself.
 - **Two-factor sign-in** (#18, `app/auth/mfa.py`): TOTP from an authenticator
   app, turned on from the account page (`/users/me/mfa/setup` → scan →
-  `/users/me/mfa/confirm` with the first code). With it on, a correct password
+  `/users/me/mfa/confirm` with the password and the first code). With it on, a correct password
   gets a challenge (`mfa_required`, a 5-minute `mfa_token`) instead of tokens,
   and `/auth/jwt/mfa` trades that plus a code for the session. Codes are
   single-use (the matched time step is stored); wrong codes count against the
@@ -1807,7 +1807,9 @@ directly (`app/job_status.py`) — check them when upgrading it.
   client address, `LOGIN_MAX_FAILURES` (10) per `LOGIN_FAILURE_WINDOW_SECONDS`
   (300). Over budget → 429 with `Retry-After`. Counted in middleware, because a
   dependency runs before the handler and cannot see whether the credentials were
-  accepted. Every failure logs at WARNING with the source address.
+  accepted. Every failure logs at WARNING with the source address. Wrong
+  passwords on the password change, and wrong passwords or codes on the MFA
+  account endpoints, count too.
   **Requires `FORWARDED_ALLOW_IPS`** wherever Caddy fronts the API, or every
   user shares one bucket — which in turn requires the backend port not to be
   publicly reachable.
@@ -1819,6 +1821,8 @@ directly (`app/job_status.py`) — check them when upgrading it.
   addresses are throttled exactly like real ones and no address is stored.
   `LOGIN_BACKOFF_DECAY_SECONDS` (86400) of quiet, a successful login or a
   completed password reset clear it; so does `python -m app.cli unlock <email>`.
+  Wrong passwords on the password change and wrong passwords or codes on the
+  MFA account endpoints count too, and a right answer there clears the backoff.
   `/auth/jwt/refresh` is never throttled, so signed-in devices keep working.
 - **Reset-mail cooldown:** at most one password-reset mail per account per
   `PASSWORD_RESET_COOLDOWN_SECONDS` (300), failed deliveries included. Inside
