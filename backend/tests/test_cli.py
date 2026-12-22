@@ -9,8 +9,9 @@ import sqlite3
 import sys
 import tarfile
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 import typer
@@ -381,3 +382,71 @@ def test_import_letters_names_a_missing_file(
         cli.import_letters_command("a@example.com", [str(tmp_path / "nope.md")], False)
     assert exit_info.value.exit_code == 1
     assert "is not a file" in capsys.readouterr().err
+
+
+async def _link_fixture(
+    session_factory: async_sessionmaker[AsyncSession], account: Account
+) -> UUID:
+    async with session_factory() as session:
+        org = Organization(user_id=account.id, name="Acme GmbH")
+        lead = LeadCandidate(
+            user_id=account.id,
+            company_name="ACME",
+            source="WKO",
+            collected_on=date(2026, 12, 1),
+            status="contacted",
+        )
+        session.add_all([org, lead])
+        await session.commit()
+        return lead.id
+
+
+async def _linked_to(session_factory: async_sessionmaker[AsyncSession], lead: UUID) -> UUID | None:
+    async with session_factory() as session:
+        row = await session.get(LeadCandidate, lead)
+        assert row is not None
+        return row.promoted_organization_id
+
+
+async def test_link_leads_dry_run_reports_and_writes_nothing(
+    cli_outbox: Outbox,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    lead = await _link_fixture(session_factory, alice)
+
+    await cli._link_leads(alice.email, apply=False)
+
+    out = capsys.readouterr().out
+    assert "Linked: 1" in out and "ACME -> Acme GmbH, by name" in out
+    assert "Dry run: nothing written. Repeat with --apply." in out
+    assert await _linked_to(session_factory, lead) is None
+
+
+async def test_link_leads_apply_links_once(
+    cli_outbox: Outbox,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    lead = await _link_fixture(session_factory, alice)
+
+    await cli._link_leads(alice.email, apply=True)
+    assert "Linked: 1" in capsys.readouterr().out
+    assert await _linked_to(session_factory, lead) is not None
+
+    await cli._link_leads(alice.email, apply=True)
+    assert "Linked: 0" in capsys.readouterr().out
+
+
+async def test_link_leads_refuses_an_unknown_user(
+    cli_outbox: Outbox,
+    session_factory: async_sessionmaker[AsyncSession],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(typer.Exit) as exit_info:
+        await cli._link_leads("nobody@example.com", apply=True)
+
+    assert exit_info.value.exit_code == 1
+    assert "no user with the address nobody@example.com" in capsys.readouterr().err

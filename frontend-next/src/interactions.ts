@@ -152,6 +152,8 @@ export const restoreInteraction = (api: Api, id: string) =>
 export const invalidateInteractions = (queryClient: QueryClient) =>
   Promise.all([
     queryClient.invalidateQueries({ queryKey: ['interactions'] }),
+    // A sent letter or mail moves a lead to contacted and is its last activity.
+    queryClient.invalidateQueries({ queryKey: ['leads'] }),
     queryClient.invalidateQueries({ queryKey: ['briefing'] }),
     queryClient.invalidateQueries({ queryKey: ['contacts', 'timeline'] }),
     queryClient.invalidateQueries({ queryKey: ['tags'] }),

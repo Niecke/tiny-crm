@@ -29,6 +29,27 @@ class WorkerPool(BaseModel):
     concurrency: int = Field(default=1, ge=1)
 
 
+class LetterSender(BaseModel):
+    """The sender of the letters (app/letter_pdf.py): the letterhead, the return
+    line, the footer and the signature. The names are the `absender` keys of
+    the letter template. Real values belong in the private deployment values,
+    never in this public repository."""
+
+    firma: str
+    inhaber: str
+    adresse_zeile1: str
+    adresse_zeile2: str
+    ort_kurz: str
+    email: str
+    web: str
+    gisa: str
+    fn: str
+    gericht: str
+    tagline: str
+    rolle: str
+    termin_url: str
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
@@ -146,6 +167,11 @@ class Settings(BaseSettings):
     # endpoint answers 503 and says which variable to set.
     anthropic_api_key: str | None = None
     business_card_model: str = "claude-opus-5-5"
+
+    # The sender printed on letter PDFs (app/letter_pdf.py), as JSON in
+    # LETTER_SENDER. Unset means no PDF: the endpoint answers 503 and names
+    # the variable.
+    letter_sender: LetterSender | None = None
 
     # Two-way sync with Google Contacts (app/google_sync.py). The OAuth client
     # comes from a Google Cloud project with the People API enabled and its

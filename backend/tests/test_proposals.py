@@ -1584,6 +1584,12 @@ LEAD_REFUSALS = [
     ),
     pytest.param("dnc-org", lead(), "do not contact", id="dnc-organization"),
     pytest.param("org", lead(), "Already an organization", id="organization"),
+    pytest.param(
+        "org-by-fn",
+        lead(company_name="Totally Different", firmenbuch_number="FN 299732 h"),
+        "Already an organization",
+        id="organization-by-firmenbuch",
+    ),
     pytest.param("pending", lead(company_name="FOO"), "Already proposed", id="pending-proposal"),
 ]
 
@@ -1618,6 +1624,10 @@ async def test_a_refused_company_is_409_and_stores_no_proposal(
             await make_organization(session_factory, alice, name="Foo", do_not_contact=True)
         case "org":
             await make_organization(session_factory, alice, name="Foo GmbH")
+        case "org-by-fn":
+            await make_organization(
+                session_factory, alice, name="Foo", notes="Source: x | Firmenbuch: FN 299732 h"
+            )
         case "pending":
             await staged(client, agent, "lead_candidate", "create", lead())
     before = await count(session_factory, AgentProposal)
