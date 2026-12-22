@@ -13,6 +13,7 @@ import { Select } from '../../../components/ui/Select'
 import type { ContactRead } from '../../../api/types'
 import {
   channelState,
+  contactAttentionOptions,
   contactSortOptions,
   contactsQuery,
   exportAllContactsVcard,
@@ -31,7 +32,7 @@ export const Route = createFileRoute('/_authed/contacts/')({
 function ContactsList() {
   const { api } = Route.useRouteContext()
   const filters = Route.useSearch()
-  const { q = '', status, relation, tag: tags = [], sort, archived = false, page = 1 } = filters
+  const { q = '', status, relation, tag: tags = [], sort, attention, archived = false, page = 1 } = filters
   const navigate = Route.useNavigate()
 
   const [input, setInput] = useState(q)
@@ -44,11 +45,11 @@ function ContactsList() {
   }, [search, q, navigate])
 
   const { data, error, isPending, isPlaceholderData } = useQuery(
-    contactsQuery(api, { q: search, status, relation, tags, sort, archived, page }),
+    contactsQuery(api, { q: search, status, relation, tags, sort, attention, archived, page }),
   )
   const [exportError, setExportError] = useState<string | null>(null)
   const [bulkOpen, setBulkOpen] = useState(false)
-  const filtered = Boolean(search || status || relation || tags.length)
+  const filtered = Boolean(search || status || relation || tags.length || attention)
 
   const handleExport = async () => {
     setExportError(null)
@@ -108,6 +109,16 @@ function ContactsList() {
           value={relation ?? ''}
           onChange={(v) =>
             void navigate({ search: (prev) => ({ ...prev, relation: v || undefined, page: undefined }), replace: true })
+          }
+        />
+        <Select
+          label="Activity"
+          hideLabel
+          emptyLabel="Any activity"
+          options={contactAttentionOptions}
+          value={attention ?? ''}
+          onChange={(v) =>
+            void navigate({ search: (prev) => ({ ...prev, attention: v || undefined, page: undefined }), replace: true })
           }
         />
         <TagFilter

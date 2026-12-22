@@ -72,6 +72,8 @@ type Scope = {
   // expected close date. What the Numbers page's counts link to.
   stalled?: true
   overdue?: true
+  // Lost deals whose revisit date has come.
+  revisit?: true
   columns: Stage[]
 }
 
@@ -102,6 +104,7 @@ export const scopeOptions: Scope[] = [
     overdue: true,
     columns: IN_PLAY,
   },
+  { value: 'revisit', label: 'Due for a revisit', revisit: true, columns: ['lost'] },
   {
     value: 'all',
     label: 'All deals',
@@ -259,6 +262,7 @@ const scopeQuery = (scope: string | undefined) => {
     stage: s.stage,
     stalled: s.stalled,
     overdue: s.overdue,
+    revisit: s.revisit,
   }
 }
 

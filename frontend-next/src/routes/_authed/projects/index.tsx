@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Pagination } from '../../../components/ui/Pagination'
 import { ArchivedToggle } from '../../../components/Archive'
 import { SearchField } from '../../../components/ui/SearchField'
+import { Select } from '../../../components/ui/Select'
 import { PAGE_SIZE } from '../../../contacts'
 import { formatDay } from '../../../format'
 import { type ProjectStatus, projectsQuery, statusLabels, statusOf } from '../../../projects'
@@ -20,7 +21,7 @@ const order: ProjectStatus[] = ['active', 'upcoming', 'completed']
 function ProjectsList() {
   const { api } = Route.useRouteContext()
   const filters = Route.useSearch()
-  const { q = '', archived = false, page = 1 } = filters
+  const { q = '', quiet = false, archived = false, page = 1 } = filters
   const navigate = Route.useNavigate()
   const [input, setInput] = useState(q)
   const search = useDebounced(input.trim())
@@ -29,7 +30,7 @@ function ProjectsList() {
       void navigate({ search: (prev) => ({ ...prev, q: search || undefined, page: undefined }), replace: true })
   }, [search, q, navigate])
 
-  const { data, error, isPending, isPlaceholderData } = useQuery(projectsQuery(api, { q: search, archived, page }))
+  const { data, error, isPending, isPlaceholderData } = useQuery(projectsQuery(api, { q: search, quiet, archived, page }))
 
   return (
     <div className="page">
@@ -42,6 +43,16 @@ function ProjectsList() {
 
       <div className="toolbar filters">
         <SearchField label="Search projects" placeholder="Search names" value={input} onChange={setInput} />
+        <Select
+          label="Activity"
+          hideLabel
+          emptyLabel="All projects"
+          options={[{ value: 'quiet', label: 'No activity in 30 days' }]}
+          value={quiet ? 'quiet' : ''}
+          onChange={(v) =>
+            void navigate({ search: (prev) => ({ ...prev, quiet: v ? true : undefined, page: undefined }), replace: true })
+          }
+        />
         <ArchivedToggle
           isSelected={archived}
           onChange={(v) =>
@@ -55,7 +66,13 @@ function ProjectsList() {
       ) : error ? (
         <p className="form-error">{error.message}</p>
       ) : data.items.length === 0 && page === 1 ? (
-        <p className="muted">{search ? `No project matches “${search}”.` : 'No projects yet.'}</p>
+        <p className="muted">
+          {search
+            ? `No project matches “${search}”.`
+            : quiet
+              ? 'No running project has gone 30 days without activity.'
+              : 'No projects yet.'}
+        </p>
       ) : (
         <>
           <div className="project-groups" data-stale={isPlaceholderData || undefined}>

@@ -65,6 +65,10 @@ FreelancerAnswer = Literal["yes", "no", "unknown"]
 # people most recently spoken to first and the never-contacted last (#15).
 ContactSort = Literal["name", "last_contact"]
 
+# The contacts that need attention, as the dashboard counts them (#271): see
+# app/models/attention.py.
+ContactAttention = Literal["awaiting_reply", "untouched"]
+
 
 class ContactCreate(BaseModel):
     name: str
