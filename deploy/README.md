@@ -694,6 +694,38 @@ rather not commit it. Either change rolls the backend pods with the new
 `BUSINESS_CARD_MODEL`; no new image or release is needed. Each scan shows the
 model and tokens it used on the review screen, to compare the cost.
 
+### Turning on letter PDFs
+
+The letter page's "Download PDF" button (`app/letter_pdf.py`, FEATURES.md
+"Letters") prints the sender — letterhead, return line, footer, signature — from
+`backend.letters.sender`. Without it the endpoint answers 503 and names
+`LETTER_SENDER`. The values are the company's address and register data, so
+they go in the private `tinycrm-values` Secret, not in git:
+
+```yaml
+backend:
+  letters:
+    sender:
+      firma: ...
+      inhaber: ...
+      adresse_zeile1: ...
+      adresse_zeile2: ...
+      ort_kurz: ...
+      email: ...
+      web: ...
+      gisa: ...
+      fn: ...
+      gericht: ...
+      tagline: ...
+      rolle: ...
+      termin_url: ...
+```
+
+All thirteen keys are required. The chart writes them as JSON into the backend
+Secret and rolls the backend pods when they change. Staging's backend limit is
+256 Mi: a render runs in a child process that needs about 50 MiB, so watch the
+pod's memory after the rollout.
+
 ### Turning on Google Contacts sync
 
 Two-way sync between the CRM and a Google account's contacts
@@ -829,6 +861,21 @@ deploy/admin-cli.sh tinycrm import-leads you@example.com - --apply < snapshot.db
 
 Read the dry-run report, then repeat with `--apply`. It is safe to repeat: run
 it again right before the old database is retired to carry over newer contacts.
+
+#### Linking leads to their organizations
+
+`link-leads EMAIL` links the lead candidates that already are organizations
+(#568), so a lead shows its deal and last activity and becomes `contacted` when a
+letter goes out. Only a lead with exactly one matching organization (Firmenbuch
+number, name or domain) is linked; the others are listed with the reason. Read the
+dry run, in particular the "by domain" lines, before applying. There is no unlink:
+
+```bash
+deploy/admin-cli.sh tinycrm link-leads you@example.com           # dry run
+deploy/admin-cli.sh tinycrm link-leads you@example.com --apply   # write
+```
+
+Safe to repeat: a linked lead is not looked at again.
 
 #### Importing letters already sent
 

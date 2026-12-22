@@ -485,11 +485,35 @@ export interface paths {
         };
         /**
          * Organization Matches
-         * @description Organizations that look like this company. Informs, never blocks.
+         * @description Organizations that look like this company, and why. Informs, never blocks.
          */
         get: operations["organization_matches_leads__lead_id__organization_matches_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/leads/{lead_id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link Lead To Organization
+         * @description Link a candidate to an organization that already exists. Creates no
+         *     organization and no deal.
+         *
+         *     The same lock and checks as promote. A `checked` candidate whose
+         *     organization has been written to already becomes `contacted`.
+         */
+        post: operations["link_lead_to_organization_leads__lead_id__link_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1067,6 +1091,28 @@ export interface paths {
          *     letter generator reads.
          */
         get: operations["download_letter_letters__letter_id__markdown_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/letters/{letter_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Letter Pdf
+         * @description The finished DIN 5008 letter, drafts and sent letters alike (a sent one
+         *     is frozen, so it renders the same every time). Not stored: it is made on
+         *     each request, in a separate process (app/letter_pdf.py).
+         */
+        get: operations["download_letter_pdf_letters__letter_id__pdf_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4750,6 +4796,29 @@ export interface components {
              */
             updated_at: string;
         };
+        /**
+         * LeadDeal
+         * @description The deal a linked lead is being worked on in.
+         */
+        LeadDeal: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Stage */
+            stage: string;
+        };
+        /** LeadLink */
+        LeadLink: {
+            /**
+             * Organization Id
+             * Format: uuid
+             */
+            organization_id: string;
+        };
         /** LeadOrganizationMatch */
         LeadOrganizationMatch: {
             /**
@@ -4763,6 +4832,8 @@ export interface components {
             domain: string | null;
             /** Do Not Contact */
             do_not_contact: boolean;
+            /** Matched By */
+            matched_by: ("firmenbuch" | "name" | "domain")[];
         };
         /** LeadPromote */
         LeadPromote: {
@@ -4777,6 +4848,77 @@ export interface components {
         LeadPromoteResult: {
             lead: components["schemas"]["LeadCandidateRead"];
             deal: components["schemas"]["DealRead"];
+        };
+        /**
+         * LeadRead
+         * @description A lead as the lists and the lead page show it: with the current deal of
+         *     its organization and the day of the last activity there.
+         */
+        LeadRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Company Name */
+            company_name: string;
+            /** Address */
+            address: string | null;
+            /** Postal Code */
+            postal_code: string | null;
+            /** City */
+            city: string | null;
+            /** Industry */
+            industry: string | null;
+            /** Firmenbuch Number */
+            firmenbuch_number: string | null;
+            /** Domain */
+            domain: string | null;
+            /** Source */
+            source: string;
+            /** Source Url */
+            source_url: string | null;
+            /**
+             * Collected On
+             * Format: date
+             */
+            collected_on: string;
+            /** Score */
+            score: number | null;
+            /** Verdict */
+            verdict: ("hot" | "warm" | "watch" | "not_a_fit") | null;
+            /** Category */
+            category: ("client" | "partner") | null;
+            /** Entry Angle */
+            entry_angle: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "checked" | "contacted" | "dnc";
+            /** Contacted At */
+            contacted_at: string | null;
+            /** Dnc At */
+            dnc_at: string | null;
+            /** Dnc Note */
+            dnc_note: string | null;
+            /** Promoted Organization Id */
+            promoted_organization_id: string | null;
+            /** Organization Name */
+            organization_name: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            open_deal?: components["schemas"]["LeadDeal"] | null;
+            /** Last Activity On */
+            last_activity_on?: string | null;
         };
         /** LetterCreate */
         LetterCreate: {
@@ -5282,10 +5424,10 @@ export interface components {
             /** Limit */
             limit: number;
         };
-        /** Page[LeadCandidateRead] */
-        Page_LeadCandidateRead_: {
+        /** Page[LeadRead] */
+        Page_LeadRead_: {
             /** Items */
-            items: components["schemas"]["LeadCandidateRead"][];
+            items: components["schemas"]["LeadRead"][];
             /** Total */
             total: number;
             /** Skip */
@@ -7804,7 +7946,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_LeadCandidateRead_"];
+                    "application/json": components["schemas"]["Page_LeadRead_"];
                 };
             };
             /** @description Validation Error */
@@ -7929,7 +8071,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LeadCandidateRead"];
+                    "application/json": components["schemas"]["LeadRead"];
                 };
             };
             /** @description Validation Error */
@@ -7961,6 +8103,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeadOrganizationMatch"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    link_lead_to_organization_leads__lead_id__link_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lead_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeadLink"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadRead"];
                 };
             };
             /** @description Validation Error */
@@ -9076,6 +9253,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_letter_pdf_letters__letter_id__pdf_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The letter as a PDF */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": unknown;
+                };
+            };
+            /** @description No such letter */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Invalid ID, or the letter is too long or too deeply nested */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorModel"] | components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The render failed */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description No sender configured, or the renderer is busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description The render took too long */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorModel"];
                 };
             };
         };

@@ -1651,7 +1651,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_LeadCandidateRead_"
+                  "$ref": "#/components/schemas/Page_LeadRead_"
                 }
               }
             }
@@ -1847,7 +1847,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LeadCandidateRead"
+                  "$ref": "#/components/schemas/LeadRead"
                 }
               }
             }
@@ -1871,7 +1871,7 @@
           "leads"
         ],
         "summary": "Organization Matches",
-        "description": "Organizations that look like this company. Informs, never blocks.",
+        "description": "Organizations that look like this company, and why. Informs, never blocks.",
         "operationId": "organization_matches_leads__lead_id__organization_matches_get",
         "security": [
           {
@@ -1901,6 +1901,65 @@
                     "$ref": "#/components/schemas/LeadOrganizationMatch"
                   },
                   "title": "Response Organization Matches Leads  Lead Id  Organization Matches Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/leads/{lead_id}/link": {
+      "post": {
+        "tags": [
+          "leads"
+        ],
+        "summary": "Link Lead To Organization",
+        "description": "Link a candidate to an organization that already exists. Creates no\norganization and no deal.\n\nThe same lock and checks as promote. A `checked` candidate whose\norganization has been written to already becomes `contacted`.",
+        "operationId": "link_lead_to_organization_leads__lead_id__link_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "lead_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Lead Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeadLink"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadRead"
                 }
               }
             }
@@ -3884,6 +3943,98 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/letters/{letter_id}/pdf": {
+      "get": {
+        "tags": [
+          "letters"
+        ],
+        "summary": "Download Letter Pdf",
+        "description": "The finished DIN 5008 letter, drafts and sent letters alike (a sent one\nis frozen, so it renders the same every time). Not stored: it is made on\neach request, in a separate process (app/letter_pdf.py).",
+        "operationId": "download_letter_pdf_letters__letter_id__pdf_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "letter_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Letter Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The letter as a PDF",
+            "content": {
+              "application/pdf": {}
+            }
+          },
+          "404": {
+            "description": "No such letter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid ID, or the letter is too long or too deeply nested",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorModel"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The render failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No sender configured, or the renderer is busy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The render took too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
                 }
               }
             }
@@ -16787,6 +16938,45 @@
         ],
         "title": "LeadCandidateRead"
       },
+      "LeadDeal": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "stage"
+        ],
+        "title": "LeadDeal",
+        "description": "The deal a linked lead is being worked on in."
+      },
+      "LeadLink": {
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Organization Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "organization_id"
+        ],
+        "title": "LeadLink"
+      },
       "LeadOrganizationMatch": {
         "properties": {
           "id": {
@@ -16812,6 +17002,18 @@
           "do_not_contact": {
             "type": "boolean",
             "title": "Do Not Contact"
+          },
+          "matched_by": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "firmenbuch",
+                "name",
+                "domain"
+              ]
+            },
+            "type": "array",
+            "title": "Matched By"
           }
         },
         "type": "object",
@@ -16819,7 +17021,8 @@
           "id",
           "name",
           "domain",
-          "do_not_contact"
+          "do_not_contact",
+          "matched_by"
         ],
         "title": "LeadOrganizationMatch"
       },
@@ -16881,6 +17084,288 @@
           "deal"
         ],
         "title": "LeadPromoteResult"
+      },
+      "LeadRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "company_name": {
+            "type": "string",
+            "title": "Company Name"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "postal_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Postal Code"
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          },
+          "industry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Industry"
+          },
+          "firmenbuch_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firmenbuch Number"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "collected_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Collected On"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "hot",
+                  "warm",
+                  "watch",
+                  "not_a_fit"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "client",
+                  "partner"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "entry_angle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Angle"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "checked",
+              "contacted",
+              "dnc"
+            ],
+            "title": "Status"
+          },
+          "contacted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contacted At"
+          },
+          "dnc_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dnc At"
+          },
+          "dnc_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dnc Note"
+          },
+          "promoted_organization_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promoted Organization Id"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Name"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "open_deal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LeadDeal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_activity_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Activity On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "company_name",
+          "address",
+          "postal_code",
+          "city",
+          "industry",
+          "firmenbuch_number",
+          "domain",
+          "source",
+          "source_url",
+          "collected_on",
+          "score",
+          "verdict",
+          "category",
+          "entry_angle",
+          "status",
+          "contacted_at",
+          "dnc_at",
+          "dnc_note",
+          "promoted_organization_id",
+          "organization_name",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "LeadRead",
+        "description": "A lead as the lists and the lead page show it: with the current deal of\nits organization and the day of the last activity there."
       },
       "LetterCreate": {
         "properties": {
@@ -18340,11 +18825,11 @@
         ],
         "title": "Page[LeadBlockRead]"
       },
-      "Page_LeadCandidateRead_": {
+      "Page_LeadRead_": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/LeadCandidateRead"
+              "$ref": "#/components/schemas/LeadRead"
             },
             "type": "array",
             "title": "Items"
@@ -18369,7 +18854,7 @@
           "skip",
           "limit"
         ],
-        "title": "Page[LeadCandidateRead]"
+        "title": "Page[LeadRead]"
       },
       "Page_LetterRead_": {
         "properties": {

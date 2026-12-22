@@ -169,6 +169,8 @@ export const lead = (overrides: Partial<LeadRead> = {}): LeadRead => ({
   dnc_note: null,
   promoted_organization_id: null,
   organization_name: null,
+  open_deal: null,
+  last_activity_on: null,
   created_at: '2026-12-01T08:00:00Z',
   updated_at: '2026-12-01T08:00:00Z',
   ...overrides,

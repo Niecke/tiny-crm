@@ -388,6 +388,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/letters/[^/]+/pdf/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/metrics/dashboard/?\z
       not: true
   - zones:
@@ -1700,6 +1706,12 @@ rules:
     match:
       type: regex
       value: \A/api/interactions/[^/]+/restore/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/leads/[^/]+/link/?\z
       not: true
   - zones:
     - URI

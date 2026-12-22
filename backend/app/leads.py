@@ -16,16 +16,18 @@ retention (`app.jobs.leads`). GDPR.md states the same two periods.
 import re
 import unicodedata
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from sqlalchemy import and_, delete, exists, or_, select
+from sqlalchemy import ColumnElement, and_, delete, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.archive import live
 from app.audit import record_update, snapshot
 from app.auth.users import User
+from app.config import settings
 from app.db import one_at_a_time
 from app.models.contact import Contact
 from app.models.deal import Deal
@@ -36,8 +38,11 @@ from app.models.interaction import (
     interaction_organizations,
 )
 from app.models.lead import LeadBlock, LeadCandidate
+from app.models.letter import Letter
 from app.models.organization import Organization
 from app.models.proposal import AgentProposal
+
+_OUTBOUND_KINDS = ("letter", "email")
 
 # Constants, not settings: GDPR.md must state the same numbers.
 CANDIDATE_RETENTION_YEARS = 2
@@ -305,25 +310,147 @@ def domain_key(raw: str | None) -> str | None:
     return text or None
 
 
+_NOTES_FN = re.compile(r"Firmenbuch:[ \t]*([^|\n]+)", re.IGNORECASE)
+
+
+def organization_fn(org: Organization) -> str | None:
+    """The Firmenbuch number of an organization, read from its notes.
+
+    Organizations have no column for it; promote and the lead-generation import
+    write a `Firmenbuch: …` part into the notes, on its own line or joined with
+    " | " to other parts.
+    """
+    if not org.notes:
+        return None
+    for found in _NOTES_FN.finditer(org.notes):
+        number = normalize_fn(found.group(1))
+        if number is not None:
+            return number
+    return None
+
+
+def match_reasons(lead: LeadCandidate, org: Organization) -> list[str]:
+    """Why `org` looks like the company of `lead`: any of "firmenbuch", "name", "domain"."""
+    reasons: list[str] = []
+    lead_fn = normalize_fn(lead.firmenbuch_number)
+    if lead_fn is not None and organization_fn(org) == lead_fn:
+        reasons.append("firmenbuch")
+    if company_key(org.name) == company_key(lead.company_name):
+        reasons.append("name")
+    domain = domain_key(lead.domain)
+    if domain is not None and domain_key(org.domain) == domain:
+        reasons.append("domain")
+    return reasons
+
+
 async def matching_organizations(session: AsyncSession, lead: LeadCandidate) -> list[Organization]:
     """The user's live organizations that look like the same company as `lead`.
 
-    Same name key or same domain. Compared in Python, because `company_key`
-    only exists there.
+    Same Firmenbuch number, name key or domain; `match_reasons` says which.
+    Compared in Python, because `company_key` only exists there. Differing
+    numbers do not rule an organization out: this also protects do-not-contact
+    organizations.
     """
-    name = company_key(lead.company_name)
-    domain = domain_key(lead.domain)
     rows = await session.scalars(
         select(Organization)
         .where(Organization.user_id == lead.user_id, live(Organization))
         .order_by(Organization.name, Organization.id)
     )
-    return [
-        org
-        for org in rows
-        if company_key(org.name) == name
-        or (domain is not None and domain_key(org.domain) == domain)
-    ]
+    return [org for org in rows if match_reasons(lead, org)]
+
+
+# The organization of a deal: its own, else that of its contact (the rule of
+# `app.importers.letters`).
+def deal_organization() -> ColumnElement[UUID | None]:
+    return func.coalesce(Deal.organization_id, Contact.organization_id)
+
+
+async def first_outreach_at(session: AsyncSession, user_id: UUID, org_id: UUID) -> datetime | None:
+    """When the first letter or mail to `org_id` went out: a done, outbound
+    letter or email on one of its deals, or a letter with a sent date. None if
+    nothing did."""
+    owner = deal_organization()
+    via_interaction = (
+        select(func.min(Interaction.occurred_at))
+        .join(interaction_deals, interaction_deals.c.interaction_id == Interaction.id)
+        .join(Deal, Deal.id == interaction_deals.c.deal_id)
+        .outerjoin(Contact, Contact.id == Deal.contact_id)
+        .where(
+            Interaction.user_id == user_id,
+            Interaction.kind.in_(_OUTBOUND_KINDS),
+            Interaction.direction == "outbound",
+            Interaction.done.is_(True),
+            live(Interaction),
+            Deal.user_id == user_id,
+            owner == org_id,
+        )
+    )
+    via_letter = (
+        select(func.min(Letter.sent_on))
+        .join(Deal, Deal.id == Letter.deal_id)
+        .outerjoin(Contact, Contact.id == Deal.contact_id)
+        .where(Letter.user_id == user_id, Letter.sent_on.is_not(None), owner == org_id)
+    )
+    candidates: list[datetime] = []
+    interaction_at = await session.scalar(via_interaction)
+    if interaction_at is not None:
+        candidates.append(interaction_at)
+    letter_on = await session.scalar(via_letter)
+    if letter_on is not None:
+        zone = ZoneInfo(settings.briefing_timezone)
+        candidates.append(datetime.combine(letter_on, time(12, 0), tzinfo=zone))
+    return min(candidates) if candidates else None
+
+
+async def link_lead(
+    session: AsyncSession, lead: LeadCandidate, organization: Organization
+) -> LeadCandidate:
+    """Point `lead` at an existing organization; creates nothing. The caller
+    commits and has checked that the lead and the organization may be linked.
+
+    A `checked` lead whose organization has been written to already becomes
+    `contacted`, dated by the first letter or mail: otherwise an old letter
+    would leave the lead looking uncontacted.
+    """
+    lead.promoted_organization = organization
+    if lead.status == "checked":
+        first = await first_outreach_at(session, lead.user_id, organization.id)
+        if first is not None:
+            lead.status = "contacted"
+            lead.contacted_at = lead.contacted_at or first
+    return lead
+
+
+async def mark_leads_contacted(
+    session: AsyncSession, user_id: UUID, deal_ids: list[UUID], occurred_at: datetime
+) -> None:
+    """A letter or mail went out on these deals: the `checked` leads linked to
+    their organizations become `contacted`. `contacted` and `dnc` leads stay.
+
+    Call after a flush, for a done, outbound `letter` or `email` only. Does not
+    commit.
+    """
+    if not deal_ids:
+        return
+    orgs = (
+        select(deal_organization())
+        .select_from(Deal)
+        .outerjoin(Contact, Contact.id == Deal.contact_id)
+        .where(Deal.id.in_(deal_ids), Deal.user_id == user_id)
+    )
+    await session.execute(
+        update(LeadCandidate)
+        .where(
+            LeadCandidate.user_id == user_id,
+            LeadCandidate.status == "checked",
+            LeadCandidate.promoted_organization_id.in_(orgs),
+        )
+        .values(
+            status="contacted",
+            contacted_at=func.coalesce(LeadCandidate.contacted_at, occurred_at),
+        )
+        .execution_options(synchronize_session="fetch")
+    )
 
 
 def lead_lock_key(user_id: UUID) -> str:

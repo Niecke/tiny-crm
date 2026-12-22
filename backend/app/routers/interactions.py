@@ -13,6 +13,7 @@ from app.audit import check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
 from app.auth.users import User
 from app.db import contains, count_rows, get_session, reserved_id
+from app.leads import mark_leads_contacted
 from app.links import filter_by_link, load_scoped
 from app.models.contact import Contact
 from app.models.deal import Deal
@@ -191,6 +192,19 @@ def _is_sent_outreach(interaction: Interaction) -> bool:
     return interaction.kind in OUTBOUND_KINDS and interaction.done
 
 
+def _is_sent_outbound(interaction: Interaction) -> bool:
+    """Sent outreach that went out *from us*: what makes a linked lead contacted."""
+    return _is_sent_outreach(interaction) and interaction.direction == "outbound"
+
+
+async def _mark_leads(session: AsyncSession, user: User, interaction: Interaction) -> None:
+    """Move the `checked` leads of the interaction's deals to `contacted`."""
+    if _is_sent_outbound(interaction):
+        await mark_leads_contacted(
+            session, user.id, [d.id for d in interaction.deals], interaction.occurred_at
+        )
+
+
 def follow_up_title(interaction: Interaction) -> str:
     """The task title: `Follow up on outreach letter to Maria Muster (ACME)`.
 
@@ -259,6 +273,7 @@ async def apply_create(
     if _is_sent_outreach(interaction):
         _advance_draft_deals(session, user, interaction)
     await session.flush()
+    await _mark_leads(session, user, interaction)
 
     if template is not None:
         # The first linked deal, as for the follow-up task. Sent outreach is
@@ -322,6 +337,10 @@ async def apply_update(
     # in the same save moves too. A later edit of a sent letter moves nothing.
     if not was_sent and _is_sent_outreach(interaction):
         _advance_draft_deals(session, user, interaction)
+    # Whenever the saved state qualifies: only `checked` leads move, so a
+    # repeat is harmless, and a deal linked later counts.
+    await session.flush()
+    await _mark_leads(session, user, interaction)
     # After links and fields are set. Safe on every save: only an inbound
     # entry from after the sequence started counts.
     await sequences.stop_for_reply(session, user, interaction)
