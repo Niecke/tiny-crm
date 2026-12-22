@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from app.schemas.deal import DealStage, LostCategory, TenderFit
 from app.schemas.interaction import InteractionKind
+from app.schemas.keep_in_touch import KeepInTouchReason
 
 
 class BriefingTask(BaseModel):
@@ -27,6 +28,9 @@ class BriefingTask(BaseModel):
     repeats: bool
     # Whole calendar days before today; 0 for a task due today.
     days_late: int
+    # Set when the task is a sequence's current step (#548): step n of m.
+    sequence_step: int | None = None
+    sequence_step_count: int | None = None
 
 
 class BriefingInteraction(BaseModel):
@@ -109,6 +113,28 @@ class BriefingRevisitDeal(BaseModel):
     days_since_revisit: int
 
 
+class BriefingKeepInTouch(BaseModel):
+    id: UUID
+    name: str
+    organization_name: str | None
+    # Calendar days since the last contact, or since the contact was filed.
+    days_quiet: int
+    reasons: list[KeepInTouchReason]
+    # What the last conversation was about.
+    last_subject: str | None
+    # The finished project behind `completed_project`.
+    project_name: str | None
+
+
+class BriefingRepliedSequence(BaseModel):
+    deal_id: UUID
+    deal_title: str
+    contact_name: str | None
+    organization_name: str | None
+    template_name: str
+    ended_at: datetime
+
+
 class BriefingRead(BaseModel):
     # The day this is for, and whose day: echoed so a client can say "today"
     # and mean the same day the briefing meant.
@@ -129,3 +155,13 @@ class BriefingRead(BaseModel):
     tender_deadlines: list[BriefingTenderDeadline]
     # Lost, with a revisit date today or earlier, oldest date first.
     revisit_deals: list[BriefingRevisitDeal]
+    # Contacts due to hear from me, longest quiet first. One whose only reason
+    # is a lost deal is not here: it is in `revisit_deals`.
+    keep_in_touch: list[BriefingKeepInTouch]
+    # All of them; `keep_in_touch` is the first 50.
+    keep_in_touch_total: int
+    # Sequences that ended because the other side answered, since the previous
+    # weekday, newest first.
+    sequences_replied: list[BriefingRepliedSequence] = []
+    # How many of the overdue and due-today tasks are sequence steps.
+    sequence_steps_due: int = 0

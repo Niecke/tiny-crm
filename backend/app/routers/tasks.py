@@ -7,6 +7,7 @@ from pydantic import AwareDatetime
 from sqlalchemy import insert, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import sequences
 from app.archive import archived_is, require_archived, require_live, set_archived
 from app.audit import check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
@@ -24,6 +25,7 @@ from app.schemas.task import (
     TaskCompletionRead,
     TaskCreate,
     TaskRead,
+    TaskSequenceRead,
     TaskSort,
     TaskUpdate,
     validate_recurrence,
@@ -255,10 +257,11 @@ async def create_task(
 
 async def apply_update(
     session: AsyncSession, task_id: UUID, body: TaskUpdate, user: User
-) -> tuple[Task, Task | None]:
+) -> tuple[Task, Task | None, sequences.Progress | None]:
     """Validate and apply a task change without committing.
 
-    Returns the task and the next occurrence it spawned, if completing it did.
+    Returns the task, the next occurrence it spawned if completing it did, and
+    how a sequence moved on if the task was one of its steps (#548).
     """
     task = await _get_owned(session, task_id, user)
     # Which also keeps an archived task from being completed, and so from
@@ -295,10 +298,12 @@ async def apply_update(
     record_update(session, user, task, before)
 
     successor = None
+    progress = None
     if task.done and not was_done:
         await _mark_profile_reviewed(session, task)
         successor = await _spawn_next_occurrence(session, task)
-    return task, successor
+        progress = await sequences.complete_for_task(session, user, task)
+    return task, successor, progress
 
 
 async def _mark_profile_reviewed(session: AsyncSession, task: Task) -> None:
@@ -322,10 +327,20 @@ async def update_task(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
 ) -> TaskCompletionRead:
-    task, successor = await apply_update(session, task_id, body, user)
+    task, successor, progress = await apply_update(session, task_id, body, user)
     await session.commit()
     await session.refresh(task)
     completed = TaskCompletionRead.model_validate(task)
+    if progress is not None:
+        next_task = progress.next_task
+        if next_task is not None:
+            await session.refresh(next_task)
+        completed.sequence = TaskSequenceRead(
+            template_name=progress.enrollment.template_name,
+            status=progress.enrollment.status,
+            next_task=TaskRead.model_validate(next_task) if next_task is not None else None,
+            deal_lost=progress.deal_lost,
+        )
     if successor is not None:
         await session.refresh(successor)
         completed.next_occurrence = TaskRead.model_validate(successor)

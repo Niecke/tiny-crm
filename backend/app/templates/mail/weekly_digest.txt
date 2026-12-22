@@ -17,6 +17,18 @@ New conversations last week, by source
 {% endif %}
 Open offers: {{ offers }}
 Overdue tasks: {{ overdue_tasks }}
+Sequence steps due by Sunday: {{ sequence_steps_due }}
+Active partnerships: {{ partnerships.active }} of {{ partnerships.total }} (goal 1–2)
+
+Keep in touch: {{ keep_in_touch_due }} due
+{% for c in keep_in_touch %}
+• {{ c.name }}{% if c.organization %} · {{ c.organization }}{% endif %} · {{ c.days }} day{{ "" if c.days == 1 else "s" }} quiet{% if c.reactivate %} · reactivate{% endif %}
+{% endfor %}
+{% if keep_in_touch_more %}
+…and {{ keep_in_touch_more }} more: {{ keep_in_touch_url }}
+{% elif keep_in_touch %}
+{{ keep_in_touch_url }}
+{% endif %}
 
 How far it gets (last {{ rates_days }} days)
 {% for r in rates %}

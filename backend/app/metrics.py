@@ -59,6 +59,7 @@ from sqlalchemy.orm import aliased
 from app.archive import live
 from app.briefing import DayWindow, briefing_queries
 from app.db import count_rows
+from app.keep_in_touch import due_contacts, happened
 from app.models import Capture, Contact, Deal, DealStageEvent, Interaction, Task
 from app.models.deal import DECIDED_STAGES, IN_PLAY_STAGES, OPEN_STAGES, WON_STAGES
 from app.models.interaction import (
@@ -66,6 +67,7 @@ from app.models.interaction import (
     interaction_deals,
     interaction_organizations,
 )
+from app.models.sequence import SequenceEnrollment, SequenceEnrollmentStep
 from app.schemas.interaction import InteractionKind
 from app.schemas.metrics import (
     ActivityMetrics,
@@ -79,6 +81,7 @@ from app.schemas.metrics import (
     OutreachCounts,
     OutreachMetrics,
     OutreachRates,
+    PartnershipMetrics,
     PipelineMetrics,
     Rate,
     SalesCycle,
@@ -719,6 +722,18 @@ async def _outreach_counts(
         conversations=await interactions(_conversation()),
         deals_moved_forward=moved or 0,
         new_conversations_by_source=by_source,
+        sequences_replied=await session.scalar(
+            select(func.count())
+            .select_from(SequenceEnrollment)
+            .join(Deal, Deal.id == SequenceEnrollment.deal_id)
+            .where(
+                SequenceEnrollment.user_id == user_id,
+                SequenceEnrollment.status == "replied",
+                live(Deal),
+                _between(SequenceEnrollment.ended_at, start, end),
+            )
+        )
+        or 0,
     )
 
 
@@ -857,6 +872,41 @@ async def _outreach_rates(
     )
 
 
+async def _partnerships(session: AsyncSession, user_id: UUID, day: DayWindow) -> PartnershipMetrics:
+    """How many partner parties there are and how many of them are alive.
+
+    A party is the organization of a partner contact, or the contact itself
+    when there is no organization. Active: someone from it was in touch (not an
+    internal note) in the last 90 days, by the same rule as the keep-in-touch
+    list's last contact.
+    """
+    partners = (
+        await session.execute(
+            select(Contact.id, Contact.organization_id).where(
+                Contact.user_id == user_id, live(Contact), Contact.relation_type == "partner"
+            )
+        )
+    ).all()
+    since = datetime.combine(day.today - timedelta(days=LONG_DAYS), time.min, tzinfo=day.tz)
+    recent = set(
+        await session.scalars(
+            select(interaction_contacts.c.contact_id)
+            .join(Interaction, Interaction.id == interaction_contacts.c.interaction_id)
+            .where(
+                *happened(user_id, day),
+                Interaction.occurred_at >= since,
+                interaction_contacts.c.contact_id.in_([p.id for p in partners]),
+            )
+            .distinct()
+        )
+    )
+    parties: dict[object, bool] = {}
+    for contact_id, organization_id in partners:
+        party = organization_id if organization_id is not None else contact_id
+        parties[party] = parties.get(party, False) or contact_id in recent
+    return PartnershipMetrics(active=sum(parties.values()), total=len(parties))
+
+
 async def outreach_metrics(
     session: AsyncSession, user_id: UUID, now: datetime, tz: ZoneInfo
 ) -> OutreachMetrics:
@@ -895,6 +945,22 @@ async def outreach_metrics(
             for currency, n, total, oe in offers
         ],
         overdue_tasks=await count_rows(session, briefing_queries(user_id, day).overdue_tasks),
+        keep_in_touch_due=await count_rows(session, due_contacts(user_id, day)),
+        partnerships=await _partnerships(session, user_id, day),
+        sequence_steps_due=await session.scalar(
+            select(func.count())
+            .select_from(SequenceEnrollmentStep)
+            .join(Task, Task.id == SequenceEnrollmentStep.task_id)
+            .join(SequenceEnrollment, SequenceEnrollment.id == SequenceEnrollmentStep.enrollment_id)
+            .where(
+                SequenceEnrollment.user_id == user_id,
+                SequenceEnrollmentStep.status == "open",
+                Task.done.is_(False),
+                live(Task),
+                Task.due_date < _day(this_monday + timedelta(days=7), tz).start,
+            )
+        )
+        or 0,
         rates=await _outreach_rates(
             session, user_id, day.today - timedelta(days=RATE_DAYS), day.today, tz
         ),

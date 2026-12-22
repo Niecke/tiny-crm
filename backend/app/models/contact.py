@@ -98,6 +98,16 @@ class Contact(Record, Base):
     # Overrides every basis.
     do_not_contact: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
+    # --- Staying in touch (#551) -------------------------------------------
+    # Days of silence after which the contact is due on /keep-in-touch; NULL is
+    # off. The two dates are written only by the list's actions, never by a
+    # PATCH: a snooze hides the contact until that day, and a stop remembers the
+    # day it was made, so only a lost deal or project that ends later brings
+    # the contact back.
+    keep_in_touch_days: Mapped[int | None]
+    keep_in_touch_snoozed_until: Mapped[date | None] = mapped_column(Date)
+    keep_in_touch_stopped_on: Mapped[date | None] = mapped_column(Date)
+
     # PostgreSQL native array — stored as text[], queried as a Python list
     tags: Mapped[list[str]] = mapped_column(ARRAY(String), server_default="{}")
     notes: Mapped[str | None]

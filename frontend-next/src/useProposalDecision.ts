@@ -6,6 +6,7 @@ import { invalidateContacts } from './contacts'
 import { invalidateDeals } from './deals'
 import { invalidateInteractions } from './interactions'
 import { type Approval, approveProposal, rejectProposal } from './proposals'
+import { invalidateSequences } from './sequences'
 import { invalidateTasks } from './tasks'
 
 type Decision = { proposal: ProposalRead; approval?: Approval; reject?: { reason: string } }
@@ -81,6 +82,8 @@ async function invalidateAfterDecision(queryClient: QueryClient, proposal: Propo
     deal: invalidateDeals,
     task: invalidateTasks,
     lead_candidate: (qc: QueryClient) => qc.invalidateQueries({ queryKey: ['leads'] }),
+    // Starting a sequence opens a task on the deal.
+    sequence_enrollment: invalidateSequences,
     // A letter or email can also file its follow-up task and move a draft deal.
     interaction: (qc: QueryClient) =>
       Promise.all([invalidateInteractions(qc), invalidateTasks(qc), invalidateDeals(qc)]),

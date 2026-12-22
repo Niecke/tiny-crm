@@ -526,3 +526,31 @@ async def test_every_failed_read_is_logged(
         await _claude(handler).read([CardImage(JPEG, "image/jpeg")])
     errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
     assert any(logged in message for message in errors), errors
+
+
+async def test_import_gives_a_customer_ninety_days_unless_the_card_says_otherwise(
+    client: AsyncClient, alice: Account
+) -> None:
+    customer = await client.post(
+        "/business-cards/import",
+        json={"contact": {"name": "Ada Lovelace", "relation_type": "customer"}},
+        headers=alice.headers,
+    )
+    off = await client.post(
+        "/business-cards/import",
+        json={
+            "contact": {
+                "name": "Grace Hopper",
+                "relation_type": "customer",
+                "keep_in_touch_days": None,
+            }
+        },
+        headers=alice.headers,
+    )
+    plain = await client.post(
+        "/business-cards/import", json={"contact": {"name": "Alan"}}, headers=alice.headers
+    )
+
+    assert customer.json()["keep_in_touch_days"] == 90
+    assert off.json()["keep_in_touch_days"] is None
+    assert plain.json()["keep_in_touch_days"] is None

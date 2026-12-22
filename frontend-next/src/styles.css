@@ -3960,3 +3960,140 @@ textarea.input {
   gap: var(--space-3);
   margin: 0;
 }
+
+/* Keep in touch (#551): one panel per contact, the reasons and links on the
+   left, the three actions on the right. Colours and spacing come from the
+   tokens, so both themes follow. */
+.keep-in-touch-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.keep-in-touch-list[data-stale] {
+  opacity: 0.6;
+}
+
+.keep-in-touch-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+}
+
+.keep-in-touch-main {
+  min-width: 0;
+}
+
+.keep-in-touch-main p {
+  margin: var(--space-1) 0 0;
+}
+
+.keep-in-touch-main .badge {
+  margin-left: var(--space-2);
+}
+
+.keep-in-touch-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.plain-list {
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip-link {
+  display: inline-block;
+  margin: var(--space-1) var(--space-2) 0 0;
+}
+
+/* A narrow screen stacks the actions under the row. */
+@media (max-width: 767px) {
+  .keep-in-touch-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .keep-in-touch-actions {
+    flex-wrap: wrap;
+  }
+}
+
+/* Outreach sequences (#548) */
+.sequence-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3, 0.75rem);
+}
+.sequence-step {
+  padding: var(--space-3, 0.75rem);
+  display: grid;
+  gap: var(--space-2, 0.5rem);
+}
+.sequence-step-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2, 0.5rem);
+}
+.sequence-progress {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.sequence-progress li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+}
+.sequence-progress [data-state='open'] {
+  font-weight: 600;
+}
+.sequence-progress [data-state='skipped'],
+.sequence-progress [data-state='cancelled'] {
+  color: var(--color-text-muted);
+}
+/* The deal panel is narrow: the state goes under the title, not beside it. */
+.sequence-progress li {
+  flex-wrap: wrap;
+  column-gap: 0.5rem;
+  row-gap: 0;
+}
+.sequence-progress li > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sequence-actions {
+  margin-top: var(--space-3, 0.75rem);
+  flex-wrap: wrap;
+}
+.sequence-last {
+  margin: 0 0 var(--space-3, 0.75rem);
+}
+.sequence-start {
+  margin-top: var(--space-3, 0.75rem);
+}
+.row-meta.row-late {
+  color: var(--color-danger);
+  white-space: nowrap;
+}
+@media (max-width: 40rem) {
+  /* Keep the last step clear of the floating add button. */
+  .sequence-progress {
+    padding-right: 3.5rem;
+  }
+  .sequence-step-fields {
+    grid-template-columns: 1fr;
+  }
+}
