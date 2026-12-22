@@ -3958,7 +3958,7 @@
           "letters"
         ],
         "summary": "Download Letter Pdf",
-        "description": "The finished DIN 5008 letter, drafts and sent letters alike (a sent one\nis frozen, so it renders the same every time). Not stored: it is made on\neach request, in a separate process (app/letter_pdf.py).",
+        "description": "The finished DIN 5008 letter, drafts and sent letters alike. Not stored:\nit is made on each request, in a separate process (app/letter_pdf.py). A\nsent letter keeps its text, but the company and sender data printed are\nalways the current ones.",
         "operationId": "download_letter_pdf_letters__letter_id__pdf_get",
         "security": [
           {
@@ -4022,7 +4022,7 @@
             }
           },
           "503": {
-            "description": "No sender configured, or the renderer is busy",
+            "description": "No company or sender data, or the renderer is busy",
             "content": {
               "application/json": {
                 "schema": {
@@ -8368,6 +8368,86 @@
         }
       }
     },
+    "/admin/company": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Read Company Settings",
+        "description": "The company data, or null when nothing is saved yet.",
+        "operationId": "read_company_settings_admin_company_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CompanySettingsRead"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Read Company Settings Admin Company Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Put Company Settings",
+        "description": "Replace the company data. The last save wins.",
+        "operationId": "put_company_settings_admin_company_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompanySettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanySettingsRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/tags": {
       "get": {
         "tags": [
@@ -9377,6 +9457,86 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/users/me/letter-sender": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Read Letter Sender",
+        "description": "The user's sender data, or null when nothing is saved yet.",
+        "operationId": "read_letter_sender_users_me_letter_sender_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UserLetterSenderRead"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Read Letter Sender Users Me Letter Sender Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Put Letter Sender",
+        "description": "Replace the user's sender data. The last save wins.",
+        "operationId": "put_letter_sender_users_me_letter_sender_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserLetterSenderUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserLetterSenderRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -13476,6 +13636,193 @@
         ],
         "title": "CardReadUsage",
         "description": "What one read cost: the model that answered and the tokens it billed.\n\nShown on the review screen so the cost of a scan can be checked against\nthe price list without opening the Anthropic console."
+      },
+      "CompanySettingsRead": {
+        "properties": {
+          "firma": {
+            "type": "string",
+            "title": "Firma"
+          },
+          "adresse_zeile1": {
+            "type": "string",
+            "title": "Adresse Zeile1"
+          },
+          "adresse_zeile2": {
+            "type": "string",
+            "title": "Adresse Zeile2"
+          },
+          "ort_kurz": {
+            "type": "string",
+            "title": "Ort Kurz"
+          },
+          "web": {
+            "type": "string",
+            "title": "Web"
+          },
+          "gisa": {
+            "type": "string",
+            "title": "Gisa"
+          },
+          "fn": {
+            "type": "string",
+            "title": "Fn"
+          },
+          "gericht": {
+            "type": "string",
+            "title": "Gericht"
+          },
+          "tagline": {
+            "type": "string",
+            "title": "Tagline"
+          },
+          "datenschutz_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datenschutz Url"
+          },
+          "datenschutz_hinweis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datenschutz Hinweis"
+          },
+          "datenschutz_hinweis_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datenschutz Hinweis En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "firma",
+          "adresse_zeile1",
+          "adresse_zeile2",
+          "ort_kurz",
+          "web",
+          "gisa",
+          "fn",
+          "gericht",
+          "tagline",
+          "datenschutz_url",
+          "datenschutz_hinweis",
+          "datenschutz_hinweis_en"
+        ],
+        "title": "CompanySettingsRead"
+      },
+      "CompanySettingsUpdate": {
+        "properties": {
+          "firma": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Firma"
+          },
+          "adresse_zeile1": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Adresse Zeile1"
+          },
+          "adresse_zeile2": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Adresse Zeile2"
+          },
+          "ort_kurz": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Ort Kurz"
+          },
+          "web": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Web"
+          },
+          "gisa": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Gisa"
+          },
+          "fn": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Fn"
+          },
+          "gericht": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Gericht"
+          },
+          "tagline": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Tagline"
+          },
+          "datenschutz_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datenschutz Url"
+          },
+          "datenschutz_hinweis": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datenschutz Hinweis"
+          },
+          "datenschutz_hinweis_en": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datenschutz Hinweis En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "firma",
+          "adresse_zeile1",
+          "adresse_zeile2",
+          "ort_kurz",
+          "web",
+          "gisa",
+          "fn",
+          "gericht",
+          "tagline"
+        ],
+        "title": "CompanySettingsUpdate"
       },
       "ContactCreate": {
         "properties": {
@@ -23531,6 +23878,66 @@
         ],
         "title": "TrendMetrics",
         "description": "A fixed window, independent of `period`: the last ten calendar weeks (WEEKS),\noldest first, ending with the current one. Weeks with nothing are zeros,\nso the series has no gaps a chart would have to guess about."
+      },
+      "UserLetterSenderRead": {
+        "properties": {
+          "inhaber": {
+            "type": "string",
+            "title": "Inhaber"
+          },
+          "rolle": {
+            "type": "string",
+            "title": "Rolle"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "termin_url": {
+            "type": "string",
+            "title": "Termin Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inhaber",
+          "rolle",
+          "email",
+          "termin_url"
+        ],
+        "title": "UserLetterSenderRead"
+      },
+      "UserLetterSenderUpdate": {
+        "properties": {
+          "inhaber": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Inhaber"
+          },
+          "rolle": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Rolle"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Email"
+          },
+          "termin_url": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Termin Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inhaber",
+          "rolle",
+          "email",
+          "termin_url"
+        ],
+        "title": "UserLetterSenderUpdate"
       },
       "UserPreferences": {
         "properties": {

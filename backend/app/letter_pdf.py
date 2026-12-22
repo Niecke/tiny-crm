@@ -20,6 +20,7 @@ import asyncio
 import json
 import logging
 import sys
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -68,11 +69,26 @@ MONTHS_EN = (
 )
 
 
-def privacy_notice(sender: LetterSender, language: str) -> str:
-    """The Art. 14 GDPR notice at the foot of a letter, as Markdown. The privacy
-    page it links to is `/datenschutz` on the sender's own website."""
+@dataclass(frozen=True)
+class PrivacyOverrides:
+    """What the company settings put in place of the default privacy notice."""
+
+    url: str | None = None
+    text_de: str | None = None
+    text_en: str | None = None
+
+
+def privacy_notice(
+    sender: LetterSender, language: str, overrides: PrivacyOverrides = PrivacyOverrides()
+) -> str:
+    """The Art. 14 GDPR notice at the foot of a letter, as Markdown. A text of
+    the company's own is printed as written. The privacy page the default text
+    links to is the configured one, else `/datenschutz` on the sender's website."""
+    custom = overrides.text_en if language == "en" else overrides.text_de
+    if custom:
+        return custom
     web = sender.web.strip().removeprefix("https://").removeprefix("http://").rstrip("/")
-    url = f"https://{web}/datenschutz"
+    url = overrides.url or f"https://{web}/datenschutz"
     controller = f"{sender.firma}, {sender.adresse_zeile1}, {sender.adresse_zeile2}, {sender.email}"
     # The right to object is a bold sentence of its own: Art. 21(4) wants it
     # apart from the other information.
@@ -314,7 +330,12 @@ def date_line(day: date, language: str) -> str:
     return f"Wien, am {day.day:02d}.{day.month:02d}.{day.year}"
 
 
-def letter_data(letter: Any, sender: LetterSender, today: date) -> dict[str, Any]:
+def letter_data(
+    letter: Any,
+    sender: LetterSender,
+    today: date,
+    overrides: PrivacyOverrides = PrivacyOverrides(),
+) -> dict[str, Any]:
     """The data the template draws, from anything with the `Letter` columns as
     attributes. Follows `erzeuge_brief_pdf` of the existing generator.
 
@@ -354,7 +375,9 @@ def letter_data(letter: Any, sender: LetterSender, today: date) -> dict[str, Any
 
     # An imported letter was sent before, without the notice: its PDF must not
     # claim otherwise. Its duplicate has no `source_file` and gets it.
-    notice = None if letter.source_file else parse_markdown(privacy_notice(sender, language))
+    notice = (
+        None if letter.source_file else parse_markdown(privacy_notice(sender, language, overrides))
+    )
 
     qr_url = (letter.qr_url or sender.termin_url) if letter.qr_code else None
     return {

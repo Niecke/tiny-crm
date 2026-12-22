@@ -1108,9 +1108,10 @@ export interface paths {
         };
         /**
          * Download Letter Pdf
-         * @description The finished DIN 5008 letter, drafts and sent letters alike (a sent one
-         *     is frozen, so it renders the same every time). Not stored: it is made on
-         *     each request, in a separate process (app/letter_pdf.py).
+         * @description The finished DIN 5008 letter, drafts and sent letters alike. Not stored:
+         *     it is made on each request, in a separate process (app/letter_pdf.py). A
+         *     sent letter keeps its text, but the company and sender data printed are
+         *     always the current ones.
          */
         get: operations["download_letter_pdf_letters__letter_id__pdf_get"];
         put?: never;
@@ -2083,6 +2084,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/company": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Company Settings
+         * @description The company data, or null when nothing is saved yet.
+         */
+        get: operations["read_company_settings_admin_company_get"];
+        /**
+         * Put Company Settings
+         * @description Replace the company data. The last save wins.
+         */
+        put: operations["put_company_settings_admin_company_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tags": {
         parameters: {
             query?: never;
@@ -2520,6 +2545,30 @@ export interface paths {
          * @description Turn the feed off. Turning off a feed that is off is not an error.
          */
         delete: operations["delete_calendar_feed_users_me_calendar_feed_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/me/letter-sender": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Letter Sender
+         * @description The user's sender data, or null when nothing is saved yet.
+         */
+        get: operations["read_letter_sender_users_me_letter_sender_get"];
+        /**
+         * Put Letter Sender
+         * @description Replace the user's sender data. The last save wins.
+         */
+        put: operations["put_letter_sender_users_me_letter_sender_put"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3945,6 +3994,60 @@ export interface components {
             input_tokens: number;
             /** Output Tokens */
             output_tokens: number;
+        };
+        /** CompanySettingsRead */
+        CompanySettingsRead: {
+            /** Firma */
+            firma: string;
+            /** Adresse Zeile1 */
+            adresse_zeile1: string;
+            /** Adresse Zeile2 */
+            adresse_zeile2: string;
+            /** Ort Kurz */
+            ort_kurz: string;
+            /** Web */
+            web: string;
+            /** Gisa */
+            gisa: string;
+            /** Fn */
+            fn: string;
+            /** Gericht */
+            gericht: string;
+            /** Tagline */
+            tagline: string;
+            /** Datenschutz Url */
+            datenschutz_url: string | null;
+            /** Datenschutz Hinweis */
+            datenschutz_hinweis: string | null;
+            /** Datenschutz Hinweis En */
+            datenschutz_hinweis_en: string | null;
+        };
+        /** CompanySettingsUpdate */
+        CompanySettingsUpdate: {
+            /** Firma */
+            firma: string;
+            /** Adresse Zeile1 */
+            adresse_zeile1: string;
+            /** Adresse Zeile2 */
+            adresse_zeile2: string;
+            /** Ort Kurz */
+            ort_kurz: string;
+            /** Web */
+            web: string;
+            /** Gisa */
+            gisa: string;
+            /** Fn */
+            fn: string;
+            /** Gericht */
+            gericht: string;
+            /** Tagline */
+            tagline: string;
+            /** Datenschutz Url */
+            datenschutz_url?: string | null;
+            /** Datenschutz Hinweis */
+            datenschutz_hinweis?: string | null;
+            /** Datenschutz Hinweis En */
+            datenschutz_hinweis_en?: string | null;
         };
         /** ContactCreate */
         ContactCreate: {
@@ -7049,6 +7152,28 @@ export interface components {
             /** Deals Opened Weekly */
             deals_opened_weekly: components["schemas"]["WeekCount"][];
         };
+        /** UserLetterSenderRead */
+        UserLetterSenderRead: {
+            /** Inhaber */
+            inhaber: string;
+            /** Rolle */
+            rolle: string;
+            /** Email */
+            email: string;
+            /** Termin Url */
+            termin_url: string;
+        };
+        /** UserLetterSenderUpdate */
+        UserLetterSenderUpdate: {
+            /** Inhaber */
+            inhaber: string;
+            /** Rolle */
+            rolle: string;
+            /** Email */
+            email: string;
+            /** Termin Url */
+            termin_url: string;
+        };
         /**
          * UserPreferences
          * @description What PUT /users/me/preferences may change: display settings, no credentials.
@@ -9555,7 +9680,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorModel"];
                 };
             };
-            /** @description No sender configured, or the renderer is busy */
+            /** @description No company or sender data, or the renderer is busy */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -11778,6 +11903,59 @@ export interface operations {
             };
         };
     };
+    read_company_settings_admin_company_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanySettingsRead"] | null;
+                };
+            };
+        };
+    };
+    put_company_settings_admin_company_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanySettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanySettingsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_tags_tags_get: {
         parameters: {
             query?: {
@@ -12525,6 +12703,59 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    read_letter_sender_users_me_letter_sender_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserLetterSenderRead"] | null;
+                };
+            };
+        };
+    };
+    put_letter_sender_users_me_letter_sender_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserLetterSenderUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserLetterSenderRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

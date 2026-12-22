@@ -24,6 +24,7 @@ from app.config import settings
 from app.db import count_rows, get_session
 from app.leads import mark_leads_contacted
 from app.letter_pdf import LetterRenderError, LetterTooComplex, letter_data, render_letter
+from app.letter_sender import SenderMissing, load_sender
 from app.letters import draft_from_deal, find_letter_interaction, to_markdown
 from app.models.deal import OPEN_STAGES, Deal
 from app.models.letter import Letter
@@ -202,7 +203,10 @@ async def download_letter(
             },
         },
         500: {"model": ErrorModel, "description": "The render failed"},
-        503: {"model": ErrorModel, "description": "No sender configured, or the renderer is busy"},
+        503: {
+            "model": ErrorModel,
+            "description": "No company or sender data, or the renderer is busy",
+        },
         504: {"model": ErrorModel, "description": "The render took too long"},
     },
 )
@@ -212,19 +216,18 @@ async def download_letter_pdf(
     user: User = Depends(current_active_user),
     now: datetime = Depends(current_time),
 ) -> Response:
-    """The finished DIN 5008 letter, drafts and sent letters alike (a sent one
-    is frozen, so it renders the same every time). Not stored: it is made on
-    each request, in a separate process (app/letter_pdf.py)."""
+    """The finished DIN 5008 letter, drafts and sent letters alike. Not stored:
+    it is made on each request, in a separate process (app/letter_pdf.py). A
+    sent letter keeps its text, but the company and sender data printed are
+    always the current ones."""
     letter = await _get_owned(session, letter_id, user)
-    sender = settings.letter_sender
-    if sender is None:
-        raise HTTPException(
-            status_code=503,
-            detail="PDF download is not set up: LETTER_SENDER is not configured",
-        )
+    try:
+        sender, overrides = await load_sender(session, letter.user_id)
+    except SenderMissing as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
     today = now.astimezone(ZoneInfo(settings.briefing_timezone)).date()
     try:
-        data = letter_data(letter, sender, today)
+        data = letter_data(letter, sender, today, overrides)
     except LetterTooComplex as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     file_name = _file_name(letter, "pdf")

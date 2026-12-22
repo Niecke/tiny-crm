@@ -30,10 +30,11 @@ class WorkerPool(BaseModel):
 
 
 class LetterSender(BaseModel):
-    """The sender of the letters (app/letter_pdf.py): the letterhead, the return
+    """The sender of a letter (app/letter_pdf.py): the letterhead, the return
     line, the footer and the signature. The names are the `absender` keys of
-    the letter template. Real values belong in the private deployment values,
-    never in this public repository."""
+    the letter template. Built from the company settings and the letter owner's
+    data (app/letter_sender.py), and the format of the deprecated LETTER_SENDER
+    seed. Real values never belong in this public repository."""
 
     firma: str
     inhaber: str
@@ -168,9 +169,11 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     business_card_model: str = "claude-opus-5-5"
 
-    # The sender printed on letter PDFs (app/letter_pdf.py), as JSON in
-    # LETTER_SENDER. Unset means no PDF: the endpoint answers 503 and names
-    # the variable.
+    # Deprecated (#591): the letter sender as one JSON object with the keys of
+    # `LetterSender`. Only fills the empty company_settings and
+    # user_letter_senders tables when the API starts (app/letter_sender.py);
+    # the data is edited in the app under Account. To be removed in a later
+    # release.
     letter_sender: LetterSender | None = None
 
     # Two-way sync with Google Contacts (app/google_sync.py). The OAuth client

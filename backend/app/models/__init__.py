@@ -29,6 +29,7 @@ from app.models.google import GoogleAccount, GoogleContactLink, GooglePendingDel
 from app.models.interaction import Interaction
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.letter import Letter
+from app.models.letter_sender import CompanySettings, UserLetterSender
 from app.models.organization import Organization
 from app.models.profile import Profile
 from app.models.project import Project
@@ -47,6 +48,7 @@ __all__ = [
     "AuditEvent",
     "CalendarFeed",
     "Capture",
+    "CompanySettings",
     "Contact",
     "Deal",
     "DealStageEvent",
@@ -67,6 +69,7 @@ __all__ = [
     "SequenceTemplate",
     "StageProbability",
     "Task",
+    "UserLetterSender",
     "Watch",
     "WatchCheck",
 ]

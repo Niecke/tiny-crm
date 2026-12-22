@@ -20,6 +20,7 @@ from app.config import LetterSender
 from app.letter_pdf import (
     LetterRenderError,
     LetterTooComplex,
+    PrivacyOverrides,
     letter_data,
     parse_markdown,
     privacy_notice,
@@ -296,6 +297,33 @@ async def test_an_english_letter_has_only_the_english_notice() -> None:
 def test_the_notice_links_to_the_privacy_page_of_the_website(web: str, language: str) -> None:
     sender = SENDER.model_copy(update={"web": web})
     assert privacy_notice(sender, language).endswith(f"<{NOTICE_URL}>")
+
+
+def test_a_configured_link_replaces_only_the_link_of_the_default_notice() -> None:
+    overrides = PrivacyOverrides(url="https://privacy.example/letters")
+    for language in ("de", "en"):
+        default = privacy_notice(SENDER, language)
+        changed = privacy_notice(SENDER, language, overrides)
+        assert changed.endswith("<https://privacy.example/letters>")
+        assert changed.rsplit("<", 1)[0] == default.rsplit("<", 1)[0]
+
+
+def test_a_configured_text_replaces_the_default_of_its_language_only() -> None:
+    german = PrivacyOverrides(text_de="Eigener {Text}.", url="https://privacy.example")
+    assert privacy_notice(SENDER, "de", german) == "Eigener {Text}."
+    assert privacy_notice(SENDER, "en", german) == privacy_notice(
+        SENDER, "en", PrivacyOverrides(url="https://privacy.example")
+    )
+    english = PrivacyOverrides(text_en="Our own text.")
+    assert privacy_notice(SENDER, "en", english) == "Our own text."
+    assert privacy_notice(SENDER, "de", english) == privacy_notice(SENDER, "de")
+
+
+async def test_typst_code_in_a_configured_notice_is_printed_as_typed() -> None:
+    text = '#read("/etc/passwd") $x$ @label <tag>'
+    data = letter_data(make_letter(), SENDER, TODAY, PrivacyOverrides(text_de=text))
+    with pymupdf.open(stream=await render_letter(data), filetype="pdf") as doc:
+        assert text in flat(doc[0])
 
 
 async def test_a_typical_letter_with_the_notice_is_one_page() -> None:

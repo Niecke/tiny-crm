@@ -16,9 +16,11 @@ from app.auth import fastapi_users
 from app.config import Environment, settings
 from app.db import get_session
 from app.jobs import jobs_app
+from app.letter_sender import seed_at_startup
 from app.logging_config import configure_logging
 from app.ratelimit import count_failed_logins
 from app.routers import (
+    admin_company,
     admin_jobs,
     agent,
     api_tokens,
@@ -36,6 +38,7 @@ from app.routers import (
     interactions,
     keep_in_touch,
     leads,
+    letter_sender,
     letters,
     metrics,
     organizations,
@@ -92,6 +95,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Runs some checks when booting the application"""
     check_secure_defaults()
     await check_storage()
+    await seed_at_startup()
     # The job queue's own connections (app/jobs/). The API only defers; the
     # work is done by the worker, `python -m app.worker`.
     async with jobs_app.open_async():
@@ -184,6 +188,7 @@ app.include_router(briefing.router)
 app.include_router(keep_in_touch.router)
 app.include_router(metrics.router)
 app.include_router(admin_jobs.router)
+app.include_router(admin_company.router)
 app.include_router(tags.router)
 # /auth/jwt/login, /refresh and /logout. The throttle covers logout as well as
 # login. That is deliberate: both are the credential surface, and the budget is
@@ -208,6 +213,7 @@ app.include_router(
 app.include_router(users.router)
 app.include_router(api_tokens.router)
 app.include_router(calendar_feed.router)
+app.include_router(letter_sender.router)
 app.include_router(agent.router)
 # GET /calendar/{token}.ics: the feed token in the path is its only credential.
 app.include_router(calendar.router)
