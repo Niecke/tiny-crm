@@ -109,6 +109,18 @@ backend:
     # without a new image. claude-haiku-5-5 costs a fraction of this.
     model: claude-opus-5-5
 
+  # Filing sent mail by BCC: Brevo's inbound parsing receives mail for `domain`
+  # and posts it to https://<ingress.host>/api/inbound-mail/brevo with `secret`
+  # as its bearer token (deploy/README.md, "Turning on filing by BCC").
+  # Optional — unless both are set the webhook answers 503 and no user can
+  # turn an inbox on.
+  inboundMail:
+    # A subdomain whose MX records point at Brevo. Not secret.
+    domain: ""
+    # A bearer credential: `openssl rand -hex 32`. It belongs in the cluster
+    # Secret, never in git.
+    secret: ""
+
   resources:
     requests:
       cpu: 100m

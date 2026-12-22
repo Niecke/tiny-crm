@@ -27,6 +27,10 @@ stringData:
   # Reads scanned business cards (app/business_cards.py). Unset = no scanning.
   ANTHROPIC_API_KEY: {{ . | quote }}
   {{- end }}
+  {{- with .Values.backend.inboundMail.secret }}
+  # The bearer token Brevo's inbound webhook sends (app/routers/inbound_mail.py).
+  INBOUND_MAIL_SECRET: {{ . | quote }}
+  {{- end }}
   {{- with .Values.googleSync.clientSecret }}
   # The Google OAuth client's secret (app/google_client.py). Unset = no sync.
   GOOGLE_CLIENT_SECRET: {{ . | quote }}
@@ -74,7 +78,7 @@ spec:
       annotations:
         # Helm does not roll pods when only a referenced Secret changes, so a
         # rotated password would leave the running pods on the old one.
-        checksum/credentials: {{ printf "%s|%s|%s|%s|%s|%s|%s" .Values.postgres.password $jwt $s3SecretKey .Values.backend.mail.brevoApiKey .Values.backend.businessCards.anthropicApiKey .Values.googleSync.clientSecret .Values.googleSync.tokenEncryptionKey | sha256sum }}
+        checksum/credentials: {{ printf "%s|%s|%s|%s|%s|%s|%s|%s" .Values.postgres.password $jwt $s3SecretKey .Values.backend.mail.brevoApiKey .Values.backend.businessCards.anthropicApiKey .Values.googleSync.clientSecret .Values.googleSync.tokenEncryptionKey .Values.backend.inboundMail.secret | sha256sum }}
     spec:
       {{- with .Values.priorityClassName }}
       priorityClassName: {{ . | quote }}
@@ -140,6 +144,11 @@ spec:
             # change, not a release, to trade cost against accuracy.
             - name: BUSINESS_CARD_MODEL
               value: {{ .Values.backend.businessCards.model | quote }}
+            # Filing sent mail by BCC: the domain of the users' inbox addresses.
+            {{- with .Values.backend.inboundMail.domain }}
+            - name: INBOUND_MAIL_DOMAIN
+              value: {{ . | quote }}
+            {{- end }}
             # Google Contacts sync: "Connect Google" and "Sync now" run in the
             # API, so it needs the OAuth client even with the CronJob off.
             {{- with .Values.googleSync.clientId }}
