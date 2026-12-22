@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import Base64Bytes, BaseModel, Field
 
 from app.business_cards import CardReadUsage
 from app.schemas.contact import ContactCreate
@@ -53,6 +53,10 @@ class BusinessCardScan(BaseModel):
     organization: CardOrganizationDraft | None = None
     match: OrganizationMatch | None = None
     usage: CardReadUsage
+    # Where the card sits in each photo, as [left, top, right, bottom] in the
+    # pixels of the upload. None when no usable box was found.
+    front_box: list[int] | None = None
+    back_box: list[int] | None = None
 
 
 class BusinessCardImport(BaseModel):
@@ -65,3 +69,6 @@ class BusinessCardImport(BaseModel):
 
     contact: ContactCreate
     organization: OrganizationCreate | None = None
+    # The card's sides as base64 JPEGs, front first, kept as one PDF on the
+    # contact. Without any, no document is made.
+    photos: list[Base64Bytes] = Field(default=[], max_length=2)

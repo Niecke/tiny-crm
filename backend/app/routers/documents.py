@@ -125,6 +125,40 @@ def _content_type(fmt: str) -> str:
     return {"pdf": "application/pdf", "markdown": "text/markdown", "txt": "text/plain"}[fmt]
 
 
+async def store_pdf(user_id: UUID, title: str, data: bytes, contacts: list[Contact]) -> Document:
+    """Put a PDF the app made itself, and its preview, into the object store.
+
+    Returns the unsaved row: the caller adds and commits it together with what
+    it belongs to. If a put fails, whatever did arrive is removed again.
+    """
+    doc_id = uuid4()
+    key = f"{user_id}/{doc_id}"
+    preview_key = f"{key}_preview"
+    preview_image = _generate_preview(data)
+    try:
+        await put_object(key, data, _content_type("pdf"))
+        if preview_image:
+            await put_object(preview_key, preview_image, "image/jpeg")
+    except Exception:
+        try:
+            await delete_object_all_versions(key)
+            await delete_object_all_versions(preview_key)
+        except Exception:
+            logger.exception("Could not clean up after a failed upload of %s", key)
+        raise
+    return Document(
+        id=doc_id,
+        user_id=user_id,
+        title=title,
+        tags=[],
+        format="pdf",
+        size=len(data),
+        storage_key=key,
+        preview_key=preview_key if preview_image else None,
+        contacts=contacts,
+    )
+
+
 @router.get("/", response_model=Page[DocumentRead])
 async def list_documents(
     skip: int = Query(default=0, ge=0),

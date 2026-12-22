@@ -6,14 +6,17 @@ Two steps, so nothing is filed that the operator has not seen:
    company already on file that the card most likely belongs to. Nothing is
    written.
 2. POST /business-cards/import files the corrected draft — the company, if it
-   is new, and the contact under it — in one transaction, so a failure never
-   leaves a company with nobody at it.
+   is new, the contact under it, and the card's photos as one PDF document on
+   that contact — in one transaction, so a failure never leaves a company with
+   nobody at it.
 """
 
+import logging
 import re
 from typing import Annotated
 from urllib.parse import urlsplit
 
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,13 +30,16 @@ from app.business_cards import (
     CardReader,
     CardReadError,
     CardReading,
+    card_pdf,
     get_card_reader,
     sniff_image_type,
+    usable_box,
 )
 from app.db import get_session
 from app.models.contact import Contact
 from app.models.organization import Organization
 from app.routers.contacts import _check_organization, _reject_orphan_rate
+from app.routers.documents import store_pdf
 from app.schemas.business_card import (
     BusinessCardImport,
     BusinessCardScan,
@@ -42,6 +48,8 @@ from app.schemas.business_card import (
     OrganizationMatch,
 )
 from app.schemas.contact import ContactRead
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/business-cards", tags=["business-cards"])
 
@@ -83,6 +91,24 @@ async def _read_image(file: UploadFile, side: str) -> CardImage:
             status_code=415, detail=f"The {side} photo must be a JPEG, PNG, GIF or WebP image"
         )
     return CardImage(data, media_type)
+
+
+def _card_document(photos: list[bytes]) -> bytes | None:
+    """The photos of an import as one PDF, or None when none were sent.
+
+    Refuses a bad photo before anything is written.
+    """
+    if not photos:
+        return None
+    for side, data in zip(("front", "back"), photos, strict=False):
+        if len(data) > MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail=f"The {side} photo is larger than 5 MB")
+        if sniff_image_type(data) != "image/jpeg":
+            raise HTTPException(status_code=415, detail=f"The {side} photo must be a JPEG image")
+    try:
+        return card_pdf(photos)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="A card photo could not be read") from None
 
 
 def _clean(value: str | None) -> str | None:
@@ -203,7 +229,8 @@ async def scan_business_card(
 ) -> BusinessCardScan:
     """Read a card from photos of its front and, if it has one, its back.
 
-    Returns a draft to correct, never a filed record. The photos are not kept.
+    Returns a draft to correct, never a filed record. The photos are not kept:
+    `import` is sent them again to file them.
     """
     if reader is None:
         raise HTTPException(
@@ -226,7 +253,12 @@ async def scan_business_card(
         )
     match = await find_organization(session, user, organization) if organization else None
     return BusinessCardScan(
-        contact=contact, organization=organization, match=match, usage=read.usage
+        contact=contact,
+        organization=organization,
+        match=match,
+        usage=read.usage,
+        front_box=usable_box(read.reading.front_box),
+        back_box=usable_box(read.reading.back_box) if back is not None else None,
     )
 
 
@@ -236,7 +268,11 @@ async def import_business_card(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
 ) -> Contact:
-    """File a checked card: a new company if one is given, and the contact under it."""
+    """File a checked card: a new company if one is given, the contact under it,
+    and the photos, if sent, as a PDF document on the contact.
+
+    If the object store refuses the file, the answer is 502 and nothing is filed.
+    """
     if body.organization is not None and body.contact.organization_id is not None:
         raise HTTPException(
             status_code=422,
@@ -244,6 +280,7 @@ async def import_business_card(
         )
     await _check_organization(session, body.contact.organization_id, user)
     _reject_orphan_rate(body.contact.known_day_rate, body.contact.rate_currency)
+    pdf = _card_document(body.photos)
 
     values = body.contact.model_dump()
     if body.organization is not None:
@@ -253,6 +290,17 @@ async def import_business_card(
         values["organization_id"] = organization.id
     contact = Contact(**values, user_id=user.id)
     session.add(contact)
+    if pdf is not None:
+        await session.flush()
+        try:
+            document = await store_pdf(user.id, f"Business card – {contact.name}", pdf, [contact])
+        except (BotoCoreError, ClientError):
+            logger.exception("Could not store a business card's photos")
+            raise HTTPException(
+                status_code=502,
+                detail="The card's photos could not be stored, so nothing was saved — try again",
+            ) from None
+        session.add(document)
     await session.commit()
     await session.refresh(contact)
     return contact

@@ -5,12 +5,13 @@ alone would hand back a column of text and leave the hard part — which line is
 the person, which the company, which number the switchboard — to a pile of
 heuristics; the model answers that directly, into a fixed schema.
 
-Nothing here writes to the database. A reading is a draft the operator checks
+Nothing here writes to the database or the object store. A reading is a draft the operator checks
 and corrects before anything is filed (app/routers/business_cards.py), because
 a misread digit in a phone number is not something to find out about later.
 
-The photos go to Anthropic and nowhere else: they are not stored, and neither
-they nor the reading appear in a log line.
+A scan sends the photos to Anthropic and keeps nothing. Only filing the checked
+card stores them, as one PDF on the contact (card_pdf). Neither the photos nor
+the reading ever appear in a log line.
 """
 
 from __future__ import annotations
@@ -125,6 +126,57 @@ class CardReading(BaseModel):
         "numbers, social profiles, a second office. Not slogans, and not the company's "
         "name — that is organization_name.",
     )
+    # Plain lists, empty for "none": the fields above already use all 16
+    # union-typed parameters the API allows, so these must not be nullable. It
+    # takes no length or range constraints either; usable_box() checks.
+    front_box: list[int] = Field(
+        default_factory=list,
+        description="The card's outer edges in the front photo as [x1, y1, x2, y2] "
+        "(top-left and bottom-right corners) in pixel coordinates; an empty list if "
+        "the edges cannot be told.",
+    )
+    back_box: list[int] = Field(
+        default_factory=list,
+        description="The same for the back photo; an empty list if there is no back "
+        "photo or the edges cannot be told.",
+    )
+
+
+def usable_box(box: list[int]) -> list[int] | None:
+    """[left, top, right, bottom] if it describes an area, otherwise None."""
+    if len(box) != 4:
+        return None
+    left, top, right, bottom = box
+    left, top = max(left, 0), max(top, 0)
+    if right <= left or bottom <= top:
+        return None
+    return [left, top, right, bottom]
+
+
+# The card's width on paper, in points (85.6 mm).
+_PAGE_WIDTH = 243
+
+
+def card_pdf(photos: list[bytes]) -> bytes:
+    """One page per JPEG, in the order given, each in its photo's proportions.
+
+    The JPEGs are embedded as they are. JPEG only: pymupdf stores other formats
+    uncompressed. Raises ValueError for bytes it cannot decode.
+    """
+    import pymupdf
+
+    with pymupdf.open() as doc:
+        for data in photos:
+            try:
+                pix = pymupdf.Pixmap(data)
+                page = doc.new_page(width=_PAGE_WIDTH, height=_PAGE_WIDTH * pix.height / pix.width)
+                page.insert_image(page.rect, stream=data)
+            except Exception as exc:
+                # pymupdf's errors derive from Exception only.
+                raise ValueError("Not a readable image") from exc
+        # pymupdf is unannotated, so this would otherwise be an implicit Any.
+        pdf: bytes = doc.tobytes(garbage=3, deflate=True)
+    return pdf
 
 
 SYSTEM_PROMPT = """\
@@ -138,7 +190,10 @@ shared ones (office@, info@, a switchboard). The company is often printed only \
 as a logo or brand name, without GmbH, e.U. or a similar legal form; it is still \
 the company. Leave a field empty when the card does not show it; never invent \
 or complete a value. If the photos do not show a business card, leave every \
-field empty."""
+field empty.
+
+Also give the outer edges of the card in each photo as front_box and back_box, \
+in absolute pixel coordinates of that photo, not normalized or relative ones."""
 
 
 class CardReadError(RuntimeError):
@@ -191,6 +246,10 @@ class ClaudeCardReader:
         await self._client.close()
 
     async def read(self, images: list[CardImage]) -> CardRead:
+        # The boxes are in the pixels the model sees. They match the uploaded
+        # photo (1600 px at most) on a high-resolution model such as the
+        # default; a standard-tier BUSINESS_CARD_MODEL downscales past 1568 px,
+        # and the crops would be off.
         content: list[anthropic.types.beta.BetaContentBlockParam] = []
         for side, image in zip(("Front", "Back"), images, strict=False):
             content.append({"type": "text", "text": f"{side} of the card:"})
