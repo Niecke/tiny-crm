@@ -1819,10 +1819,11 @@ export interface paths {
          * Get Dashboard Metrics
          * @description The dashboard's numbers for the calendar `period` containing today.
          *
-         *     Pipeline, the per-stage ages and the attention counts are as of now; the
-         *     rest covers the period, which is echoed back resolved. `trends` is always
-         *     the last ten weeks, and `outreach` has fixed windows of its own. Today is a
-         *     calendar day in BRIEFING_TIMEZONE, as in the morning briefing.
+         *     Pipeline, the per-stage ages, the attention counts and the running and quiet
+         *     projects are as of now; the rest covers the period, which is echoed back
+         *     resolved. `trends` is always the last ten weeks, and `outreach` has fixed
+         *     windows of its own. Today is a calendar day in BRIEFING_TIMEZONE, as in the
+         *     morning briefing.
          */
         get: operations["get_dashboard_metrics_metrics_dashboard_get"];
         put?: never;
@@ -2520,11 +2521,13 @@ export interface components {
     schemas: {
         /**
          * ActivityMetrics
-         * @description In the period. Outbound vs inbound waits for #135.
+         * @description In the period.
          */
         ActivityMetrics: {
             /** Interactions By Kind */
             interactions_by_kind: components["schemas"]["InteractionKindCount"][];
+            /** Interactions By Direction */
+            interactions_by_direction: components["schemas"]["InteractionDirectionCount"][];
             /** Deals Opened */
             deals_opened: number;
             /** Captures Converted */
@@ -2917,8 +2920,7 @@ export interface components {
         };
         /**
          * AttentionMetrics
-         * @description Now. Rows that need later work are not fields yet: lost deals due for
-         *     a revisit (#118) and contacts awaiting a reply (#135).
+         * @description Now.
          */
         AttentionMetrics: {
             stalled_deals: components["schemas"]["AttentionRow"];
@@ -2926,6 +2928,9 @@ export interface components {
             overdue_tasks: components["schemas"]["AttentionRow"];
             unconfirmed_interactions: components["schemas"]["AttentionRow"];
             captures_waiting: components["schemas"]["AttentionRow"];
+            revisit_deals: components["schemas"]["AttentionRow"];
+            awaiting_reply: components["schemas"]["AttentionRow"];
+            untouched_contacts: components["schemas"]["AttentionRow"];
         };
         /** AttentionRow */
         AttentionRow: {
@@ -3858,6 +3863,7 @@ export interface components {
             outcomes: components["schemas"]["OutcomeMetrics"];
             attention: components["schemas"]["AttentionMetrics"];
             activity: components["schemas"]["ActivityMetrics"];
+            delivery: components["schemas"]["DeliveryMetrics"];
             trends: components["schemas"]["TrendMetrics"];
             outreach: components["schemas"]["OutreachMetrics"];
         };
@@ -4144,6 +4150,12 @@ export interface components {
             /** Fit Reason */
             fit_reason?: string | null;
         };
+        /** DeliveryMetrics */
+        DeliveryMetrics: {
+            running: components["schemas"]["ProjectMoney"];
+            completed: components["schemas"]["ProjectMoney"];
+            quiet_projects: components["schemas"]["AttentionRow"];
+        };
         /** DocumentRead */
         DocumentRead: {
             /**
@@ -4338,6 +4350,16 @@ export interface components {
             tags: string[];
             /** Follow Up Days */
             follow_up_days?: number | null;
+        };
+        /** InteractionDirectionCount */
+        InteractionDirectionCount: {
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "outbound" | "inbound" | "internal";
+            /** Count */
+            count: number;
         };
         /** InteractionKindCount */
         InteractionKindCount: {
@@ -4824,6 +4846,13 @@ export interface components {
             /** Field */
             field?: string | null;
         };
+        /** LostReasonCount */
+        LostReasonCount: {
+            /** Category */
+            category: ("price" | "timing" | "scope" | "competitor" | "no_response" | "other") | null;
+            /** Count */
+            count: number;
+        };
         /**
          * MfaChallenge
          * @description What a login answers instead of a TokenPair when the account has MFA on
@@ -5045,8 +5074,7 @@ export interface components {
          *
          *     A deal decided twice counts once, by where it ended up; one reopened since
          *     is undecided again and in neither list. A draft that was dropped was never
-         *     sent, so it was not lost (#255). Lost reasons and the split by source wait
-         *     for #118.
+         *     sent, so it was not lost (#255).
          */
         OutcomeMetrics: {
             /** Won */
@@ -5057,6 +5085,10 @@ export interface components {
             win_rate_by_count: number | null;
             /** Win Rate By Value */
             win_rate_by_value: components["schemas"]["WinRateByValue"][];
+            /** Lost Reasons */
+            lost_reasons: components["schemas"]["LostReasonCount"][];
+            /** By Source */
+            by_source: components["schemas"]["SourceOutcome"][];
         };
         /**
          * OutreachCounts
@@ -5531,6 +5563,18 @@ export interface components {
              */
             document_ids: string[];
         };
+        /**
+         * ProjectMoney
+         * @description Projects, and the value of the deals that paid for them.
+         */
+        ProjectMoney: {
+            /** Projects */
+            projects: number;
+            /** Without Deal */
+            without_deal: number;
+            /** Value */
+            value: components["schemas"]["MoneyByCurrency"][];
+        };
         /** ProjectRead */
         ProjectRead: {
             /**
@@ -5867,6 +5911,22 @@ export interface components {
             source: string | null;
             /** Count */
             count: number;
+        };
+        /**
+         * SourceOutcome
+         * @description The decided deals of one source.
+         */
+        SourceOutcome: {
+            /** Source */
+            source: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
+            /** Won */
+            won: number;
+            /** Lost */
+            lost: number;
+            /** Win Rate */
+            win_rate: number | null;
+            /** Won Value */
+            won_value: components["schemas"]["MoneyByCurrency"][];
         };
         /**
          * StageConversion
@@ -6727,6 +6787,7 @@ export interface operations {
                 country?: string | null;
                 works_with_freelancers?: ("yes" | "no" | "unknown") | null;
                 tag?: string[] | null;
+                attention?: ("awaiting_reply" | "untouched") | null;
                 sort?: ("name" | "last_contact") | null;
                 archived?: boolean;
             };
@@ -8257,6 +8318,7 @@ export interface operations {
                 organization_id?: string | null;
                 stalled?: boolean;
                 overdue?: boolean;
+                revisit?: boolean;
                 sort?: ("expected_close_date" | "stage_changed_at") | null;
                 kind?: ("direct" | "tender") | null;
                 archived?: boolean;
@@ -9425,6 +9487,7 @@ export interface operations {
                 search?: string | null;
                 archived?: boolean;
                 deal_id?: string | null;
+                quiet?: boolean;
             };
             header?: never;
             path?: never;

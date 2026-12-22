@@ -202,6 +202,26 @@
             }
           },
           {
+            "name": "attention",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "awaiting_reply",
+                    "untouched"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Attention"
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -3072,6 +3092,16 @@
             }
           },
           {
+            "name": "revisit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Revisit"
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -5267,6 +5297,16 @@
               ],
               "title": "Deal Id"
             }
+          },
+          {
+            "name": "quiet",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Quiet"
+            }
           }
         ],
         "responses": {
@@ -7416,7 +7456,7 @@
           "metrics"
         ],
         "summary": "Get Dashboard Metrics",
-        "description": "The dashboard's numbers for the calendar `period` containing today.\n\nPipeline, the per-stage ages and the attention counts are as of now; the\nrest covers the period, which is echoed back resolved. `trends` is always\nthe last ten weeks, and `outreach` has fixed windows of its own. Today is a\ncalendar day in BRIEFING_TIMEZONE, as in the morning briefing.",
+        "description": "The dashboard's numbers for the calendar `period` containing today.\n\nPipeline, the per-stage ages, the attention counts and the running and quiet\nprojects are as of now; the rest covers the period, which is echoed back\nresolved. `trends` is always the last ten weeks, and `outreach` has fixed\nwindows of its own. Today is a calendar day in BRIEFING_TIMEZONE, as in the\nmorning briefing.",
         "operationId": "get_dashboard_metrics_metrics_dashboard_get",
         "security": [
           {
@@ -8985,6 +9025,13 @@
             "type": "array",
             "title": "Interactions By Kind"
           },
+          "interactions_by_direction": {
+            "items": {
+              "$ref": "#/components/schemas/InteractionDirectionCount"
+            },
+            "type": "array",
+            "title": "Interactions By Direction"
+          },
           "deals_opened": {
             "type": "integer",
             "title": "Deals Opened"
@@ -9009,6 +9056,7 @@
         "type": "object",
         "required": [
           "interactions_by_kind",
+          "interactions_by_direction",
           "deals_opened",
           "captures_converted",
           "captures_dismissed",
@@ -9016,7 +9064,7 @@
           "tasks_completed"
         ],
         "title": "ActivityMetrics",
-        "description": "In the period. Outbound vs inbound waits for #135."
+        "description": "In the period."
       },
       "AgentContact": {
         "properties": {
@@ -10360,6 +10408,15 @@
           },
           "captures_waiting": {
             "$ref": "#/components/schemas/AttentionRow"
+          },
+          "revisit_deals": {
+            "$ref": "#/components/schemas/AttentionRow"
+          },
+          "awaiting_reply": {
+            "$ref": "#/components/schemas/AttentionRow"
+          },
+          "untouched_contacts": {
+            "$ref": "#/components/schemas/AttentionRow"
           }
         },
         "type": "object",
@@ -10368,10 +10425,13 @@
           "overdue_deals",
           "overdue_tasks",
           "unconfirmed_interactions",
-          "captures_waiting"
+          "captures_waiting",
+          "revisit_deals",
+          "awaiting_reply",
+          "untouched_contacts"
         ],
         "title": "AttentionMetrics",
-        "description": "Now. Rows that need later work are not fields yet: lost deals due for\na revisit (#118) and contacts awaiting a reply (#135)."
+        "description": "Now."
       },
       "AttentionRow": {
         "properties": {
@@ -13408,6 +13468,9 @@
           "activity": {
             "$ref": "#/components/schemas/ActivityMetrics"
           },
+          "delivery": {
+            "$ref": "#/components/schemas/DeliveryMetrics"
+          },
           "trends": {
             "$ref": "#/components/schemas/TrendMetrics"
           },
@@ -13423,6 +13486,7 @@
           "outcomes",
           "attention",
           "activity",
+          "delivery",
           "trends",
           "outreach"
         ],
@@ -14836,6 +14900,26 @@
         "type": "object",
         "title": "DealUpdate"
       },
+      "DeliveryMetrics": {
+        "properties": {
+          "running": {
+            "$ref": "#/components/schemas/ProjectMoney"
+          },
+          "completed": {
+            "$ref": "#/components/schemas/ProjectMoney"
+          },
+          "quiet_projects": {
+            "$ref": "#/components/schemas/AttentionRow"
+          }
+        },
+        "type": "object",
+        "required": [
+          "running",
+          "completed",
+          "quiet_projects"
+        ],
+        "title": "DeliveryMetrics"
+      },
       "DocumentRead": {
         "properties": {
           "contact_ids": {
@@ -15335,6 +15419,29 @@
           "occurred_at"
         ],
         "title": "InteractionCreate"
+      },
+      "InteractionDirectionCount": {
+        "properties": {
+          "direction": {
+            "type": "string",
+            "enum": [
+              "outbound",
+              "inbound",
+              "internal"
+            ],
+            "title": "Direction"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "direction",
+          "count"
+        ],
+        "title": "InteractionDirectionCount"
       },
       "InteractionKindCount": {
         "properties": {
@@ -16974,6 +17081,39 @@
         "title": "ListQuery",
         "description": "The request that lists what a count counted, so a client links to it\nwithout re-deriving the filter.\n\n`field` names the list inside the response when the endpoint returns\nseveral, as /briefing/ does."
       },
+      "LostReasonCount": {
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "category",
+          "count"
+        ],
+        "title": "LostReasonCount"
+      },
       "MfaChallenge": {
         "properties": {
           "mfa_required": {
@@ -17644,6 +17784,20 @@
             },
             "type": "array",
             "title": "Win Rate By Value"
+          },
+          "lost_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/LostReasonCount"
+            },
+            "type": "array",
+            "title": "Lost Reasons"
+          },
+          "by_source": {
+            "items": {
+              "$ref": "#/components/schemas/SourceOutcome"
+            },
+            "type": "array",
+            "title": "By Source"
           }
         },
         "type": "object",
@@ -17651,10 +17805,12 @@
           "won",
           "lost",
           "win_rate_by_count",
-          "win_rate_by_value"
+          "win_rate_by_value",
+          "lost_reasons",
+          "by_source"
         ],
         "title": "OutcomeMetrics",
-        "description": "In the period: deals that were decided — moved into won or into lost —\nas they stand now, with the value they have now.\n\nA deal decided twice counts once, by where it ended up; one reopened since\nis undecided again and in neither list. A draft that was dropped was never\nsent, so it was not lost (#255). Lost reasons and the split by source wait\nfor #118."
+        "description": "In the period: deals that were decided — moved into won or into lost —\nas they stand now, with the value they have now.\n\nA deal decided twice counts once, by where it ended up; one reopened since\nis undecided again and in neither list. A draft that was dropped was never\nsent, so it was not lost (#255)."
       },
       "OutreachCounts": {
         "properties": {
@@ -19073,6 +19229,33 @@
         ],
         "title": "ProjectCreate"
       },
+      "ProjectMoney": {
+        "properties": {
+          "projects": {
+            "type": "integer",
+            "title": "Projects"
+          },
+          "without_deal": {
+            "type": "integer",
+            "title": "Without Deal"
+          },
+          "value": {
+            "items": {
+              "$ref": "#/components/schemas/MoneyByCurrency"
+            },
+            "type": "array",
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "projects",
+          "without_deal",
+          "value"
+        ],
+        "title": "ProjectMoney",
+        "description": "Projects, and the value of the deals that paid for them."
+      },
       "ProjectRead": {
         "properties": {
           "id": {
@@ -20017,6 +20200,66 @@
           "count"
         ],
         "title": "SourceCount"
+      },
+      "SourceOutcome": {
+        "properties": {
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "referral",
+                  "inbound",
+                  "outbound",
+                  "event",
+                  "job_board",
+                  "tender_portal",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "won": {
+            "type": "integer",
+            "title": "Won"
+          },
+          "lost": {
+            "type": "integer",
+            "title": "Lost"
+          },
+          "win_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate"
+          },
+          "won_value": {
+            "items": {
+              "$ref": "#/components/schemas/MoneyByCurrency"
+            },
+            "type": "array",
+            "title": "Won Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "won",
+          "lost",
+          "win_rate",
+          "won_value"
+        ],
+        "title": "SourceOutcome",
+        "description": "The decided deals of one source."
       },
       "StageConversion": {
         "properties": {
