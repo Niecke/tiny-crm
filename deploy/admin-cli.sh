@@ -76,6 +76,7 @@ overrides=$(jq --arg mem "$ADMIN_CLI_MEMORY" --argjson tty "$tty" '
         securityContext: $pod.securityContext,
         priorityClassName: $pod.priorityClassName,
         serviceAccountName: $pod.serviceAccountName,
+        automountServiceAccountToken: $pod.automountServiceAccountToken,
         imagePullSecrets: $pod.imagePullSecrets,
         volumes: $pod.volumes,
         containers: [({

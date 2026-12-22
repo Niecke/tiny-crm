@@ -20,6 +20,10 @@
 # and fail with CreateContainerConfigError. A lower hook weight orders this
 # ahead of the Job.
 #
+# The hook has its own ServiceAccount for the same reason: on the first upgrade
+# that brings the shared account (templates/serviceaccount.yaml), it does not
+# exist yet when the Job starts.
+#
 # alembic/env.py:25 reads only settings.database_url; every other setting has a
 # default, so this is the whole of what the migration needs.
 apiVersion: v1
@@ -36,6 +40,19 @@ metadata:
 type: Opaque
 stringData:
   DATABASE_URL: {{ include "tinycrm.databaseUrl" . | quote }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "tinycrm.fullname" . }}-migrate
+  labels:
+    {{- include "tinycrm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: post-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation
+automountServiceAccountToken: false
 ---
 apiVersion: batch/v1
 kind: Job
@@ -57,6 +74,7 @@ spec:
         app.kubernetes.io/component: migrate
     spec:
       restartPolicy: Never
+      {{- include "tinycrm.podServiceAccount" (printf "%s-migrate" (include "tinycrm.fullname" .)) | nindent 6 }}
       {{- with .Values.priorityClassName }}
       priorityClassName: {{ . | quote }}
       {{- end }}
