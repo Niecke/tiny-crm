@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.config import settings
 from app.main import app
 from app.metrics import Period
-from app.models import Capture, Contact, Deal, DealStageEvent, Interaction, Task
+from app.models import Capture, Contact, Deal, DealStageEvent, Interaction, Organization, Task
 from app.models.sequence import SequenceEnrollment, SequenceEnrollmentStep
 from app.routers.briefing import current_time
 from tests.conftest import Account
@@ -1175,6 +1175,78 @@ async def test_the_four_rates_carry_both_counts(
     # Ben have a deal that went to an offer afterwards.
     assert rates["meeting_to_offer"] == {"rate": 0.667, "advanced": 2, "out_of": 3}
     assert rates["offer_to_won"] == {"rate": 0.5, "advanced": 1, "out_of": 2}
+
+
+async def test_keep_in_touch_due_is_the_size_of_the_list_and_only_the_users_own(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    old = datetime(2026, 5, 1, 8, 0)
+    await _seed(
+        session_factory,
+        Contact(user_id=alice.id, name="Due", keep_in_touch_days=30, created_at=old),
+        Contact(user_id=alice.id, name="Also due", keep_in_touch_days=30, created_at=old),
+        Contact(user_id=alice.id, name="Off", created_at=old),
+        Contact(
+            user_id=alice.id, name="Fresh", keep_in_touch_days=30, created_at=datetime(2026, 9, 1)
+        ),
+        Contact(user_id=bob.id, name="Bob's", keep_in_touch_days=30, created_at=old),
+    )
+
+    body = await _outreach(client, alice)
+    listed = (await client.get("/keep-in-touch/", headers=alice.headers)).json()
+
+    assert body["keep_in_touch_due"] == listed["total"] == 2
+    assert (await _outreach(client, bob))["keep_in_touch_due"] == 1
+
+
+async def test_partnerships_count_parties_and_those_with_a_recent_conversation(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    acme = Organization(user_id=alice.id, name="ACME")
+    quiet = Organization(user_id=alice.id, name="Quiet")
+    anna = Contact(user_id=alice.id, name="Anna", relation_type="partner", organization=acme)
+    # A second person at the same agency is not a second partnership.
+    ben = Contact(user_id=alice.id, name="Ben", relation_type="partner", organization=acme)
+    cleo = Contact(user_id=alice.id, name="Cleo", relation_type="partner", organization=quiet)
+    solo = Contact(user_id=alice.id, name="Solo", relation_type="partner")
+    gone = Contact(
+        user_id=alice.id,
+        name="Gone",
+        relation_type="partner",
+        archived_at=berlin("2026-08-01T09:00"),
+    )
+    customer = Contact(user_id=alice.id, name="Customer", relation_type="customer")
+    theirs = Contact(user_id=bob.id, name="Theirs", relation_type="partner")
+    await _seed(
+        session_factory,
+        anna,
+        ben,
+        cleo,
+        solo,
+        gone,
+        customer,
+        theirs,
+        # Anna was spoken to this month; Cleo only left a note to self, Solo
+        # last in the spring, and the customer does not count either way.
+        _done(alice, "Coffee", "2026-08-20T10:00", kind="meeting", contacts=[anna]),
+        _done(alice, "Note", "2026-08-25T10:00", direction="internal", contacts=[cleo]),
+        _done(alice, "Spring", "2026-04-01T10:00", contacts=[solo]),
+        _done(alice, "Sale", "2026-08-25T10:00", contacts=[customer]),
+        _done(bob, "Theirs", "2026-08-25T10:00", contacts=[theirs]),
+    )
+
+    body = await _outreach(client, alice)
+
+    assert body["partnerships"] == {"active": 1, "total": 3}
+    assert (await _outreach(client, bob))["partnerships"] == {"active": 1, "total": 1}
 
 
 # --- Sequences (#548) --------------------------------------------------------

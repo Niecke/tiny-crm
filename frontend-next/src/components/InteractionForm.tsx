@@ -110,7 +110,11 @@ const toBody = (v: FormOutput, creating: boolean): InteractionCreate => ({
   project_ids: v.project_ids,
 });
 
-export type InteractionPreset = Partial<Record<`${LinkKind}_id`, string>>;
+export type InteractionPreset = Partial<Record<`${LinkKind}_id`, string>> & {
+  kind?: InteractionCreate["kind"];
+  // False where a blank entry should not suggest a follow-up.
+  follow_up?: boolean;
+};
 
 const nowLocal = () => toLocalDateTime(new Date().toISOString());
 
@@ -132,7 +136,7 @@ const toDefaults = (
   preset: InteractionPreset,
   creating: boolean,
 ): FormInput => ({
-  kind: i?.kind ?? "note",
+  kind: i?.kind ?? preset.kind ?? "note",
   direction: i?.direction ?? "outbound",
   subject: i?.subject ?? "",
   notes: i?.notes ?? "",
@@ -147,12 +151,13 @@ const toDefaults = (
     (preset.organization_id ? [preset.organization_id] : []),
   deal_ids: i?.deal_ids ?? (preset.deal_id ? [preset.deal_id] : []),
   project_ids: i?.project_ids ?? (preset.project_id ? [preset.project_id] : []),
-  // A task for a blank new entry; a proposal keeps what the agent asked for.
+  // A task for a blank new entry unless the preset says otherwise; a proposal
+  // keeps what the agent asked for.
   follow_up: !creating
     ? "none"
     : i?.sequence_template_id
       ? "sequence"
-      : i === undefined || i.follow_up_days != null
+      : (i === undefined ? (preset.follow_up ?? true) : i.follow_up_days != null)
         ? "task"
         : "none",
   follow_up_days: i?.follow_up_days != null ? String(i.follow_up_days) : "10",
@@ -174,7 +179,8 @@ export function InteractionForm({
   // A new entry, even when prefilled: an agent's create proposal opened for
   // "Save and approve" offers the follow-up like a blank form does.
   creating?: boolean;
-  // A new entry opened from a record page starts linked to that record.
+  // A new entry opened from a record page starts linked to that record, and
+  // "Log this email" also starts it as a mail.
   preset?: InteractionPreset;
   onSubmit: (body: InteractionCreate) => void;
   submitLabel: string;

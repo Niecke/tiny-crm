@@ -11,6 +11,9 @@
     <li style="margin:0 0 6px;">{{ line.html }}</li>
     {% endfor %}
 </ul>
+{% if section.more %}
+<p style="margin:0;"><a href="{{ section.rest_url }}" style="color:#1c1917;">…and {{ section.more }} more</a></p>
+{% endif %}
 {% endfor %}
 {% endif %}
 <p style="margin:24px 0 0;"><a href="{{ app_url }}" style="color:#1c1917;">Open tinyCRM</a></p>

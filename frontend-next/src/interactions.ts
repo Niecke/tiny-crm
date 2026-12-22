@@ -157,6 +157,8 @@ export const invalidateInteractions = (queryClient: QueryClient) =>
     queryClient.invalidateQueries({ queryKey: ['briefing'] }),
     queryClient.invalidateQueries({ queryKey: ['contacts', 'timeline'] }),
     queryClient.invalidateQueries({ queryKey: ['tags'] }),
+    // A conversation takes the contact off the keep-in-touch list (#551).
+    queryClient.invalidateQueries({ queryKey: ['keep-in-touch'] }),
   ])
 
 // Happened / not happened, from any list.

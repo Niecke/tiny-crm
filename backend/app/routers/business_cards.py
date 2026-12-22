@@ -33,7 +33,11 @@ from app.business_cards import (
 from app.db import get_session
 from app.models.contact import Contact
 from app.models.organization import Organization
-from app.routers.contacts import _check_organization, _reject_orphan_rate
+from app.routers.contacts import (
+    _check_organization,
+    _reject_orphan_rate,
+    with_default_interval,
+)
 from app.schemas.business_card import (
     BusinessCardImport,
     BusinessCardScan,
@@ -251,6 +255,9 @@ async def import_business_card(
         session.add(organization)
         await session.flush()
         values["organization_id"] = organization.id
+    values = with_default_interval(
+        values, sent="keep_in_touch_days" in body.contact.model_fields_set
+    )
     contact = Contact(**values, user_id=user.id)
     session.add(contact)
     await session.commit()
