@@ -6,12 +6,15 @@ is already on file, and filing the card without leaving half of it behind.
 """
 
 import json
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx2
 import pytest
 from httpx2 import AsyncClient
+from procrastinate.exceptions import ConnectorException
+from procrastinate.testing import InMemoryConnector
 
 from app.business_cards import (
     CardImage,
@@ -20,11 +23,12 @@ from app.business_cards import (
     CardReading,
     CardReadUsage,
     ClaudeCardReader,
+    TransientCardReadError,
     get_card_reader,
     sniff_image_type,
 )
 from app.config import settings
-from app.main import app
+from app.jobs import business_cards as card_jobs
 from app.routers.business_cards import company_domain, normalise_domain, to_drafts
 from tests.conftest import Account, create_resource
 
@@ -50,27 +54,41 @@ READING = CardReading(
 USAGE = CardReadUsage(model="claude-opus-5-5", input_tokens=1234, output_tokens=210)
 
 
+RunJobs = Callable[[], Awaitable[None]]
+
+
 class FakeReader:
     def __init__(self, reading: CardReading = READING) -> None:
         self.reading = reading
         self.calls: list[list[CardImage]] = []
         self.fail: str | None = None
+        # Run while the card is "being read".
+        self.meanwhile: Callable[[], Awaitable[None]] | None = None
 
     async def read(self, images: list[CardImage]) -> CardRead:
         self.calls.append(images)
+        if self.meanwhile:
+            await self.meanwhile()
         if self.fail:
             raise CardReadError(self.fail)
         return CardRead(self.reading, USAGE)
 
 
 @pytest.fixture
-def reader(client: AsyncClient) -> Iterator[FakeReader]:
+def reader(monkeypatch: pytest.MonkeyPatch) -> FakeReader:
+    """Scanning switched on, with a fake in the worker instead of Claude."""
     fake = FakeReader()
-    app.dependency_overrides[get_card_reader] = lambda: fake
-    yield fake
+
+    @asynccontextmanager
+    async def get_fake() -> AsyncIterator[FakeReader]:
+        yield fake
+
+    monkeypatch.setattr(card_jobs, "get_card_reader", get_fake)
+    monkeypatch.setattr(settings, "anthropic_api_key", "sk-test")
+    return fake
 
 
-async def _scan(client: AsyncClient, account: Account, **files: bytes) -> Any:
+async def _upload(client: AsyncClient, account: Account, **files: bytes) -> Any:
     return await client.post(
         "/business-cards/scan",
         files={side: (f"{side}.jpg", data, "image/jpeg") for side, data in files.items()},
@@ -78,15 +96,66 @@ async def _scan(client: AsyncClient, account: Account, **files: bytes) -> Any:
     )
 
 
+async def _scan_id(client: AsyncClient, account: Account) -> str:
+    response = await _upload(client, account, front=JPEG)
+    assert response.status_code == 202, response.text
+    scan_id: str = response.json()["id"]
+    return scan_id
+
+
+async def _get(client: AsyncClient, account: Account, scan_id: str) -> Any:
+    response = await client.get(f"/business-cards/scans/{scan_id}", headers=account.headers)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def _listed(client: AsyncClient, account: Account) -> Any:
+    response = await client.get("/business-cards/scans", headers=account.headers)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+@pytest.fixture
+def scan_card(client: AsyncClient, run_jobs: RunJobs) -> Callable[..., Awaitable[Any]]:
+    """Upload, let the worker read, fetch: the scan as the screen then sees it."""
+
+    async def scan(account: Account, **files: bytes) -> Any:
+        response = await _upload(client, account, **(files or {"front": JPEG}))
+        assert response.status_code == 202, response.text
+        await run_jobs()
+        return await _get(client, account, response.json()["id"])
+
+    return scan
+
+
+ScanCard = Callable[..., Awaitable[Any]]
+
+
 # --- Scanning ----------------------------------------------------------------
 
 
-async def test_a_scan_returns_a_draft_of_the_person_and_the_company(
-    client: AsyncClient, alice: Account, reader: FakeReader
+async def test_an_upload_is_accepted_before_anything_is_read(
+    client: AsyncClient, alice: Account, reader: FakeReader, job_queue: InMemoryConnector
 ) -> None:
-    response = await _scan(client, alice, front=JPEG, back=PNG)
-    assert response.status_code == 200, response.text
+    response = await _upload(client, alice, front=JPEG, back=PNG)
+    assert response.status_code == 202, response.text
     body = response.json()
+    assert body["status"] == "pending"
+    assert body["scan"] is None
+    assert reader.calls == []
+    # The photos stay in the database row: job arguments end up in the backup.
+    [job] = job_queue.jobs.values()
+    assert job["task_name"] == "read_business_card"
+    assert job["queue_name"] == "cards"
+    assert job["args"] == {"scan_id": body["id"]}
+
+
+async def test_a_read_scan_is_a_draft_of_the_person_and_the_company(
+    alice: Account, reader: FakeReader, scan_card: ScanCard
+) -> None:
+    result = await scan_card(alice, front=JPEG, back=PNG)
+    assert result["status"] == "ready", result
+    body = result["scan"]
 
     assert body["contact"]["name"] == "Ada Lovelace"
     assert body["contact"]["country"] == "AT"
@@ -109,21 +178,87 @@ async def test_a_scan_returns_a_draft_of_the_person_and_the_company(
 
 
 async def test_the_back_is_optional(
-    client: AsyncClient, alice: Account, reader: FakeReader
+    alice: Account, reader: FakeReader, scan_card: ScanCard
 ) -> None:
-    response = await _scan(client, alice, front=JPEG)
-    assert response.status_code == 200, response.text
+    result = await scan_card(alice, front=JPEG)
+    assert result["status"] == "ready"
     assert len(reader.calls[0]) == 1
 
 
-async def test_a_scan_writes_nothing(
-    client: AsyncClient, alice: Account, reader: FakeReader
+async def test_a_scan_files_nothing(
+    client: AsyncClient, alice: Account, reader: FakeReader, scan_card: ScanCard
 ) -> None:
-    await _scan(client, alice, front=JPEG)
+    await scan_card(alice)
     contacts = await client.get("/contacts/", headers=alice.headers)
     organizations = await client.get("/organizations/", headers=alice.headers)
     assert contacts.json()["total"] == 0
     assert organizations.json()["total"] == 0
+
+
+async def test_the_list_holds_the_open_scans_newest_first(
+    client: AsyncClient, alice: Account, reader: FakeReader, run_jobs: RunJobs
+) -> None:
+    first = await _scan_id(client, alice)
+    await run_jobs()
+    second = await _scan_id(client, alice)
+
+    listed = await _listed(client, alice)
+    assert [item["id"] for item in listed] == [second, first]
+    assert [item["status"] for item in listed] == ["pending", "ready"]
+    assert listed[1]["contact_name"] == "Ada Lovelace"
+    assert listed[1]["organization_name"] == "ACME GmbH"
+    assert "front" not in listed[0]
+
+
+async def test_a_discarded_scan_is_gone(
+    client: AsyncClient, alice: Account, reader: FakeReader, run_jobs: RunJobs
+) -> None:
+    scan_id = await _scan_id(client, alice)
+    response = await client.delete(f"/business-cards/scans/{scan_id}", headers=alice.headers)
+    assert response.status_code == 204
+    await run_jobs()
+    assert reader.calls == []
+    assert await _listed(client, alice) == []
+
+
+async def test_a_read_finishing_after_a_discard_does_not_bring_it_back(
+    client: AsyncClient, alice: Account, reader: FakeReader, run_jobs: RunJobs
+) -> None:
+    scan_id = await _scan_id(client, alice)
+
+    async def discard() -> None:
+        response = await client.delete(f"/business-cards/scans/{scan_id}", headers=alice.headers)
+        assert response.status_code == 204
+
+    reader.meanwhile = discard
+    await run_jobs()
+    assert len(reader.calls) == 1
+    assert await _listed(client, alice) == []
+
+
+async def test_a_job_delivered_twice_reads_once(
+    client: AsyncClient, alice: Account, reader: FakeReader, run_jobs: RunJobs
+) -> None:
+    scan_id = await _scan_id(client, alice)
+    await run_jobs()
+    before = await _get(client, alice, scan_id)
+    await card_jobs.read_business_card.defer_async(scan_id=scan_id)
+    await run_jobs()
+    assert len(reader.calls) == 1
+    assert await _get(client, alice, scan_id) == before
+
+
+async def test_an_upload_that_cannot_be_queued_leaves_nothing(
+    client: AsyncClient, alice: Account, reader: FakeReader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def unavailable(**kwargs: str) -> int:
+        raise ConnectorException("no database")
+
+    monkeypatch.setattr(card_jobs.read_business_card, "defer_async", unavailable)
+    response = await _upload(client, alice, front=JPEG)
+    assert response.status_code == 503
+    assert response.json()["detail"] == "QUEUE_UNAVAILABLE"
+    assert await _listed(client, alice) == []
 
 
 @pytest.mark.parametrize(
@@ -140,76 +275,106 @@ async def test_a_scan_writes_nothing(
     ],
 )
 async def test_the_company_on_file_is_found_by_its_domain(
-    client: AsyncClient, alice: Account, reader: FakeReader, stored: str
+    client: AsyncClient, alice: Account, reader: FakeReader, scan_card: ScanCard, stored: str
 ) -> None:
     # Stored however it was typed and under a different name: the domain still
     # says it is the same company.
     org = await create_resource(
         client, alice, "/organizations/", {"name": "Acme", "domain": stored}
     )
-    body = (await _scan(client, alice, front=JPEG)).json()
+    body = (await scan_card(alice))["scan"]
     assert body["match"] == {"id": org["id"], "name": "Acme", "matched_on": "domain"}
 
 
 @pytest.mark.parametrize("stored", ["notacme.example", "acme.example.org", "shop.acme.example"])
 async def test_a_different_domain_is_not_a_match(
-    client: AsyncClient, alice: Account, reader: FakeReader, stored: str
+    client: AsyncClient, alice: Account, reader: FakeReader, scan_card: ScanCard, stored: str
 ) -> None:
     await create_resource(client, alice, "/organizations/", {"name": "Other", "domain": stored})
-    body = (await _scan(client, alice, front=JPEG)).json()
+    body = (await scan_card(alice))["scan"]
     assert body["match"] is None
 
 
 async def test_the_company_on_file_is_found_by_its_name(
-    client: AsyncClient, alice: Account, reader: FakeReader
+    client: AsyncClient,
+    alice: Account,
+    reader: FakeReader,
+    scan_card: ScanCard,
 ) -> None:
     org = await create_resource(client, alice, "/organizations/", {"name": "acme gmbh"})
-    body = (await _scan(client, alice, front=JPEG)).json()
+    body = (await scan_card(alice))["scan"]
     assert body["match"] == {"id": org["id"], "name": "acme gmbh", "matched_on": "name"}
 
 
 async def test_another_users_company_is_never_a_match(
-    client: AsyncClient, alice: Account, bob: Account, reader: FakeReader
+    client: AsyncClient, alice: Account, bob: Account, reader: FakeReader, scan_card: ScanCard
 ) -> None:
     await create_resource(
         client, bob, "/organizations/", {"name": "ACME GmbH", "domain": "acme.example"}
     )
-    body = (await _scan(client, alice, front=JPEG)).json()
+    body = (await scan_card(alice))["scan"]
     assert body["match"] is None
 
 
 async def test_an_archived_company_is_not_a_match(
-    client: AsyncClient, alice: Account, reader: FakeReader
+    client: AsyncClient,
+    alice: Account,
+    reader: FakeReader,
+    scan_card: ScanCard,
 ) -> None:
     org = await create_resource(
         client, alice, "/organizations/", {"name": "ACME GmbH", "domain": "acme.example"}
     )
     await client.post(f"/organizations/{org['id']}/archive", headers=alice.headers)
-    body = (await _scan(client, alice, front=JPEG)).json()
+    body = (await scan_card(alice))["scan"]
     assert body["match"] is None
 
 
 async def test_a_card_with_no_company_has_no_organization_draft(
-    client: AsyncClient, alice: Account, reader: FakeReader
+    client: AsyncClient,
+    alice: Account,
+    reader: FakeReader,
+    scan_card: ScanCard,
 ) -> None:
     reader.reading = CardReading(name="Ada Lovelace", email="ada@gmail.com")
-    body = (await _scan(client, alice, front=JPEG)).json()
+    body = (await scan_card(alice))["scan"]
     assert body["organization"] is None
     assert body["match"] is None
 
 
-async def test_photos_with_nothing_readable_are_refused(
-    client: AsyncClient, alice: Account, reader: FakeReader
+async def test_the_company_is_matched_when_the_draft_is_fetched(
+    client: AsyncClient, alice: Account, reader: FakeReader, scan_card: ScanCard
 ) -> None:
-    reader.reading = CardReading()
-    response = await _scan(client, alice, front=JPEG)
-    assert response.status_code == 422
+    result = await scan_card(alice)
+    assert result["scan"]["match"] is None
+    org = await create_resource(client, alice, "/organizations/", {"name": "ACME GmbH"})
+    again = await _get(client, alice, result["id"])
+    assert again["scan"]["match"]["id"] == org["id"]
+
+
+async def test_photos_with_nothing_readable_fail_the_scan(
+    alice: Account, reader: FakeReader, scan_card: ScanCard
+) -> None:
+    reader.reading = CardReading(name="  ")
+    result = await scan_card(alice)
+    assert result["status"] == "failed"
+    assert result["error"].startswith("No name or company could be read")
+    assert result["scan"] is None
+
+
+async def test_a_failed_read_keeps_the_readers_message(
+    alice: Account, reader: FakeReader, scan_card: ScanCard
+) -> None:
+    reader.fail = "The card reader declined to read these photos."
+    result = await scan_card(alice)
+    assert result["status"] == "failed"
+    assert result["error"] == reader.fail
 
 
 async def test_a_file_that_is_not_an_image_is_refused(
     client: AsyncClient, alice: Account, reader: FakeReader
 ) -> None:
-    response = await _scan(client, alice, front=b"%PDF-1.7 not a photo")
+    response = await _upload(client, alice, front=b"%PDF-1.7 not a photo")
     assert response.status_code == 415
     assert reader.calls == []
 
@@ -217,26 +382,17 @@ async def test_a_file_that_is_not_an_image_is_refused(
 async def test_a_photo_over_5_mb_is_refused(
     client: AsyncClient, alice: Account, reader: FakeReader
 ) -> None:
-    response = await _scan(client, alice, front=JPEG, back=JPEG + b"\x00" * (5 * 1024 * 1024))
+    response = await _upload(client, alice, front=JPEG, back=JPEG + b"\x00" * (5 * 1024 * 1024))
     assert response.status_code == 413
     assert "back" in response.json()["detail"]
     assert reader.calls == []
 
 
-async def test_a_failed_read_is_a_502_with_the_readers_message(
-    client: AsyncClient, alice: Account, reader: FakeReader
-) -> None:
-    reader.fail = "The card reader is busy — try again in a minute."
-    response = await _scan(client, alice, front=JPEG)
-    assert response.status_code == 502
-    assert response.json()["detail"] == reader.fail
-
-
 async def test_without_an_api_key_scanning_is_unavailable(
-    client: AsyncClient, alice: Account
+    client: AsyncClient, alice: Account, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    app.dependency_overrides[get_card_reader] = lambda: None
-    response = await _scan(client, alice, front=JPEG)
+    monkeypatch.setattr(settings, "anthropic_api_key", None)
+    response = await _upload(client, alice, front=JPEG)
     assert response.status_code == 503
     assert "ANTHROPIC_API_KEY" in response.json()["detail"]
 
@@ -337,6 +493,43 @@ async def test_import_needs_a_login(client: AsyncClient) -> None:
         "/business-cards/import", json={"contact": {"name": "Ada Lovelace"}}
     )
     assert response.status_code == 401
+
+
+async def test_import_closes_the_scan_it_came_from(
+    client: AsyncClient, alice: Account, reader: FakeReader, scan_card: ScanCard
+) -> None:
+    scan_id = (await scan_card(alice))["id"]
+    response = await client.post(
+        "/business-cards/import",
+        json={"contact": {"name": "Ada Lovelace"}, "scan_id": scan_id},
+        headers=alice.headers,
+    )
+    assert response.status_code == 201, response.text
+    assert await _listed(client, alice) == []
+
+
+async def test_a_refused_import_keeps_the_scan(
+    client: AsyncClient, alice: Account, reader: FakeReader, scan_card: ScanCard
+) -> None:
+    scan_id = (await scan_card(alice))["id"]
+    response = await client.post(
+        "/business-cards/import",
+        json={"contact": {"name": "Ada", "known_day_rate": "800"}, "scan_id": scan_id},
+        headers=alice.headers,
+    )
+    assert response.status_code == 422
+    assert [item["id"] for item in await _listed(client, alice)] == [scan_id]
+
+
+async def test_import_still_files_a_card_whose_scan_has_expired(
+    client: AsyncClient, alice: Account
+) -> None:
+    response = await client.post(
+        "/business-cards/import",
+        json={"contact": {"name": "Ada"}, "scan_id": "00000000-0000-0000-0000-000000000001"},
+        headers=alice.headers,
+    )
+    assert response.status_code == 201, response.text
 
 
 # --- Pure helpers ------------------------------------------------------------
@@ -463,21 +656,56 @@ async def test_the_claude_reader_reports_an_api_error_without_its_body() -> None
         await _claude(handler).read([CardImage(JPEG, "image/jpeg")])
 
 
-async def test_the_readers_client_is_closed_after_the_request(
+async def test_the_readers_client_is_closed_after_the_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "anthropic_api_key", "sk-test")
-    dependency = get_card_reader()
-    reader = await anext(dependency)
-    assert isinstance(reader, ClaudeCardReader)
-    with pytest.raises(StopAsyncIteration):
-        await anext(dependency)
+    async with get_card_reader() as reader:
+        assert isinstance(reader, ClaudeCardReader)
+        assert not reader._client.is_closed()
     assert reader._client.is_closed()
 
 
 async def test_without_a_key_there_is_no_reader(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "anthropic_api_key", None)
-    assert await anext(get_card_reader()) is None
+    async with get_card_reader() as reader:
+        assert reader is None
+
+
+@pytest.mark.parametrize(
+    ("status", "transient"),
+    [
+        (None, True),  # timeout
+        (0, True),  # no connection
+        (429, True),
+        (500, True),
+        (529, True),
+        (400, False),
+        (200, False),  # a refusal
+    ],
+)
+async def test_only_what_waiting_can_cure_is_transient_and_asked_once(
+    status: int | None, transient: bool
+) -> None:
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        if status is None:
+            raise httpx2.ReadTimeout("slow")
+        if status == 0:
+            raise httpx2.ConnectError("refused")
+        if status == 200:
+            return httpx2.Response(200, json=_message("", stop_reason="refusal"))
+        return httpx2.Response(
+            status, json={"type": "error", "error": {"type": "api_error", "message": "x"}}
+        )
+
+    with pytest.raises(CardReadError) as raised:
+        await _claude(handler).read([CardImage(JPEG, "image/jpeg")])
+    assert isinstance(raised.value, TransientCardReadError) is transient
+    # The job does the retrying, not the client.
+    assert len(requests) == 1
 
 
 @pytest.mark.parametrize(

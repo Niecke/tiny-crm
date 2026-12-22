@@ -150,12 +150,13 @@ class Settings(BaseSettings):
     worker_pools: list[WorkerPool] = [
         WorkerPool(name="mail", queues=["mail"], concurrency=2),
         WorkerPool(name="default", queues=["default"], concurrency=1),
+        WorkerPool(name="cards", queues=["cards"], concurrency=2),
     ]
     # On SIGTERM the worker takes no new jobs and gives the running ones this
     # long to finish before aborting them. Keep it below the pod's
     # terminationGracePeriodSeconds, or the kill comes first and the jobs are
     # left for the stalled-job sweep instead of being recorded as aborted.
-    worker_shutdown_grace_seconds: int = 50
+    worker_shutdown_grace_seconds: int = 80
     # A queued mail older than this is dropped instead of sent: a reset link
     # arriving an hour after the click answers a question nobody is asking any
     # more. Above the retry schedule's total (app/jobs/mail.py), so a mail is

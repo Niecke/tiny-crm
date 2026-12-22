@@ -641,12 +641,58 @@ export interface paths {
         put?: never;
         /**
          * Scan Business Card
-         * @description Read a card from photos of its front and, if it has one, its back.
+         * @description Take photos of a card's front and, if it has one, its back, to be read.
          *
-         *     Returns a draft to correct, never a filed record. The photos are not kept.
+         *     Answers at once; the worker reads the card and GET /scans/{id} shows the
+         *     draft. The photos are kept only until then.
          */
         post: operations["scan_business_card_business_cards_scan_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/business-cards/scans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Card Scans
+         * @description The scans not yet imported or discarded, newest first.
+         */
+        get: operations["list_card_scans_business_cards_scans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/business-cards/scans/{scan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Card Scan
+         * @description One scan and, when it is ready, the draft with the company on file the
+         *     card most likely belongs to — matched now, not when the card was read.
+         */
+        get: operations["get_card_scan_business_cards_scans__scan_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Discard Card Scan
+         * @description Throw a scan away, photos and draft, whatever state it is in.
+         */
+        delete: operations["discard_card_scan_business_cards_scans__scan_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3334,6 +3380,8 @@ export interface components {
         BusinessCardImport: {
             contact: components["schemas"]["ContactCreate"];
             organization?: components["schemas"]["OrganizationCreate"] | null;
+            /** Scan Id */
+            scan_id?: string | null;
         };
         /** BusinessCardScan */
         BusinessCardScan: {
@@ -3649,6 +3697,57 @@ export interface components {
             input_tokens: number;
             /** Output Tokens */
             output_tokens: number;
+        };
+        /**
+         * CardScanListItem
+         * @description One line of the list of open scans.
+         */
+        CardScanListItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "reading" | "ready" | "failed";
+            /** Error */
+            error?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Contact Name */
+            contact_name?: string | null;
+            /** Organization Name */
+            organization_name?: string | null;
+        };
+        /**
+         * CardScanRead
+         * @description One scan: where it stands and, once ready, the draft to correct.
+         */
+        CardScanRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "reading" | "ready" | "failed";
+            /** Error */
+            error?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            scan?: components["schemas"]["BusinessCardScan"] | null;
         };
         /** ContactCreate */
         ContactCreate: {
@@ -7881,13 +7980,93 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardScanRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_card_scans_business_cards_scans_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BusinessCardScan"];
+                    "application/json": components["schemas"]["CardScanListItem"][];
                 };
+            };
+        };
+    };
+    get_card_scan_business_cards_scans__scan_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardScanRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_card_scan_business_cards_scans__scan_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
