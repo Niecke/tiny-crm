@@ -65,6 +65,7 @@ ROUTES = [
     "/v1/agent/deals/open",
     "/v1/agent/deals/00000000-0000-0000-0000-000000000000",
     "/v1/agent/tasks/today",
+    "/v1/agent/sequence-templates",
 ]
 
 
@@ -924,3 +925,52 @@ async def test_another_tenants_tasks_never_show_as_open_tasks(
     ):
         body = (await client.get(path, headers=alice_token)).json()
         assert "open_tasks" not in body, path
+
+
+async def test_the_agent_can_list_the_operators_sequence_templates(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    alice_token: dict[str, str],
+) -> None:
+    body = {
+        "name": "Letters",
+        "steps": [
+            {
+                "offset_days": 0,
+                "channel": "letter",
+                "title": "Send letter to {contact}",
+                "note": None,
+                "only_if_previous_done": False,
+            },
+            {
+                "offset_days": 3,
+                "channel": "linkedin_message",
+                "title": "Message {contact}",
+                "note": "Short",
+                "only_if_previous_done": True,
+            },
+        ],
+        "end_action": "lost",
+    }
+    mine = await client.post("/sequences/templates", json=body, headers=alice.headers)
+    await client.post("/sequences/templates", json={**body, "name": "Theirs"}, headers=bob.headers)
+
+    response = await client.get("/v1/agent/sequence-templates", headers=alice_token)
+
+    assert response.status_code == 200, response.text
+    [template] = response.json()["templates"]
+    assert template["id"] == mine.json()["id"]
+    assert template["name"] == "Letters"
+    assert template["end_action"] == "lost"
+    # Nothing that is empty or false is sent.
+    assert template["steps"] == [
+        {"offset_days": 0, "channel": "letter", "title": "Send letter to {contact}"},
+        {
+            "offset_days": 3,
+            "channel": "linkedin_message",
+            "title": "Message {contact}",
+            "note": "Short",
+            "only_if_previous_done": True,
+        },
+    ]

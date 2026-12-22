@@ -28,6 +28,7 @@ import {
 } from '../../../../contacts'
 import { formatDay, localDay } from '../../../../format'
 import { linkedDealsQuery, stageLabel, stageTone, valueSummary } from '../../../../deals'
+import { sequenceNotice } from '../../../../sequences'
 import { linkedTasksQuery, useToggleDone } from '../../../../tasks'
 import { TaskList } from '../../../../components/TaskList'
 import { TimelineFeed } from '../../../../components/TimelineFeed'
@@ -65,7 +66,7 @@ function ContactDetail() {
   const timeline = useQuery(contactTimelineQuery(api, contactId, timelineFilter))
   const [showDone, setShowDone] = useState(false)
   const tasks = useQuery(linkedTasksQuery(api, { contact_id: contactId }, showDone))
-  const { toggle, pendingId, error: toggleError, repeated } = useToggleDone(api)
+  const { toggle, pendingId, error: toggleError, repeated, sequence } = useToggleDone(api)
   const interactions = useQuery(linkedInteractionsQuery(api, { contact_id: contactId }))
   const { toggle: toggleInteraction, pendingId: pendingInteraction, error: toggleInteractionError } = useToggleHappened(api)
   const deals = useQuery(linkedDealsQuery(api, { contact_id: contactId }))
@@ -275,6 +276,11 @@ function ContactDetail() {
             {repeated && (
               <p className="notice" role="status">
                 Repeated: “{repeated.title}” is due again {formatDay(localDay(repeated.due))}.
+              </p>
+            )}
+            {sequence && (
+              <p className="notice" role="status">
+                {sequenceNotice(sequence)}
               </p>
             )}
             {toggleError && (

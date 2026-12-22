@@ -66,6 +66,7 @@ from app.models.interaction import (
     interaction_deals,
     interaction_organizations,
 )
+from app.models.sequence import SequenceEnrollment, SequenceEnrollmentStep
 from app.schemas.interaction import InteractionKind
 from app.schemas.metrics import (
     ActivityMetrics,
@@ -719,6 +720,18 @@ async def _outreach_counts(
         conversations=await interactions(_conversation()),
         deals_moved_forward=moved or 0,
         new_conversations_by_source=by_source,
+        sequences_replied=await session.scalar(
+            select(func.count())
+            .select_from(SequenceEnrollment)
+            .join(Deal, Deal.id == SequenceEnrollment.deal_id)
+            .where(
+                SequenceEnrollment.user_id == user_id,
+                SequenceEnrollment.status == "replied",
+                live(Deal),
+                _between(SequenceEnrollment.ended_at, start, end),
+            )
+        )
+        or 0,
     )
 
 
@@ -895,6 +908,20 @@ async def outreach_metrics(
             for currency, n, total, oe in offers
         ],
         overdue_tasks=await count_rows(session, briefing_queries(user_id, day).overdue_tasks),
+        sequence_steps_due=await session.scalar(
+            select(func.count())
+            .select_from(SequenceEnrollmentStep)
+            .join(Task, Task.id == SequenceEnrollmentStep.task_id)
+            .join(SequenceEnrollment, SequenceEnrollment.id == SequenceEnrollmentStep.enrollment_id)
+            .where(
+                SequenceEnrollment.user_id == user_id,
+                SequenceEnrollmentStep.status == "open",
+                Task.done.is_(False),
+                live(Task),
+                Task.due_date < _day(this_monday + timedelta(days=7), tz).start,
+            )
+        )
+        or 0,
         rates=await _outreach_rates(
             session, user_id, day.today - timedelta(days=RATE_DAYS), day.today, tz
         ),

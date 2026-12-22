@@ -26,6 +26,7 @@ import { Route as AuthedOrganizationsRouteRouteImport } from './routes/_authed/o
 import { Route as AuthedProfilesRouteRouteImport } from './routes/_authed/profiles/route'
 import { Route as AuthedProjectsRouteRouteImport } from './routes/_authed/projects/route'
 import { Route as AuthedSearchRouteImport } from './routes/_authed/search'
+import { Route as AuthedSequencesRouteImport } from './routes/_authed/sequences'
 import { Route as AuthedSystemRouteImport } from './routes/_authed/system'
 import { Route as AuthedTasksRouteRouteImport } from './routes/_authed/tasks/route'
 import { Route as AuthedWatchesRouteRouteImport } from './routes/_authed/watches/route'
@@ -34,6 +35,7 @@ import { Route as AuthedAccountApiTokensRouteImport } from './routes/_authed/acc
 import { Route as AuthedAccountBlockedCompaniesRouteImport } from './routes/_authed/account/blocked-companies'
 import { Route as AuthedAccountMfaRouteImport } from './routes/_authed/account/mfa'
 import { Route as AuthedAccountPasswordRouteImport } from './routes/_authed/account/password'
+import { Route as AuthedAccountSequencesRouteImport } from './routes/_authed/account/sequences'
 import { Route as AuthedAccountStageProbabilitiesRouteImport } from './routes/_authed/account/stage-probabilities'
 import { Route as AuthedApprovalsIndexRouteImport } from './routes/_authed/approvals/index'
 import { Route as AuthedContactsIndexRouteImport } from './routes/_authed/contacts/index'
@@ -161,6 +163,11 @@ const AuthedSearchRoute = AuthedSearchRouteImport.update({
   path: '/search',
   getParentRoute: () => AuthedRoute,
 } as any)
+const AuthedSequencesRoute = AuthedSequencesRouteImport.update({
+  id: '/sequences',
+  path: '/sequences',
+  getParentRoute: () => AuthedRoute,
+} as any)
 const AuthedSystemRoute = AuthedSystemRouteImport.update({
   id: '/system',
   path: '/system',
@@ -200,6 +207,11 @@ const AuthedAccountMfaRoute = AuthedAccountMfaRouteImport.update({
 const AuthedAccountPasswordRoute = AuthedAccountPasswordRouteImport.update({
   id: '/account/password',
   path: '/account/password',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedAccountSequencesRoute = AuthedAccountSequencesRouteImport.update({
+  id: '/account/sequences',
+  path: '/account/sequences',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedAccountStageProbabilitiesRoute =
@@ -442,11 +454,13 @@ export interface FileRoutesByFullPath {
   '/capture': typeof AuthedCaptureRoute
   '/numbers': typeof AuthedNumbersRoute
   '/search': typeof AuthedSearchRoute
+  '/sequences': typeof AuthedSequencesRoute
   '/system': typeof AuthedSystemRoute
   '/account/api-tokens': typeof AuthedAccountApiTokensRoute
   '/account/blocked-companies': typeof AuthedAccountBlockedCompaniesRoute
   '/account/mfa': typeof AuthedAccountMfaRoute
   '/account/password': typeof AuthedAccountPasswordRoute
+  '/account/sequences': typeof AuthedAccountSequencesRoute
   '/account/stage-probabilities': typeof AuthedAccountStageProbabilitiesRoute
   '/contacts/new': typeof AuthedContactsNewRoute
   '/contacts/scan': typeof AuthedContactsScanRoute
@@ -497,12 +511,14 @@ export interface FileRoutesByTo {
   '/capture': typeof AuthedCaptureRoute
   '/numbers': typeof AuthedNumbersRoute
   '/search': typeof AuthedSearchRoute
+  '/sequences': typeof AuthedSequencesRoute
   '/system': typeof AuthedSystemRoute
   '/': typeof AuthedIndexRoute
   '/account/api-tokens': typeof AuthedAccountApiTokensRoute
   '/account/blocked-companies': typeof AuthedAccountBlockedCompaniesRoute
   '/account/mfa': typeof AuthedAccountMfaRoute
   '/account/password': typeof AuthedAccountPasswordRoute
+  '/account/sequences': typeof AuthedAccountSequencesRoute
   '/account/stage-probabilities': typeof AuthedAccountStageProbabilitiesRoute
   '/contacts/new': typeof AuthedContactsNewRoute
   '/contacts/scan': typeof AuthedContactsScanRoute
@@ -566,12 +582,14 @@ export interface FileRoutesById {
   '/_authed/capture': typeof AuthedCaptureRoute
   '/_authed/numbers': typeof AuthedNumbersRoute
   '/_authed/search': typeof AuthedSearchRoute
+  '/_authed/sequences': typeof AuthedSequencesRoute
   '/_authed/system': typeof AuthedSystemRoute
   '/_authed/': typeof AuthedIndexRoute
   '/_authed/account/api-tokens': typeof AuthedAccountApiTokensRoute
   '/_authed/account/blocked-companies': typeof AuthedAccountBlockedCompaniesRoute
   '/_authed/account/mfa': typeof AuthedAccountMfaRoute
   '/_authed/account/password': typeof AuthedAccountPasswordRoute
+  '/_authed/account/sequences': typeof AuthedAccountSequencesRoute
   '/_authed/account/stage-probabilities': typeof AuthedAccountStageProbabilitiesRoute
   '/_authed/contacts/new': typeof AuthedContactsNewRoute
   '/_authed/contacts/scan': typeof AuthedContactsScanRoute
@@ -636,11 +654,13 @@ export interface FileRouteTypes {
     | '/capture'
     | '/numbers'
     | '/search'
+    | '/sequences'
     | '/system'
     | '/account/api-tokens'
     | '/account/blocked-companies'
     | '/account/mfa'
     | '/account/password'
+    | '/account/sequences'
     | '/account/stage-probabilities'
     | '/contacts/new'
     | '/contacts/scan'
@@ -691,12 +711,14 @@ export interface FileRouteTypes {
     | '/capture'
     | '/numbers'
     | '/search'
+    | '/sequences'
     | '/system'
     | '/'
     | '/account/api-tokens'
     | '/account/blocked-companies'
     | '/account/mfa'
     | '/account/password'
+    | '/account/sequences'
     | '/account/stage-probabilities'
     | '/contacts/new'
     | '/contacts/scan'
@@ -759,12 +781,14 @@ export interface FileRouteTypes {
     | '/_authed/capture'
     | '/_authed/numbers'
     | '/_authed/search'
+    | '/_authed/sequences'
     | '/_authed/system'
     | '/_authed/'
     | '/_authed/account/api-tokens'
     | '/_authed/account/blocked-companies'
     | '/_authed/account/mfa'
     | '/_authed/account/password'
+    | '/_authed/account/sequences'
     | '/_authed/account/stage-probabilities'
     | '/_authed/contacts/new'
     | '/_authed/contacts/scan'
@@ -937,6 +961,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSearchRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/sequences': {
+      id: '/_authed/sequences'
+      path: '/sequences'
+      fullPath: '/sequences'
+      preLoaderRoute: typeof AuthedSequencesRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/_authed/system': {
       id: '/_authed/system'
       path: '/system'
@@ -991,6 +1022,13 @@ declare module '@tanstack/react-router' {
       path: '/account/password'
       fullPath: '/account/password'
       preLoaderRoute: typeof AuthedAccountPasswordRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/account/sequences': {
+      id: '/_authed/account/sequences'
+      path: '/account/sequences'
+      fullPath: '/account/sequences'
+      preLoaderRoute: typeof AuthedAccountSequencesRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/account/stage-probabilities': {
@@ -1483,12 +1521,14 @@ interface AuthedRouteChildren {
   AuthedCaptureRoute: typeof AuthedCaptureRoute
   AuthedNumbersRoute: typeof AuthedNumbersRoute
   AuthedSearchRoute: typeof AuthedSearchRoute
+  AuthedSequencesRoute: typeof AuthedSequencesRoute
   AuthedSystemRoute: typeof AuthedSystemRoute
   AuthedIndexRoute: typeof AuthedIndexRoute
   AuthedAccountApiTokensRoute: typeof AuthedAccountApiTokensRoute
   AuthedAccountBlockedCompaniesRoute: typeof AuthedAccountBlockedCompaniesRoute
   AuthedAccountMfaRoute: typeof AuthedAccountMfaRoute
   AuthedAccountPasswordRoute: typeof AuthedAccountPasswordRoute
+  AuthedAccountSequencesRoute: typeof AuthedAccountSequencesRoute
   AuthedAccountStageProbabilitiesRoute: typeof AuthedAccountStageProbabilitiesRoute
   AuthedAccountIndexRoute: typeof AuthedAccountIndexRoute
   AuthedApprovalsIndexRoute: typeof AuthedApprovalsIndexRoute
@@ -1509,12 +1549,14 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedCaptureRoute: AuthedCaptureRoute,
   AuthedNumbersRoute: AuthedNumbersRoute,
   AuthedSearchRoute: AuthedSearchRoute,
+  AuthedSequencesRoute: AuthedSequencesRoute,
   AuthedSystemRoute: AuthedSystemRoute,
   AuthedIndexRoute: AuthedIndexRoute,
   AuthedAccountApiTokensRoute: AuthedAccountApiTokensRoute,
   AuthedAccountBlockedCompaniesRoute: AuthedAccountBlockedCompaniesRoute,
   AuthedAccountMfaRoute: AuthedAccountMfaRoute,
   AuthedAccountPasswordRoute: AuthedAccountPasswordRoute,
+  AuthedAccountSequencesRoute: AuthedAccountSequencesRoute,
   AuthedAccountStageProbabilitiesRoute: AuthedAccountStageProbabilitiesRoute,
   AuthedAccountIndexRoute: AuthedAccountIndexRoute,
   AuthedApprovalsIndexRoute: AuthedApprovalsIndexRoute,
