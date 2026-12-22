@@ -32,6 +32,7 @@ from app.audit import AuditEvent, check_version, erase_history, record_update, s
 from app.auth import current_active_user
 from app.auth.users import User
 from app.db import contains, count_rows, get_session, reserved_id
+from app.email_match import same_email
 from app.google_sync import DELETED_TAG
 from app.importers.vcard import contact_to_vcard, contacts_to_vcards, import_vcards
 from app.models.capture import Capture
@@ -315,10 +316,6 @@ NAME_SIMILARITY = 0.5
 MAX_DUPLICATES = 10
 
 
-def _same_email(column: Any, email: str) -> ColumnElement[bool]:
-    return func.lower(func.trim(column)) == email
-
-
 @router.get("/duplicates", response_model=list[ContactRead])
 async def find_duplicates(
     name: str | None = Query(default=None),
@@ -343,8 +340,8 @@ async def find_duplicates(
     email_match: ColumnElement[bool] = false()
     if clean_email:
         email_match = or_(
-            _same_email(Contact.email, clean_email),
-            _same_email(Contact.email_secondary, clean_email),
+            same_email(Contact.email, clean_email),
+            same_email(Contact.email_secondary, clean_email),
         )
     similarity = (
         func.similarity(func.lower(Contact.name), clean_name) if clean_name else literal(0.0)
