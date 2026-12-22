@@ -7,6 +7,7 @@ import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import type { BusinessCardImport, BusinessCardScan } from '../../../api/types'
 import { cardScanQuery, cardScansQuery, importCard, scanCard } from '../../../businessCards'
+import { type CardFiles, type CardPhoto as Photo, type HeldUpload, useCardUploads } from '../../../cardUploads'
 import { contactQuery, invalidateContacts, NO_CHANNEL_BASIS } from '../../../contacts'
 import { CardScanList } from '../../../components/CardScanList'
 import { OrganizationPicker } from '../../../components/RecordPickers'
@@ -34,16 +35,16 @@ function ScanCard() {
   const { scan: openId, ...filters } = Route.useSearch()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [front, setFront, releaseFront] = usePhoto()
-  const [back, setBack, releaseBack] = usePhoto()
-  const uploads = useUploads()
+  const [front, setFront] = usePhoto()
+  const [back, setBack] = usePhoto()
+  const uploads = useCardUploads()
 
   const upload = useMutation({
-    mutationFn: ({ front, back }: Upload) => scanCard(api, front.file, back?.file ?? null),
+    mutationFn: ({ front, back }: CardFiles) => scanCard(api, front, back),
     onSuccess: async (scan, sent) => {
       uploads.keep(scan.id, sent)
-      releaseFront()
-      releaseBack()
+      setFront(null)
+      setBack(null)
       await queryClient.invalidateQueries({ queryKey: cardScansQuery(api).queryKey })
     },
   })
@@ -74,16 +75,13 @@ function ScanCard() {
             back={back}
             onFront={setFront}
             onBack={setBack}
-            onRead={() => front && upload.mutate({ front, back })}
+            onRead={() => front && upload.mutate({ front: front.file, back: back?.file ?? null })}
             pending={upload.isPending}
             error={upload.error}
           />
           <CardScanList
             api={api}
-            photos={(id) => {
-              const held = uploads.get(id)
-              return held ? { front: held.front.file, back: held.back?.file ?? null } : null
-            }}
+            photos={(id) => uploads.get(id)?.files ?? null}
             onReview={(id) => open(id)}
             onDiscarded={uploads.drop}
             onRetried={uploads.move}
@@ -143,13 +141,9 @@ function CardPhotos({
   )
 }
 
-// A chosen photo and the object URL its preview shows.
-type Photo = { file: File; url: string }
-
 // One side's photo. Its object URL holds the whole original file in memory,
 // so it is released when the photo is replaced or removed, and when the page
-// is left with one still chosen. `release` empties the slot without revoking,
-// for a photo that has been handed to useUploads.
+// is left with one still chosen.
 function usePhoto() {
   const [photo, setPhoto] = useState<Photo | null>(null)
   const current = useRef<Photo | null>(null)
@@ -166,55 +160,7 @@ function usePhoto() {
     if (photo) URL.revokeObjectURL(photo.url)
     setPhoto(file ? { file, url: URL.createObjectURL(file) } : null)
   }
-  const release = () => {
-    current.current = null
-    setPhoto(null)
-  }
-  return [photo, change, release] as const
-}
-
-// The photos of one upload.
-type Upload = { front: Photo; back: Photo | null }
-
-const revoke = ({ front, back }: Upload) => {
-  URL.revokeObjectURL(front.url)
-  if (back) URL.revokeObjectURL(back.url)
-}
-
-// Photos already uploaded, by scan id, for the review and for "Try again". Only
-// in this tab's memory, and released when the scan is closed or the page left.
-function useUploads() {
-  const [uploads, setUploads] = useState<ReadonlyMap<string, Upload>>(() => new Map())
-  const current = useRef(uploads)
-  useEffect(() => {
-    current.current = uploads
-  }, [uploads])
-  useEffect(() => () => current.current.forEach(revoke), [])
-
-  const change = (edit: (next: Map<string, Upload>) => void) =>
-    setUploads((previous) => {
-      const next = new Map(previous)
-      edit(next)
-      return next
-    })
-  return {
-    get: (id: string) => uploads.get(id),
-    keep: (id: string, upload: Upload) => change((next) => next.set(id, upload)),
-    move: (from: string, to: string) =>
-      change((next) => {
-        const upload = next.get(from)
-        if (!upload) return
-        next.delete(from)
-        next.set(to, upload)
-      }),
-    drop: (id: string) =>
-      change((next) => {
-        const upload = next.get(id)
-        if (!upload) return
-        revoke(upload)
-        next.delete(id)
-      }),
-  }
+  return [photo, change] as const
 }
 
 function CardSide({
@@ -269,7 +215,7 @@ function OpenScan({
   onClose,
 }: {
   id: string
-  photos: Upload | undefined
+  photos: HeldUpload | undefined
   onImported: () => void
   onClose: () => void
 }) {

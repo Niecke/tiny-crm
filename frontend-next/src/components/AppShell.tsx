@@ -3,6 +3,7 @@ import { Link, type LinkProps, useLocation, useRouteContext, useRouter } from '@
 import { type ReactNode, useState } from 'react'
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components'
 import { logout, meQuery } from '../auth'
+import { clearCardUploads } from '../cardUploads'
 import { captureCountQuery } from '../captures'
 import { proposalCountQuery } from '../proposals'
 import { dueCountQuery as dueTasksQuery } from '../tasks'
@@ -197,6 +198,7 @@ function Account() {
     await logout(api)
     await router.navigate({ to: '/login' })
     queryClient.clear()
+    clearCardUploads()
   }
 
   return (
