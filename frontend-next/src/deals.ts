@@ -404,6 +404,8 @@ export async function importDeals(api: Api, file: File, format = 'lead_generatio
 export const invalidateDeals = (queryClient: QueryClient) =>
   Promise.all([
     queryClient.invalidateQueries({ queryKey: ['deals'] }),
+    // A lead shows the open deal of its organization.
+    queryClient.invalidateQueries({ queryKey: ['leads'] }),
     queryClient.invalidateQueries({ queryKey: ['briefing'] }),
     queryClient.invalidateQueries({ queryKey: ['tasks'] }),
     queryClient.invalidateQueries({ queryKey: ['contacts', 'timeline'] }),
