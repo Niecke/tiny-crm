@@ -124,6 +124,27 @@ describe('InteractionForm preset for logging an email', () => {
       contact_ids: ['contact-1'],
     })
   })
+
+  test('starts without a follow-up when the preset says so', async () => {
+    const onSubmit = vi.fn<(body: InteractionCreate) => void>()
+    const { wrapper } = withQueryClient()
+    render(
+      <InteractionForm
+        preset={{ kind: 'email', contact_id: 'contact-1', follow_up: false }}
+        onSubmit={onSubmit}
+        submitLabel="Save"
+        pending={false}
+        error={null}
+        cancel={null}
+      />,
+      { wrapper },
+    )
+    expect(screen.getByRole('checkbox', { name: /Schedule follow-up/ })).not.toBeChecked()
+
+    await fillSubjectAndSave(userEvent.setup())
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('follow_up_days')
+  })
 })
 
 const storedLetter: InteractionRead = {

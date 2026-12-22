@@ -86,6 +86,8 @@ const toBody = (v: FormOutput, creating: boolean): InteractionCreate => ({
 
 export type InteractionPreset = Partial<Record<`${LinkKind}_id`, string>> & {
   kind?: InteractionCreate["kind"];
+  // False where a blank entry should not suggest a follow-up.
+  follow_up?: boolean;
 };
 
 const nowLocal = () => toLocalDateTime(new Date().toISOString());
@@ -114,8 +116,11 @@ const toDefaults = (
     (preset.organization_id ? [preset.organization_id] : []),
   deal_ids: i?.deal_ids ?? (preset.deal_id ? [preset.deal_id] : []),
   project_ids: i?.project_ids ?? (preset.project_id ? [preset.project_id] : []),
-  // Ticked for a blank new entry; a proposal keeps what the agent asked for.
-  follow_up: creating && (i === undefined || i.follow_up_days != null),
+  // Ticked for a blank new entry unless the preset says otherwise; a proposal
+  // keeps what the agent asked for.
+  follow_up:
+    creating &&
+    (i === undefined ? (preset.follow_up ?? true) : i.follow_up_days != null),
   follow_up_days: i?.follow_up_days != null ? String(i.follow_up_days) : "10",
 });
 

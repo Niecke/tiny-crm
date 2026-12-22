@@ -1,10 +1,11 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useLeave } from '../../../useLeave'
 import { z } from 'zod'
 import type { InteractionCreate } from '../../../api/types'
 import { InteractionForm } from '../../../components/InteractionForm'
 import { Button } from '../../../components/ui/Button'
+import { channelState, contactQuery } from '../../../contacts'
 import { invalidateDeals } from '../../../deals'
 import { createInteraction, interactionQuery, invalidateInteractions } from '../../../interactions'
 import { invalidateTasks } from '../../../tasks'
@@ -31,6 +32,12 @@ function NewInteraction() {
   const { contactId, organizationId, dealId, projectId, log, ...filters } = Route.useSearch()
   const queryClient = useQueryClient()
   const leave = useLeave({ to: '/interactions', search: filters })
+  // A mail logged to someone who may not be emailed must not suggest writing
+  // again. The form reads its defaults once, so it waits for the contact.
+  const logged = useQuery({
+    ...contactQuery(api, contactId ?? ''),
+    enabled: log !== undefined && contactId !== undefined,
+  })
 
   const mutation = useMutation({
     mutationFn: (body: InteractionCreate) => createInteraction(api, body),
@@ -55,24 +62,33 @@ function NewInteraction() {
       <header className="page-header">
         <h1>{log ? 'Log this email' : 'Log interaction'}</h1>
       </header>
-      <InteractionForm
-        preset={{
-          kind: log,
-          contact_id: contactId,
-          organization_id: organizationId,
-          deal_id: dealId,
-          project_id: projectId,
-        }}
-        onSubmit={(body) => mutation.mutate(body)}
-        submitLabel="Save"
-        pending={mutation.isPending}
-        error={mutation.error}
-        cancel={
-          <Button variant="quiet" onPress={() => void leave()}>
-            Cancel
-          </Button>
-        }
-      />
+      {logged.isLoading ? (
+        <p className="muted">Loading…</p>
+      ) : (
+        <InteractionForm
+          preset={{
+            kind: log,
+            // Unticked too if the contact could not be loaded.
+            follow_up:
+              log === undefined ||
+              contactId === undefined ||
+              (logged.data !== undefined && channelState(logged.data).emailAllowed),
+            contact_id: contactId,
+            organization_id: organizationId,
+            deal_id: dealId,
+            project_id: projectId,
+          }}
+          onSubmit={(body) => mutation.mutate(body)}
+          submitLabel="Save"
+          pending={mutation.isPending}
+          error={mutation.error}
+          cancel={
+            <Button variant="quiet" onPress={() => void leave()}>
+              Cancel
+            </Button>
+          }
+        />
+      )}
     </div>
   )
 }
