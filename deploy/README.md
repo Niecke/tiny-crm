@@ -721,6 +721,9 @@ backend:
       termin_url: ...
 ```
 
+Every letter written in tinyCRM also carries an Art. 14 GDPR privacy notice that
+links to `https://<web>/datenschutz`: publish that page before the first letter.
+
 All thirteen keys are required. The chart writes them as JSON into the backend
 Secret and rolls the backend pods when they change. Staging's backend limit is
 256 Mi: a render runs in a child process that needs about 50 MiB, so watch the

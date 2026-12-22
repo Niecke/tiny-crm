@@ -453,6 +453,14 @@ generator). It is made on each request and not stored. The sender comes from the
 `backend.letters.sender`): without it the endpoint answers 503 and names the
 variable, and the sender data is not in this public repository.
 
+At the bottom of page 1, above the footer, every letter written in tinyCRM
+carries a short Art. 14 GDPR privacy notice in the language of the letter:
+controller, source of the data, purpose and legal basis, the right to object (a
+bold sentence of its own), the other rights, and a link to
+`https://{web}/datenschutz` with the sender's `web`. It needs no configuration
+and the text is fixed. An imported letter (`source_file` set) was sent without
+the notice and renders without it; its duplicate has it.
+
 Letter text is data only. It is read as Markdown in Python (`app/letter_pdf.py`)
 into a fixed set of nodes: paragraphs, headings (printed bold), bullet and
 numbered lists, quotes, code, bold, italic, code spans, line breaks and links.
