@@ -87,7 +87,9 @@ async def _run(run_id: UUID) -> None:
         # Read again: the record may have changed or been archived meanwhile.
         row = await load_target(session, target_type, target_id, user)
         require_live(row, entity_label(target_type))
-        run.proposal_count = await stage_findings(session, user, target_type, row, focus, findings)
+        run.proposal_count = await stage_findings(
+            session, user, target_type, row, focus, findings, run.id
+        )
         run.status = "succeeded"
         run.finished_at = datetime.now(UTC)
         await session.commit()

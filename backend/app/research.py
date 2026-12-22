@@ -335,6 +335,7 @@ async def _stage_update(
     row: Contact | Organization,
     focus: ResearchFocus,
     findings: Findings,
+    run_id: UUID,
 ) -> int:
     allowed = fields_for(target_type, focus)
     # Read before stage(): its dry run leaves `row` expired.
@@ -366,7 +367,7 @@ async def _stage_update(
         lines.append(f"{field}: {source}")
     if not payload:
         return 0
-    await stage(
+    proposal = await stage(
         session,
         user,
         entity_type=target_type,
@@ -376,11 +377,12 @@ async def _stage_update(
         reason=_reason(findings.sources is not None, lines),
         source="research",
     )
+    proposal.research_run_id = run_id
     return 1
 
 
 async def _stage_people(
-    session: AsyncSession, user: User, organization_id: UUID, findings: Findings
+    session: AsyncSession, user: User, organization_id: UUID, findings: Findings, run_id: UUID
 ) -> int:
     names = await session.scalars(
         select(Contact.name).where(
@@ -408,7 +410,7 @@ async def _stage_people(
             payload["job_title"] = job_title
         if _is_web_url(website := _text(item.get("profile_url"))):
             payload["website"] = website
-        await stage(
+        proposal = await stage(
             session,
             user,
             entity_type="contact",
@@ -418,6 +420,7 @@ async def _stage_people(
             reason=_reason(findings.sources is not None, [f"source: {source}"]),
             source="research",
         )
+        proposal.research_run_id = run_id
         known.add(name.casefold())
         staged += 1
     return staged
@@ -430,8 +433,9 @@ async def stage_findings(
     row: Contact | Organization,
     focus: ResearchFocus,
     findings: Findings,
+    run_id: UUID,
 ) -> int:
     """Stage what survives the filters, without committing. The number of proposals."""
     if focus == "executives":
-        return await _stage_people(session, user, row.id, findings)
-    return await _stage_update(session, user, target_type, row, focus, findings)
+        return await _stage_people(session, user, row.id, findings, run_id)
+    return await _stage_update(session, user, target_type, row, focus, findings, run_id)

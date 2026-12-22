@@ -21,8 +21,9 @@ from app.auth import current_active_user
 from app.auth.throttle import claim_send_now
 from app.auth.users import User
 from app.config import settings
-from app.db import get_session
+from app.db import count_rows, get_session
 from app.jobs.research import run_research
+from app.models.proposal import AgentProposal
 from app.models.research import ACTIVE_STATUSES, ResearchRun, ResearchSettings
 from app.proposals import entity_label, load_target
 from app.research import provider_for, seal
@@ -244,7 +245,7 @@ async def latest_run(
     target_id: UUID = Query(),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
-) -> ResearchRun | None:
+) -> ResearchRunRead | None:
     """The newest run for this record, or null."""
     await load_target(session, target_type, target_id, user)
     run: ResearchRun | None = await session.scalar(
@@ -257,4 +258,13 @@ async def latest_run(
         .order_by(ResearchRun.created_at.desc(), ResearchRun.id)
         .limit(1)
     )
-    return run
+    if run is None:
+        return None
+    pending = select(AgentProposal).where(
+        AgentProposal.user_id == user.id,
+        AgentProposal.status == "pending",
+        AgentProposal.research_run_id == run.id,
+    )
+    read = ResearchRunRead.model_validate(run)
+    read.pending_count = await count_rows(session, pending)
+    return read

@@ -21001,6 +21001,11 @@
             "type": "integer",
             "title": "Proposal Count"
           },
+          "pending_count": {
+            "type": "integer",
+            "title": "Pending Count",
+            "default": 0
+          },
           "error": {
             "anyOf": [
               {

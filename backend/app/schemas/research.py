@@ -64,7 +64,9 @@ class ResearchRunRead(BaseModel):
     target_id: UUID
     focus: ResearchFocus
     status: ResearchStatus
+    # How many the run staged, and how many of those are still to be decided.
     proposal_count: int
+    pending_count: int = 0
     error: str | None = None
     created_at: datetime
     finished_at: datetime | None = None

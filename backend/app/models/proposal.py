@@ -68,6 +68,9 @@ class AgentProposal(Base):
     # Who proposed it: "agent" through the agent API, or "research" (#322), which
     # has no token.
     source: Mapped[str] = mapped_column(String, default="agent", server_default="agent")
+    # The research run that staged it, so the record page can count what is
+    # still waiting. No foreign key; NULL for an agent's proposal.
+    research_run_id: Mapped[UUID | None]
 
     entity_type: Mapped[str] = mapped_column(String)
     action: Mapped[str] = mapped_column(String)

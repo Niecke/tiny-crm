@@ -29,6 +29,7 @@ const run = (status: ResearchRun['status'], extra: Partial<ResearchRun> = {}): R
   focus: 'full',
   status,
   proposal_count: 0,
+  pending_count: 0,
   error: null,
   created_at: '2026-12-22T10:00:00Z',
   finished_at: null,
@@ -109,7 +110,7 @@ describe('ResearchButton', () => {
 
   test('polls until the run is done, then refreshes the proposals', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    server.use(latest(run('running'), run('succeeded', { proposal_count: 2 })))
+    server.use(latest(run('running'), run('succeeded', { proposal_count: 2, pending_count: 2 })))
     const queryClient = show()
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
 
@@ -122,6 +123,7 @@ describe('ResearchButton', () => {
 
   test.each([
     [run('succeeded'), 'nothing new found.'],
+    [run('succeeded', { proposal_count: 1 }), '1 proposal, none left to review.'],
     [run('failed', { error: 'The LLM provider refused the API key' }), 'refused the API key'],
   ])('says how a run ended', async (ended, text) => {
     server.use(latest(ended))

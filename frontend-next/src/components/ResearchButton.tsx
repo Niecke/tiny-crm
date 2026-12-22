@@ -111,6 +111,8 @@ function ResearchForm({ targetType, targetId, onDone }: Target & { onDone: () =>
   )
 }
 
+const proposals = (n: number) => `${n} ${n === 1 ? 'proposal' : 'proposals'}`
+
 // What became of the newest run, under the record's header.
 export function ResearchStatus({ targetType, targetId }: Target) {
   const { api } = useRouteContext({ from: '/_authed' })
@@ -142,10 +144,10 @@ export function ResearchStatus({ targetType, targetId }: Target) {
               AI research of {formatDateTime(run.finished_at ?? run.created_at)}:{' '}
               {run.proposal_count === 0 ? (
                 'nothing new found.'
+              ) : run.pending_count === 0 ? (
+                `${proposals(run.proposal_count)}, none left to review.`
               ) : (
-                <Link to="/approvals">
-                  {run.proposal_count} {run.proposal_count === 1 ? 'proposal' : 'proposals'} to review
-                </Link>
+                <Link to="/approvals">{proposals(run.pending_count)} to review</Link>
               )}
             </>
           )}

@@ -149,6 +149,9 @@ async def test_an_update_is_proposed_and_applied_only_on_approval(
     assert approved.status_code == 200, approved.text
     after = (await client.get(path, headers=alice.headers)).json()
     assert (after["domain"], after["phone"]) == ("acme.example", "+43 1 234")
+    # Nothing is left to review, though the run did stage one.
+    decided = await latest(client, alice, "organization", organization_id)
+    assert (decided["proposal_count"], decided["pending_count"]) == (1, 0)
 
 
 async def test_contact_values_that_do_not_survive_the_filters(
@@ -235,7 +238,7 @@ async def test_executives_become_linked_contact_proposals(
 
     run = await run_one(client, alice, run_jobs, "organization", organization_id, "executives")
 
-    assert run["proposal_count"] == 5
+    assert (run["proposal_count"], run["pending_count"]) == (5, 5)
     proposals = await inbox(client, alice)
     payloads = {p["proposed_payload"]["name"]: p["proposed_payload"] for p in proposals}
     assert set(payloads) == {"Ada Boss", "No Title", "Three", "Four", "Five"}

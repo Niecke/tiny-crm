@@ -1172,7 +1172,8 @@ the results go to the model marked as untrusted.
 
 One run per record at a time; a run still active after 15 minutes is given up
 on when the next one starts. No automatic retry. The record page shows queued
-or running, then the number of proposals, "nothing new", or the error.
+or running, then how many of the run's proposals are still to review,
+"nothing new", or the error.
 
 API, session login only: `GET`/`PUT`/`DELETE /research/settings`,
 `POST /research/settings/test`, `POST /research/runs` (202; 409 while one is

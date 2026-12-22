@@ -6171,6 +6171,11 @@ export interface components {
             status: "queued" | "running" | "succeeded" | "failed";
             /** Proposal Count */
             proposal_count: number;
+            /**
+             * Pending Count
+             * @default 0
+             */
+            pending_count: number;
             /** Error */
             error?: string | null;
             /**

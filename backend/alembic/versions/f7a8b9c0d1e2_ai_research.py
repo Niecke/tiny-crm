@@ -1,10 +1,11 @@
 """ai research
 
 The settings and runs of AI research on contacts and organizations (#322), and
-where a proposal came from.
+where a proposal came from, and from which run.
 
 Expand only: the previous release neither reads nor writes the two new tables,
-and its inserts into `agent_proposals` get the server default for `source`.
+and its inserts into `agent_proposals` get the server default for `source`
+and NULL for `research_run_id`.
 Nothing to backfill: every existing proposal came from an agent.
 
 Revision ID: f7a8b9c0d1e2
@@ -81,10 +82,12 @@ def upgrade() -> None:
         "agent_proposals",
         sa.Column("source", sa.String(), server_default="agent", nullable=False),
     )
+    op.add_column("agent_proposals", sa.Column("research_run_id", sa.Uuid(), nullable=True))
 
 
 def downgrade() -> None:
     """Downgrade schema."""
+    op.drop_column("agent_proposals", "research_run_id")
     op.drop_column("agent_proposals", "source")
     op.drop_index("uq_research_runs_active", table_name="research_runs")
     op.drop_index("ix_research_runs_target", table_name="research_runs")
