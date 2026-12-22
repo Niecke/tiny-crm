@@ -3,6 +3,7 @@ from decimal import Decimal
 from typing import Any
 from urllib.parse import quote
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from sqlalchemy import (
@@ -31,9 +32,18 @@ from app.archive import (
 from app.audit import AuditEvent, check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
 from app.auth.users import User
+from app.briefing import DayWindow
+from app.config import settings
 from app.db import contains, count_rows, get_session, reserved_id
 from app.google_sync import DELETED_TAG
 from app.importers.vcard import contact_to_vcard, contacts_to_vcards, import_vcards
+from app.models.attention import (
+    REPLY_DAYS,
+    UNTOUCHED_DAYS,
+    awaiting_reply,
+    untouched,
+    window_start,
+)
 from app.models.capture import Capture
 from app.models.contact import Contact
 from app.models.deal import Deal
@@ -45,6 +55,7 @@ from app.models.project import Project
 from app.models.task import Task
 from app.routers.briefing import current_time
 from app.schemas.contact import (
+    ContactAttention,
     ContactCreate,
     ContactMerge,
     ContactRead,
@@ -144,6 +155,8 @@ async def list_contacts(
     works_with_freelancers: FreelancerAnswer | None = Query(default=None),
     # Every given tag, exactly as GET /tags returns it: see app/tag_filter.py.
     tag: list[str] | None = Query(default=None),
+    # Who has not answered, or who has gone quiet, as the dashboard counts them.
+    attention: ContactAttention | None = Query(default=None),
     sort: ContactSort | None = Query(default=None),
     # The archive instead of the list, never the two mixed: see app/archive.py.
     archived: bool = Query(default=False),
@@ -181,6 +194,12 @@ async def list_contacts(
             q = q.where(Contact.works_with_freelancers.is_(works_with_freelancers == "yes"))
     if (tagged := has_tags(Contact.tags, tag)) is not None:
         q = q.where(tagged)
+    if attention is not None:
+        day = DayWindow.containing(now, ZoneInfo(settings.briefing_timezone))
+        if attention == "awaiting_reply":
+            q = q.where(awaiting_reply(window_start(day, REPLY_DAYS), now))
+        else:
+            q = q.where(untouched(window_start(day, UNTOUCHED_DAYS), now))
 
     total = await count_rows(session, q)
     # Paging without a total order lets rows repeat or vanish between pages,

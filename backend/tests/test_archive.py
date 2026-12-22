@@ -353,6 +353,27 @@ async def test_an_archived_deal_leaves_the_dashboard(client: AsyncClient, alice:
     assert await numbers() == (1, 1, 1)
 
 
+async def test_an_archived_project_leaves_the_dashboard(
+    client: AsyncClient, alice: Account
+) -> None:
+    project = await create_resource(
+        client, alice, "/projects/", {"name": "Engine", "start_date": "2020-01-01"}
+    )
+
+    async def numbers() -> tuple[int, int, int]:
+        delivery = (await _get(client, alice, "/metrics/dashboard"))["delivery"]
+        listed = await _get(client, alice, "/projects/?quiet=true")
+        return (
+            delivery["running"]["projects"],
+            delivery["quiet_projects"]["count"],
+            listed["total"],
+        )
+
+    assert await numbers() == (1, 1, 1)
+    await _post(client, alice, f"/projects/{project['id']}/archive")
+    assert await numbers() == (0, 0, 0)
+
+
 async def test_an_archived_task_is_no_next_step(client: AsyncClient, alice: Account) -> None:
     """A task no list shows will never come due in front of anyone."""
     deal = await create_resource(client, alice, "/deals/", {"title": "Engine"})

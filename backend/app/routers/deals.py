@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import delete, not_, nulls_last, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import UnaryExpression
 
 from app.archive import archived_is, require_archived, require_live, set_archived
 from app.audit import check_version, erase_history, record_update, snapshot
@@ -29,6 +30,7 @@ from app.models.deal import (
     Deal,
     DealStageEvent,
     overdue_on,
+    revisit_due_on,
 )
 from app.models.organization import Organization
 from app.models.stage_probability import StageProbability
@@ -314,6 +316,9 @@ async def list_deals(
     # BRIEFING_TIMEZONE — so this and the dashboard agree on what day it is.
     # The default order already puts the furthest past first.
     overdue: bool = Query(default=False),
+    # Lost, with a revisit date today or earlier (#118), on the same day as
+    # `overdue`. Oldest date first unless `sort` says otherwise.
+    revisit: bool = Query(default=False),
     sort: DealSort | None = Query(default=None),
     # Only direct deals, or only public tenders.
     kind: DealKind | None = Query(default=None),
@@ -348,14 +353,20 @@ async def list_deals(
         q = q.where(Deal.organization_id == organization_id)
     if stalled:
         q = q.where(Deal.stage.in_(IN_PLAY_STAGES), not_(Deal.has_next_step))
+    today = DayWindow.containing(now, ZoneInfo(settings.briefing_timezone)).today
     if overdue:
-        today = DayWindow.containing(now, ZoneInfo(settings.briefing_timezone)).today
         q = q.where(overdue_on(today))
+    if revisit:
+        q = q.where(revisit_due_on(today))
 
     total = await count_rows(session, q)
+    by_revisit = revisit and sort is None
     if sort is None:
         sort = "stage_changed_at" if stalled else "expected_close_date"
-    if sort == "stage_changed_at":
+    order: UnaryExpression[Any]
+    if by_revisit:
+        order = Deal.revisit_at.asc()
+    elif sort == "stage_changed_at":
         # Longest in its current stage first — the deal that has gone quiet is
         # the one to look at. Never NULL, so no placement rule is needed.
         order = Deal.stage_changed_at.asc()
