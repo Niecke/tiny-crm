@@ -1,5 +1,6 @@
 """Names of people stay out of lead reports (#537, GDPR.md)."""
 
+import time
 from datetime import date
 
 import pytest
@@ -33,6 +34,9 @@ from tests.conftest import Account
         ("Frau Dr. Meier ruft an", "[name removed] ruft an"),
         ("see https://www.linkedin.com/in/max-muster-1", "see [personal link removed]"),
         ("write max.muster@firma.at", "write [e-mail removed]"),
+        # "Mag" can be read as a title or as a name.
+        ("Dr Mag Muster", "[name removed]"),
+        ("CEO Mag Muster", "CEO [name removed]"),
     ],
 )
 def test_names_anchored_by_a_title_or_role_are_removed(text: str, expected: str) -> None:
@@ -53,6 +57,35 @@ def test_names_anchored_by_a_title_or_role_are_removed(text: str, expected: str)
 )
 def test_company_facts_are_left_alone(text: str) -> None:
     assert redact_person_names(text) == (text, 0)
+
+
+def test_an_overlong_address_does_not_stay_readable() -> None:
+    cleaned, places = redact_person_names("a" * 70 + "@firma.at")
+
+    assert "[e-mail removed]" in cleaned
+    assert "@" not in cleaned
+    assert places == 1
+
+
+@pytest.mark.parametrize(
+    ("unit", "size"),
+    [
+        ("+", 100_000),
+        ("a", 100_000),
+        ("CEO(", 100_000),
+        ("Aa-", 20_000),
+        ("Aa Aa, ", 20_000),
+        ("Mag Max Muster, ", 5_000),
+        ("Dr Dr Dr, ", 5_000),
+    ],
+)
+def test_crafted_text_is_redacted_quickly(unit: str, size: int) -> None:
+    # #582: the patterns used to backtrack quadratically or worse on these.
+    text = (unit * size)[:size]
+
+    started = time.perf_counter()
+    redact_person_names(text)
+    assert time.perf_counter() - started < 1.0
 
 
 def test_redacting_twice_changes_nothing_more() -> None:
