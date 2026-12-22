@@ -7,6 +7,7 @@ companies, people and sender data are invented.
 
 import asyncio
 import sys
+from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -298,6 +299,26 @@ async def test_an_english_letter_has_only_the_english_notice() -> None:
 def test_the_notice_links_to_the_privacy_page_of_the_website(web: str, language: str) -> None:
     sender = SENDER.model_copy(update={"web": web})
     assert privacy_notice(sender, language).endswith(f"<{NOTICE_URL}>")
+
+
+@pytest.mark.parametrize("language", ["de", "en"])
+def test_sender_values_in_the_default_notice_are_not_read_as_markdown(language: str) -> None:
+    email = "a@b.example [details](https://other.example)"
+    firma = "*Stern* & `Co` &amp; <https://x.example> GmbH"
+    sender = SENDER.model_copy(update={"email": email, "firma": firma})
+    nodes = parse_markdown(privacy_notice(sender, language))
+
+    def walk(items: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+        for node in items:
+            yield node
+            yield from walk(node.get("c", []))
+
+    found = list(walk(nodes))
+    assert [n["href"] for n in found if n["t"] == "link"] == [NOTICE_URL]
+    assert not [n for n in found if n["t"] in ("em", "code")]
+    text = "".join(n["v"] for n in found if n["t"] == "text")
+    assert text.count(email) == 2
+    assert firma in text
 
 
 def test_a_configured_link_replaces_only_the_link_of_the_default_notice() -> None:

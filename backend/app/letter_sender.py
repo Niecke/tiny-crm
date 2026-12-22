@@ -5,6 +5,7 @@ import asyncio
 import logging
 from uuid import UUID
 
+import asyncpg  # type: ignore[import-untyped]
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -88,8 +89,8 @@ async def seed_from_settings(session: AsyncSession) -> None:
     seeded = []
     if await session.scalar(select(CompanySettings.id).limit(1)) is None:
         company = sender.model_dump(include=set(COMPANY_FIELDS))
-        # LETTER_SENDER's one person is the company's owner too.
-        company["firmeninhaber"] = sender.inhaber
+        # Unless it names an owner, its one person is the company's owner too.
+        company["firmeninhaber"] = sender.firmeninhaber or sender.inhaber
         session.add(CompanySettings(id=1, **company))
         seeded.append("the company settings")
     if await session.scalar(select(UserLetterSender.user_id).limit(1)) is None:
@@ -125,7 +126,9 @@ async def seed_at_startup() -> None:
         async with asyncio.timeout(SEED_TIMEOUT_SECONDS):
             async with _session_factory() as session:
                 await seed_from_settings(session)
-    except (SQLAlchemyError, OSError) as exc:
+    # A refused connect (server starting up, too many clients) is not wrapped
+    # by SQLAlchemy.
+    except (SQLAlchemyError, OSError, asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
         # The type only: the message of a database error can quote the values.
         logger.warning(
             "Could not seed from LETTER_SENDER (%s), will try again at the next start",

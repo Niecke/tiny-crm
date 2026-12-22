@@ -3,6 +3,7 @@ LETTER_SENDER (#591)."""
 
 from typing import Any
 
+import asyncpg  # type: ignore[import-untyped]
 import pytest
 from httpx2 import AsyncClient
 from sqlalchemy import select, update
@@ -184,6 +185,19 @@ async def test_the_seed_fills_both_tables_once(
     assert await _seeded(session_factory) == (["Edited GmbH"], [root.id])
 
 
+async def test_the_seed_keeps_an_owner_the_setting_names(
+    client: AsyncClient,
+    root: Account,
+    session_factory: Factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owned = SEED.model_copy(update={"firmeninhaber": "Otto Eigner"})
+    monkeypatch.setattr(settings, "letter_sender", owned)
+    await _seed(session_factory)
+    company = (await client.get(COMPANY_URL, headers=root.headers)).json()
+    assert company["firmeninhaber"] == "Otto Eigner"
+
+
 @pytest.mark.usefixtures("letter_sender_set")
 async def test_the_seed_fills_an_empty_table_on_its_own(
     client: AsyncClient, root: Account, session_factory: Factory
@@ -264,6 +278,26 @@ async def test_startup_survives_missing_tables(
 ) -> None:
     async def fail(session: AsyncSession) -> None:
         raise ProgrammingError("SELECT", {}, Exception("relation does not exist"))
+
+    monkeypatch.setattr(letter_sender, "seed_from_settings", fail)
+    await seed_at_startup()
+    assert "Could not seed" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        asyncpg.CannotConnectNowError("the database system is starting up"),
+        asyncpg.TooManyConnectionsError("too many clients"),
+        asyncpg.InterfaceError("connection is closed"),
+    ],
+)
+@pytest.mark.usefixtures("letter_sender_set")
+async def test_startup_survives_a_refused_connect(
+    error: Exception, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def fail(session: AsyncSession) -> None:
+        raise error
 
     monkeypatch.setattr(letter_sender, "seed_from_settings", fail)
     await seed_at_startup()

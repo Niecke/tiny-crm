@@ -19,6 +19,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
+import string
 import sys
 from dataclasses import dataclass
 from datetime import date
@@ -78,6 +80,11 @@ class PrivacyOverrides:
     text_en: str | None = None
 
 
+def _literal(value: str) -> str:
+    """`value` as Markdown that prints it as written."""
+    return re.sub(f"([{re.escape(string.punctuation)}])", r"\\\1", value)
+
+
 def privacy_notice(
     sender: LetterSender, language: str, overrides: PrivacyOverrides = PrivacyOverrides()
 ) -> str:
@@ -89,7 +96,9 @@ def privacy_notice(
         return custom
     web = sender.web.strip().removeprefix("https://").removeprefix("http://").rstrip("/")
     url = overrides.url or f"https://{web}/datenschutz"
-    controller = f"{sender.firma}, {sender.adresse_zeile1}, {sender.adresse_zeile2}, {sender.email}"
+    email = _literal(sender.email)
+    company = (sender.firma, sender.adresse_zeile1, sender.adresse_zeile2)
+    controller = ", ".join([*map(_literal, company), email])
     # The right to object is a bold sentence of its own: Art. 21(4) wants it
     # apart from the other information.
     if language == "en":
@@ -100,7 +109,7 @@ def privacy_notice(
             "processed for postal advertising to businesses on the basis of our legitimate "
             "interest (Art. 6(1)(f) GDPR). They are deleted 2 years after the last contact. "
             "**You may object to this processing at any time** (Art. 21 GDPR), informally by "
-            f"e-mail to {sender.email}. You also have the right of access, rectification, "
+            f"e-mail to {email}. You also have the right of access, rectification, "
             "erasure and restriction, and the right to lodge a complaint with the Austrian Data "
             f"Protection Authority (Datenschutzbehörde, dsb.gv.at). More: <{url}>"
         )
@@ -111,7 +120,7 @@ def privacy_notice(
         "berechtigten Interesses (Art. 6 Abs. 1 lit. f DSGVO) für Briefwerbung an Unternehmen "
         "verarbeitet und 2 Jahre nach dem letzten Kontakt gelöscht. "
         "**Sie können dieser Verarbeitung jederzeit widersprechen** (Art. 21 DSGVO), formlos an "
-        f"{sender.email}. Sie haben außerdem das Recht auf Auskunft, Berichtigung, Löschung und "
+        f"{email}. Sie haben außerdem das Recht auf Auskunft, Berichtigung, Löschung und "
         "Einschränkung sowie auf Beschwerde bei der Datenschutzbehörde (dsb.gv.at). "
         f"Mehr: <{url}>"
     )
