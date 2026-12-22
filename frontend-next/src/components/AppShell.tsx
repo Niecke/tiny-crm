@@ -48,7 +48,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const waiting = inbox?.new ?? 0
   // Changes an agent proposed, waiting for a yes or a no. Nothing else would
   // tell the operator they are there.
-  const { data: proposals } = useQuery(proposalCountQuery(api))
+  // Asked again every minute: AI research adds to it from the background (#322).
+  const { data: proposals } = useQuery({ ...proposalCountQuery(api), refetchInterval: 60_000 })
   const approvals = proposals?.pending ?? 0
   // Sources due for a sweep, on the Watches entry, for the same reason: a
   // watch list nobody looks at is the failure it exists to prevent.

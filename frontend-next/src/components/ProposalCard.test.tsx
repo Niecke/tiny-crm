@@ -21,6 +21,7 @@ const update: ProposalRead = {
   reason: 'Refresh the notes',
   status: 'pending',
   created_at: '2026-11-21T10:00:00Z',
+  source: 'agent',
   token_name: 'agent',
   target_label: 'andromeda Software GmbH',
   current: { version: 1, notes, city: 'Vienna' },
@@ -160,5 +161,25 @@ describe('ProposalCard lead candidate', () => {
       </ul>,
     )
     expect(screen.getByRole('link', { name: 'Open the lead' })).toBeInTheDocument()
+  })
+})
+
+describe('ProposalCard provenance', () => {
+  const card = (proposal: ProposalRead) =>
+    render(
+      <ul>
+        <ProposalCard proposal={proposal} labels={{}} onApprove={() => {}} onReject={() => {}} />
+      </ul>,
+    )
+
+  test('names AI research, which has no token', () => {
+    card({ ...update, source: 'research', token_name: null })
+    expect(screen.getByText('AI research')).toBeInTheDocument()
+    expect(screen.queryByText('a deleted token')).not.toBeInTheDocument()
+  })
+
+  test('still names a deleted token for an agent', () => {
+    card({ ...update, source: 'agent', token_name: null })
+    expect(screen.getByText('a deleted token')).toBeInTheDocument()
   })
 })

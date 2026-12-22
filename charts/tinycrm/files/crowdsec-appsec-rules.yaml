@@ -99,6 +99,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/research/settings/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/tasks/[^/]+/?\z
       not: true
   - zones:
@@ -137,6 +143,12 @@ rules:
     match:
       type: regex
       value: \A/account/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/account/ai\-research/?\z
       not: true
   - zones:
     - URI
@@ -431,6 +443,18 @@ rules:
     match:
       type: regex
       value: \A/api/proposals/count/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/research/runs/latest/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/research/settings/?\z
       not: true
   - zones:
     - URI
@@ -942,6 +966,12 @@ rules:
     match:
       type: regex
       value: \A/account/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/account/ai\-research/?\z
       not: true
   - zones:
     - URI
@@ -1753,6 +1783,18 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/research/runs/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/research/settings/test/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/tasks/?\z
       not: true
   - zones:
@@ -1881,6 +1923,12 @@ rules:
     match:
       type: regex
       value: \A/api/documents/[^/]+/content/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/research/settings/?\z
       not: true
   - zones:
     - URI

@@ -2297,6 +2297,239 @@
         }
       }
     },
+    "/research/settings": {
+      "get": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Get Settings",
+        "operationId": "get_settings_research_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchSettingsRead"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Save Settings",
+        "description": "Save the provider. A key that is left out is kept; \"\" removes it.",
+        "operationId": "save_settings_research_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchSettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchSettingsRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Delete Settings",
+        "description": "Forget the provider and both keys.",
+        "operationId": "delete_settings_research_settings_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/research/settings/test": {
+      "post": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Test Settings",
+        "description": "Try the saved settings: one tiny request to the LLM, one search. At most\none test a minute.",
+        "operationId": "test_settings_research_settings_test_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchSettingsTest"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/research/runs": {
+      "post": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Start Run",
+        "description": "Queue research on a contact or organization. One run per record at a time.",
+        "operationId": "start_run_research_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchRunCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchRunRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/research/runs/latest": {
+      "get": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Latest Run",
+        "description": "The newest run for this record, or null.",
+        "operationId": "latest_run_research_runs_latest_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "target_type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "contact",
+                "organization"
+              ],
+              "type": "string",
+              "title": "Target Type"
+            }
+          },
+          {
+            "name": "target_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Target Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ResearchRunRead"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Latest Run Research Runs Latest Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/business-cards/scan": {
       "post": {
         "tags": [
@@ -19663,6 +19896,15 @@
             ],
             "title": "Reviewed At"
           },
+          "source": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "research"
+            ],
+            "title": "Source",
+            "default": "agent"
+          },
           "token_name": {
             "anyOf": [
               {
@@ -19765,6 +20007,30 @@
         "title": "ProposalSubmitted",
         "description": "The compact answer an agent gets back."
       },
+      "ProviderCheck": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "title": "ProviderCheck"
+      },
       "QueueSummary": {
         "properties": {
           "queue": {
@@ -19854,6 +20120,257 @@
           "refresh_token"
         ],
         "title": "RefreshTokenBody"
+      },
+      "ResearchRunCreate": {
+        "properties": {
+          "target_type": {
+            "type": "string",
+            "enum": [
+              "contact",
+              "organization"
+            ],
+            "title": "Target Type"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Target Id"
+          },
+          "focus": {
+            "type": "string",
+            "enum": [
+              "full",
+              "contact_details",
+              "executives"
+            ],
+            "title": "Focus",
+            "default": "full"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_type",
+          "target_id"
+        ],
+        "title": "ResearchRunCreate"
+      },
+      "ResearchRunRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "target_type": {
+            "type": "string",
+            "enum": [
+              "contact",
+              "organization"
+            ],
+            "title": "Target Type"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Target Id"
+          },
+          "focus": {
+            "type": "string",
+            "enum": [
+              "full",
+              "contact_details",
+              "executives"
+            ],
+            "title": "Focus"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "proposal_count": {
+            "type": "integer",
+            "title": "Proposal Count"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "target_type",
+          "target_id",
+          "focus",
+          "status",
+          "proposal_count",
+          "created_at"
+        ],
+        "title": "ResearchRunRead"
+      },
+      "ResearchSettingsRead": {
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          },
+          "api_base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Base Url"
+          },
+          "model_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Name"
+          },
+          "has_api_key": {
+            "type": "boolean",
+            "title": "Has Api Key",
+            "default": false
+          },
+          "search_provider": {
+            "type": "string",
+            "enum": [
+              "none",
+              "tavily"
+            ],
+            "title": "Search Provider",
+            "default": "none"
+          },
+          "has_search_api_key": {
+            "type": "boolean",
+            "title": "Has Search Api Key",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "configured"
+        ],
+        "title": "ResearchSettingsRead",
+        "description": "Never a key, only whether there is one."
+      },
+      "ResearchSettingsTest": {
+        "properties": {
+          "llm": {
+            "$ref": "#/components/schemas/ProviderCheck"
+          },
+          "search": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "llm"
+        ],
+        "title": "ResearchSettingsTest"
+      },
+      "ResearchSettingsUpdate": {
+        "properties": {
+          "api_base_url": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Api Base Url"
+          },
+          "model_name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model Name"
+          },
+          "api_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "pattern": "^[\\x20-\\x7e]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "search_provider": {
+            "type": "string",
+            "enum": [
+              "none",
+              "tavily"
+            ],
+            "title": "Search Provider",
+            "default": "none"
+          },
+          "search_api_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "pattern": "^[\\x20-\\x7e]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Api Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "api_base_url",
+          "model_name"
+        ],
+        "title": "ResearchSettingsUpdate"
       },
       "SalesCycle": {
         "properties": {

@@ -7,6 +7,7 @@ import { ApiError } from '../../../../api/client'
 import type { OrganizationRead } from '../../../../api/types'
 import { ArchiveButton, ArchivedNotice } from '../../../../components/Archive'
 import { LinkedProfiles } from '../../../../components/LinkedProfiles'
+import { ResearchButton, ResearchStatus } from '../../../../components/ResearchButton'
 import { useArchive } from '../../../../useArchive'
 import { EmailLink } from '../../../../components/EmailLink'
 import { Fact, Facts, Notes, ProfileMain, Rows } from '../../../../components/RecordPage'
@@ -110,6 +111,7 @@ function OrganizationDetail() {
         </div>
         {!o.archived_at && (
           <div className="header-actions">
+            <ResearchButton targetType="organization" targetId={organizationId} />
             <ArchiveButton archiving={archiving} />
             <Link
               to="/organizations/$organizationId/edit"
@@ -122,6 +124,8 @@ function OrganizationDetail() {
           </div>
         )}
       </header>
+
+      {!o.archived_at && <ResearchStatus targetType="organization" targetId={organizationId} />}
 
       <div className="profile">
         <ProfileMain>
