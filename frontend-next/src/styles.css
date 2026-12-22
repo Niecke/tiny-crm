@@ -870,14 +870,6 @@ a {
   color: var(--color-text-muted);
 }
 
-/* A group nothing can be computed for yet: the outline says "planned". */
-.numbers-panel[data-pending] {
-  background: transparent;
-  box-shadow: none;
-  border-style: dashed;
-  border-color: var(--color-border-strong);
-}
-
 .numbers-scroll {
   overflow-x: auto;
 }

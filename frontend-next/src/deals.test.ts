@@ -1,3 +1,4 @@
+import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, test } from 'vitest'
 import {
   daysUntil,
@@ -14,6 +15,7 @@ import {
   probabilityFact,
   procedureOptions,
   saveStageProbabilities,
+  dealsQuery,
   scopeOf,
   stageLabel,
   stageOptions,
@@ -332,5 +334,23 @@ describe('stage probabilities', () => {
         { stage: 'negotiation', probability: 80 },
       ],
     ])
+  })
+})
+
+describe('the revisit scope (#271)', () => {
+  test('asks for the lost deals that are due', async () => {
+    let params: URLSearchParams | undefined
+    server.use(
+      http.get('/deals/', ({ request, response }) => {
+        params = new URL(request.url).searchParams
+        return response(200).json({ items: [], total: 0, skip: 0, limit: 25 })
+      }),
+    )
+
+    await new QueryClient().fetchQuery(dealsQuery(testApi(), { scope: 'revisit' }))
+
+    expect(params!.get('revisit')).toBe('true')
+    expect(params!.has('status')).toBe(false)
+    expect(scopeOf('revisit').columns).toEqual(['lost'])
   })
 })
