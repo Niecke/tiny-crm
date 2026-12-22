@@ -29,6 +29,7 @@ from app.letter_pdf import (
 
 SENDER = LetterSender(
     firma="Beispiel GmbH",
+    firmeninhaber="Erika Mustermann",
     inhaber="Erika Mustermann",
     adresse_zeile1="Musterweg 1",
     adresse_zeile2="1010 Wien",

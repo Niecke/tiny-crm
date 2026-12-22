@@ -13758,6 +13758,17 @@
             "type": "string",
             "title": "Firma"
           },
+          "firmeninhaber": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firmeninhaber"
+          },
           "adresse_zeile1": {
             "type": "string",
             "title": "Adresse Zeile1"
@@ -13827,6 +13838,7 @@
         "type": "object",
         "required": [
           "firma",
+          "firmeninhaber",
           "adresse_zeile1",
           "adresse_zeile2",
           "ort_kurz",
@@ -13847,6 +13859,18 @@
             "type": "string",
             "maxLength": 300,
             "title": "Firma"
+          },
+          "firmeninhaber": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firmeninhaber"
           },
           "adresse_zeile1": {
             "type": "string",

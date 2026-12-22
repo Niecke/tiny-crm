@@ -21,6 +21,7 @@ PERSONAL_URL = "/users/me/letter-sender"
 
 COMPANY: dict[str, Any] = {
     "firma": "Beispiel GmbH",
+    "firmeninhaber": None,
     "adresse_zeile1": "Beispielweg 1",
     "adresse_zeile2": "1010 Wien",
     "ort_kurz": "1010 Wien",
@@ -98,6 +99,11 @@ async def test_each_user_reads_and_saves_only_their_own_sender(
         (COMPANY_URL, {"datenschutz_url": "javascript:alert(1)"}),
         (COMPANY_URL, {"datenschutz_hinweis": "x" * 2_001}),
         (COMPANY_URL, {"datenschutz_hinweis_en": "> " * 30 + "x"}),
+        (COMPANY_URL, {"datenschutz_url": "https://x.example/my privacy"}),
+        (COMPANY_URL, {"datenschutz_url": "https://x.example/a>b"}),
+        (COMPANY_URL, {"datenschutz_url": "https://x.example/<a"}),
+        (COMPANY_URL, {"datenschutz_hinweis": "---"}),
+        (COMPANY_URL, {"datenschutz_hinweis_en": "***\n\n- \n\n# \n> &nbsp;"}),
         (PERSONAL_URL, {"inhaber": ""}),
         (PERSONAL_URL, {"email": "a@b.example\nBcc: c@d.example"}),
         (PERSONAL_URL, {"rolle": "x" * 301}),
@@ -117,6 +123,7 @@ async def test_a_value_the_letter_cannot_take_is_422(
 async def test_a_blank_notice_is_stored_as_null(client: AsyncClient, root: Account) -> None:
     body = {
         **COMPANY,
+        "firmeninhaber": " ",
         "datenschutz_url": " ",
         "datenschutz_hinweis": " \n ",
         "datenschutz_hinweis_en": "",
@@ -130,6 +137,8 @@ async def test_a_blank_notice_is_stored_as_null(client: AsyncClient, root: Accou
 SEED = LetterSender(
     **{k: v for k, v in COMPANY.items() if not k.startswith("datenschutz")}, **PERSONAL
 )
+# The seed names LETTER_SENDER's person as the company's owner.
+SEEDED_COMPANY = {**COMPANY, "firmeninhaber": PERSONAL["inhaber"]}
 
 Factory = async_sessionmaker[AsyncSession]
 
@@ -166,7 +175,7 @@ async def test_the_seed_fills_both_tables_once(
 ) -> None:
     await _seed(session_factory)
     assert await _seeded(session_factory) == (["Beispiel GmbH"], [root.id])
-    assert (await client.get(COMPANY_URL, headers=root.headers)).json() == COMPANY
+    assert (await client.get(COMPANY_URL, headers=root.headers)).json() == SEEDED_COMPANY
     assert (await client.get(PERSONAL_URL, headers=root.headers)).json() == PERSONAL
 
     edited = {**COMPANY, "firma": "Edited GmbH"}

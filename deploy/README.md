@@ -756,7 +756,8 @@ backend:
       termin_url: ...
 ```
 
-All thirteen keys are required. The personal keys go to one active account: the
+All thirteen keys are required. `inhaber` also fills the company's owner, which
+the footer names. The personal keys go to one active account: the
 one whose login e-mail is `email`, else the only superuser, else the only user.
 If none of these applies, the API logs a warning and each user fills in the
 Letter sender page. Check the startup log after the upgrade. From then on the

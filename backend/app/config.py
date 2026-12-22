@@ -37,6 +37,9 @@ class LetterSender(BaseModel):
     seed. Real values never belong in this public repository."""
 
     firma: str
+    # The company's owner, named in the footer; `inhaber` is who signs. A company
+    # setting: the seed takes it from `inhaber`.
+    firmeninhaber: str | None = None
     inhaber: str
     adresse_zeile1: str
     adresse_zeile2: str

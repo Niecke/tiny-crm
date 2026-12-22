@@ -302,6 +302,16 @@ def _plain(nodes: list[Node]) -> str:
     return "".join(out)
 
 
+def has_text(nodes: list[Node]) -> bool:
+    """Whether these block or inline nodes print anything but blank space."""
+    return any(
+        (n["t"] in ("text", "code") and n["v"].strip() != "")
+        or has_text(n.get("c", []))
+        or any(has_text(item) for item in n.get("items", []))
+        for n in nodes
+    )
+
+
 def _text_node(value: str) -> list[Node]:
     return [{"t": "text", "v": value}]
 

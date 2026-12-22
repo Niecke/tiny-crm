@@ -4033,6 +4033,8 @@ export interface components {
         CompanySettingsRead: {
             /** Firma */
             firma: string;
+            /** Firmeninhaber */
+            firmeninhaber: string | null;
             /** Adresse Zeile1 */
             adresse_zeile1: string;
             /** Adresse Zeile2 */
@@ -4060,6 +4062,8 @@ export interface components {
         CompanySettingsUpdate: {
             /** Firma */
             firma: string;
+            /** Firmeninhaber */
+            firmeninhaber?: string | null;
             /** Adresse Zeile1 */
             adresse_zeile1: string;
             /** Adresse Zeile2 */

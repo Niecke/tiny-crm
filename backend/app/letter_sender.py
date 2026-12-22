@@ -87,7 +87,10 @@ async def seed_from_settings(session: AsyncSession) -> None:
     await one_at_a_time(session, "letter-sender-seed")
     seeded = []
     if await session.scalar(select(CompanySettings.id).limit(1)) is None:
-        session.add(CompanySettings(id=1, **sender.model_dump(include=set(COMPANY_FIELDS))))
+        company = sender.model_dump(include=set(COMPANY_FIELDS))
+        # LETTER_SENDER's one person is the company's owner too.
+        company["firmeninhaber"] = sender.inhaber
+        session.add(CompanySettings(id=1, **company))
         seeded.append("the company settings")
     if await session.scalar(select(UserLetterSender.user_id).limit(1)) is None:
         user = await _seed_user(session, sender.email)

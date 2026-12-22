@@ -8,8 +8,8 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from app.letter_pdf import parse_markdown
-from app.schemas.letter import Line, Link
+from app.letter_pdf import has_text, parse_markdown
+from app.schemas.letter import Line, Link, OptionalLine
 
 NOTICE_MAX = 2_000
 
@@ -32,17 +32,29 @@ def _notice(value: str | None) -> str | None:
         return None
     # An over-nested text is refused here (`LetterTooComplex` is a ValueError)
     # instead of breaking every PDF later.
-    parse_markdown(value)
+    nodes = parse_markdown(value)
+    # `---` alone draws nothing, and would replace the default with no notice.
+    if not has_text(nodes):
+        raise ValueError("has no text to print")
+    return value
+
+
+def _autolinkable(value: str | None) -> str | None:
+    # The default notice prints the link as `<url>`, which allows none of these.
+    if value and any(c.isspace() or c in "<>" for c in value):
+        raise ValueError("must not contain spaces, < or >")
     return value
 
 
 RequiredLine = Annotated[Line, AfterValidator(_not_blank)]
 RequiredUrl = Annotated[RequiredLine, AfterValidator(_http_url)]
+NoticeUrl = Annotated[Link, AfterValidator(_autolinkable)]
 Notice = Annotated[Annotated[str, Field(max_length=NOTICE_MAX)] | None, AfterValidator(_notice)]
 
 
 class CompanySettingsUpdate(BaseModel):
     firma: RequiredLine
+    firmeninhaber: OptionalLine = None
     adresse_zeile1: RequiredLine
     adresse_zeile2: RequiredLine
     ort_kurz: RequiredLine
@@ -51,13 +63,14 @@ class CompanySettingsUpdate(BaseModel):
     fn: RequiredLine
     gericht: RequiredLine
     tagline: RequiredLine
-    datenschutz_url: Link = None
+    datenschutz_url: NoticeUrl = None
     datenschutz_hinweis: Notice = None
     datenschutz_hinweis_en: Notice = None
 
 
 class CompanySettingsRead(BaseModel):
     firma: str
+    firmeninhaber: str | None
     adresse_zeile1: str
     adresse_zeile2: str
     ort_kurz: str

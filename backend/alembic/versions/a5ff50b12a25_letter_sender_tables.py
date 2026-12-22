@@ -26,6 +26,7 @@ def upgrade() -> None:
         "company_settings",
         sa.Column("id", sa.SmallInteger(), autoincrement=False, nullable=False),
         sa.Column("firma", sa.String(), nullable=False),
+        sa.Column("firmeninhaber", sa.String(), nullable=True),
         sa.Column("adresse_zeile1", sa.String(), nullable=False),
         sa.Column("adresse_zeile2", sa.String(), nullable=False),
         sa.Column("ort_kurz", sa.String(), nullable=False),

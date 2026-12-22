@@ -52,7 +52,13 @@
   margin: (x: 20mm, top: 58mm, bottom: 22mm),
   background: din-elements,
   footer-lines: (
-    [#absender.firma · Inhaber: #absender.inhaber · #absender.fn · #absender.gericht · GISA #absender.gisa],
+    (
+      absender.firma,
+      if absender.firmeninhaber != none { "Inhaber: " + absender.firmeninhaber },
+      absender.fn,
+      absender.gericht,
+      "GISA " + absender.gisa,
+    ).filter(part => part != none).join(" · "),
     [#absender.adresse_zeile1, #absender.adresse_zeile2 · E-Mail: #absender.email · Web: #absender.web],
   ),
 )

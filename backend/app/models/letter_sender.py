@@ -22,6 +22,8 @@ class CompanySettings(Base):
 
     id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
     firma: Mapped[str] = mapped_column(String)
+    # Who owns the company, for the footer. Not the letter's signer.
+    firmeninhaber: Mapped[str | None] = mapped_column(String)
     adresse_zeile1: Mapped[str] = mapped_column(String)
     adresse_zeile2: Mapped[str] = mapped_column(String)
     ort_kurz: Mapped[str] = mapped_column(String)

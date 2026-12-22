@@ -10,6 +10,7 @@ import { CompanySettings, CompanySettingsForm } from './CompanySettingsForm'
 
 const data: CompanySettingsRead = {
   firma: 'Beispiel GmbH',
+  firmeninhaber: 'Erika Beispiel',
   tagline: 'Beratung',
   adresse_zeile1: 'Beispielweg 1',
   adresse_zeile2: '1010 Wien',
@@ -25,6 +26,7 @@ const data: CompanySettingsRead = {
 
 const LABELS: Record<keyof CompanySettingsRead, string> = {
   firma: 'Company name',
+  firmeninhaber: 'Owner',
   tagline: 'Tagline',
   adresse_zeile1: 'Address line 1',
   adresse_zeile2: 'Address line 2',
@@ -72,6 +74,14 @@ describe('CompanySettingsForm', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(await screen.findByText('Required.')).toBeInTheDocument()
+  })
+
+  test('refuses a notice link with a space', async () => {
+    renderForm({ ...data, datenschutz_url: 'https://beispiel.example/my privacy' })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Must not contain spaces, < or >.')).toBeInTheDocument()
   })
 
   test('tells a user who is not an admin so, without a request', () => {

@@ -452,13 +452,16 @@ generator). It is made on each request and not stored.
 
 **Sender (#591).** A letter prints the company data plus the personal data of
 the letter's owner, both from the database. The company (one per installation:
-name, tagline, address, short place, website, GISA and register number, court,
-and the privacy notice overrides) is edited by superusers under Account →
+name, owner, tagline, address, short place, website, GISA and register number,
+court, and the privacy notice overrides) is edited by superusers under Account →
 Company (`GET|PUT /admin/company`). Each user edits their own name, role, e-mail
 and booking link under Account → Letter sender (`GET|PUT
 /users/me/letter-sender`). A save replaces everything; there is no history.
 Required fields must be filled, one line, at most 300 characters; links must be
-http(s); each notice text holds at most 2 000 characters. Without the company
+http(s), the notice link without spaces, `<` or `>`; each notice text holds at
+most 2 000 characters and must have text to print. The owner is optional: the
+footer's "Inhaber: …" is the company's, never the signer's name, and is left out
+when empty. Without the company
 data or the user's own, the PDF is 503 and says which page to fill in. A sent
 letter keeps its text, but the PDF always prints the current sender data. The
 deprecated `LETTER_SENDER` setting (chart value `backend.letters.sender`) only

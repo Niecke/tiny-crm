@@ -31,7 +31,11 @@ const isHttp = (value: string) => value === '' || /^https?:\/\//.test(value)
 const HTTP_MESSAGE = 'Must start with http:// or https://.'
 
 export const requiredUrl = requiredLine.refine(isHttp, HTTP_MESSAGE)
-export const optionalUrl = z.string().trim().max(300, 'At most 300 characters.').refine(isHttp, HTTP_MESSAGE)
+export const optionalLine = z.string().trim().max(300, 'At most 300 characters.')
+// The privacy notice prints its link as `<url>`, which allows none of these.
+export const optionalUrl = optionalLine
+  .refine(isHttp, HTTP_MESSAGE)
+  .refine((value) => !/[\s<>]/.test(value), 'Must not contain spaces, < or >.')
 export const notice = z.string().trim().max(2_000, 'At most 2000 characters.')
 
 // Puts the API's 422 on the fields it names. False if there was nothing to put

@@ -827,6 +827,20 @@ async def test_each_users_pdf_carries_the_company_and_their_own_name(
     assert "Bob Birke" not in texts[alice.id]
     assert "Bob Birke" in texts[bob.id] and "bob@beispiel.example" in texts[bob.id]
     assert "Alice Ahorn" not in texts[bob.id]
+    # No company owner is set: the footer names nobody, least of all the signer.
+    for text in texts.values():
+        assert "Inhaber:" not in text
+
+
+async def test_the_footer_names_the_company_owner_not_the_signer(
+    client: AsyncClient, bob: Account, root: Account
+) -> None:
+    await _fill_in_company(client, root, firmeninhaber="Erika Eigner")
+    await _fill_in_sender(client, bob, inhaber="Bob Birke")
+    letter = await _ready(client, bob, await _deal(client, bob))
+    text = await _pdf_text(client, bob, letter["id"])
+    assert "Inhaber: Erika Eigner · FN 000000 a" in text
+    assert "Inhaber: Bob Birke" not in text
 
 
 async def test_a_notice_of_the_company_is_printed_instead_of_the_default(

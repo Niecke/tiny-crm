@@ -9,6 +9,7 @@ import { meQuery } from '../auth'
 import {
   companySettingsQuery,
   notice,
+  optionalLine,
   optionalUrl,
   requiredLine,
   saveCompanySettings,
@@ -19,6 +20,7 @@ import { FormTextField } from './ui/FormTextField'
 
 const formSchema = z.object({
   firma: requiredLine,
+  firmeninhaber: optionalLine,
   tagline: requiredLine,
   adresse_zeile1: requiredLine,
   adresse_zeile2: requiredLine,
@@ -35,7 +37,6 @@ const formSchema = z.object({
 type FormValues = z.infer<typeof formSchema>
 
 const REQUIRED = [
-  ['firma', 'Company name'],
   ['tagline', 'Tagline'],
   ['adresse_zeile1', 'Address line 1'],
   ['adresse_zeile2', 'Address line 2'],
@@ -48,6 +49,7 @@ const REQUIRED = [
 
 const formValues = (data: CompanySettingsRead | null): FormValues => ({
   firma: data?.firma ?? '',
+  firmeninhaber: data?.firmeninhaber ?? '',
   tagline: data?.tagline ?? '',
   adresse_zeile1: data?.adresse_zeile1 ?? '',
   adresse_zeile2: data?.adresse_zeile2 ?? '',
@@ -106,6 +108,13 @@ export function CompanySettingsForm({
 
   return (
     <form className="panel form" onSubmit={handleSubmit((values) => mutation.mutate(values))} noValidate>
+      <FormTextField control={control} name="firma" label="Company name" />
+      <FormTextField
+        control={control}
+        name="firmeninhaber"
+        label="Owner"
+        description="Printed in the footer. Empty: left out."
+      />
       {REQUIRED.map(([name, label]) => (
         <FormTextField key={name} control={control} name={name} label={label} />
       ))}
