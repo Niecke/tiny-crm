@@ -626,6 +626,15 @@ top); `?upcoming=false` the past log newest-first.
 
 Attaches many-to-many to **contacts, organizations, deals and projects**.
 
+**Log this email** (#131). No mailbox is synced: the contact page has a **Log
+this email** button that opens the interaction form as a Mail linked to that
+contact, outbound and dated now, with a deal optionally picked there. It posts
+the ordinary `POST /interactions/`; `/captures/{id}/convert` uses the same
+create path but files no follow-up task. It is offered whatever the contact's
+first-contact basis, since it records a mail rather than sending one; where
+that basis or "do not contact" forbids email, *After sending* starts on
+*Nothing*.
+
 **Follow-up for outreach** (#254). `POST` takes an optional `follow_up_days`
 (1–365) for a `letter` or `email` (422 for any other kind; not stored, not on
 PATCH). It files one open task in the same transaction: due on the local day of
@@ -636,8 +645,8 @@ one, else the contact's, and whatever is unknown is left out. It then shows on
 `/tasks`, the record pages, the dashboard and the briefing of its day. A
 planned letter gets its task too, dated from the planned day; rescheduling the
 letter later does not move the task. Agent
-proposals approved with it do the same. The form offers **Schedule follow-up**
-(ticked) and **Follow up in (days)** (10) for a new Letter or Mail. Sending one
+proposals approved with it do the same. For a new Letter or Mail the form
+preselects *After sending: Follow-up task* with **Follow up in (days)** (10). Sending one
 also moves linked draft deals to lead (see Deals).
 
 **Filters.** `?search` (subject) · `?kind` · `?direction` · `?upcoming` · `?contact_id` ·

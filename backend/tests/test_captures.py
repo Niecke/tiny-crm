@@ -255,6 +255,7 @@ async def test_converting_produces_a_contact_a_lead_and_a_logged_message(
     # Logged now, so it already happened — otherwise tomorrow's briefing files
     # it under "planned, never confirmed".
     assert body["interaction"]["done"] is True
+    assert body["interaction"]["direction"] == "outbound"
     assert body["interaction"]["contact_ids"] == [body["contact"]["id"]]
     assert body["interaction"]["deal_ids"] == [body["deal"]["id"]]
 
