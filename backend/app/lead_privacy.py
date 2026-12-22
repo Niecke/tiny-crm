@@ -37,8 +37,9 @@ _ROLES = (
     r"Director|Head of [A-Z][\w&-]*|Contact person|Contact|Kontakt"
 )
 _NAME_PART = r"[A-ZÄÖÜ][a-zäöüßéèáíóúç'’]+"
-# Every repetition below has an upper bound: the text is untrusted, and an open one
-# lets a crafted report stall the request that redacts it.
+# Name parts, titles, list entries, the role bracket and e-mail parts are repeated a
+# bounded number of times; runs of letters or blanks stay open. The text is untrusted:
+# time any new open repetition against a crafted input, as it can stall the request.
 _NAME = rf"{_NAME_PART}(?:-{_NAME_PART}){{0,4}}"
 _PARTICLE = r"(?:von|van|de|di|da|zu|der|el)"
 _PERSON = rf"{_NAME}(?:[ \t]+{_PARTICLE})?(?:[ \t]+{_NAME}){{1,2}}"
