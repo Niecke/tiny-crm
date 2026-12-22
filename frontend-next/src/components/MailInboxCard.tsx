@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
 import { type FormEvent, type ReactNode, useState } from 'react'
+import { ApiError } from '../api/client'
 import { formatDateTime, formatTimeAgo } from '../format'
 import { createMailInbox, deleteMailInbox, MAX_SENDERS, mailInboxQuery, saveSenders } from '../mailInbox'
 import { Button } from './ui/Button'
@@ -158,7 +159,10 @@ export function MailInboxCard() {
               )}
               {senders.isError && (
                 <p className="form-error" role="alert">
-                  {senders.error.message}
+                  {/* The server's rules are stricter than the browser's: me@gmail passes the input. */}
+                  {senders.error instanceof ApiError && senders.error.status === 422
+                    ? 'Enter a valid email address.'
+                    : senders.error.message}
                 </p>
               )}
             </div>

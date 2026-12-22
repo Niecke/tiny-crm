@@ -71,4 +71,16 @@ describe('MailInboxCard', () => {
     await waitFor(() => expect(screen.queryByText('old@example.org')).not.toBeInTheDocument())
     expect(bodies).toEqual([{ senders: ['old@example.org', 'me@work.example'] }, { senders: ['me@work.example'] }])
   })
+
+  test('words an address the server refuses, and keeps what was typed', async () => {
+    setup(inbox())
+    server.use(http.patch('/users/me/mail-inbox', ({ response }) => response(422).json({ detail: [] })))
+
+    const field = await screen.findByRole('textbox', { name: 'Sender address' })
+    await userEvent.type(field, 'me@gmail')
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a valid email address.')
+    expect(field).toHaveValue('me@gmail')
+  })
 })
