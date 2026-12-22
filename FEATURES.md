@@ -83,14 +83,15 @@ outside) is how many days of silence make the contact due on `/keep-in-touch`.
 `keep_in_touch_snoozed_until` and `keep_in_touch_stopped_on` are read-only on
 `/contacts`: only the list's snooze and stop write them. A contact that
 *becomes* a customer or a partner (`relation_type` or `lifecycle_status`
-changes to it) gets 90 days if the request does not send the interval itself
+changes to it, and it was neither before) gets 90 days if the request does not send the interval itself
 and none is set; an explicit `null` stays off. This applies to create, update,
 an approved agent proposal, converting a capture and the business-card import. Stopping a contact does not outlast a later change to customer or partner: the empty interval is filled with 90 days again. A merge fills a blank
 interval from the duplicate, but not on a survivor that was stopped, and never
 copies the two dates. The contact form has a "Keep in touch" select (Off / 30 /
 90 / 180 / 365 days, an interval that is not a preset is shown as its own
-option) and fills in 90 days when type or status becomes customer or partner
-and the field was left alone, because the form always sends the field.
+option) and fills in 90 days when type or status becomes customer or partner,
+the contact was neither before and the field was left alone, because the form
+always sends the field.
 `/contacts` with a tag filter (live list) has **Keep in touch…**, which sets
 the interval on every live contact carrying all the tags (`POST
 /keep-in-touch/bulk`); the other filters do not narrow it.
@@ -1341,7 +1342,7 @@ dashboard can count the same rows; reopening a deal clears its revisit date.
 contacts on `/keep-in-touch` (see Screens), longest quiet first, one line each
 with the organization, the days quiet, the reason and the last topic. A contact
 whose only reason is a lost deal is left out, because "Lost deals to revisit"
-has that deal. `GET /briefing` returns the first 50 as `keep_in_touch` and the full count as `keep_in_touch_total`; the summary line uses the count.
+has that deal. `GET /briefing` returns the first 50 as `keep_in_touch` and the full count as `keep_in_touch_total`; the summary line uses the count. Slack and the mail head the section with the full count too and say how many more there are; the mail links the rest to `/keep-in-touch`.
 
 **Who is due** (`app/keep_in_touch.py`, one definition for the list, the
 briefing, the dashboard count and the digest; days are calendar days in

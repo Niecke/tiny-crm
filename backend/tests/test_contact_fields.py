@@ -555,6 +555,23 @@ async def test_becoming_a_customer_or_partner_gets_90_days_on_update(
     assert again.json()["keep_in_touch_days"] is None
 
 
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ({"relation_type": "partner"}, {"lifecycle_status": "customer"}),
+        ({"relation_type": "partner"}, {"relation_type": "customer"}),
+        ({"lifecycle_status": "customer"}, {"relation_type": "partner"}),
+    ],
+)
+async def test_a_switched_off_interval_stays_off_for_who_already_was_close(
+    client: AsyncClient, alice: Account, before: dict[str, str], after: dict[str, str]
+) -> None:
+    contact = await _contact(client, alice, keep_in_touch_days=None, **before)
+    patched = await client.patch(f"/contacts/{contact['id']}", json=after, headers=alice.headers)
+    assert patched.status_code == 200
+    assert patched.json()["keep_in_touch_days"] is None
+
+
 async def test_an_update_neither_overrides_a_set_interval_nor_an_explicit_null(
     client: AsyncClient, alice: Account
 ) -> None:

@@ -52,6 +52,12 @@ describe('ContactForm keep in touch', () => {
     expect(intervalButton()).toHaveTextContent('90 days')
   })
 
+  test('a partner switched off stays off when the status becomes Customer', async () => {
+    renderForm(contact({ relation_type: 'partner', keep_in_touch_days: null }))
+    await pick(/Status/, 'Customer')
+    expect(intervalButton()).toHaveTextContent('Off')
+  })
+
   test('another type leaves it off', async () => {
     renderForm()
     await pick(/Type/, 'Network')

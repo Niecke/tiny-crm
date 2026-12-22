@@ -179,8 +179,11 @@ export function ContactForm({
   // would never get the chance (#551).
   // Chosen by hand, even if the choice was Off: then it is not filled in again.
   const intervalTouched = useRef(false)
+  // Like the server: a contact that already was one does not become one again.
+  const wasClose =
+    initial?.relation_type === 'customer' || initial?.relation_type === 'partner' || initial?.lifecycle_status === 'customer'
   const suggestInterval = (becomesClose: boolean) => {
-    if (!becomesClose || getValues('keep_in_touch_days') !== '') return
+    if (!becomesClose || wasClose || getValues('keep_in_touch_days') !== '') return
     if (intervalTouched.current) return
     setValue('keep_in_touch_days', String(DEFAULT_INTERVAL_DAYS), { shouldDirty: false })
   }

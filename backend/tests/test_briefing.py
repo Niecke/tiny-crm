@@ -1033,6 +1033,33 @@ def test_the_mail_lists_every_line_where_slack_stops_at_the_cap(alice: Account) 
     assert "more" not in mail.text.replace("Open tinyCRM", "")
 
 
+def test_a_section_loaded_in_part_counts_all_of_it_in_slack_and_the_mail(
+    alice: Account,
+) -> None:
+    due = [
+        DueContact(
+            contact=Contact(user_id=alice.id, name=f"Contact {n:02d}"),
+            reasons=["interval"],
+            last_contact_at=None,
+            days_quiet=45,
+        )
+        for n in range(KEEP_IN_TOUCH_LISTED)
+    ]
+    briefing = Briefing(
+        user=_user(alice), window=WINDOW, keep_in_touch=due, keep_in_touch_total=300
+    )
+
+    mail = briefing_mail(briefing, "https://crm.example.com/")
+    slack = _text_of(render_slack(briefing))
+
+    assert "*Keep in touch* (300)" in slack
+    assert f"…and {300 - MAX_LINES} more" in slack
+    for body in (mail.text, mail.html):
+        assert "Keep in touch (300)" in body
+        assert f"…and {300 - KEEP_IN_TOUCH_LISTED} more" in body
+        assert "https://crm.example.com/keep-in-touch" in body
+
+
 def test_a_clear_day_says_so_in_the_mail_too(alice: Account) -> None:
     mail = briefing_mail(Briefing(user=_user(alice), window=WINDOW), "https://crm.example.com")
 

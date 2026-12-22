@@ -367,6 +367,14 @@ Line = list[Span]
 class Section:
     title: str
     lines: list[Line]
+    # How many there are in all, when `lines` holds only the first of them, and
+    # the app's page that lists the rest.
+    total: int | None = None
+    rest_path: str = ""
+
+    @property
+    def count(self) -> int:
+        return max(self.total or 0, len(self.lines))
 
 
 def _plain(text: str) -> list[Span]:
@@ -641,11 +649,10 @@ def _keep_in_touch_line(due: DueContact) -> Line:
     return _join(parts)
 
 
-def _capped(lines: list[str]) -> list[str]:
-    if len(lines) <= MAX_LINES:
-        return lines
-    hidden = len(lines) - MAX_LINES
-    return [*lines[:MAX_LINES], f"…and {hidden} more"]
+def _capped(lines: list[str], total: int) -> list[str]:
+    shown = lines[:MAX_LINES]
+    hidden = total - len(shown)
+    return [*shown, f"…and {hidden} more"] if hidden else shown
 
 
 def _count(n: int, singular: str, plural: str | None = None) -> str:
@@ -709,6 +716,8 @@ def briefing_sections(briefing: Briefing) -> list[Section]:
         Section(
             "Keep in touch",
             [_keep_in_touch_line(d) for d in briefing.keep_in_touch],
+            total=briefing.keep_in_touch_count,
+            rest_path="/keep-in-touch",
         ),
     ]
     return [section for section in sections if section.lines]
@@ -742,11 +751,11 @@ def briefing_summary(briefing: Briefing) -> str:
     return f"{window.today:%a} {window.today.day} {window.today:%b}: {summary}"
 
 
-def _section_block(title: str, lines: list[Line]) -> dict[str, Any]:
-    body = "\n".join(_capped(["• " + _mrkdwn(line) for line in lines]))
+def _section_block(section: Section) -> dict[str, Any]:
+    body = "\n".join(_capped(["• " + _mrkdwn(line) for line in section.lines], section.count))
     return {
         "type": "section",
-        "text": {"type": "mrkdwn", "text": f"*{title}* ({len(lines)})\n{body}"},
+        "text": {"type": "mrkdwn", "text": f"*{section.title}* ({section.count})\n{body}"},
     }
 
 
@@ -762,7 +771,7 @@ def render_slack(briefing: Briefing, *, app_url: str | None = None) -> dict[str,
     if briefing.is_empty:
         blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": CLEAR_DAY}})
     else:
-        blocks.extend(_section_block(s.title, s.lines) for s in briefing_sections(briefing))
+        blocks.extend(_section_block(s) for s in briefing_sections(briefing))
 
     footer = [f"for {escape(briefing.recipient)}"]
     if app_url:
@@ -783,12 +792,15 @@ def account_notifications_url(app_url: str) -> str:
 
 def briefing_mail(briefing: Briefing, app_url: str) -> Mail:
     """The briefing as a mail: the same sections, order and wording as Slack,
-    and every line — a mail is read once, at a desk, so nothing is cut."""
+    and every line it was given — a mail is read once, at a desk, so nothing is
+    cut here. A section loaded only in part says how many more there are."""
     sections = [
         {
             "title": s.title,
-            "count": len(s.lines),
+            "count": s.count,
             "lines": [{"text": _plain_text(line), "html": _html(line)} for line in s.lines],
+            "more": s.count - len(s.lines),
+            "rest_url": app_url.rstrip("/") + s.rest_path,
         }
         for s in briefing_sections(briefing)
     ]

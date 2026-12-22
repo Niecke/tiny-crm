@@ -11,6 +11,9 @@ Hello{% if name %} {{ name }}{% endif %},
 {% for line in section.lines %}
 • {{ line.text }}
 {% endfor %}
+{% if section.more %}
+…and {{ section.more }} more: {{ section.rest_url }}
+{% endif %}
 
 {% endfor %}
 {% endif %}

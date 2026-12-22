@@ -136,16 +136,17 @@ _CLOSE_RELATIONS = ("customer", "partner")
 def _becomes_close(before: Contact | None, values: dict[str, Any]) -> bool:
     """Whether `values` makes the contact a customer or a partner.
 
-    A real change: saving a customer that already was one is not "becoming" one,
-    so a contact whose interval was switched off stays off.
+    A real change: a contact that already was one, by type or by status, is not
+    "becoming" one, so an interval that was switched off stays off.
     """
-    relation = values.get("relation_type")
-    status = values.get("lifecycle_status")
-    new_relation = relation in _CLOSE_RELATIONS and (
-        before is None or before.relation_type != relation
+    if before is not None and (
+        before.relation_type in _CLOSE_RELATIONS or before.lifecycle_status == "customer"
+    ):
+        return False
+    return (
+        values.get("relation_type") in _CLOSE_RELATIONS
+        or values.get("lifecycle_status") == "customer"
     )
-    new_status = status == "customer" and (before is None or before.lifecycle_status != status)
-    return new_relation or new_status
 
 
 def with_default_interval(
