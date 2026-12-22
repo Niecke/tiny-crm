@@ -22,6 +22,7 @@ from app.letter_pdf import (
     LetterTooComplex,
     letter_data,
     parse_markdown,
+    privacy_notice,
     render_letter,
 )
 
@@ -54,6 +55,7 @@ def make_letter(**fields: Any) -> SimpleNamespace:
         "language": "de",
         "qr_code": True,
         "qr_url": None,
+        "source_file": None,
         "body": (
             "Sehr geehrte Damen und Herren,\n\nHier ist der Text.\n\nMit besten Grüßen aus Wien,"
         ),
@@ -227,6 +229,112 @@ async def test_markdown_is_drawn_as_formatting() -> None:
     for expected in ("fetter", "schiefer", "code", "eins", "zwei", "Zitat", "Titel"):
         assert expected in text
     assert "**" not in text
+
+
+# --- Privacy notice (Art. 14 GDPR) ---------------------------------------------------
+
+NOTICE_URL = "https://beispiel.example/datenschutz"
+PARAGRAPH = "Wir prüfen Ihre Systeme und sagen Ihnen, was zu tun ist. " * 6
+
+
+def long_body(paragraphs: int) -> str:
+    text = [f"Absatz {i}: {PARAGRAPH}" for i in range(1, paragraphs + 1)]
+    return "\n\n".join(["Sehr geehrte Damen und Herren,", *text, "Mit besten Grüßen aus Wien,"])
+
+
+def flat(page: pymupdf.Page) -> str:
+    """The text of a page on one line: the notice wraps."""
+    return " ".join(page.get_text().split())
+
+
+@pytest.mark.parametrize("language", ["de", None])
+async def test_a_german_letter_has_the_german_notice(language: str | None) -> None:
+    doc = await pdf_of(make_letter(language=language))
+    text = flat(doc[0])
+    for expected in (
+        "Datenschutzhinweis (Art. 14 DSGVO):",
+        "Verantwortlich: Beispiel GmbH, Musterweg 1, 1010 Wien, office@beispiel.example",
+        "aus öffentlichen Quellen",
+        "Briefwerbung an Unternehmen",
+        "Art. 6 Abs. 1 lit. f DSGVO",
+        "Sie können dieser Verarbeitung jederzeit widersprechen",
+        "Auskunft, Berichtigung, Löschung und Einschränkung",
+        "Beschwerde bei der Datenschutzbehörde (dsb.gv.at)",
+        NOTICE_URL,
+    ):
+        assert expected in text
+    assert NOTICE_URL in [link.get("uri") for link in doc[0].get_links()]
+
+
+async def test_the_right_to_object_is_bold() -> None:
+    doc = await pdf_of(make_letter())
+    bold = " ".join(
+        span["text"]
+        for block in doc[0].get_text("dict")["blocks"]
+        for line in block.get("lines", [])
+        for span in line["spans"]
+        if "Bold" in span["font"]
+    )
+    assert "Sie können dieser Verarbeitung jederzeit widersprechen" in " ".join(bold.split())
+
+
+async def test_an_english_letter_has_only_the_english_notice() -> None:
+    doc = await pdf_of(make_letter(language="en", body="Text."))
+    text = flat(doc[0])
+    assert "Privacy notice (Art. 14 GDPR):" in text
+    assert "Art. 6(1)(f) GDPR" in text
+    assert "You may object to this processing at any time" in text
+    assert NOTICE_URL in text
+    assert "Datenschutzhinweis" not in text
+
+
+@pytest.mark.parametrize(
+    "web",
+    ["beispiel.example", "https://beispiel.example", "http://beispiel.example/"],
+)
+@pytest.mark.parametrize("language", ["de", "en"])
+def test_the_notice_links_to_the_privacy_page_of_the_website(web: str, language: str) -> None:
+    sender = SENDER.model_copy(update={"web": web})
+    assert privacy_notice(sender, language).endswith(f"<{NOTICE_URL}>")
+
+
+async def test_a_typical_letter_with_the_notice_is_one_page() -> None:
+    paragraph = "Wir prüfen Ihre Systeme und sagen Ihnen verständlich, was zu tun ist. " * 6
+    body = "\n\n".join(
+        ["Sehr geehrte Damen und Herren,", *[paragraph] * 5, "Mit besten Grüßen aus Wien,"]
+    )
+    doc = await pdf_of(make_letter(body=body))
+    assert len(doc) == 1
+    # Each paragraph really takes the four lines the case is about.
+    blocks = [b for b in doc[0].get_text("blocks") if b[4].startswith("Wir prüfen")]
+    assert [len(b[4].strip().splitlines()) for b in blocks] == [4] * 5
+
+
+async def test_on_a_long_letter_the_notice_is_on_page_1_only_and_overlaps_nothing() -> None:
+    doc = await pdf_of(make_letter(body=long_body(9)))
+    assert len(doc) == 2
+    assert "Datenschutzhinweis" not in flat(doc[1])
+    blocks = doc[0].get_text("blocks")
+    (notice,) = [b for b in blocks if b[4].startswith("Datenschutzhinweis")]
+    body = [b for b in blocks if b[4].startswith("Absatz")]
+    footer = [b for b in blocks if "Inhaber:" in b[4]]
+    assert body and footer
+    assert max(b[3] for b in body) < notice[1]
+    assert notice[3] < min(b[1] for b in footer)
+
+
+async def test_the_notice_does_not_move_the_address_or_the_subject() -> None:
+    data = letter_data(make_letter(), SENDER, TODAY)
+    with_notice = pymupdf.open(stream=await render_letter(data), filetype="pdf")
+    data["datenschutz"] = None
+    without = pymupdf.open(stream=await render_letter(data), filetype="pdf")
+    for text in ("Muster AG", "Wien, am 20.12.2026", "Zweiter Blick"):
+        assert with_notice[0].search_for(text) == without[0].search_for(text) != []
+
+
+async def test_an_imported_letter_has_no_notice() -> None:
+    doc = await pdf_of(make_letter(source_file="2026-01-01_muster.md"))
+    assert "Datenschutzhinweis" not in text_of(doc)
 
 
 # --- Hostile text --------------------------------------------------------------------

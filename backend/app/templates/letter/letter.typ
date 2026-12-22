@@ -8,6 +8,7 @@
 //   absaetze   body: a list of block nodes (see `blocks`)
 //   gruss      closing: one block node
 //   qr_url     string or none
+//   datenschutz  privacy notice: a list of block nodes, or none
 //
 // Letter text is data only. A block is a dictionary the Python side built from
 // a fixed set of node types; this file draws those and nothing else, and never
@@ -59,6 +60,17 @@
 #show link: underline
 #show regex("https?://[^\s]+"): underline
 #set par(leading: lh(9.5pt, 14pt), spacing: 9pt)
+
+// 0. Privacy notice: floats to the bottom of page 1, above the footer rule.
+// It takes its own height from the text area, so text never runs into it.
+#if data.datenschutz != none {
+  place(bottom, float: true, clearance: 3mm,
+    block(width: 100%, {
+      set text(size: 6.5pt, fill: gray)
+      set par(leading: lh(6.5pt, 8pt), spacing: lh(6.5pt, 8pt))
+      blocks(data.datenschutz)
+    }))
+}
 
 // 1. Address block
 #block(spacing: 0pt, {

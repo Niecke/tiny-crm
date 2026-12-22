@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
+import pymupdf
 import pytest
 from httpx2 import AsyncClient
 from sqlalchemy import select
@@ -793,6 +794,33 @@ async def test_the_pdf_of_a_draft_is_an_attachment(
         'attachment; filename="2026-12-20_foo_gmbh.pdf"'
     )
     assert response.content.startswith(b"%PDF-")
+
+
+async def test_the_pdf_has_the_privacy_notice_unless_the_letter_was_imported(
+    client: AsyncClient,
+    alice: Account,
+    sender: LetterSender,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async def text_of_pdf(letter_id: str) -> str:
+        response = await client.get(f"/letters/{letter_id}/pdf", headers=alice.headers)
+        assert response.status_code == 200
+        with pymupdf.open(stream=response.content, filetype="pdf") as doc:
+            return str(doc[0].get_text())
+
+    letter = await _ready(client, alice, await _deal(client, alice))
+    assert "Datenschutzhinweis" in await text_of_pdf(letter["id"])
+
+    async with session_factory() as session:
+        row = await session.get(Letter, UUID(letter["id"]))
+        assert row is not None
+        row.source_file = "2026-01-01_foo_gmbh.md"
+        await session.commit()
+    assert "Datenschutzhinweis" not in await text_of_pdf(letter["id"])
+
+    copy = await client.post(f"/letters/{letter['id']}/duplicate", headers=alice.headers)
+    assert copy.status_code == 201, copy.text
+    assert "Datenschutzhinweis" in await text_of_pdf(copy.json()["id"])
 
 
 async def test_a_sent_letter_and_a_letter_on_an_archived_deal_render_too(
