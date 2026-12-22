@@ -8,7 +8,15 @@ from app.schemas.page import Page
 
 # Mirror ENTITY_TYPES, ACTIONS and STATUSES in app/models/proposal.py: one
 # definition of each set that the API can enforce.
-EntityType = Literal["contact", "organization", "deal", "task", "interaction", "lead_candidate"]
+EntityType = Literal[
+    "contact",
+    "organization",
+    "deal",
+    "task",
+    "interaction",
+    "lead_candidate",
+    "sequence_enrollment",
+]
 ProposalAction = Literal["create", "update", "archive"]
 ProposalStatus = Literal["pending", "approved", "rejected", "invalid"]
 

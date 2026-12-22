@@ -27,6 +27,9 @@ class BriefingTask(BaseModel):
     repeats: bool
     # Whole calendar days before today; 0 for a task due today.
     days_late: int
+    # Set when the task is a sequence's current step (#548): step n of m.
+    sequence_step: int | None = None
+    sequence_step_count: int | None = None
 
 
 class BriefingInteraction(BaseModel):
@@ -109,6 +112,15 @@ class BriefingRevisitDeal(BaseModel):
     days_since_revisit: int
 
 
+class BriefingRepliedSequence(BaseModel):
+    deal_id: UUID
+    deal_title: str
+    contact_name: str | None
+    organization_name: str | None
+    template_name: str
+    ended_at: datetime
+
+
 class BriefingRead(BaseModel):
     # The day this is for, and whose day: echoed so a client can say "today"
     # and mean the same day the briefing meant.
@@ -129,3 +141,8 @@ class BriefingRead(BaseModel):
     tender_deadlines: list[BriefingTenderDeadline]
     # Lost, with a revisit date today or earlier, oldest date first.
     revisit_deals: list[BriefingRevisitDeal]
+    # Sequences that ended because the other side answered, since the previous
+    # weekday, newest first.
+    sequences_replied: list[BriefingRepliedSequence] = []
+    # How many of the overdue and due-today tasks are sequence steps.
+    sequence_steps_due: int = 0

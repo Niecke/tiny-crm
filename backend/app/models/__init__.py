@@ -36,6 +36,7 @@ from app.models.proposal import AgentProposal
 
 # Registers the search indexes on the tables above; see the module.
 from app.models.search import SEARCHABLES
+from app.models.sequence import SequenceEnrollment, SequenceEnrollmentStep, SequenceTemplate
 from app.models.stage_probability import StageProbability
 from app.models.task import Task
 from app.models.watch import Watch, WatchCheck
@@ -61,6 +62,9 @@ __all__ = [
     "Profile",
     "Project",
     "SEARCHABLES",
+    "SequenceEnrollment",
+    "SequenceEnrollmentStep",
+    "SequenceTemplate",
     "StageProbability",
     "Task",
     "Watch",

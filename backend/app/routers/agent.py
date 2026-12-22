@@ -37,6 +37,7 @@ from app.models.deal import OPEN_STAGES
 from app.models.interaction import interaction_contacts, interaction_organizations
 from app.models.proposal import AgentProposal
 from app.models.search import SEARCHABLES
+from app.models.sequence import SequenceTemplate
 from app.proposals import (
     check_applies,
     check_not_already_proposed,
@@ -59,6 +60,9 @@ from app.schemas.agent import (
     AgentPipeline,
     AgentRef,
     AgentSearch,
+    AgentSequenceStep,
+    AgentSequenceTemplate,
+    AgentSequenceTemplates,
     AgentStageEvent,
     AgentTask,
     AgentTasks,
@@ -470,6 +474,40 @@ async def tasks_today(
         timezone=window.tz.key,
         overdue=[_task(t, window, late=True) for t in overdue],
         today=[_task(t, window, late=False) for t in today],
+    )
+
+
+@router.get(
+    "/sequence-templates", response_model=AgentSequenceTemplates, response_model_exclude_none=True
+)
+async def sequence_templates(
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_token_user),
+) -> AgentSequenceTemplates:
+    """The operator's outreach sequences: the ids a sequence_template_id refers to (#548)."""
+    rows = await session.scalars(
+        select(SequenceTemplate)
+        .where(SequenceTemplate.user_id == user.id)
+        .order_by(SequenceTemplate.name, SequenceTemplate.id)
+    )
+    return AgentSequenceTemplates(
+        templates=[
+            AgentSequenceTemplate(
+                id=t.id,
+                name=t.name,
+                steps=[
+                    AgentSequenceStep(
+                        **{
+                            **step,
+                            "only_if_previous_done": step.get("only_if_previous_done") or None,
+                        }
+                    )
+                    for step in t.steps
+                ],
+                end_action=t.end_action,
+            )
+            for t in rows
+        ]
     )
 
 
