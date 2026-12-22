@@ -1,17 +1,18 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { FileTrigger } from 'react-aria-components'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import type { BusinessCardImport, BusinessCardScan } from '../../../api/types'
-import { importCard, scanCard } from '../../../businessCards'
+import { cropPhoto, importCard, scanCard, toBase64 } from '../../../businessCards'
 import { contactQuery, invalidateContacts, NO_CHANNEL_BASIS } from '../../../contacts'
 import { OrganizationPicker } from '../../../components/RecordPickers'
 import { Button } from '../../../components/ui/Button'
 import { FormTextField } from '../../../components/ui/FormTextField'
 import { Segmented } from '../../../components/ui/Segmented'
+import { invalidateDocuments } from '../../../documents'
 
 // Business card scanning (#262): photograph the card, check what was read,
 // file it as a contact and — if it is new — the company.
@@ -22,15 +23,25 @@ export const Route = createFileRoute('/_authed/contacts/scan')({
 function ScanCard() {
   const { api } = Route.useRouteContext()
   const filters = Route.useSearch()
-  const [scan, setScan] = useState<BusinessCardScan | null>(null)
+  const [read, setRead] = useState<Read | null>(null)
   // Held here rather than in the photo step, so the review can show them next
   // to what was read, and "Scan again" comes back with them still chosen.
   const [front, setFront] = usePhoto()
   const [back, setBack] = usePhoto()
 
   const reading = useMutation({
-    mutationFn: ({ front, back }: { front: File; back: File | null }) => scanCard(api, front, back),
-    onSuccess: setScan,
+    mutationFn: async ({ front, back }: { front: File; back: File | null }): Promise<Read> => {
+      const { scan, sent } = await scanCard(api, front, back)
+      const side = async (label: Side['label'], whole: Blob, box: number[] | null | undefined) => ({
+        label,
+        whole,
+        cropped: await cropPhoto(whole, box),
+      })
+      const sides = [await side('Front', sent.front, scan.front_box)]
+      if (sent.back) sides.push(await side('Back', sent.back, scan.back_box))
+      return { scan, sides }
+    },
+    onSuccess: setRead,
   })
 
   return (
@@ -41,8 +52,8 @@ function ScanCard() {
       <header className="page-header">
         <h1>Scan business card</h1>
       </header>
-      {scan ? (
-        <CardReview scan={scan} photos={[front, back]} onRescan={() => setScan(null)} />
+      {read ? (
+        <CardReview scan={read.scan} sides={read.sides} onRescan={() => setRead(null)} />
       ) : (
         <CardPhotos
           front={front}
@@ -171,6 +182,55 @@ function CardSide({
 
 // --- Step 2: check what was read --------------------------------------------
 
+// One side as sent to the scan, and the card cut out of it, if it could be.
+type Side = { label: 'Front' | 'Back'; whole: Blob; cropped: Blob | null }
+
+type Read = { scan: BusinessCardScan; sides: Side[] }
+
+// Only a JPEG can be stored. shrinkPhoto hands back the original file when the
+// browser cannot decode it.
+const storable = (blob: Blob) => blob.type === 'image/jpeg'
+
+// An image of a blob, its object URL released when it goes or is swapped.
+function BlobImage({ blob, alt }: { blob: Blob; alt: string }) {
+  const show = useCallback(
+    (image: HTMLImageElement) => {
+      const url = URL.createObjectURL(blob)
+      image.src = url
+      return () => URL.revokeObjectURL(url)
+    },
+    [blob],
+  )
+  return <img ref={show} alt={alt} />
+}
+
+function ReviewSide({
+  side,
+  whole,
+  onToggle,
+}: {
+  side: Side
+  whole: boolean
+  onToggle: () => void
+}) {
+  const shown = whole || !side.cropped ? side.whole : side.cropped
+  return (
+    <div className="field card-side">
+      <div className="card-side-preview">
+        <BlobImage blob={shown} alt={`${side.label} of the card`} />
+      </div>
+      {side.cropped && (
+        <div className="card-side-actions">
+          <Button variant="quiet" onPress={onToggle} aria-label={`${side.label}: use ${whole ? 'cropped' : 'whole'} photo`}>
+            {whole ? 'Use cropped photo' : 'Use whole photo'}
+          </Button>
+        </div>
+      )}
+      {!storable(shown) && <p className="muted">This side will not be stored: it could not be turned into a JPEG.</p>}
+    </div>
+  )
+}
+
 type CompanyChoice = 'existing' | 'new' | 'none'
 
 const optional = z.string().trim()
@@ -257,7 +317,10 @@ const hostOf = (website: string | null | undefined) => {
 const addressOf = (c: BusinessCardScan['contact']) =>
   [c.street, [c.postal_code, c.city].filter(Boolean).join(' '), c.country].filter(Boolean).join(', ')
 
-const toBody = (v: FormOutput): BusinessCardImport => ({
+// The photos are added when saving, once they are encoded.
+type CardFields = Omit<BusinessCardImport, 'photos'>
+
+const toBody = (v: FormOutput): CardFields => ({
   contact: {
     name: v.name,
     job_title: orNull(v.job_title),
@@ -292,11 +355,11 @@ const tokens = (n: number) => n.toLocaleString()
 
 function CardReview({
   scan,
-  photos,
+  sides,
   onRescan,
 }: {
   scan: BusinessCardScan
-  photos: (Photo | null)[]
+  sides: Side[]
   onRescan: () => void
 }) {
   const { api } = Route.useRouteContext()
@@ -308,12 +371,18 @@ function CardReview({
     defaultValues: toDefaults(scan),
   })
   const company = useWatch({ control, name: 'company' })
+  // Which sides are stored whole although a crop was found.
+  const [wholeSides, setWholeSides] = useState<Side['label'][]>([])
+  const chosen = sides
+    .map((side) => (wholeSides.includes(side.label) ? side.whole : (side.cropped ?? side.whole)))
+    .filter(storable)
 
   const mutation = useMutation({
-    mutationFn: (body: BusinessCardImport) => importCard(api, body),
+    mutationFn: async (body: CardFields) =>
+      importCard(api, { ...body, photos: await Promise.all(chosen.map(toBase64)) }),
     onSuccess: async (contact) => {
       queryClient.setQueryData(contactQuery(api, contact.id).queryKey, contact)
-      await invalidateContacts(queryClient)
+      await Promise.all([invalidateContacts(queryClient), invalidateDocuments(queryClient)])
       await navigate({ to: '/contacts/$contactId', params: { contactId: contact.id }, search: filters, replace: true })
     },
   })
@@ -331,15 +400,22 @@ function CardReview({
       <p className="muted">Check what was read against the card and correct anything that is off.</p>
       {/* The card itself, to check the fields against. */}
       <div className="card-sides card-sides-review">
-        {photos.map(
-          (photo, i) =>
-            photo && (
-              <div key={photo.url} className="card-side-preview">
-                <img src={photo.url} alt={i === 0 ? 'Front of the card' : 'Back of the card'} />
-              </div>
-            ),
-        )}
+        {sides.map((side) => (
+          <ReviewSide
+            key={side.label}
+            side={side}
+            whole={wholeSides.includes(side.label)}
+            onToggle={() =>
+              setWholeSides((all) =>
+                all.includes(side.label) ? all.filter((l) => l !== side.label) : [...all, side.label],
+              )
+            }
+          />
+        ))}
       </div>
+      {chosen.length > 0 && (
+        <p className="muted">Saving keeps these photos as a document on the contact.</p>
+      )}
       {/* What this read cost, to check against the price list while the
           model choice is still being settled. */}
       <p className="scan-usage muted">

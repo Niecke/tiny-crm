@@ -6,6 +6,9 @@ import type { BusinessCardImport } from './api/types'
 // well under the backend's 5 MB a side.
 export const MAX_EDGE = 1600
 
+const toJpeg = (canvas: HTMLCanvasElement) =>
+  new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85))
+
 // The photo as a JPEG no larger than MAX_EDGE on its longest side. Drawing it
 // through a canvas also turns what a phone camera produces (HEIC on an iPhone)
 // into something the backend accepts. A file the browser cannot decode is
@@ -21,8 +24,7 @@ export async function shrinkPhoto(file: File): Promise<Blob> {
     canvas.width = Math.round(image.naturalWidth * scale)
     canvas.height = Math.round(image.naturalHeight * scale)
     canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height)
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85))
-    return blob ?? file
+    return (await toJpeg(canvas)) ?? file
   } catch {
     return file
   } finally {
@@ -30,17 +32,73 @@ export async function shrinkPhoto(file: File): Promise<Blob> {
   }
 }
 
+// The scan's boxes are pixels of the photos as sent, not of the original
+// files, so those come back with it.
 export async function scanCard(api: Api, front: File, back: File | null) {
+  const sent = { front: await shrinkPhoto(front), back: back ? await shrinkPhoto(back) : null }
   const form = new FormData()
-  form.append('front', await shrinkPhoto(front), 'front.jpg')
-  if (back) form.append('back', await shrinkPhoto(back), 'back.jpg')
-  return unwrap(
+  form.append('front', sent.front, 'front.jpg')
+  if (sent.back) form.append('back', sent.back, 'back.jpg')
+  const scan = await unwrap(
     api.POST('/business-cards/scan', {
       // The schema types the files as strings; the real body is the FormData.
       body: {} as never,
       bodySerializer: () => form,
     }),
   )
+  return { scan, sent }
+}
+
+// The model's coordinates are approximate, so the box is widened a little.
+const CROP_MARGIN = 0.02
+
+export type Rect = { x: number; y: number; width: number; height: number }
+
+// The part of a width × height photo that `box` ([left, top, right, bottom])
+// describes, or null when nothing sensible remains of it.
+export function cropRect(box: number[] | null | undefined, width: number, height: number): Rect | null {
+  if (box?.length !== 4) return null
+  const [left, top, right, bottom] = box as [number, number, number, number]
+  if (!(right > left && bottom > top)) return null
+  const marginX = (right - left) * CROP_MARGIN
+  const marginY = (bottom - top) * CROP_MARGIN
+  const x = Math.max(0, Math.floor(left - marginX))
+  const y = Math.max(0, Math.floor(top - marginY))
+  const w = Math.min(width, Math.ceil(right + marginX)) - x
+  const h = Math.min(height, Math.ceil(bottom + marginY)) - y
+  return w > 0 && h > 0 ? { x, y, width: w, height: h } : null
+}
+
+// The card cut out of its photo, or null — then the whole photo is used.
+export async function cropPhoto(blob: Blob, box: number[] | null | undefined): Promise<Blob | null> {
+  if (!box) return null
+  const url = URL.createObjectURL(blob)
+  try {
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    const rect = cropRect(box, image.naturalWidth, image.naturalHeight)
+    if (!rect) return null
+    const canvas = document.createElement('canvas')
+    canvas.width = rect.width
+    canvas.height = rect.height
+    const context = canvas.getContext('2d')
+    if (!context) return null
+    context.drawImage(image, rect.x, rect.y, rect.width, rect.height, 0, 0, rect.width, rect.height)
+    return await toJpeg(canvas)
+  } catch {
+    return null
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+// A blob's bytes as base64, without the `data:…;base64,` prefix.
+export async function toBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(binary)
 }
 
 export const importCard = (api: Api, body: BusinessCardImport) => unwrap(api.POST('/business-cards/import', { body }))
