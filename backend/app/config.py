@@ -150,6 +150,7 @@ class Settings(BaseSettings):
     worker_pools: list[WorkerPool] = [
         WorkerPool(name="mail", queues=["mail"], concurrency=2),
         WorkerPool(name="default", queues=["default"], concurrency=1),
+        WorkerPool(name="research", queues=["research"], concurrency=1),
     ]
     # On SIGTERM the worker takes no new jobs and gives the running ones this
     # long to finish before aborting them. Keep it below the pod's
@@ -192,6 +193,16 @@ class Settings(BaseSettings):
     # The Google contact group that marks what is synced. Every contact pushed
     # from the CRM gets it; only contacts carrying it are read back.
     google_sync_label: str = "tinyCRM"
+
+    # AI research (app/research.py, #322). The users bring their own LLM and
+    # search keys; this Fernet key seals them in the database. Unset means no
+    # research: saving settings and starting a run answer 503 and name it. Its
+    # own key, like the Google one above.
+    research_encryption_key: str | None = None
+    # A user's LLM URL is called by this server. By default it must be https and
+    # resolve to public addresses only; on, a local Ollama or vLLM (and plain
+    # http) is allowed.
+    research_allow_private_hosts: bool = False
 
     @model_validator(mode="after")
     def _check_briefing_schedule(self) -> "Settings":
@@ -240,6 +251,11 @@ class Settings(BaseSettings):
         }
         return [name for name, value in required.items() if not value]
 
+    def research_configured(self) -> bool:
+        """Whether user keys for AI research can be sealed."""
+        key = self.research_encryption_key
+        return key is not None and _is_fernet_key(key)
+
     def insecure_defaults(self) -> list[str]:
         """Env vars still sitting on a built-in default that is unsafe to deploy.
 
@@ -268,6 +284,12 @@ class Settings(BaseSettings):
                 "GOOGLE_TOKEN_ENCRYPTION_KEY is not a Fernet key — Google refresh tokens "
                 'could not be sealed. Generate one with `python -c "from cryptography.fernet '
                 'import Fernet; print(Fernet.generate_key().decode())"`.'
+            )
+        if self.research_encryption_key and not _is_fernet_key(self.research_encryption_key):
+            problems.append(
+                "RESEARCH_ENCRYPTION_KEY is not a Fernet key — AI research stays off. "
+                'Generate one with `python -c "from cryptography.fernet import Fernet; '
+                'print(Fernet.generate_key().decode())"`.'
             )
         return problems
 

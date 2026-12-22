@@ -47,6 +47,7 @@ from app.jobs import briefing as briefing_jobs
 from app.jobs import jobs_app
 from app.jobs import leads as lead_jobs
 from app.jobs import mail as mail_jobs
+from app.jobs import research as research_jobs
 from app.mail import Mail, PermanentMailError, TransientMailError, get_mail_sender
 from app.main import app
 
@@ -269,6 +270,7 @@ def run_jobs(
     monkeypatch.setattr(mail_jobs, "_session_factory", session_factory)
     monkeypatch.setattr(briefing_jobs, "_session_factory", session_factory)
     monkeypatch.setattr(lead_jobs, "_session_factory", session_factory)
+    monkeypatch.setattr(research_jobs, "_session_factory", session_factory)
 
     async def run() -> None:
         await jobs_app.run_worker_async(wait=False, install_signal_handlers=False)

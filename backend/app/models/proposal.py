@@ -57,6 +57,10 @@ class AgentProposal(Base):
         ForeignKey("api_tokens.id", ondelete="SET NULL")
     )
 
+    # Who proposed it: "agent" through the agent API, or "research" (#322), which
+    # has no token.
+    source: Mapped[str] = mapped_column(String, default="agent", server_default="agent")
+
     entity_type: Mapped[str] = mapped_column(String)
     action: Mapped[str] = mapped_column(String)
     status: Mapped[str] = mapped_column(String, default="pending", server_default="pending")

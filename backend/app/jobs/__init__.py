@@ -45,6 +45,9 @@ logger = logging.getLogger(__name__)
 # (app/config.py); a queue no pool lists is never worked.
 MAIL_QUEUE = "mail"
 DEFAULT_QUEUE = "default"
+# AI research (app/jobs/research.py): one slow LLM call must hold neither mail
+# nor the housekeeping on the default queue.
+RESEARCH_QUEUE = "research"
 
 # A worker that has not reported in for this long is taken for dead, and what
 # it was running is handed out again. Three missed beats of the default 10 s.
@@ -71,7 +74,12 @@ jobs_app = App(
     ),
     # Every module that defines tasks. A worker that meets a job whose module
     # it never imported fails it as "task not found".
-    import_paths=["app.jobs.mail", "app.jobs.briefing", "app.jobs.leads"],
+    import_paths=[
+        "app.jobs.mail",
+        "app.jobs.briefing",
+        "app.jobs.leads",
+        "app.jobs.research",
+    ],
     worker_defaults={"stalled_worker_timeout": STALLED_WORKER_SECONDS},
 )
 

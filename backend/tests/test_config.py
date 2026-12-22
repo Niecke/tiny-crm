@@ -21,6 +21,8 @@ _ENV_VARS = [
     "GOOGLE_REDIRECT_URI",
     "GOOGLE_TOKEN_ENCRYPTION_KEY",
     "APP_URL",
+    "RESEARCH_ENCRYPTION_KEY",
+    "RESEARCH_ALLOW_PRIVATE_HOSTS",
 ]
 
 
@@ -162,3 +164,15 @@ def test_a_malformed_letter_sender_stops_the_start(
     monkeypatch.setenv("LETTER_SENDER", value)
     with pytest.raises(ValueError):
         Settings(_env_file=None)
+
+
+def test_a_research_key_that_is_no_fernet_key_is_reported(clean_env: None) -> None:
+    broken = _secure(research_encryption_key="not-a-fernet-key")
+    assert not broken.research_configured()
+    (problem,) = broken.insecure_defaults()
+    assert "RESEARCH_ENCRYPTION_KEY" in problem
+
+    good = _secure(research_encryption_key=Fernet.generate_key().decode())
+    assert good.research_configured()
+    assert good.insecure_defaults() == []
+    assert not _secure().research_configured()

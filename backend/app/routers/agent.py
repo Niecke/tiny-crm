@@ -17,7 +17,7 @@ read-only token away from everything a session can do.
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -25,26 +25,18 @@ from sqlalchemy import ColumnElement, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import raiseload, selectinload
 
-from app.archive import live, require_live
+from app.archive import live
 from app.auth.agent import current_token_user, proposing_token_user
 from app.auth.users import User
 from app.briefing import DayWindow, briefing_queries
 from app.config import settings
 from app.db import get_session
-from app.lead_privacy import redact_person_names
 from app.models import Contact, Deal, DealStageEvent, Interaction, Organization, Task
 from app.models.deal import OPEN_STAGES
 from app.models.interaction import interaction_contacts, interaction_organizations
 from app.models.proposal import AgentProposal
 from app.models.search import SEARCHABLES
-from app.proposals import (
-    check_applies,
-    check_not_already_proposed,
-    check_references,
-    entity_label,
-    load_target,
-    validate_payload,
-)
+from app.proposals import stage
 from app.routers.briefing import current_time
 from app.routers.search import MIN_QUERY_LENGTH, checked_terms, search_one
 from app.schemas.agent import (
@@ -486,34 +478,17 @@ async def submit_proposal(
     be applied is refused at once instead of waiting in the inbox. Nothing in the
     CRM changes.
     """
-    payload = validate_payload(body.entity_type, body.action, body.payload)
-    if body.target_id is not None:
-        target = await load_target(session, body.entity_type, body.target_id, user)
-        require_live(target, entity_label(body.entity_type))
-    parents = await check_references(session, payload, user)
-    if body.entity_type == "lead_candidate":
-        # Before check_applies, so its lock outlives that savepoint's rollback.
-        await check_not_already_proposed(session, payload, user)
-    await check_applies(
-        session, body.entity_type, body.action, body.target_id, payload, user, parents
-    )
-    reason = body.reason
-    if body.entity_type == "lead_candidate":
-        # Like the report: no names of people until a letter has gone out (GDPR.md).
-        reason = redact_person_names(reason)[0]
-    proposal = AgentProposal(
-        user_id=user.id,
-        api_token_id=request.state.api_token_id,
+    proposal = await stage(
+        session,
+        user,
         entity_type=body.entity_type,
         action=body.action,
         target_id=body.target_id,
-        proposed_payload=payload,
-        reason=reason,
-        # The id the record will get on approval; other proposals may use it.
-        entity_id=uuid4() if body.action == "create" else None,
-        depends_on=parents,
+        payload=body.payload,
+        reason=body.reason,
+        source="agent",
+        api_token_id=request.state.api_token_id,
     )
-    session.add(proposal)
     await session.commit()
     await session.refresh(proposal)
     return proposal

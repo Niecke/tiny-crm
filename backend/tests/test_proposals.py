@@ -1789,3 +1789,13 @@ async def test_a_lead_proposal_reason_is_stored_without_person_names(
         assert stored is not None
     assert "Muster" not in stored.reason.replace("max.muster@foo.at", "")
     assert "[name removed]" in stored.reason
+
+
+async def test_a_token_proposal_is_from_an_agent(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    await staged(client, agent, "contact", "create", {"name": "Maria"})
+
+    (item,) = (await client.get(INBOX, headers=alice.headers)).json()["items"]
+
+    assert item["source"] == "agent"

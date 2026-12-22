@@ -41,6 +41,7 @@ from app.routers import (
     profiles,
     projects,
     proposals,
+    research,
     search,
     tags,
     tasks,
@@ -164,6 +165,7 @@ app.include_router(contacts.router)
 app.include_router(captures.router)
 app.include_router(leads.router)
 app.include_router(proposals.router)
+app.include_router(research.router)
 app.include_router(business_cards.router)
 app.include_router(google.router)
 app.include_router(organizations.router)
