@@ -688,6 +688,35 @@ account page; see "Auth and hardening" for the token.
 
 ---
 
+**Filing by BCC** (#463). A user turns on a private inbox address
+(`<32 hex characters>@<INBOUND_MAIL_DOMAIN>`) in the *Email inbox* panel on the
+account page and puts it in BCC when writing from their mail client. Brevo's
+inbound parsing posts the message to `POST /inbound-mail/brevo`, which files it
+as one done, outbound `email` interaction: the subject (`(no subject)` when
+empty), the text as notes (the extracted Markdown, else the plain text, never
+the HTML; cut at 50,000 characters with `[truncated]`), `occurred_at` from the
+Date header (now when missing, unreadable or in the future). It goes through the
+same path as `POST /interactions/`, without follow-up task or deal links.
+
+- **Sender.** Only mail from the account email or one of the listed *Other
+  addresses I send from* (at most 10) is filed; anything else is dropped.
+- **Matching.** Every live contact of the user whose `email` or
+  `email_secondary` equals a To or Cc address is linked, ignoring case and
+  surrounding spaces; the user's own addresses are skipped. No contact is
+  created. With no match the entry is filed unlinked, found under
+  **Unlinked**. A contact who was only in BCC cannot be matched.
+- **Once.** A second delivery of the same message (by Message-ID, else sender,
+  date, subject and recipients) files nothing, also after the entry was deleted.
+- **Attachments** are ignored.
+
+The webhook answers 503 unless configured, 401 without the right bearer token,
+204 when handled (skipped mails included) and 429 on an unexpected error, which
+Brevo retries. The panel's `GET|POST|PATCH|DELETE /users/me/mail-inbox` needs a
+signed-in session: `POST` turns the inbox on or replaces the address (shown
+once), `PATCH` sets the other sender addresses, `DELETE` turns it off.
+
+---
+
 ## Projects
 
 `GET|POST /projects/` · `GET|PATCH|DELETE /projects/{id}`
@@ -1192,7 +1221,12 @@ token hashes, refresh sessions, and the Google connection (OAuth tokens and the
 sync's bookkeeping). They are credentials, not data about anyone, and a copy in
 a downloaded file is a copy that can leak. Earlier versions of a replaced
 document file are not exported either: the export is the current state plus
-the change history.
+the change history. Nor are the mail inbox (token hash and sender addresses)
+and the record of filed mails (hashes only).
+
+**Mail filed by BCC** (#463) passes through Brevo, which receives and parses
+it, before it reaches the CRM. The filed text is an ordinary interaction:
+exported, archived and erased like any other.
 
 **Erase.** Archive the record, then **Delete permanently** (`DELETE`). That
 removes the row and its change history (Change history, above). For a document
@@ -1749,6 +1783,14 @@ directly (`app/job_status.py`) — check them when upgrading it.
   A password *reset* deletes it; a password *change* leaves it. `last_used_at`
   is written at most once a minute. The access log writes the path as
   `/calendar/***`; a reverse proxy in front logs its own copy unless told not to.
+- **Mail inbox token** (#463, `app/auth/mail_inbox.py`, table `mail_inboxes`):
+  one per user, `secrets.token_hex(16)` as the local part of the inbox address,
+  matched case-insensitively, stored as its SHA-256 only and shown once. It only
+  files mail, and only through the webhook, which has its own bearer token
+  (`INBOUND_MAIL_SECRET`, compared in constant time; Brevo signs nothing).
+  A sender address can be forged, so the random address is the real
+  credential. A password *reset* turns the inbox off; a password *change*
+  leaves it. Addresses, tokens, subjects and bodies are never logged.
 - **Login throttle** (`app/ratelimit.py`): sliding window of *failed* logins per
   client address, `LOGIN_MAX_FAILURES` (10) per `LOGIN_FAILURE_WINDOW_SECONDS`
   (300). Over budget → 429 with `Retry-After`. Counted in middleware, because a
@@ -1807,6 +1849,7 @@ All via env or `backend/.env` (see `.env.example`).
 | `SEND_NOW_COOLDOWN_SECONDS` | 60 | between two "Send now" per user and kind |
 | `BRIEFING_TIMEZONE` | `Europe/Berlin` | the zone of the schedules and of "today" |
 | `APP_URL` | unset | the links in the briefing and the mails |
+| `INBOUND_MAIL_DOMAIN` / `INBOUND_MAIL_SECRET` | unset | filing sent mail by BCC: the domain of the inbox addresses and the webhook's bearer token; without both the webhook and `POST /users/me/mail-inbox` answer 503 |
 | `ANTHROPIC_API_KEY` | unset | reads scanned business cards; without it scanning answers 503 |
 | `BUSINESS_CARD_MODEL` | `claude-opus-5-5` | the Claude model that reads the cards |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | unset | the Google OAuth client; without them (and the two below, and `APP_URL`) Google sync answers 503 |

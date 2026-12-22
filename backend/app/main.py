@@ -33,10 +33,12 @@ from app.routers import (
     documents,
     google,
     history,
+    inbound_mail,
     interactions,
     keep_in_touch,
     leads,
     letters,
+    mail_inbox,
     metrics,
     organizations,
     profiles,
@@ -208,9 +210,12 @@ app.include_router(
 app.include_router(users.router)
 app.include_router(api_tokens.router)
 app.include_router(calendar_feed.router)
+app.include_router(mail_inbox.router)
 app.include_router(agent.router)
 # GET /calendar/{token}.ics: the feed token in the path is its only credential.
 app.include_router(calendar.router)
+# POST /inbound-mail/brevo: Brevo's webhook, with its own bearer token.
+app.include_router(inbound_mail.router)
 
 
 @app.get(

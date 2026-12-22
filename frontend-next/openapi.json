@@ -9386,6 +9386,121 @@
         ]
       }
     },
+    "/users/me/mail-inbox": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Read Mail Inbox",
+        "description": "Whether the inbox is on, from which addresses it files, and when it was used.",
+        "operationId": "read_mail_inbox_users_me_mail_inbox_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailInboxStatus"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Create Mail Inbox",
+        "description": "Turn the inbox on, or replace its address. The old one files nothing from now on.\n\nThe address is in this response and nowhere else, ever.",
+        "operationId": "create_mail_inbox_users_me_mail_inbox_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailInboxCreated"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Delete Mail Inbox",
+        "description": "Turn the inbox off. Turning off an inbox that is off is not an error.",
+        "operationId": "delete_mail_inbox_users_me_mail_inbox_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Update Mail Inbox",
+        "description": "Replace the list of other addresses the user sends from.",
+        "operationId": "update_mail_inbox_users_me_mail_inbox_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailInboxUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailInboxStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/v1/agent/search": {
       "get": {
         "tags": [
@@ -18473,6 +18588,98 @@
         ],
         "title": "ListQuery",
         "description": "The request that lists what a count counted, so a client links to it\nwithout re-deriving the filter.\n\n`field` names the list inside the response when the endpoint returns\nseveral, as /briefing/ does."
+      },
+      "MailInboxCreated": {
+        "properties": {
+          "address": {
+            "type": "string",
+            "title": "Address",
+            "description": "The address to BCC. Shown once; only a hash is kept."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "address",
+          "created_at"
+        ],
+        "title": "MailInboxCreated",
+        "description": "The only response that ever carries the inbox address."
+      },
+      "MailInboxStatus": {
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "title": "Configured",
+            "description": "Whether this instance can receive mail at all."
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "senders": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Senders",
+            "description": "Other own addresses; the account email always counts.",
+            "default": []
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "configured",
+          "enabled"
+        ],
+        "title": "MailInboxStatus",
+        "description": "Whether the caller's inbox is on. Never carries the address."
+      },
+      "MailInboxUpdate": {
+        "properties": {
+          "senders": {
+            "items": {
+              "type": "string",
+              "format": "email"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Senders"
+          }
+        },
+        "type": "object",
+        "required": [
+          "senders"
+        ],
+        "title": "MailInboxUpdate"
       },
       "MfaChallenge": {
         "properties": {
