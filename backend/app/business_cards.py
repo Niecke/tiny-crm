@@ -252,7 +252,9 @@ class ClaudeCardReader:
                     "The card reader is busy — try again in a minute."
                 ) from None
             if exc.status_code >= 500:
-                raise TransientCardReadError("The card reader refused the request.") from None
+                raise TransientCardReadError(
+                    "The card reader is temporarily unavailable — try again later."
+                ) from None
             raise CardReadError("The card reader refused the request.") from None
         except ValidationError:
             # A refusal or a cut-off answer is not the JSON the schema asks

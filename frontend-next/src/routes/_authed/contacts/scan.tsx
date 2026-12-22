@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link, useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { FileTrigger } from 'react-aria-components'
 import { Controller, useForm, useWatch } from 'react-hook-form'
@@ -34,6 +34,8 @@ function ScanCard() {
   const { api } = Route.useRouteContext()
   const { scan: openId, ...filters } = Route.useSearch()
   const navigate = useNavigate()
+  const router = useRouter()
+  const fromList = useRouterState({ select: (s) => s.location.state.fromScanList })
   const queryClient = useQueryClient()
   const [front, setFront] = usePhoto()
   const [back, setBack] = usePhoto()
@@ -41,16 +43,25 @@ function ScanCard() {
 
   const upload = useMutation({
     mutationFn: ({ front, back }: CardFiles) => scanCard(api, front, back),
-    onSuccess: async (scan, sent) => {
+    onSuccess: (scan, sent) => {
       uploads.keep(scan.id, sent)
       setFront(null)
       setBack(null)
-      await queryClient.invalidateQueries({ queryKey: cardScansQuery(api).queryKey })
     },
+    // Also after a failure: the server may have taken the card and only the
+    // answer got lost, and the list then shows that it did.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: cardScansQuery(api).queryKey }),
   })
 
-  const open = (scan: string | undefined, replace = false) =>
-    navigate({ to: '/contacts/scan', search: { ...filters, scan }, replace })
+  const open = (scan: string) =>
+    navigate({ to: '/contacts/scan', search: { ...filters, scan }, state: { fromScanList: true } })
+
+  // Back in history to the list the review was opened from, so that the list
+  // is not in it twice. A review loaded by its URL has no list to go back to.
+  const close = () => {
+    if (fromList) router.history.back()
+    else void navigate({ to: '/contacts/scan', search: filters, replace: true })
+  }
 
   return (
     <div className="page page-narrow">
@@ -66,7 +77,7 @@ function ScanCard() {
           id={openId}
           photos={uploads.get(openId)}
           onImported={() => uploads.drop(openId)}
-          onClose={() => open(undefined, true)}
+          onClose={close}
         />
       ) : (
         <>
@@ -82,7 +93,7 @@ function ScanCard() {
           <CardScanList
             api={api}
             photos={(id) => uploads.get(id)?.files ?? null}
-            onReview={(id) => open(id)}
+            onReview={open}
             onDiscarded={uploads.drop}
             onRetried={uploads.move}
           />

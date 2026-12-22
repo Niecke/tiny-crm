@@ -782,3 +782,13 @@ async def test_import_gives_a_customer_ninety_days_unless_the_card_says_otherwis
     assert customer.json()["keep_in_touch_days"] == 90
     assert off.json()["keep_in_touch_days"] is None
     assert plain.json()["keep_in_touch_days"] is None
+
+
+async def test_an_outage_is_not_worded_as_a_rejection() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            529, json={"type": "error", "error": {"type": "overloaded_error", "message": "x"}}
+        )
+
+    with pytest.raises(TransientCardReadError, match="temporarily unavailable"):
+        await _claude(handler).read([CardImage(JPEG, "image/jpeg")])
