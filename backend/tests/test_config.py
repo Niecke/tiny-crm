@@ -117,3 +117,48 @@ def test_an_encryption_key_that_is_no_fernet_key_is_reported(clean_env: None) ->
 
     assert len(problems) == 1
     assert "GOOGLE_TOKEN_ENCRYPTION_KEY" in problems[0]
+
+
+_SENDER = {
+    "firma": "Example GmbH",
+    "inhaber": "Erika Mustermann",
+    "adresse_zeile1": "Musterstraße 1",
+    "adresse_zeile2": "1010 Wien",
+    "ort_kurz": "1010 Wien",
+    "email": "office@example.com",
+    "web": "example.com",
+    "gisa": "0",
+    "fn": "FN 0 a",
+    "gericht": "Handelsgericht Wien",
+    "tagline": "Beratung",
+    "rolle": "Geschäftsführung",
+    "termin_url": "https://example.com/termin",
+}
+
+
+def test_the_letter_sender_is_read_as_json(
+    clean_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    monkeypatch.setenv("LETTER_SENDER", json.dumps(_SENDER))
+
+    sender = Settings(_env_file=None).letter_sender
+    assert sender is not None
+    assert sender.firma == "Example GmbH"
+
+
+def test_without_a_letter_sender_there_is_none(
+    clean_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("LETTER_SENDER", raising=False)
+    assert Settings(_env_file=None).letter_sender is None
+
+
+@pytest.mark.parametrize("value", ["not json", '{"firma": "x"}', "[]"])
+def test_a_malformed_letter_sender_stops_the_start(
+    clean_env: None, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("LETTER_SENDER", value)
+    with pytest.raises(ValueError):
+        Settings(_env_file=None)

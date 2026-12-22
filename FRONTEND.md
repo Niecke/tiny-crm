@@ -156,6 +156,11 @@ with `skipHtml`, so HTML typed into a note is dropped rather than rendered.
 Links open in a new tab. Editing goes through `ui/MarkdownField`, a textarea
 with a Write/Preview switch.
 
+Letters (#535) use the same field, with about 20 rows, rather than a dedicated
+Markdown editor package such as `@uiw/react-md-editor`: a second editor would
+bring a second Markdown renderer, and the preview shows formatted text, not the
+printed page.
+
 ### Task priority: amber and a word, never red (#137)
 
 Red already means overdue. High priority is an amber badge, Medium the accent

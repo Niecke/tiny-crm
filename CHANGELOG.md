@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.12.0](https://github.com/Niecke/tiny-crm/compare/v0.11.0...v0.12.0) (2026-12-20)
+
+
+### Features
+
+* **deals:** letter editor with import of sent letters ([#563](https://github.com/Niecke/tiny-crm/issues/563)) ([3e618e6](https://github.com/Niecke/tiny-crm/commit/3e618e6c7f0bcfd4908484580facdb5f40fd5ea3))
+* **deploy:** pin the Postgres image and verify CloudNativePG signatures ([#559](https://github.com/Niecke/tiny-crm/issues/559)) ([afdc1ab](https://github.com/Niecke/tiny-crm/commit/afdc1ab6fff9b568c66ff10e6e4676d0bd38df0c)), refs [#502](https://github.com/Niecke/tiny-crm/issues/502)
+* **security:** generate a CrowdSec AppSec allowlist from the OpenAPI spec ([#561](https://github.com/Niecke/tiny-crm/issues/561)) ([c4b1fb1](https://github.com/Niecke/tiny-crm/commit/c4b1fb101e72a140eb4182411ac329ecd0254144))
+
 ## [0.11.0](https://github.com/Niecke/tiny-crm/compare/v0.10.0...v0.11.0) (2026-12-20)
 
 

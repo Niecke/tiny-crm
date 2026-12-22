@@ -7,8 +7,11 @@ the test's event loop — with the CLI's database and sender pointed at the test
 import io
 import sqlite3
 import sys
+import tarfile
 from collections.abc import Iterator
+from datetime import UTC, date, datetime
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 import typer
@@ -20,10 +23,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app import cli
 from app.auth.users import User
 from app.importers.lead_database import read_leads
+from app.importers.letters import LetterSource, read_files
+from app.models import Deal, Organization
 from app.models.lead import LeadCandidate
+from app.models.letter import Letter
 from tests.conftest import Account, Outbox, create_resource
 from tests.fake_google import FakeGoogle, connect_and_confirm, invalid_grant
 from tests.test_lead_database_import import SCHEMA
+from tests.test_letter_import import letter_text
 from tests.test_password_reset import token_from
 
 
@@ -286,3 +293,160 @@ def test_import_leads_reads_the_file_from_stdin(
     cli.import_leads_command("a@example.com", "-", True)
 
     assert seen == [("a@example.com", 2, True)]
+
+
+# --- import-letters (#535) -------------------------------------------------------
+
+
+async def _letters_in(session_factory: async_sessionmaker[AsyncSession]) -> int:
+    async with session_factory() as session:
+        return len((await session.scalars(select(Letter))).all())
+
+
+async def _deal_for_letters(
+    session_factory: async_sessionmaker[AsyncSession], alice: Account
+) -> None:
+    async with session_factory() as session:
+        organization = Organization(user_id=alice.id, name="Foo GmbH")
+        session.add(organization)
+        await session.flush()
+        session.add(
+            Deal(
+                user_id=alice.id,
+                title="Foo",
+                stage="lead",
+                organization_id=organization.id,
+                stage_changed_at=datetime.now(UTC),
+            )
+        )
+        await session.commit()
+
+
+async def test_import_letters_is_a_dry_run_until_apply(
+    cli_outbox: Outbox,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    await _deal_for_letters(session_factory, alice)
+    (tmp_path / "a.md").write_text(letter_text(), encoding="utf-8")
+    source = read_files([tmp_path / "a.md"])
+
+    await cli._import_letters(alice.email, source, apply=False)
+    assert "To insert: 1" in capsys.readouterr().out
+    assert await _letters_in(session_factory) == 0
+
+    await cli._import_letters(alice.email, source, apply=True)
+    assert "Inserted: 1" in capsys.readouterr().out
+    assert await _letters_in(session_factory) == 1
+
+    await cli._import_letters(alice.email, source, apply=True)
+    assert "Already present: 1" in capsys.readouterr().out
+    assert await _letters_in(session_factory) == 1
+
+
+async def test_import_letters_refuses_an_unknown_user(
+    cli_outbox: Outbox, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(typer.Exit) as exit_info:
+        await cli._import_letters("nobody@example.com", LetterSource(), apply=True)
+    assert exit_info.value.exit_code == 1
+    assert "no user with the address nobody@example.com" in capsys.readouterr().err
+
+
+def test_import_letters_reads_a_tar_archive_from_stdin(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[tuple[str, list[str], bool]] = []
+
+    async def fake(email: str, source: LetterSource, apply: bool) -> None:
+        seen.append((email, [s.name for s in source.letters], apply))
+
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        data = letter_text().encode()
+        info = tarfile.TarInfo("briefe/a.md")
+        info.size = len(data)
+        archive.addfile(info, io.BytesIO(data))
+    monkeypatch.setattr(cli, "_import_letters", fake)
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(buffer.getvalue())))
+
+    cli.import_letters_command("a@example.com", ["-"], True)
+
+    assert seen == [("a@example.com", ["a.md"], True)]
+
+
+def test_import_letters_names_a_missing_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(typer.Exit) as exit_info:
+        cli.import_letters_command("a@example.com", [str(tmp_path / "nope.md")], False)
+    assert exit_info.value.exit_code == 1
+    assert "is not a file" in capsys.readouterr().err
+
+
+async def _link_fixture(
+    session_factory: async_sessionmaker[AsyncSession], account: Account
+) -> UUID:
+    async with session_factory() as session:
+        org = Organization(user_id=account.id, name="Acme GmbH")
+        lead = LeadCandidate(
+            user_id=account.id,
+            company_name="ACME",
+            source="WKO",
+            collected_on=date(2026, 12, 1),
+            status="contacted",
+        )
+        session.add_all([org, lead])
+        await session.commit()
+        return lead.id
+
+
+async def _linked_to(session_factory: async_sessionmaker[AsyncSession], lead: UUID) -> UUID | None:
+    async with session_factory() as session:
+        row = await session.get(LeadCandidate, lead)
+        assert row is not None
+        return row.promoted_organization_id
+
+
+async def test_link_leads_dry_run_reports_and_writes_nothing(
+    cli_outbox: Outbox,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    lead = await _link_fixture(session_factory, alice)
+
+    await cli._link_leads(alice.email, apply=False)
+
+    out = capsys.readouterr().out
+    assert "Linked: 1" in out and "ACME -> Acme GmbH, by name" in out
+    assert "Dry run: nothing written. Repeat with --apply." in out
+    assert await _linked_to(session_factory, lead) is None
+
+
+async def test_link_leads_apply_links_once(
+    cli_outbox: Outbox,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    lead = await _link_fixture(session_factory, alice)
+
+    await cli._link_leads(alice.email, apply=True)
+    assert "Linked: 1" in capsys.readouterr().out
+    assert await _linked_to(session_factory, lead) is not None
+
+    await cli._link_leads(alice.email, apply=True)
+    assert "Linked: 0" in capsys.readouterr().out
+
+
+async def test_link_leads_refuses_an_unknown_user(
+    cli_outbox: Outbox,
+    session_factory: async_sessionmaker[AsyncSession],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(typer.Exit) as exit_info:
+        await cli._link_leads("nobody@example.com", apply=True)
+
+    assert exit_info.value.exit_code == 1
+    assert "no user with the address nobody@example.com" in capsys.readouterr().err

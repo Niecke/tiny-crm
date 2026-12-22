@@ -62,11 +62,36 @@
       "enabled": false
     },
     {
-      "description": "Never group unrelated packages into one PR - each update stays individually reviewable.",
+      "description": "Don't group by default, so each update stays individually reviewable. Families that must move together are listed below.",
       "matchPackageNames": [
         "*"
       ],
       "groupName": null
+    },
+    {
+      "description": "TanStack packages share internals and peer ranges; update them together.",
+      "matchPackageNames": [
+        "@tanstack/**"
+      ],
+      "groupName": "tanstack"
+    },
+    {
+      "description": "react-dom requires the matching react; update them and their types together.",
+      "matchPackageNames": [
+        "react",
+        "react-dom",
+        "@types/react",
+        "@types/react-dom"
+      ],
+      "groupName": "react"
+    },
+    {
+      "description": "@vitest/* packages pin the exact vitest version as peer; update them together.",
+      "matchPackageNames": [
+        "vitest",
+        "@vitest/**"
+      ],
+      "groupName": "vitest"
     },
     {
       "description": "Majors get a longer cooldown and explicit dashboard approval before a branch is even created.",
@@ -85,11 +110,12 @@
       "minimumReleaseAge": null
     },
     {
-      "description": "Base images ship inside the release images, so updating them is a fix(deps): it cuts a patch release instead of waiting for the next feat or fix.",
+      "description": "Base images and the chart's Postgres image ship inside the release images, so updating them is a fix(deps): it cuts a patch release instead of waiting for the next feat or fix.",
       "matchFileNames": [
         "backend/Dockerfile",
         "frontend-next/Dockerfile",
-        "backup/Dockerfile"
+        "backup/Dockerfile",
+        "charts/tinycrm/values.yaml"
       ],
       "semanticCommitType": "fix"
     },

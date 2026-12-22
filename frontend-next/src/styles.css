@@ -2350,7 +2350,14 @@ textarea.input {
 
 /* The leads list: the company gets the room, the short columns stay narrow. */
 .leads-table .col-company {
-  width: 34%;
+  width: 28%;
+}
+
+/* A long name wraps the badge to a second line instead of clipping it. */
+.leads-table .col-company .cell-title {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .leads-table .col-short {
@@ -2362,7 +2369,23 @@ textarea.input {
 }
 
 .leads-table .col-optional {
-  width: 18%;
+  width: 9%;
+}
+
+.leads-table .col-deal {
+  width: 20%;
+}
+
+.leads-table .col-activity {
+  width: 9.5rem;
+}
+
+/* The two ways to use a suggested organization sit together. */
+.match-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
 }
 
 /* A one-line notice: text and badge on a common middle line. */
@@ -3880,6 +3903,7 @@ textarea.input {
 [data-theme='new'] .segment[data-selected] {
   background: var(--color-accent-soft);
   color: var(--color-accent);
+}
 
 /* ---------- Email without a basis for an unsolicited approach (#125) ---------- */
 
@@ -3924,4 +3948,15 @@ textarea.input {
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-1) 0;
+}
+
+/* A sent letter (#535): the address as it is printed, one line each. */
+.letter-address-line {
+  display: block;
+}
+
+.letter-meta {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
 }

@@ -216,6 +216,16 @@ jobs:
             exit 1
           fi
 
+          # Every release ships the CrowdSec AppSec allowlist inside the chart
+          # (deploy/README.md, "CrowdSec AppSec allowlist"). Helm packages it
+          # unless .helmignore excludes it, so check the source tree.
+          rules="$src/charts/tinycrm/files/crowdsec-appsec-rules.yaml"
+          if ! [ -s "$rules" ]; then
+            echo "::error::charts/tinycrm/files/crowdsec-appsec-rules.yaml is missing or empty at $COMMIT." \
+                 "Generate it: cd backend && uv run python scripts/export_appsec_rules.py > ../charts/tinycrm/files/crowdsec-appsec-rules.yaml"
+            exit 1
+          fi
+
           echo "$GH_TOKEN" | helm registry login "$REGISTRY_HOST" \
             --username "${{ github.actor }}" --password-stdin
 
@@ -386,6 +396,16 @@ jobs:
             echo "  --certificate-identity '$IDENTITY' \\"
             echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com \\"
             echo "  | jq -r .payload | base64 -d | jq .predicate > sbom-backend.spdx.json"
+            echo '```'
+            echo
+            echo "## CrowdSec AppSec allowlist"
+            echo
+            echo "The paths and methods this version serves, as a CrowdSec rule file, inside the"
+            echo "Helm chart. Extract it with:"
+            echo
+            echo '```sh'
+            echo "helm pull oci://$CHART_REGISTRY/tinycrm --version $VERSION --untar"
+            echo "# -> tinycrm/files/crowdsec-appsec-rules.yaml"
             echo '```'
           } > "$notes"
 

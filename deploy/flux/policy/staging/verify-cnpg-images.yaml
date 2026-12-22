@@ -1,0 +1,105 @@
+# Staging: the CloudNativePG images in the namespace tinycrm-staging must be signed by
+# the cloudnative-pg project: the Postgres image (container postgres) and the
+# operator image the operator adds to the instance Pod (init container
+# bootstrap-controller). Two policies, so an image signed for one project does
+# not pass as the other. See ./verify-images.yaml for the reasoning behind the
+# shared settings, and deploy/README.md, "Image signature policy" (#502).
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: tinycrm-staging-verify-cnpg-postgres
+spec:
+  # Report only. [Deny] enforces, separately from tinycrm-verify-images: a wrong
+  # refusal here stops the database, not just a deploy.
+  validationActions: [Audit]
+  failurePolicy: Ignore
+  webhookConfiguration:
+    # Verification calls GHCR and Sigstore. The maximum, because with Ignore a
+    # timeout admits the Pod unchecked.
+    timeoutSeconds: 30
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: tinycrm-staging
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  autogen:
+    podControllers:
+      controllers: []
+  # Images outside this glob are dropped before evaluation, so the other
+  # CloudNativePG image in the same Pod does not need to pass this policy.
+  matchImageReferences:
+    - glob: ghcr.io/cloudnative-pg/postgresql*
+  validationConfigurations:
+    mutateDigest: false
+    verifyDigest: false
+    required: true
+  attestors:
+    - name: cnpgPostgres
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subject: https://github.com/cloudnative-pg/postgres-containers/.github/workflows/bake_targets.yml@refs/heads/main
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - expression: >-
+        (images.containers + images.initContainers + images.ephemeralContainers)
+        .map(image, verifyImageSignatures(image, [attestors.cnpgPostgres]))
+        .all(count, count > 0)
+      message: >-
+        tinycrm-staging-verify-cnpg-postgres: an image under ghcr.io/cloudnative-pg/postgresql has no cosign signature from the cloudnative-pg/postgres-containers workflow bake_targets.yml on main.
+---
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: tinycrm-staging-verify-cnpg-operator
+spec:
+  # Report only. [Deny] enforces, separately from tinycrm-verify-images: a wrong
+  # refusal here stops the database, not just a deploy.
+  validationActions: [Audit]
+  failurePolicy: Ignore
+  webhookConfiguration:
+    # Verification calls GHCR and Sigstore. The maximum, because with Ignore a
+    # timeout admits the Pod unchecked.
+    timeoutSeconds: 30
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: tinycrm-staging
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  autogen:
+    podControllers:
+      controllers: []
+  # Images outside this glob are dropped before evaluation, so the other
+  # CloudNativePG image in the same Pod does not need to pass this policy.
+  matchImageReferences:
+    - glob: ghcr.io/cloudnative-pg/cloudnative-pg*
+  validationConfigurations:
+    mutateDigest: false
+    verifyDigest: false
+    required: true
+  attestors:
+    - name: cnpgOperator
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: ^https://github\.com/cloudnative-pg/cloudnative-pg/\.github/workflows/release-publish\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - expression: >-
+        (images.containers + images.initContainers + images.ephemeralContainers)
+        .map(image, verifyImageSignatures(image, [attestors.cnpgOperator]))
+        .all(count, count > 0)
+      message: >-
+        tinycrm-staging-verify-cnpg-operator: an image under ghcr.io/cloudnative-pg/cloudnative-pg has no cosign signature from the cloudnative-pg/cloudnative-pg workflow release-publish.yml on a vX.Y.Z tag.

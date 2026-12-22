@@ -21,6 +21,7 @@ deploy it is in
 | **Contact** | A person. Address book + the fields that decide whether an approach is worth making. | organization (FK), interactions, projects, documents, tasks, deals, profiles |
 | **Organization** | A company. Where a switchboard number and `office@` address belong. | contacts (FK), deals, interactions, documents, watches, profiles |
 | **Deal** | An opportunity, from first sniff to finished engagement — direct, or a public tender. | contact + organization (FK), interactions, documents, tasks, projects |
+| **Letter** | A letter written on a deal as Markdown, editable until it is marked as sent. | deal (FK), the interaction that logs its sending |
 | **Task** | A to-do, optionally repeating. | contact, deal, interaction, profile (FKs), projects |
 | **Interaction** | One touchpoint: call, meeting, email, note. Past = log, future = plan. | contacts, organizations, deals, projects |
 | **Project** | A named piece of work with a start and end. | deal (FK), contacts, tasks, documents, interactions |
@@ -284,7 +285,9 @@ starts at `lead` unless `draft` is asked for.
 `lead`, through the same path as the stage endpoint (stage event,
 `stage_changed_at`). That happens when it is logged as done, and when a planned
 one is marked done or becomes a letter or email while done. Deals in any other
-stage are left alone; a planned letter moves nothing.
+stage are left alone; a planned letter moves nothing. The same outbound,
+done letter or email also moves the `checked` lead candidates linked to the
+deal's organization to `contacted` (Lead candidates, below).
 
 **`?status=` is the coarse question** the UI actually asks — `open` (not
 decided yet: drafts and what is still being competed for), `active` (on my
@@ -388,6 +391,95 @@ tender" box that shows the tender section and relabels the organization
 board card shows "Tender · due …", in the warning tone for the last three days;
 the list has a kind filter. Every open tender's deadline is in the morning
 briefing.
+
+### Letters on a deal (#535)
+
+A deal has letters of its own: written in the browser as Markdown with a
+preview, frozen when they are marked as sent. `GET|POST /letters/` · `GET|PATCH|DELETE /letters/{id}` · `POST /letters/{id}/send` ·
+`POST /letters/{id}/duplicate` · `GET /letters/{id}/markdown` · `GET /letters/{id}/pdf`. A letter is `Versioned` (a stale
+save is a 409 and shows the usual notice) but not a `Record`: no archive, search
+or change history, and it is erased with its deal.
+
+**Fields.** The keys of `briefe/vorlage.md` in niecke-it-consulting, as columns:
+`recipient_company` (`empfaenger_firma`), `recipient_contact`
+(`empfaenger_ansprechpartner`), `recipient_address` (`empfaenger_adresse`),
+`recipient_city` (`empfaenger_plz_ort`, postcode and city in one line),
+`subject` (`betreff`), `letter_date` (`datum`, empty = the day it is printed),
+`language` (`sprache`, `de` or `en`, empty = German), `qr_code`, `qr_url`,
+`created_by` (`erstellt_von`) and the Markdown `body`. A value is one line of at
+most 300 characters (a line break would break the file), `qr_url` starts with
+`http://` or `https://`, the body has up to 20,000 characters.
+
+**A new draft is prefilled** from the deal and stored as plain text, never as a
+placeholder: the company (the deal's organization, else the contact's), the
+contact line (`z. H. {name}`, `Attn. {name}` in English), the contact's street
+and postcode/city or else the organization's one-line address split at its last
+line break or comma, the language of the contact if it is English, and the
+generator's own salutation and closing. Gender is never guessed; the salutation
+is the neutral one and is edited by hand. A letter can be started on a live deal
+in an open stage (`draft` to `negotiation`) whose organization and contact are
+not do-not-contact.
+
+**Mark as sent** (`POST /letters/{id}/send`) needs a company, a subject and a
+text (422), and a sent date that is not in the future (default: today in
+`BRIEFING_TIMEZONE`). In one transaction it links a done, outbound `letter`
+interaction of that day on the deal that no letter uses yet, or creates one
+(with an optional follow-up task, as when logging a letter by hand); sending
+moves a `draft` deal to `lead`, with a new or a reused interaction. It sets `sent_on` and, if empty, `letter_date`.
+A second call is a 409. A sent letter is read-only (PATCH is a 409, the page
+shows text); deleting the interaction leaves it sent.
+
+**Also.** `POST /letters/{id}/duplicate` makes a new editable draft on the same
+deal without the sent date, letter date, interaction and source file.
+`GET /letters/{id}/markdown` downloads the letter in the `vorlage.md` format,
+which the generator reads; a parsed file written out again is byte-identical
+(comments are not kept). `DELETE` removes a draft or a sent letter; the
+interaction stays. The deal page has a Letters tab (newest first, with the
+count); the editor is `deals/{id}/letters/{letterId}`. Letters are in the data
+export (`letters.json`).
+
+**PDF (#536).** `GET /letters/{id}/pdf` (button "Download PDF" on the letter
+page) returns the finished DIN 5008 letter as an attachment, for a draft, a
+sent letter and a letter on an archived deal alike. The look is that of
+`niecke-it-consulting/typst/letter.typ`, copied to `app/templates/letter/`
+(letterhead, return line, address block, date, subject, text, closing,
+signature, footer, optional QR code; German and English dates as in the
+generator). It is made on each request and not stored. The sender comes from the
+`LETTER_SENDER` setting (JSON, the thirteen `absender` keys; chart values
+`backend.letters.sender`): without it the endpoint answers 503 and names the
+variable, and the sender data is not in this public repository.
+
+Letter text is data only. It is read as Markdown in Python (`app/letter_pdf.py`)
+into a fixed set of nodes: paragraphs, headings (printed bold), bullet and
+numbered lists, quotes, code, bold, italic, code spans, line breaks and links.
+Raw HTML, images and reference links are off and print as the text typed; a link
+is kept only for `http:`, `https:`, `mailto:` and `tel:`. Typst code in any field
+is printed, never run; the template never calls `eval`, and no file or URL is
+read. The render runs in a child process with an empty environment, 10 s CPU,
+1 GiB address space and a 15 s wall-clock limit, one at a time per API process;
+a request that waits 15 s for its turn gets a 503. A last paragraph that starts
+or ends with a usual closing phrase is used as the closing, else the default is
+added.
+A letter over 20 000 characters, 300 paragraphs and items, 6 nested lists and
+quotes, or 10 nested bold, italic and links is a 422 (a link target over 2 000
+characters loses the link, the text stays); a timeout is a 504, any other render failure a 500. A letter
+is meant to fit one page; a longer one prints on more.
+
+**Import of letters already sent.**
+`python -m app.cli import-letters EMAIL PATH... [--apply]` loads letter files
+as sent letters. `PATH` is a list of Markdown files, or a single `-` for a tar
+archive on stdin (`deploy/README.md`; regular `*.md` members only, read in
+memory). Without `--apply` it is a dry run: the same code, rolled back. Every
+file counts as sent, so pass only letters that went out. The company is matched
+to exactly one live organization by `company_key`, the deal is its newest open
+outbound deal, else its newest deal; a deal without an organization of its
+own counts for its contact's organization. A letter whose organization is missing or
+ambiguous, or without a deal, is listed as unmatched; an unreadable or unknown
+key file is listed and left out. A letter is found again by file name and letter
+date and then skipped, never overwritten. A matching interaction of that day on
+the deal, organization or contact is linked; without one the letter is imported
+anyway and listed under "No letter interaction that day". No organization, deal
+or interaction is ever created or changed.
 
 ---
 
@@ -654,13 +746,13 @@ well, and an archived source cannot be swept.
 ## Lead candidates — companies found, not yet known
 
 `GET /leads/` · `GET /leads/{id}` · `GET /leads/{id}/organization-matches` ·
-`POST /leads/{id}/promote` · `GET|POST /leads/blocks` · `DELETE /leads/blocks/{id}`
+`POST /leads/{id}/promote` · `POST /leads/{id}/link` · `GET|POST /leads/blocks` · `DELETE /leads/blocks/{id}`
 
 Where companies found by research or a lead-gen agent are kept before they are a
 relationship (#531). They are deliberately **not** organizations: a candidate is
 somebody you have read about, not somebody you deal with. There are two ways in:
 the import below and an **agent proposal** that you approve (#533); the only
-other candidate write is **promote** (#534). The legal side
+other candidate writes are **promote** (#534) and **link** (#568). The legal side
 (legitimate-interest assessment, record of processing, what to do when an
 objection arrives) is in [GDPR.md](GDPR.md).
 
@@ -697,6 +789,16 @@ checked. Every check is the caller's own data only.
 `GET /leads/` lists the caller's candidates, best score first (unscored last),
 then by name, filtered by `status`, `verdict`, `category`, `min_score`, `city`,
 `industry` and `search` (company name). Another user's candidate is a 404.
+`GET /leads/` and `GET /leads/{id}` also return `open_deal` (`id`, `title`,
+`stage`) and `last_activity_on` (#568): the **newest live outbound deal still
+being worked on** (`draft` to `negotiation`) of the candidate's organization,
+with no fallback to another deal, and the day of the **last activity** there. The
+organization of a deal is its own, else its contact's. The last activity is the
+latest of a done interaction that already happened (filed under the
+organization, one of its deals or one of its contacts; archived ones do not
+count) and the sent date of a letter, as a day in the briefing time zone. Both
+are empty for a candidate that is not linked. The list reads them for the whole
+page at once.
 
 **Promote.** `POST /leads/{id}/promote` (body: optional `deal_title`, optional
 `organization_id`) makes the candidate a relationship in one transaction: an
@@ -710,6 +812,35 @@ organization is a 404. The candidate row is locked, so two simultaneous promotes
 create one organization and one deal. The status stays as it was: promoting is
 not contacting.
 
+**Link.** `POST /leads/{id}/link` (body: `organization_id`) points the candidate
+at an organization that already exists (#568) and creates nothing: no
+organization, no deal. Answers 200 with the lead. It takes the same lock and
+refuses the same way as promote: 409 when the candidate is already linked, has
+status `dnc` or is on the block list, or when the organization is archived or
+`do_not_contact`; another user's candidate or organization is a 404. A `checked`
+candidate whose organization has been written to already (a done outbound
+letter or mail on one of its deals, or a letter with a sent date) becomes
+`contacted`, dated by the first of them. There is no unlink.
+
+**Contacted by sending** (#568). A candidate that is `checked` and linked becomes
+`contacted`, with the date of the interaction, when a done, outbound `letter` or
+`email` is logged on a deal of its organization, when a planned one is marked
+done, when a letter is marked as sent and when a capture is converted with such
+a message. A candidate that is already `contacted` keeps its date, and a `dnc`
+candidate does not change.
+
+**Backfill.** `python -m app.cli link-leads EMAIL` links the candidates that
+already are organizations (#568); `--apply` writes, the same run without it only
+reports, so both give the same counts. A candidate is linked only when exactly
+one live organization matches it by Firmenbuch number, name or domain, and
+nothing speaks against it. The report lists the others with the reason:
+*ambiguous* (several organizations match, both sides have a Firmenbuch number and
+they differ, or several candidates or an already linked one claim the same
+organization) and *refused* (the candidate is `dnc` or blocked, or the
+organization is `do_not_contact`). It also names the `contacted` candidates that
+match nothing. Read the "by domain" lines before applying: a shared domain can
+match a wrong organization. A second `--apply` links nothing.
+
 | Target | Value |
 |---|---|
 | organization `name`, `domain`, `industry` | the same fields of the candidate |
@@ -719,8 +850,14 @@ not contacting.
 | deal `notes` | the `entry_angle` report, unchanged |
 
 `GET /leads/{id}/organization-matches` lists the caller's live organizations with
-the same `company_key` name or the same domain (scheme, `www.` and path ignored).
-It informs and never blocks; the promote dialog offers them.
+the same Firmenbuch number, the same `company_key` name or the same domain
+(scheme, `www.` and path ignored), and `matched_by` says which of the three.
+Organizations have no Firmenbuch column: the number is read from the `Firmenbuch: …`
+part of their notes, which promote and the lead-generation import write. A
+different number does not rule an organization out, so the list also guards
+do-not-contact organizations. It informs and never blocks; the promote and link
+dialogs offer them, and an agent proposal for such a company is refused as
+"already an organization".
 
 **Block list.** `lead_blocks` holds companies that must not become a
 candidate again **until the block expires** (3 years after its date), with a
@@ -939,7 +1076,7 @@ the export reads every table, and the erase is archive-then-`DELETE`.
 
 **Export.** `GET /users/me/export`, or **Export all data** on the Account page,
 downloads `tinycrm-export-<date>.zip`. It holds one JSON file per record type —
-`contacts`, `organizations`, `deals`, `deal_stage_events`, `tasks`,
+`contacts`, `organizations`, `deals`, `deal_stage_events`, `letters`, `tasks`,
 `interactions`, `projects`, `profiles`, `documents`, `watches`, `watch_checks`, `captures`,
 `lead_candidates`, `lead_blocks`, `proposals`, `history` (the change log) — each a list of rows in the shape the
 API returns them in, links as id lists. **Archived records are included.**
@@ -1055,7 +1192,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/inbox` | The inbox: captures oldest-first beside a triage panel. **Open link** opens the profile in a new tab; one form files the person, opens a deal at stage Lead and logs that you wrote to them, then advances to the next capture. Filing a new person warns about contacts with the same email or a similar name, with **Use this contact** to file under one of them instead. Nav badge counts what is waiting. |
 | `/capture` | Where Android's share sheet lands. Saves what was shared, then offers "Add another" or the inbox. Outside the app shell — arrived at from outside, not navigated to. |
 | `/watches` | Sources: "Due now" / "All active" / "Everything", filter by kind. **Open & sweep** opens the source in a new tab, then offers the check dialog. Nav badge counts what is due. |
-| `/leads` | Lead candidates, best score first, with the total. Search by company; filter by minimum score, verdict, city, industry and status (all in the URL). A candidate's page shows its facts and the report as Markdown, and **Promote** opens a dialog with the deal title and any organizations that look like the same company; afterwards you land on the new draft deal and the lead shows a "Promoted" badge with links. |
+| `/leads` | Lead candidates, best score first, with the total. Search by company; filter by minimum score, verdict, city, industry and status (all in the URL). A candidate's page shows its facts and the report as Markdown, and **Promote** opens a dialog with the deal title and any organizations that look like the same company: for a match by name or Firmenbuch number "Link to … (no new deal)" is preselected, "Use … with a new draft deal" and "Create new organization" stay possible; afterwards you land on the new draft deal (or stay on the lead after a link) and the lead shows a "Promoted" badge with links. **Link to organization** suggests the matches with the reason and has a search for any other organization. Linked leads show the open deal and the last activity, in the table and on the page. |
 | `/profiles` | Profiles & listings: type, status, agency, day rate, availability and last reviewed side by side, so differences between agencies show at a glance. Filter by type and status, sort by last reviewed; overdue rows are highlighted. Organization and contact pages list their linked profiles. |
 | `/deals` | List beside detail, scoped "On my plate" / "Still competing" / "No next step" / "Past expected close" / "Won" / "Finished" / one stage. Detail moves the deal with stage chips. |
 | `/organizations` | List beside detail: contacts at the company, add-someone-here, attached documents and interactions. |
@@ -1505,6 +1642,12 @@ directly (`app/job_status.py`) — check them when upgrading it.
   The guard is inert unless `ENVIRONMENT=production` is set.
 - **SQL echo is off by default** — `echo=True` logs every statement with its
   bound parameters, i.e. contact names, emails and notes.
+- **CrowdSec AppSec allowlist** (#485, `backend/scripts/export_appsec_rules.py`):
+  a rule file generated from the app's routes, the React routes and
+  `frontend-next/public/` that flags any request to another path, or with
+  another method, for the production host. Committed as
+  `charts/tinycrm/files/crowdsec-appsec-rules.yaml`; a backend test fails when
+  it drifts. Nothing loads it yet and nothing is blocked; see `deploy/README.md`.
 
 ---
 
@@ -1590,3 +1733,7 @@ the frontend polls it to prompt a reload after a deploy.
   2026-09-05 into a throwaway kind cluster; procedure in the infrastructure
   repo's `scripts/niecke-it/RESTORE.md`. **A failed backup run is still
   silent** — the known gap, with a monthly freshness check as the interim.
+- **CrowdSec AppSec rule file** (#485): every release's Helm chart carries
+  `files/crowdsec-appsec-rules.yaml`, the allowlist for that version.
+  `release.yml` fails if it is missing, and the release notes say how to pull it
+  (`helm pull … --untar`). It is not a template, so the cluster is unchanged.

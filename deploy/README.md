@@ -254,16 +254,20 @@ The tag that starts `release.yml` must come from `RELEASE_PLEASE_TOKEN`, not
 
 On the Talos cluster, Kyverno checks that tinyCRM's own images
 (`ghcr.io/niecke/tiny-crm/*`) are cosign-signed by the workflow that is meant to
-deploy them. CloudNativePG and Postgres are not checked (#502), and the k3s VM
-checks nothing.
+deploy them, and that the CloudNativePG images were signed by the cloudnative-pg
+project (#502). The k3s VM checks nothing.
 
 | Policy (`deploy/flux/policy/`) | Namespace | Applied by | Signer it accepts |
 |---|---|---|---|
 | `tinycrm-verify-images` (`prod/`) | `tinycrm` | `tinycrm-prod-talos` | `release.yml` on a `vX.Y.Z` tag |
 | `tinycrm-staging-verify-images` (`staging/`) | `tinycrm-staging` | `tinycrm-staging-talos` | `promote.yml` on `main` |
+| `tinycrm-verify-cnpg-postgres` (`prod/verify-cnpg-images.yaml`) | `tinycrm` | `tinycrm-prod-talos` | `cloudnative-pg/postgres-containers`, `bake_targets.yml` on `main` |
+| `tinycrm-verify-cnpg-operator` (`prod/verify-cnpg-images.yaml`) | `tinycrm` | `tinycrm-prod-talos` | `cloudnative-pg/cloudnative-pg`, `release-publish.yml` on a `vX.Y.Z` tag |
+| `tinycrm-staging-verify-cnpg-postgres` (`staging/verify-cnpg-images.yaml`) | `tinycrm-staging` | `tinycrm-staging-talos` | same as production |
+| `tinycrm-staging-verify-cnpg-operator` (`staging/verify-cnpg-images.yaml`) | `tinycrm-staging` | `tinycrm-staging-talos` | same as production |
 
-Both are `ImageValidatingPolicy` objects (Kyverno 1.20 no longer runs
-`ClusterPolicy`) and check Pods only, so helm-controller sees no drift. Both
+All are `ImageValidatingPolicy` objects (Kyverno 1.20 no longer runs
+`ClusterPolicy`) and check Pods only, so helm-controller sees no drift. All
 only report (`validationActions: [Audit]`), and `failurePolicy: Ignore` means an
 unavailable Kyverno admits Pods unchecked instead of blocking them.
 
@@ -272,6 +276,28 @@ unavailable Kyverno admits Pods unchecked instead of blocking them.
 > cluster first. Without its CRDs, both Talos Kustomizations fail to apply, and
 > releases and staging promotions stop reaching the cluster.
 
+### Third-party images
+
+| Image | Source | Pinning | Signed by publisher |
+|---|---|---|---|
+| `ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie` | `charts/tinycrm/values.yaml`, container `postgres` of the CNPG Pod | tag and digest; Renovate updates both | yes, cosign keyless |
+| `ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0` | not in this chart: the operator adds it as init container `bootstrap-controller`; version set in Niecke/infrastructure (`terraform/talos-addons/cnpg.tf`) | tag only | yes, cosign keyless |
+| `quay.io/jetstack/cert-manager-acmesolver` | k3s VM only: short-lived HTTP-01 solver Pods (Talos uses DNS-01) | set by the cert-manager install | yes, cosign with a fixed key; not checked here |
+
+Every other image in the chart is our own (`backend`, `frontend`, `backup`).
+Changing `postgres.image` makes CNPG recreate the database Pod, a short outage
+with `instances: 1`: merge Renovate updates of it when a restart is acceptable.
+`flux-render` in CI fails if the image has no digest.
+
+**Accepted risks.**
+
+- The operator image is pinned by tag in Niecke/infrastructure, not by digest.
+  Only its signature is checked here.
+- The acmesolver image on the VM is neither pinned nor checked, and nothing is
+  checked on the VM at all.
+- The Postgres policy names the exact workflow. If CNPG renames it, reports
+  fail until the policy follows.
+
 **Results.** Failures show up as policy reports:
 
 ```bash
@@ -279,7 +305,19 @@ kubectl -n tinycrm get policyreport          # column FAIL
 kubectl -n tinycrm get policyreport -o yaml  # names the policy and the image
 ```
 
-**Checking an image by hand.** For production:
+**Checking the CloudNativePG images by hand:**
+
+```bash
+cosign verify ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie@sha256:<digest> \
+  --certificate-identity https://github.com/cloudnative-pg/postgres-containers/.github/workflows/bake_targets.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+cosign verify ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0 \
+  --certificate-identity-regexp '^https://github\.com/cloudnative-pg/cloudnative-pg/\.github/workflows/release-publish\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+**Checking our own image by hand.** For production:
 
 ```bash
 cosign verify ghcr.io/niecke/tiny-crm/backend:X.Y.Z \
@@ -305,7 +343,9 @@ that gives the namespace its `kubernetes.io/metadata.name` label.
 were signed when they were built, and the reports show no failure, change
 `validationActions: [Audit]` to `[Deny]` in a pull request. Revisit
 `failurePolicy` in the same one: with `Ignore`, a Kyverno that is down or slow
-lets unsigned images in.
+lets unsigned images in. The CloudNativePG policies move to `[Deny]` separately,
+after their own reports pass: a wrong refusal there stops the database, not just
+a deploy.
 
 **Rolling back under `Deny`.** Images from before signing carry no signature and
 are refused; the first signed release is the oldest rollback target. They are
@@ -321,6 +361,8 @@ not re-signed. In staging the same holds for `sha-<short>` tags promoted before
   ```bash
   flux -n tinycrm suspend kustomization tinycrm-prod-talos   # staging: tinycrm-staging-talos
   kubectl delete imagevalidatingpolicy tinycrm-verify-images # staging: tinycrm-staging-verify-images
+  # CloudNativePG: tinycrm-verify-cnpg-postgres, tinycrm-verify-cnpg-operator
+  # (staging: tinycrm-staging-verify-cnpg-postgres, ...-operator)
   # ... fix the cause, then let Flux recreate the policy
   flux -n tinycrm resume kustomization tinycrm-prod-talos
   ```
@@ -457,6 +499,44 @@ SUSPEND) after each reconcile; suspend again if it flipped back.
 **Volume size.** 10Gi is the Hetzner volume minimum and at least twice the
 measured data (runbook 22.1.7). Raise it in the patch if the data grows past
 half of that.
+
+## CrowdSec AppSec allowlist
+
+Every release's Helm chart contains `files/crowdsec-appsec-rules.yaml`: a
+CrowdSec AppSec rule that flags a request when the Host is the production
+host (`ingress.host`) and the method or path is not one tinyCRM serves. It is
+generated from the app, so it cannot drift from it: the FastAPI routes
+(including hidden ones), the React routes in `routeTree.gen.ts` and the files in
+`frontend-next/public/`. It is not a template, so installing the chart applies
+nothing to the cluster. Staging has another host and is not covered.
+
+**Regenerate** after adding or changing a route or page. A backend test fails
+and prints the command when the file is stale:
+
+```bash
+cd backend && uv run python scripts/export_appsec_rules.py > ../charts/tinycrm/files/crowdsec-appsec-rules.yaml
+```
+
+**Fetch it for a release**, the same version as the app you deploy:
+
+```bash
+helm pull oci://ghcr.io/niecke/tiny-crm/charts/tinycrm --version X.Y.Z --untar
+# tinycrm/files/crowdsec-appsec-rules.yaml
+```
+
+**Rolling it out** (the loading itself lives in the infrastructure repo):
+
+- Load it under `outofband_rules` first. [Out-of-band rules do not block](https://docs.crowdsec.net/docs/appsec/intro);
+  they only raise alerts. Move it to `inband_rules` only after a quiet period
+  without false positives. Expect hits for `/favicon.ico`,
+  `/apple-touch-icon.png` and `/.well-known/…`, which the app has no file for.
+  Once blocking, a mistyped frontend URL gets the WAF's 403 instead of the app's page.
+- The bouncer middleware must come **before** `strip-api` on the ingress, because the
+  rules match the public path (`/api/…`). Traefik applies middlewares
+  [in declaration order](https://doc.traefik.io/traefik/v3.1/routing/routers/).
+- Deploy the rule file together with, or before, the app version it belongs to;
+  while they differ, new routes are flagged.
+- `OPTIONS` is not allowed: the client is same-origin and sends no preflight.
 
 ## Operating it
 
@@ -614,6 +694,38 @@ rather not commit it. Either change rolls the backend pods with the new
 `BUSINESS_CARD_MODEL`; no new image or release is needed. Each scan shows the
 model and tokens it used on the review screen, to compare the cost.
 
+### Turning on letter PDFs
+
+The letter page's "Download PDF" button (`app/letter_pdf.py`, FEATURES.md
+"Letters") prints the sender — letterhead, return line, footer, signature — from
+`backend.letters.sender`. Without it the endpoint answers 503 and names
+`LETTER_SENDER`. The values are the company's address and register data, so
+they go in the private `tinycrm-values` Secret, not in git:
+
+```yaml
+backend:
+  letters:
+    sender:
+      firma: ...
+      inhaber: ...
+      adresse_zeile1: ...
+      adresse_zeile2: ...
+      ort_kurz: ...
+      email: ...
+      web: ...
+      gisa: ...
+      fn: ...
+      gericht: ...
+      tagline: ...
+      rolle: ...
+      termin_url: ...
+```
+
+All thirteen keys are required. The chart writes them as JSON into the backend
+Secret and rolls the backend pods when they change. Staging's backend limit is
+256 Mi: a render runs in a child process that needs about 50 MiB, so watch the
+pod's memory after the rollout.
+
 ### Turning on Google Contacts sync
 
 Two-way sync between the CRM and a Google account's contacts
@@ -749,6 +861,36 @@ deploy/admin-cli.sh tinycrm import-leads you@example.com - --apply < snapshot.db
 
 Read the dry-run report, then repeat with `--apply`. It is safe to repeat: run
 it again right before the old database is retired to carry over newer contacts.
+
+#### Linking leads to their organizations
+
+`link-leads EMAIL` links the lead candidates that already are organizations
+(#568), so a lead shows its deal and last activity and becomes `contacted` when a
+letter goes out. Only a lead with exactly one matching organization (Firmenbuch
+number, name or domain) is linked; the others are listed with the reason. Read the
+dry run, in particular the "by domain" lines, before applying. There is no unlink:
+
+```bash
+deploy/admin-cli.sh tinycrm link-leads you@example.com           # dry run
+deploy/admin-cli.sh tinycrm link-leads you@example.com --apply   # write
+```
+
+Safe to repeat: a linked lead is not looked at again.
+
+#### Importing letters already sent
+
+`import-letters EMAIL PATH...` loads letter files from `briefe/` as sent letters
+on their deals (#535). Pass a single `-` and a tar archive on stdin, because the
+pod cannot see your files. Only regular `*.md` files are read, in memory. Pass
+only letters that went out, and read the dry run's "No letter interaction that
+day" list before applying:
+
+```bash
+tar -C niecke-it-consulting/briefe/briefe -c . | deploy/admin-cli.sh tinycrm import-letters you@example.com -           # dry run
+tar -C niecke-it-consulting/briefe/briefe -c . | deploy/admin-cli.sh tinycrm import-letters you@example.com - --apply   # write
+```
+
+Safe to repeat: a letter is found again by file name and date and skipped.
 
 ### Creating a user
 

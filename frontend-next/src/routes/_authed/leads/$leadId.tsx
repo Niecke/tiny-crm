@@ -5,6 +5,7 @@ import { ApiError } from '../../../api/client'
 import { linkedDealsQuery, stageLabel } from '../../../deals'
 import { formatDateTime, formatDay } from '../../../format'
 import { Markdown } from '../../../components/Markdown'
+import { LinkLeadDialog } from '../../../components/LinkLeadDialog'
 import { PromoteLeadDialog } from '../../../components/PromoteLeadDialog'
 import { Fact, Facts, Notes, ProfileMain, Rows } from '../../../components/RecordPage'
 import { Button } from '../../../components/ui/Button'
@@ -28,6 +29,7 @@ function LeadDetail() {
     enabled: orgId !== undefined,
   })
   const [promoting, setPromoting] = useState(false)
+  const [linking, setLinking] = useState(false)
 
   if (lead.isPending || lead.error) {
     return (
@@ -66,6 +68,9 @@ function LeadDetail() {
         </div>
         {canPromote && (
           <div className="header-actions">
+            <Button variant="quiet" onPress={() => setLinking(true)}>
+              Link to organization
+            </Button>
             <Button onPress={() => setPromoting(true)}>Promote</Button>
           </div>
         )}
@@ -145,6 +150,15 @@ function LeadDetail() {
             </Fact>
             <Fact label="Collected">{formatDay(l.collected_on)}</Fact>
             {l.contacted_at && <Fact label="Contacted">{formatDateTime(l.contacted_at)}</Fact>}
+            {l.open_deal && (
+              <Fact label="Deal">
+                <Link to="/deals/$dealId" params={{ dealId: l.open_deal.id }}>
+                  {l.open_deal.title}
+                </Link>{' '}
+                <span className="muted">· {stageLabel(l.open_deal.stage)}</span>
+              </Fact>
+            )}
+            {l.last_activity_on && <Fact label="Last activity">{formatDay(l.last_activity_on)}</Fact>}
             {l.dnc_at && <Fact label="Do not contact since">{formatDateTime(l.dnc_at)}</Fact>}
             {l.dnc_note && <Fact label="Do not contact note">{l.dnc_note}</Fact>}
           </Facts>
@@ -161,10 +175,19 @@ function LeadDetail() {
       </div>
 
       {canPromote && (
+        <LinkLeadDialog
+          lead={l}
+          isOpen={linking}
+          onOpenChange={setLinking}
+          onLinked={() => setLinking(false)}
+        />
+      )}
+      {canPromote && (
         <PromoteLeadDialog
           lead={l}
           isOpen={promoting}
           onOpenChange={setPromoting}
+          onLinked={() => setPromoting(false)}
           onPromoted={(result) => {
             setPromoting(false)
             void navigate({
