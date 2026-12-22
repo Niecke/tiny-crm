@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, StringConstraints, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from app.schemas.common import Currency, Money, VersionedUpdate, reject_explicit_null
 
@@ -17,7 +17,14 @@ RelationType = Literal[
     "partner",
     "subcontracting_target",
     "contracting_authority",
+    "former_colleague",
+    "network",
 ]
+
+# The longest keep-in-touch interval: two years. Beyond that "off" is the
+# honest answer.
+KEEP_IN_TOUCH_MAX_DAYS = 730
+KeepInTouchDays = Annotated[int, Field(ge=1, le=KEEP_IN_TOUCH_MAX_DAYS)]
 
 # Where they came from.
 ContactSource = Literal[
@@ -97,6 +104,9 @@ class ContactCreate(BaseModel):
     # Overrides every basis.
     do_not_contact: bool = False
 
+    # Days of silence after which the contact is due on /keep-in-touch; None is off.
+    keep_in_touch_days: KeepInTouchDays | None = None
+
     tags: list[str] = []
     notes: str | None = None
 
@@ -132,6 +142,8 @@ class ContactUpdate(VersionedUpdate):
     consent_source: str | None = None
     do_not_contact: bool | None = None
 
+    keep_in_touch_days: KeepInTouchDays | None = None
+
     tags: list[str] | None = None
     notes: str | None = None
 
@@ -151,6 +163,9 @@ class ContactRead(ContactCreate):
     # Serialised as a string, like every other amount in the API: a binary
     # double cannot hold 0.10. See formatMoney in frontend-next/src/deals.ts.
     known_day_rate: Decimal | None = None
+    # Set by the keep-in-touch list's snooze and stop; a PATCH cannot change them.
+    keep_in_touch_snoozed_until: date | None = None
+    keep_in_touch_stopped_on: date | None = None
     created_at: datetime
     updated_at: datetime
     # Set once the record has been archived: out of every list, read-only, and

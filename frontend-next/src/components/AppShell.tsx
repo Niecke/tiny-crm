@@ -25,6 +25,7 @@ const nav: { label: string; to: LinkProps['to'] }[] = [
   { label: 'Leads', to: '/leads' },
   { label: 'Organizations', to: '/organizations' },
   { label: 'Contacts', to: '/contacts' },
+  { label: 'Keep in touch', to: '/keep-in-touch' },
   { label: 'Tasks', to: '/tasks' },
   { label: 'Deals', to: '/deals' },
   { label: 'Sequences', to: '/sequences' },

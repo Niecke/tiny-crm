@@ -67,6 +67,11 @@ export function localDay(iso: string): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+// Today as `localDay` writes a day.
+export function today(): string {
+  return localDay(new Date().toISOString())
+}
+
 // The moment a day's deadline falls on: 23:59 local, so a task stays "today"
 // until midnight. As the API wants it, an ISO string in UTC.
 export function endOfLocalDay(isoDate: string): string {

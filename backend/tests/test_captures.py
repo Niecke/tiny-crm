@@ -510,3 +510,22 @@ async def test_another_tenant_cannot_convert_or_dismiss(
     assert convert.status_code == 404
     dismiss = await client.post(f"/captures/{capture['id']}/dismiss", headers=bob.headers)
     assert dismiss.status_code == 404
+
+
+async def test_converting_a_capture_into_a_customer_or_partner_sets_90_days(
+    client: AsyncClient, alice: Account
+) -> None:
+    """CaptureContact has no interval of its own, so the default always applies (#551)."""
+    partner = await client.post(
+        f"/captures/{(await _capture(client, alice))['id']}/convert",
+        json={"contact": {"name": "Pat", "relation_type": "partner"}},
+        headers=alice.headers,
+    )
+    assert partner.status_code == 201, partner.text
+    assert partner.json()["contact"]["keep_in_touch_days"] == 90
+    lead = await client.post(
+        f"/captures/{(await _capture(client, alice, 'Lee'))['id']}/convert",
+        json={"contact": {"name": "Lee"}},
+        headers=alice.headers,
+    )
+    assert lead.json()["contact"]["keep_in_touch_days"] is None

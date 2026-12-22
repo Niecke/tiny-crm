@@ -26,7 +26,8 @@ import {
   restoreContact,
   sourceOptions,
 } from '../../../../contacts'
-import { formatDay, localDay } from '../../../../format'
+import { formatDay, localDay, today } from '../../../../format'
+import { intervalText } from '../../../../keepInTouch'
 import { linkedDealsQuery, stageLabel, stageTone, valueSummary } from '../../../../deals'
 import { sequenceNotice } from '../../../../sequences'
 import { linkedTasksQuery, useToggleDone } from '../../../../tasks'
@@ -406,6 +407,11 @@ const safeUrl = (url: string) => (/^https?:\/\//i.test(url) ? url : `https://${u
 function ContactFacts({ contact: c }: { contact: ContactRead }) {
   const freelancers = freelancerAnswer(c.works_with_freelancers)
   const channel = channelState(c)
+  // A snooze that has run out is over: the contact is on the list again.
+  const snoozedUntil =
+    c.keep_in_touch_snoozed_until && c.keep_in_touch_snoozed_until > today()
+      ? c.keep_in_touch_snoozed_until
+      : null
   const address = [c.street, [c.postal_code, c.city].filter(Boolean).join(' '), c.country]
     .filter(Boolean)
     .join('\n')
@@ -465,6 +471,12 @@ function ContactFacts({ contact: c }: { contact: ContactRead }) {
       {c.known_day_rate && (
         <Fact label="Known day rate">
           {c.known_day_rate} {c.rate_currency}
+        </Fact>
+      )}
+      {(c.keep_in_touch_days != null || snoozedUntil) && (
+        <Fact label="Keep in touch">
+          {intervalText(c.keep_in_touch_days)}
+          {snoozedUntil && ` · snoozed until ${formatDay(snoozedUntil)}`}
         </Fact>
       )}
       {c.source && <Fact label="Source">{labelOf(sourceOptions, c.source)}</Fact>}
