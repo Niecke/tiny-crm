@@ -12,9 +12,12 @@ organization's name and domain. No notes, deals or interactions.
 from __future__ import annotations
 
 import json
+import re
 import secrets
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -25,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import research_client
 from app.auth.users import User
 from app.config import settings
+from app.leads import domain_key
 from app.models.contact import Contact
 from app.models.organization import Organization
 from app.models.proposal import AgentProposal
@@ -56,6 +60,7 @@ MAX_PEOPLE = 5
 MAX_VALUE_LENGTH = 500
 MAX_RESULT_CONTENT = 2000
 MAX_QUERY_LENGTH = 400
+_LINK = re.compile(r"""https?://[^\s<>"'`()\[\]{}|]+""", re.IGNORECASE)
 
 REASON = "Automated AI Web Research"
 REASON_NO_SEARCH = (
@@ -227,6 +232,7 @@ def messages_for(
         "You research business contact data for a CRM. Report only what you are confident "
         "about and leave out anything uncertain. Never guess or construct a value such as an "
         "e-mail address from a naming pattern. `country` is a two-letter ISO 3166-1 code. "
+        "`domain` is a bare host name such as example.com. "
         "Use an empty string for an unknown URL or job title."
     )
     task = _TASKS[focus].format(fields=", ".join(fields_for(subject.target_type, focus)))
@@ -255,6 +261,16 @@ class Findings:
     answer: dict[str, Any]
     # The URLs the search returned; None when the run did not search.
     sources: frozenset[str] | None
+    # Those, and every URL the results' text holds.
+    links: frozenset[str] = frozenset()
+
+
+def _links(results: list[SearchResult]) -> frozenset[str]:
+    """Whole URLs only, so that a shortened one, another host, does not pass."""
+    links = {r.url for r in results}
+    for result in results:
+        links.update(link.rstrip(".,;:!?") for link in _LINK.findall(result.content))
+    return frozenset(links)
 
 
 async def research(provider: Provider, subject: Subject, focus: ResearchFocus) -> Findings:
@@ -274,7 +290,9 @@ async def research(provider: Provider, subject: Subject, focus: ResearchFocus) -
     )
     if not isinstance(answer.get("fields"), list) and not isinstance(answer.get("people"), list):
         raise ResearchError("The LLM provider sent an unusable answer")
-    return Findings(answer, None if results is None else frozenset(r.url for r in results))
+    if results is None:
+        return Findings(answer, None)
+    return Findings(answer, frozenset(r.url for r in results), _links(results))
 
 
 # --- What is taken back -------------------------------------------------------
@@ -289,7 +307,9 @@ def _text(value: object) -> str:
     """A trimmed string, or "" for anything that is not clean text."""
     if not isinstance(value, str):
         return ""
-    value = value.strip()
+    # Pages write numbers and addresses with no-break spaces, which are not
+    # "printable" to Python.
+    value = "".join(" " if unicodedata.category(c) == "Zs" else c for c in value).strip()
     if len(value) > MAX_VALUE_LENGTH or any(not (c.isprintable() or c in "\r\n\t") for c in value):
         return ""
     return value
@@ -299,8 +319,23 @@ def _is_web_url(url: str) -> bool:
     return url.lower().startswith(("https://", "http://")) and " " not in url
 
 
+def _bare_host(value: str) -> str:
+    """ "https://www.Foo.at/about" -> "foo.at", or "" if there is no host.
+
+    Not `domain_key`: that is for comparing, and casefolds "ß" into "ss".
+    """
+    try:
+        host = urlsplit(value if "://" in value else f"//{value}").hostname or ""
+    except ValueError:
+        return ""
+    host = host.removeprefix("www.").strip(".")
+    return "" if any(c.isspace() for c in host) else host
+
+
 def _same(field: str, a: str, b: str) -> bool:
-    if field in ("email", "domain", "website"):
+    if field == "domain":
+        return domain_key(a) == domain_key(b)
+    if field in ("email", "website"):
         return a.strip().casefold() == b.strip().casefold()
     return a.strip() == b.strip()
 
@@ -359,6 +394,8 @@ async def _stage_update(
             value = validate_payload(target_type, "update", {field: value})[field]
         except HTTPException:
             continue
+        if field == "domain" and not (value := _bare_host(value)):
+            continue
         if _same(field, value, current[field]):
             continue
         if any(isinstance(p.get(field), str) and _same(field, value, p[field]) for p in pending):
@@ -408,7 +445,10 @@ async def _stage_people(
         payload: dict[str, Any] = {"name": name, "organization_id": str(organization_id)}
         if job_title := _text(item.get("job_title")):
             payload["job_title"] = job_title
-        if _is_web_url(website := _text(item.get("profile_url"))):
+        website = _text(item.get("profile_url"))
+        # A link is clickable once approved: with search on, it must be one the
+        # search showed, not one the model was talked into.
+        if _is_web_url(website) and (findings.sources is None or website in findings.links):
             payload["website"] = website
         proposal = await stage(
             session,

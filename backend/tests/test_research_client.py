@@ -1,15 +1,21 @@
 """The HTTP client of AI research (#322), against a mock transport."""
 
+import gzip
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import httpx2
 import pytest
 
 from app.config import settings
-from app.research_client import TAVILY_URL, HttpResearchClient, ResearchError
+from app.research_client import (
+    MAX_RESPONSE_BYTES,
+    TAVILY_URL,
+    HttpResearchClient,
+    ResearchError,
+)
 
 SCHEMA = {"type": "object", "properties": {}, "required": [], "additionalProperties": False}
 MESSAGES = [{"role": "user", "content": "a prompt about Ada"}]
@@ -138,6 +144,34 @@ async def test_a_refusal_is_named() -> None:
 async def test_an_unusable_answer_is_named(body: str) -> None:
     with pytest.raises(ResearchError, match="unusable answer"):
         await client(lambda r: httpx2.Response(200, text=body)).complete_json(MESSAGES, SCHEMA)
+
+
+async def test_an_answer_over_the_limit_is_cut_off() -> None:
+    sent = 0
+
+    async def endless() -> AsyncIterator[bytes]:
+        nonlocal sent
+        while True:
+            sent += 1
+            yield b" " * (1024 * 1024)
+
+    with pytest.raises(ResearchError, match="too large"):
+        await client(lambda r: httpx2.Response(200, content=endless())).complete_json(
+            MESSAGES, SCHEMA
+        )
+    assert sent == MAX_RESPONSE_BYTES // (1024 * 1024) + 1
+
+
+async def test_a_compressed_answer_is_not_unpacked() -> None:
+    async def body() -> AsyncIterator[bytes]:
+        yield gzip.compress(b"{}")
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        assert request.headers["Accept-Encoding"] == "identity"
+        return httpx2.Response(200, content=body(), headers={"Content-Encoding": "gzip"})
+
+    with pytest.raises(ResearchError, match="unusable answer"):
+        await client(handler).complete_json(MESSAGES, SCHEMA)
 
 
 async def test_search_asks_tavily() -> None:

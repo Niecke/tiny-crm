@@ -1149,7 +1149,8 @@ entered again. **Test connection** tries the saved settings, LLM and search
 separately, at most once a minute.
 
 The base URL must be https and resolve to public addresses only, unless
-`RESEARCH_ALLOW_PRIVATE_HOSTS` is set; redirects are not followed.
+`RESEARCH_ALLOW_PRIVATE_HOSTS` is set; redirects are not followed. An answer
+over 4 MB is given up on.
 
 **A run** has a focus: the full profile, phone and address (plus e-mail), or —
 organizations only — key executives. Sent out: the record's name, the fields
@@ -1163,9 +1164,11 @@ the results go to the model marked as untrusted.
   anything about consent or do-not-contact.
 - At most one `update` proposal, with only values that differ from the record
   and from pending proposals, and that pass the record's own validation. With
-  search on, a value must cite one of the search results.
+  search on, a value must cite one of the search results. A domain is proposed
+  as a bare host (`acme.at`, not `https://www.acme.at/`).
 - Key executives become up to 5 `create` contact proposals linked to the
-  organization; names already on it, or pending, are skipped.
+  organization; names already on it, or pending, are skipped. With search on, a
+  person's profile link is kept only if a search result's URL or text holds it.
 - The reason lists each field's source URL. Without search it says that the
   values come from the model's own knowledge.
 - Approvals shows these as **via AI research**.

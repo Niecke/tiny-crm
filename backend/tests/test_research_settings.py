@@ -185,6 +185,22 @@ async def test_one_private_address_among_several_refuses_the_host(
         await check_url("https://llm.example.com/v1")
 
 
+async def test_the_name_resolved_is_the_name_connected_to(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "research_allow_private_hosts", False)
+    asked: list[str] = []
+
+    async def resolve(host: str, *args: Any, **kwargs: Any) -> list[tuple[Any, ...]]:
+        asked.append(host)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
+    await check_url("https://faß.example.com/v1")
+
+    assert asked == ["xn--fa-hia.example.com"]
+
+
 async def test_removing_the_settings(
     client: AsyncClient,
     alice: Account,

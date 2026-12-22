@@ -211,6 +211,73 @@ async def test_contact_details_focus_proposes_only_those_fields(
     assert proposal["proposed_payload"] == {"city": "Vienna", "country": "AT"}
 
 
+async def test_no_break_spaces_become_spaces(
+    client: AsyncClient, alice: Account, fake: FakeResearch, run_jobs: Any
+) -> None:
+    contact_id = await contact(client, alice)
+    fake.answer = {"fields": [found("phone", "+43\u00a01\u202f234567\u00a0")]}
+
+    await run_one(client, alice, run_jobs, "contact", contact_id)
+
+    (proposal,) = await inbox(client, alice)
+    assert proposal["proposed_payload"] == {"phone": "+43 1 234567"}
+
+
+@pytest.mark.parametrize(
+    ("proposed", "payload"),
+    [
+        ("https://www.acme.at/", None),
+        ("WWW.ACME.AT", None),
+        ("https://", None),
+        ("https://www.Other.at:443/about", {"domain": "other.at"}),
+        ("faß.at", {"domain": "faß.at"}),
+    ],
+)
+async def test_a_domain_is_proposed_as_a_bare_host(
+    client: AsyncClient,
+    alice: Account,
+    fake: FakeResearch,
+    run_jobs: Any,
+    proposed: str,
+    payload: dict[str, str] | None,
+) -> None:
+    organization_id = await organization(client, alice, domain="acme.at")
+    fake.answer = {"fields": [found("domain", proposed)]}
+
+    await run_one(client, alice, run_jobs, "organization", organization_id)
+
+    assert [p["proposed_payload"] for p in await inbox(client, alice)] == (
+        [payload] if payload else []
+    )
+
+
+async def test_a_profile_link_must_come_from_the_search(
+    client: AsyncClient, alice: Account, fake: FakeResearch, run_jobs: Any
+) -> None:
+    organization_id = await organization(client, alice)
+    fake.results = [SearchResult(SOURCE, "Team", "Profile: https://social.example/in-content.")]
+    links = {
+        "Result Url": SOURCE,
+        "In Content": "https://social.example/in-content",
+        "Made Up": "https://evil.example/login",
+        "Cut Short": "https://social.ex",
+    }
+    fake.answer = {"people": [{**person(n), "profile_url": u} for n, u in links.items()]}
+
+    await run_one(client, alice, run_jobs, "organization", organization_id, "executives")
+
+    websites = {
+        p["proposed_payload"]["name"]: p["proposed_payload"].get("website")
+        for p in await inbox(client, alice)
+    }
+    assert websites == {
+        "Result Url": SOURCE,
+        "In Content": "https://social.example/in-content",
+        "Made Up": None,
+        "Cut Short": None,
+    }
+
+
 async def test_executives_become_linked_contact_proposals(
     client: AsyncClient,
     alice: Account,
@@ -220,6 +287,7 @@ async def test_executives_become_linked_contact_proposals(
 ) -> None:
     organization_id = await organization(client, alice)
     await contact(client, alice, name="Known Person", organization_id=organization_id)
+    fake.results = [SearchResult(SOURCE, "Team", "https://social.example/ada")]
     fake.answer = {
         "fields": [found("phone", "+43 1 234")],
         "people": [
