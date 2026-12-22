@@ -17,6 +17,7 @@ from botocore.exceptions import ClientError, EndpointConnectionError
 from httpx2 import AsyncClient
 
 from app.business_cards import (
+    MAX_PHOTO_SIDE,
     CardImage,
     CardRead,
     CardReadError,
@@ -25,6 +26,7 @@ from app.business_cards import (
     ClaudeCardReader,
     card_pdf,
     get_card_reader,
+    jpeg_size,
     sniff_image_type,
     usable_box,
 )
@@ -382,6 +384,18 @@ def test_only_a_box_with_an_area_is_usable(box: list[int], expected: list[int] |
     assert usable_box(box) == expected
 
 
+def test_a_jpegs_size_is_read_from_its_header() -> None:
+    assert jpeg_size(FRONT) == (170, 110)
+    assert jpeg_size(JPEG) is None
+    assert jpeg_size(FRONT[:20]) is None
+
+
+def test_a_very_narrow_photo_makes_no_huge_page() -> None:
+    with pymupdf.open(stream=card_pdf([_jpeg(8, MAX_PHOTO_SIDE)]), filetype="pdf") as pdf:
+        assert pdf[0].rect.height == pytest.approx(243)
+        assert pdf[0].rect.width == pytest.approx(1)
+
+
 def test_the_card_pdf_refuses_bytes_it_cannot_decode() -> None:
     with pytest.raises(ValueError, match="readable"):
         card_pdf([JPEG])
@@ -489,10 +503,12 @@ async def test_another_user_cannot_see_the_cards_document(
         ([PNG], 415),
         ([FRONT, b"%PDF-1.7"], 415),
         ([FRONT + b"\x00" * (5 * 1024 * 1024)], 413),
+        ([_jpeg(MAX_PHOTO_SIDE + 1, 8)], 413),
+        ([FRONT, _jpeg(8, MAX_PHOTO_SIDE + 1)], 413),
         ([JPEG], 422),
         ([FRONT, BACK, FRONT], 422),
     ],
-    ids=["png", "pdf-as-back", "too-large", "undecodable", "three"],
+    ids=["png", "pdf-as-back", "too-large", "too-wide", "too-tall", "undecodable", "three"],
 )
 async def test_a_bad_photo_files_and_stores_nothing(
     client: AsyncClient,

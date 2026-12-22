@@ -51,6 +51,9 @@ export async function scanCard(api: Api, front: File, back: File | null) {
 
 // The model's coordinates are approximate, so the box is widened a little.
 const CROP_MARGIN = 0.02
+// A crop narrower or lower than this share of the photo is a misread box (say,
+// coordinates from 0 to 1), not a card.
+const MIN_CROP_SHARE = 0.1
 
 export type Rect = { x: number; y: number; width: number; height: number }
 
@@ -66,7 +69,7 @@ export function cropRect(box: number[] | null | undefined, width: number, height
   const y = Math.max(0, Math.floor(top - marginY))
   const w = Math.min(width, Math.ceil(right + marginX)) - x
   const h = Math.min(height, Math.ceil(bottom + marginY)) - y
-  return w > 0 && h > 0 ? { x, y, width: w, height: h } : null
+  return w >= width * MIN_CROP_SHARE && h >= height * MIN_CROP_SHARE ? { x, y, width: w, height: h } : null
 }
 
 // The card cut out of its photo, or null — then the whole photo is used.

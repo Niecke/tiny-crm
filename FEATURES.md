@@ -148,14 +148,15 @@ never leaves a company behind.
 **The card is kept.** `import` also takes `photos`: up to two base64 JPEGs, front
 first, 5 MB each. They become one PDF, a page per side, filed on the new contact
 as the document `Business card – <name>`. A photo that is too large (413), not a
-JPEG (415), undecodable (422) or a third one (422) is refused before anything is
+JPEG (415), over 3000 pixels a side (413), undecodable (422) or a third one (422) is refused before anything is
 written; if the object store refuses the file, the answer is **502** and no
 contact, company or document is filed. Without `photos` no document is made.
 
 **Cropping.** The model returns the card's edges along with the fields. The
 screen cuts each photo to them, with a 2% margin, and shows what will be stored;
 each cropped side can be switched back to the whole photo. A missing or
-nonsensical box never blocks anything — the whole photo is used. The crop is an
+nonsensical box, or one under a tenth of the photo's width or height, never
+blocks anything — the whole photo is used. The crop is an
 upright rectangle: a tilted card keeps some background. A side the browser
 cannot turn into a JPEG is not stored, and the review says so.
 

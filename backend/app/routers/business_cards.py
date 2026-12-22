@@ -26,12 +26,14 @@ from app.auth import current_active_user
 from app.auth.users import User
 from app.business_cards import (
     MAX_IMAGE_BYTES,
+    MAX_PHOTO_SIDE,
     CardImage,
     CardReader,
     CardReadError,
     CardReading,
     card_pdf,
     get_card_reader,
+    jpeg_size,
     sniff_image_type,
     usable_box,
 )
@@ -105,6 +107,14 @@ def _card_document(photos: list[bytes]) -> bytes | None:
             raise HTTPException(status_code=413, detail=f"The {side} photo is larger than 5 MB")
         if sniff_image_type(data) != "image/jpeg":
             raise HTTPException(status_code=415, detail=f"The {side} photo must be a JPEG image")
+        size = jpeg_size(data)
+        if size is None:
+            raise HTTPException(status_code=422, detail="A card photo could not be read")
+        if max(size) > MAX_PHOTO_SIDE:
+            raise HTTPException(
+                status_code=413,
+                detail=f"The {side} photo is larger than {MAX_PHOTO_SIDE} pixels a side",
+            )
     try:
         return card_pdf(photos)
     except ValueError:

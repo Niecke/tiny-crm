@@ -685,7 +685,10 @@ backend:
     anthropicApiKey: sk-ant-...
 ```
 
-The photos are sent to Anthropic to be read and are not stored anywhere.
+The photos are sent to Anthropic to be read. Scanning alone stores nothing, but
+saving the checked card keeps the photos as a PDF document on the contact, which
+is included in data exports and backups. Deleting the contact does not delete
+that document.
 
 The model that reads them is `backend.businessCards.model` (default
 `claude-opus-5-5`). It is not secret, so set it under `values:` in

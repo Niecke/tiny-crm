@@ -36,6 +36,11 @@ ImageType = Literal["image/jpeg", "image/png", "image/gif", "image/webp"]
 # sending them, so a real card never comes near it.
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
+# The longest side, in pixels, of a photo that is kept. A small file can hold a
+# huge picture, and decoding it costs memory by the pixel. The client sends at
+# most 1600.
+MAX_PHOTO_SIDE = 3000
+
 # Long enough for a slow vision request, short enough that the scan screen
 # gives up rather than spins.
 READ_TIMEOUT_SECONDS = 60
@@ -64,6 +69,28 @@ def sniff_image_type(data: bytes) -> ImageType | None:
         return "image/gif"
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
+    return None
+
+
+def jpeg_size(data: bytes) -> tuple[int, int] | None:
+    """(width, height) from a JPEG's frame header, without decoding the picture.
+    None if there is no such header where the markers say it should be.
+    """
+    i = 2  # past the start-of-image marker
+    while i + 4 <= len(data) and data[i] == 0xFF:
+        marker = data[i + 1]
+        if marker == 0xFF:  # fill byte
+            i += 1
+            continue
+        length = int.from_bytes(data[i + 2 : i + 4])
+        # SOF0-SOF15, leaving out DHT, JPG and DAC, which share the range.
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            height = int.from_bytes(data[i + 5 : i + 7])
+            width = int.from_bytes(data[i + 7 : i + 9])
+            return (width, height) if width and height else None
+        if length < 2:
+            break
+        i += 2 + length
     return None
 
 
@@ -153,12 +180,14 @@ def usable_box(box: list[int]) -> list[int] | None:
     return [left, top, right, bottom]
 
 
-# The card's width on paper, in points (85.6 mm).
-_PAGE_WIDTH = 243
+# The card's long edge on paper, in points (85.6 mm).
+_PAGE_SIDE = 243
 
 
 def card_pdf(photos: list[bytes]) -> bytes:
     """One page per JPEG, in the order given, each in its photo's proportions.
+    The longer side of a page is fixed, so rendering one stays cheap however
+    narrow the photo is.
 
     The JPEGs are embedded as they are. JPEG only: pymupdf stores other formats
     uncompressed. Raises ValueError for bytes it cannot decode.
@@ -169,7 +198,11 @@ def card_pdf(photos: list[bytes]) -> bytes:
         for data in photos:
             try:
                 pix = pymupdf.Pixmap(data)
-                page = doc.new_page(width=_PAGE_WIDTH, height=_PAGE_WIDTH * pix.height / pix.width)
+                scale = _PAGE_SIDE / max(pix.width, pix.height)
+                # MuPDF takes a side under 1 pt for no page size at all.
+                page = doc.new_page(
+                    width=max(1, pix.width * scale), height=max(1, pix.height * scale)
+                )
                 page.insert_image(page.rect, stream=data)
             except Exception as exc:
                 # pymupdf's errors derive from Exception only.

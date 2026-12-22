@@ -20,6 +20,9 @@ describe('cropRect', () => {
     ['left and right swapped', [500, 10, 100, 200]],
     ['no height', [10, 100, 200, 100]],
     ['outside the photo', [2000, 2000, 2400, 2300]],
+    ['coordinates from 0 to 1', [0, 0, 1, 1]],
+    ['too narrow to be a card', [100, 100, 200, 900]],
+    ['too low to be a card', [100, 100, 900, 180]],
   ])('%s is no crop', (_, box) => {
     expect(cropRect(box, 1600, 1200)).toBeNull()
   })
