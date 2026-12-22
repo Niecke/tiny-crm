@@ -863,6 +863,7 @@ async def test_another_users_letter_is_404_even_without_a_sender(
     [
         (LetterRenderError("The PDF took too long to render", timeout=True), 504),
         (LetterRenderError("The PDF could not be rendered"), 500),
+        (LetterRenderError("Other PDFs are still being rendered", busy=True), 503),
     ],
 )
 async def test_a_failed_render_is_a_clear_5xx(

@@ -440,7 +440,10 @@ Raw HTML, images and reference links are off and print as the text typed; a link
 is kept only for `http:`, `https:`, `mailto:` and `tel:`. Typst code in any field
 is printed, never run; the template never calls `eval`, and no file or URL is
 read. The render runs in a child process with an empty environment, 10 s CPU,
-1 GiB address space and a 15 s wall-clock limit, one at a time per API process.
+1 GiB address space and a 15 s wall-clock limit, one at a time per API process;
+a request that waits 15 s for its turn gets a 503. A last paragraph that starts
+or ends with a usual closing phrase is used as the closing, else the default is
+added.
 A letter over 20 000 characters, 300 paragraphs and items, 6 nested lists and
 quotes, or 10 nested bold, italic and links is a 422 (a link target over 2 000
 characters loses the link, the text stays); a timeout is a 504, any other render failure a 500. A letter

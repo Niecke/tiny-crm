@@ -12,6 +12,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi_users.router.common import ErrorModel
 from sqlalchemy import Date, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -184,7 +185,26 @@ async def download_letter(
 @router.get(
     "/{letter_id}/pdf",
     response_class=Response,
-    responses={200: {"content": {"application/pdf": {}}, "description": "The letter as a PDF"}},
+    responses={
+        200: {"content": {"application/pdf": {}}, "description": "The letter as a PDF"},
+        404: {"model": ErrorModel, "description": "No such letter"},
+        422: {
+            "description": "Invalid ID, or the letter is too long or too deeply nested",
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "anyOf": [
+                            {"$ref": "#/components/schemas/ErrorModel"},
+                            {"$ref": "#/components/schemas/HTTPValidationError"},
+                        ]
+                    }
+                }
+            },
+        },
+        500: {"model": ErrorModel, "description": "The render failed"},
+        503: {"model": ErrorModel, "description": "No sender configured, or the renderer is busy"},
+        504: {"model": ErrorModel, "description": "The render took too long"},
+    },
 )
 async def download_letter_pdf(
     letter_id: UUID,
@@ -214,7 +234,8 @@ async def download_letter_pdf(
     try:
         pdf = await render_letter(data)
     except LetterRenderError as exc:
-        raise HTTPException(status_code=504 if exc.timeout else 500, detail=str(exc)) from None
+        code = 503 if exc.busy else 504 if exc.timeout else 500
+        raise HTTPException(status_code=code, detail=str(exc)) from None
     return Response(
         content=pdf,
         media_type="application/pdf",

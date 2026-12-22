@@ -62,6 +62,12 @@ def make_letter(**fields: Any) -> SimpleNamespace:
     return SimpleNamespace(**values)
 
 
+@pytest.fixture(autouse=True)
+def _fresh_render_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A contended semaphore stays bound to its event loop; each test has its own.
+    monkeypatch.setattr(letter_pdf, "_render_slot", None)
+
+
 async def pdf_of(letter: SimpleNamespace) -> pymupdf.Document:
     data = letter_data(letter, SENDER, TODAY)
     return pymupdf.open(stream=await render_letter(data), filetype="pdf")
@@ -129,6 +135,38 @@ def test_the_closing_is_the_last_paragraph_with_a_marker_or_the_default() -> Non
 
     english = letter_data(make_letter(body="Text.", language="en"), SENDER, TODAY)
     assert english["gruss"]["c"] == [{"t": "text", "v": "Best regards,"}]
+
+
+@pytest.mark.parametrize(
+    "last",
+    [
+        "I sincerely hope we can talk next week.",
+        "Die besten Grüße richtet Ihnen auch mein Team aus, das sich freut.",
+    ],
+)
+def test_a_marker_inside_a_sentence_is_not_the_closing(last: str) -> None:
+    data = letter_data(make_letter(body=f"Text.\n\n{last}", language="en"), SENDER, TODAY)
+    assert data["gruss"]["c"] == [{"t": "text", "v": "Best regards,"}]
+    assert len(data["absaetze"]) == 2
+
+
+def test_a_sentence_that_ends_with_a_marker_is_the_closing() -> None:
+    body = "Text.\n\nIch verbleibe mit freundlichen Grüßen,"
+    data = letter_data(make_letter(body=body), SENDER, TODAY)
+    assert letter_pdf._plain(data["gruss"]["c"]) == "Ich verbleibe mit freundlichen Grüßen,"
+
+
+@pytest.mark.parametrize("separator", ["\n", "  \n"])
+def test_the_sender_name_on_the_line_after_the_closing_is_dropped(separator: str) -> None:
+    body = f"Text.\n\nMit besten Grüßen,{separator}{SENDER.inhaber}"
+    data = letter_data(make_letter(body=body), SENDER, TODAY)
+    assert letter_pdf._plain(data["gruss"]["c"]) == "Mit besten Grüßen,"
+    assert len(data["absaetze"]) == 1
+
+
+@pytest.mark.parametrize(("body", "start"), [("0. a\n1. b", 0), ("3. a", 3), ("1. a", 1)])
+def test_a_numbered_list_keeps_its_start(body: str, start: int) -> None:
+    assert letter_pdf.parse_markdown(body)[0]["start"] == start
 
 
 async def test_the_sender_name_at_the_end_is_not_printed_twice() -> None:
@@ -384,6 +422,34 @@ async def test_a_crash_and_output_that_is_no_pdf_are_render_errors(
     use_child(monkeypatch, tmp_path, "print('<html>not a pdf</html>')\n")
     with pytest.raises(LetterRenderError):
         await render_letter({})
+
+
+async def test_the_log_of_a_failed_render_has_the_last_line_of_stderr(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    use_child(
+        monkeypatch,
+        tmp_path,
+        "import sys\nsys.stderr.write('Traceback\\n' * 100 + 'TypstError: boom\\n')\nsys.exit(1)\n",
+    )
+    with pytest.raises(LetterRenderError):
+        await render_letter({})
+    assert "TypstError: boom" in caplog.text
+    assert "Traceback" not in caplog.text
+
+
+async def test_a_render_that_waits_too_long_for_its_turn_is_busy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(letter_pdf, "QUEUE_TIMEOUT_SECONDS", 0.1)
+    use_child(monkeypatch, tmp_path, "import time\ntime.sleep(0.6)\nprint('%PDF-')\n")
+    first, second = await asyncio.gather(
+        render_letter({}), render_letter({}), return_exceptions=True
+    )
+    assert isinstance(first, bytes)
+    assert isinstance(second, LetterRenderError) and second.busy
+    # The slot is free again.
+    assert (await render_letter({})).startswith(b"%PDF-")
 
 
 async def test_the_child_has_no_environment(

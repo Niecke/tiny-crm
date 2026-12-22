@@ -33,6 +33,8 @@ logger = logging.getLogger(__name__)
 
 CHILD_SCRIPT = Path(__file__).resolve().parent / "letter_render_child.py"
 RENDER_TIMEOUT_SECONDS = 15.0
+# How long a request waits for its turn before it is told to try again.
+QUEUE_TIMEOUT_SECONDS = 15.0
 
 # What a letter may hold. The form allows less; imported letters may not.
 MAX_BODY_CHARS = 20_000
@@ -64,7 +66,8 @@ MONTHS_EN = (
     "November",
     "December",
 )
-# The generator treats a last paragraph with one of these as the closing.
+# A last paragraph that starts or ends with one of these is the closing. Not
+# anywhere in it: "I sincerely hope ..." is body text.
 CLOSING_MARKERS = (
     "mit besten grüßen",
     "mit freundlichen grüßen",
@@ -84,11 +87,12 @@ class LetterTooComplex(ValueError):
 
 
 class LetterRenderError(RuntimeError):
-    """The compiler timed out, crashed or did not produce a PDF."""
+    """The compiler was busy, timed out, crashed or did not produce a PDF."""
 
-    def __init__(self, message: str, *, timeout: bool = False) -> None:
+    def __init__(self, message: str, *, timeout: bool = False, busy: bool = False) -> None:
         super().__init__(message)
         self.timeout = timeout
+        self.busy = busy
 
 
 # ── Markdown → tree ─────────────────────────────────────────────────────────
@@ -138,7 +142,9 @@ class _Walker:
                 if tok.type == "bullet_list_open":
                     out.append({"t": "ul", "items": items})
                 else:
-                    start = int(tok.attrGet("start") or 1)
+                    # 0 is a valid start; only a missing one means 1.
+                    first = tok.attrGet("start")
+                    start = 1 if first is None else int(first)
                     out.append({"t": "ol", "start": start, "items": items})
             elif tok.type == "blockquote_open":
                 if depth + 1 > MAX_NESTING:
@@ -192,7 +198,12 @@ class _Walker:
                 cur.append({"t": "code", "v": tok.content})
             elif tok.type in ("softbreak", "hardbreak"):
                 # A soft break is a space in a paragraph, as in HTML.
-                cur.append({"t": "br"} if tok.type == "hardbreak" else {"t": "text", "v": " "})
+                # It stays marked: it still ends a line of the text.
+                cur.append(
+                    {"t": "br"}
+                    if tok.type == "hardbreak"
+                    else {"t": "text", "v": " ", "soft": True}
+                )
             elif tok.type in ("strong_open", "em_open", "link_open"):
                 node: Node = {"t": {"strong_open": "strong", "em_open": "em"}.get(tok.type, "link")}
                 if tok.type == "link_open":
@@ -244,6 +255,21 @@ def _text_node(value: str) -> list[Node]:
     return [{"t": "text", "v": value}]
 
 
+def _without_last_line(nodes: list[Node], line: str) -> list[Node]:
+    """`nodes` without their last line if that line is `line`, else unchanged."""
+    for i in range(len(nodes) - 1, -1, -1):
+        if nodes[i]["t"] == "br" or nodes[i].get("soft"):
+            if _plain(nodes[i + 1 :]).strip().lower() == line.strip().lower():
+                return nodes[:i]
+            break
+    return nodes
+
+
+def _is_closing(text: str) -> bool:
+    text = text.strip().lower().rstrip(" ,.!")
+    return text.startswith(CLOSING_MARKERS) or text.endswith(CLOSING_MARKERS)
+
+
 # ── Letter → data ───────────────────────────────────────────────────────────
 
 
@@ -286,8 +312,9 @@ def letter_data(letter: Any, sender: LetterSender, today: date) -> dict[str, Any
         blocks.pop()
     closing: Node = {"t": "p", "c": _text_node(CLOSING[language])}
     if blocks and blocks[-1]["t"] == "p":
-        last = _plain(blocks[-1]["c"]).lower()
-        if any(marker in last for marker in CLOSING_MARKERS):
+        # The name may be a line of the closing paragraph itself.
+        blocks[-1]["c"] = _without_last_line(blocks[-1]["c"], sender.inhaber)
+        if _is_closing(_plain(blocks[-1]["c"])):
             closing = blocks.pop()
 
     qr_url = (letter.qr_url or sender.termin_url) if letter.qr_code else None
@@ -329,7 +356,15 @@ async def render_letter(data: dict[str, Any], *, timeout: float | None = None) -
     """The PDF of `letter_data`. Raises `LetterRenderError`."""
     payload = json.dumps(data).encode()
     limit = RENDER_TIMEOUT_SECONDS if timeout is None else timeout
-    async with _slot():
+    slot = _slot()
+    try:
+        async with asyncio.timeout(QUEUE_TIMEOUT_SECONDS):
+            await slot.acquire()
+    except TimeoutError:
+        raise LetterRenderError(
+            "Other PDFs are still being rendered, try again in a moment", busy=True
+        ) from None
+    try:
         # env={}: the child has neither the database URL nor any key. -I: it
         # ignores the user site and the working directory too.
         proc = await asyncio.create_subprocess_exec(
@@ -351,12 +386,16 @@ async def render_letter(data: dict[str, Any], *, timeout: float | None = None) -
             # Also a cancelled request: never leave the child running.
             await _stop(proc)
             raise
+    finally:
+        slot.release()
     if proc.returncode != 0 or not stdout.startswith(b"%PDF-"):
-        # The exit code and the start of stderr, never the letter text.
+        # The exit code and the last line of stderr (a traceback ends with the
+        # error), never the letter text.
+        lines = stderr.decode("utf-8", "replace").strip().splitlines()
         logger.error(
             "letter render failed: exit code %s, stderr %r",
             proc.returncode,
-            stderr[:300].decode("utf-8", "replace"),
+            lines[-1][:300] if lines else "",
         )
         raise LetterRenderError("The PDF could not be rendered")
     return stdout
