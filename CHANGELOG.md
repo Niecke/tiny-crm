@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.14.0](https://github.com/Niecke/tiny-crm/compare/v0.13.0...v0.14.0) (2026-12-22)
+
+
+### Features
+
+* **chart:** run all pods with dedicated service accounts and no API token ([#585](https://github.com/Niecke/tiny-crm/issues/585)) ([f53b3b7](https://github.com/Niecke/tiny-crm/commit/f53b3b743874152cd18a95b3115c129938a653dd))
+* complete the dashboard numbers with lost reasons, sources, replies and delivery ([#584](https://github.com/Niecke/tiny-crm/issues/584)) ([39ec598](https://github.com/Niecke/tiny-crm/commit/39ec5985d6e35006e29cc68ea44ff86b45b0e1a0))
+* file an email by BCC to a private inbox address ([#583](https://github.com/Niecke/tiny-crm/issues/583)) ([438b0db](https://github.com/Niecke/tiny-crm/commit/438b0db113f0fb8f87c7828101d6ec56a2860fa0))
+* **letters:** add the Art. 14 GDPR privacy notice to letter PDFs ([#592](https://github.com/Niecke/tiny-crm/issues/592)) ([ea63127](https://github.com/Niecke/tiny-crm/commit/ea63127fb53bded747fe9f3ba375e02c2b796165))
+* **letters:** keep the letter sender in company settings and per-user data ([#594](https://github.com/Niecke/tiny-crm/issues/594)) ([4cfd720](https://github.com/Niecke/tiny-crm/commit/4cfd720d491a5061b826f3c375ffdde4ed87e153))
+* log an email as an interaction from a contact ([#577](https://github.com/Niecke/tiny-crm/issues/577)) ([b440a2d](https://github.com/Niecke/tiny-crm/commit/b440a2d1cab8ba1392739d469666bcafca270748))
+
+
+### Bug Fixes
+
+* **leads:** make name and e-mail redaction linear in the input ([#586](https://github.com/Niecke/tiny-crm/issues/586)) ([2b0ba9a](https://github.com/Niecke/tiny-crm/commit/2b0ba9aaec9ef4fa4317416e62b88e0c4b624a95))
+* throttle password change and require the password to enable MFA ([#595](https://github.com/Niecke/tiny-crm/issues/595)) ([93f3a55](https://github.com/Niecke/tiny-crm/commit/93f3a5527defbe705699b0fdd191ca08ff292801))
+
 ## [0.13.0](https://github.com/Niecke/tiny-crm/compare/v0.12.0...v0.13.0) (2026-12-22)
 
 
