@@ -39,6 +39,10 @@ stringData:
   # Seals the Google refresh tokens at rest (app/google_sync.py).
   GOOGLE_TOKEN_ENCRYPTION_KEY: {{ . | quote }}
   {{- end }}
+  {{- with .Values.backend.research.encryptionKey }}
+  # Seals the users' LLM and search keys (app/research.py). Unset = no research.
+  RESEARCH_ENCRYPTION_KEY: {{ . | quote }}
+  {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -78,7 +82,7 @@ spec:
       annotations:
         # Helm does not roll pods when only a referenced Secret changes, so a
         # rotated password would leave the running pods on the old one.
-        checksum/credentials: {{ printf "%s|%s|%s|%s|%s|%s|%s|%s" .Values.postgres.password $jwt $s3SecretKey .Values.backend.mail.brevoApiKey .Values.backend.businessCards.anthropicApiKey (toJson .Values.backend.letters.sender) .Values.googleSync.clientSecret .Values.googleSync.tokenEncryptionKey | sha256sum }}
+        checksum/credentials: {{ printf "%s|%s|%s|%s|%s|%s|%s|%s|%s" .Values.postgres.password $jwt $s3SecretKey .Values.backend.mail.brevoApiKey .Values.backend.businessCards.anthropicApiKey (toJson .Values.backend.letters.sender) .Values.googleSync.clientSecret .Values.googleSync.tokenEncryptionKey .Values.backend.research.encryptionKey | sha256sum }}
     spec:
       {{- with .Values.priorityClassName }}
       priorityClassName: {{ . | quote }}
@@ -144,6 +148,9 @@ spec:
             # change, not a release, to trade cost against accuracy.
             - name: BUSINESS_CARD_MODEL
               value: {{ .Values.backend.businessCards.model | quote }}
+            # Which LLM URLs a user's research settings may point at.
+            - name: RESEARCH_ALLOW_PRIVATE_HOSTS
+              value: {{ .Values.backend.research.allowPrivateHosts | quote }}
             # Google Contacts sync: "Connect Google" and "Sync now" run in the
             # API, so it needs the OAuth client even with the CronJob off.
             {{- with .Values.googleSync.clientId }}
