@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.13.0](https://github.com/Niecke/tiny-crm/compare/v0.12.0...v0.13.0) (2026-12-22)
+
+
+### Features
+
+* **deals:** download a letter as PDF ([#573](https://github.com/Niecke/tiny-crm/issues/573)) ([1a6cfff](https://github.com/Niecke/tiny-crm/commit/1a6cfff712bd32485757798d86ffa81af837f47f))
+* keep-in-touch reminders and a reactivation list ([#574](https://github.com/Niecke/tiny-crm/issues/574)) ([68ef186](https://github.com/Niecke/tiny-crm/commit/68ef186d28222059b91f8e3a658e3a6f65b48fcf))
+* **leads:** link leads to their existing organization and deal ([#571](https://github.com/Niecke/tiny-crm/issues/571)) ([a1e799b](https://github.com/Niecke/tiny-crm/commit/a1e799bad71a333e3f2276835534ffa0d231e47c))
+* outreach sequences with automatic next steps ([#575](https://github.com/Niecke/tiny-crm/issues/575)) ([6790b22](https://github.com/Niecke/tiny-crm/commit/6790b225b558a66ee3050e556f4555b42aa5c79d))
+
 ## [0.12.0](https://github.com/Niecke/tiny-crm/compare/v0.11.0...v0.12.0) (2026-12-20)
 
 
