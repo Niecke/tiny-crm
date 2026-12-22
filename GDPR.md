@@ -61,9 +61,10 @@ Business data of companies is public in the Firmenbuch and in the WKO directory.
 - *Retention.* Fixed periods, deleted by a nightly job (section 3).
 - *Channel.* Postal letters only.
 - *Information duty.* The Art. 14 notice belongs on the letter and is part of the
-  letter template in the operator's niecke-it-consulting repository. It is not
-  part of this repository. **The first letter must not go out before that notice
-  is in the template.**
+  letter template. Since #536 the template is in this repository
+  (`backend/app/templates/letter/letter.typ`); the copy in the operator's
+  niecke-it-consulting repository no longer feeds the app. It has no notice yet.
+  **The first letter must not go out before that notice is in the template.**
 
 **Result.** The interest of the operator prevails for companies and for sole
 traders who can be reached by business post, as long as the safeguards hold.
@@ -163,7 +164,8 @@ occasional. This record is kept on the assumption that the exemption does not ap
 ## 7. Open points for the operator
 
 - Approve sections 2 to 6 and date them.
-- Put the Art. 14 notice into the letter template before the first letter.
+- Put the Art. 14 notice into the letter template (`backend/app/templates/letter/letter.typ`)
+  before the first letter.
 - Companies that came in from the lead database with "do not contact" have no
   reason: they are blocked as `other`. If one of them was an objection, record it
   on the Blocked companies page: that erases its lead data.
