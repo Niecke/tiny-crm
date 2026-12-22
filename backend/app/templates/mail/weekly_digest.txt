@@ -17,6 +17,7 @@ New conversations last week, by source
 {% endif %}
 Open offers: {{ offers }}
 Overdue tasks: {{ overdue_tasks }}
+Sequence steps due by Sunday: {{ sequence_steps_due }}
 
 How far it gets (last {{ rates_days }} days)
 {% for r in rates %}

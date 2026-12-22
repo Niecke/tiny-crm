@@ -23,7 +23,7 @@
     {% endfor %}
 </ul>
 {% endif %}
-<p style="margin:20px 0 0;">Open offers: {{ offers }}<br>Overdue tasks: {{ overdue_tasks }}</p>
+<p style="margin:20px 0 0;">Open offers: {{ offers }}<br>Overdue tasks: {{ overdue_tasks }}<br>Sequence steps due by Sunday: {{ sequence_steps_due }}</p>
 <h2 style="margin:20px 0 8px;font-size:15px;">How far it gets (last {{ rates_days }} days)</h2>
 <ul style="margin:0;padding-left:20px;">
     {% for r in rates %}

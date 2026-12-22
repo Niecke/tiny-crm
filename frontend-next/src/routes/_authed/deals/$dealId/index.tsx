@@ -8,6 +8,7 @@ import type { DealRead } from '../../../../api/types'
 import { ArchiveButton, ArchivedNotice } from '../../../../components/Archive'
 import { useArchive } from '../../../../useArchive'
 import { DocumentRows } from '../../../../components/DocumentRows'
+import { DealSequencePanel } from '../../../../components/DealSequencePanel'
 import { InteractionList } from '../../../../components/InteractionList'
 import { LostReasonDialog } from '../../../../components/LostReasonDialog'
 import { Fact, Facts, Notes, ProfileMain } from '../../../../components/RecordPage'
@@ -42,6 +43,7 @@ import { formatDateTime, formatDay, localDay } from '../../../../format'
 import { linkedInteractionsQuery, useToggleHappened } from '../../../../interactions'
 import { createLetter, dealLettersQuery, invalidateLetters, isSent, letterTitle } from '../../../../letters'
 import { dealProjectsQuery } from '../../../../projects'
+import { sequenceNotice } from '../../../../sequences'
 import { linkedTasksQuery, useToggleDone } from '../../../../tasks'
 import { useMoveDeal } from '../../../../useMoveDeal'
 import { useSelectedTabInView } from '../../../../useSelectedTabInView'
@@ -174,6 +176,7 @@ function DealDetail() {
       <div className="profile">
         <ProfileMain>
           <DealFacts deal={d} onMove={(stage) => mover.move(d, stage)} moving={mover.pendingId === d.id} />
+          <DealSequencePanel api={api} deal={d} now={now} />
           {d.deal_kind === 'tender' && <TenderFacts deal={d} now={now} />}
           {d.notes && <Notes>{d.notes}</Notes>}
         </ProfileMain>
@@ -211,6 +214,11 @@ function DealDetail() {
             {taskToggle.repeated && (
               <p className="notice" role="status">
                 Repeated: “{taskToggle.repeated.title}” is due again {formatDay(localDay(taskToggle.repeated.due))}.
+              </p>
+            )}
+            {taskToggle.sequence && (
+              <p className="notice" role="status">
+                {sequenceNotice(taskToggle.sequence)}
               </p>
             )}
             {tasks.isPending ? (

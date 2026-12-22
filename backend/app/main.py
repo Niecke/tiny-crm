@@ -42,6 +42,7 @@ from app.routers import (
     projects,
     proposals,
     search,
+    sequences,
     tags,
     tasks,
     users,
@@ -169,6 +170,7 @@ app.include_router(google.router)
 app.include_router(organizations.router)
 app.include_router(deals.router)
 app.include_router(letters.router)
+app.include_router(sequences.router)
 app.include_router(tasks.router)
 app.include_router(documents.router)
 app.include_router(projects.router)

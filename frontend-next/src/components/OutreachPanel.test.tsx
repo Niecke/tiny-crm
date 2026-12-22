@@ -35,6 +35,17 @@ describe('OutreachPanel', () => {
     expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['2', '17'])
   })
 
+  test('shows the sequence figures from the same response', () => {
+    const data = outreach({ sequence_steps_due: 4 })
+    data.last_week.sequences_replied = 1
+    data.last_90_days.sequences_replied = 6
+    render(<OutreachPanel outreach={data} />)
+
+    const row = screen.getByRole('row', { name: /Sequences stopped by a reply/ })
+    expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['1', '6'])
+    expect(screen.getByText('Sequence steps due by Sunday').closest('li')).toHaveTextContent('4')
+  })
+
   test('says it ignores the period switch', () => {
     render(<OutreachPanel outreach={outreach()} />)
 
@@ -73,7 +84,7 @@ describe('OutreachPanel', () => {
   test('marks what is not built yet, with the issue it waits on', () => {
     render(<OutreachPanel outreach={outreach()} />)
 
-    expect(screen.getByRole('link', { name: '#548' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '#550' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '#551' })).toBeInTheDocument()
   })
 

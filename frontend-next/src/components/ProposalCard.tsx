@@ -7,6 +7,7 @@ import type {
   InteractionRead,
   LeadRead,
   OrganizationRead,
+  ProposalEntity,
   ProposalRead,
   TaskRead,
 } from '../api/types'
@@ -20,6 +21,7 @@ import { InteractionForm } from './InteractionForm'
 import { LeadForm } from './LeadForm'
 import { Markdown } from './Markdown'
 import { OrganizationForm } from './OrganizationForm'
+import { SequenceEnrollmentForm } from './SequenceEnrollmentForm'
 import { TaskForm } from './TaskForm'
 import { Button } from './ui/Button'
 import { Modal } from './ui/Modal'
@@ -245,7 +247,7 @@ function LeadPreview({ proposal }: { proposal: ProposalRead }) {
   )
 }
 
-const recordLinks = {
+const recordLinks: Record<Exclude<ProposalEntity, 'sequence_enrollment'>, (id: string) => ReactNode> = {
   contact: (id: string) => <Link to="/contacts/$contactId" params={{ contactId: id }}>Open the contact</Link>,
   organization: (id: string) => (
     <Link to="/organizations/$organizationId" params={{ organizationId: id }}>
@@ -271,7 +273,13 @@ function Outcome({ proposal }: { proposal: ProposalRead }) {
           Approved
         </span>{' '}
         {proposal.applied_payload && <span className="muted">after your edit · </span>}
-        {proposal.target_id && recordLinks[proposal.entity_type](proposal.target_id)}
+        {proposal.entity_type === 'sequence_enrollment'
+          ? (() => {
+              // The record made is the enrollment, which has no page: link its deal.
+              const dealId = (proposal.applied_payload ?? proposal.proposed_payload).deal_id
+              return typeof dealId === 'string' ? recordLinks.deal(dealId) : null
+            })()
+          : proposal.target_id && recordLinks[proposal.entity_type](proposal.target_id)}
       </p>
     )
   }
@@ -435,6 +443,15 @@ function EditForm({
       return <TaskForm {...common} initial={initial as unknown as TaskRead} />
     case 'lead_candidate':
       return <LeadForm {...common} initial={initial as unknown as LeadRead} />
+    case 'sequence_enrollment':
+      return (
+        <SequenceEnrollmentForm
+          {...common}
+          dealId={String(initial.deal_id ?? '')}
+          dealTitle={typeof initial.deal_title === 'string' ? initial.deal_title : undefined}
+          templateId={String(initial.sequence_template_id ?? '')}
+        />
+      )
     case 'interaction':
       return (
         <InteractionForm
