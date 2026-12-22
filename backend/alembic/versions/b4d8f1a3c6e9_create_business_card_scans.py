@@ -6,8 +6,8 @@ draft that came out until the operator has reviewed it (#287).
 Additive only: one new table, nothing the previous release reads or writes.
 Nothing to backfill.
 
-Revision ID: f7a8b9c0d1e2
-Revises: e6f7a8b9c0d1
+Revision ID: b4d8f1a3c6e9
+Revises: a5ff50b12a25
 Create Date: 2026-12-22 10:00:00.000000
 
 """
@@ -20,8 +20,8 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "f7a8b9c0d1e2"
-down_revision: str | Sequence[str] | None = "e6f7a8b9c0d1"
+revision: str = "b4d8f1a3c6e9"
+down_revision: str | Sequence[str] | None = "a5ff50b12a25"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

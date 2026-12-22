@@ -54,8 +54,9 @@ from app.briefing import (
 )
 from app.config import settings
 from app.db import _session_factory
-from app.digest import weekly_digest_mail
+from app.digest import MAX_DUE_LISTED, weekly_digest_mail
 from app.jobs import MAIL_QUEUE, jobs_app
+from app.keep_in_touch import load_due
 from app.mail import MailNotConfiguredError, TransientMailError, get_mail_sender
 from app.metrics import outreach_metrics
 
@@ -289,7 +290,11 @@ async def send_weekly_digest(*, user_id: str, slot: str, manual: bool = False) -
         if not (manual or user.weekly_digest_enabled):
             logger.info("Weekly digest for user %s dropped: not wanted any more", user_id)
             return
-        outreach = await outreach_metrics(session, user.id, datetime.fromisoformat(slot), _tz())
-        mail = weekly_digest_mail(user, outreach, _app_url())
+        moment = datetime.fromisoformat(slot)
+        outreach = await outreach_metrics(session, user.id, moment, _tz())
+        due = await load_due(
+            session, user.id, DayWindow.containing(moment, _tz()), limit=MAX_DUE_LISTED
+        )
+        mail = weekly_digest_mail(user, outreach, _app_url(), due)
     await sender.send(mail)
     logger.info("Weekly digest sent to user %s", user_id)

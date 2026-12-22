@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Cell, Column, Row, Table, TableBody, TableHeader } from 'react-aria-components'
 import { ArchivedToggle } from '../../../components/Archive'
 import { ImportVCardDialog } from '../../../components/ImportVCardDialog'
+import { KeepInTouchBulkDialog } from '../../../components/KeepInTouchBulkDialog'
 import { TagFilter } from '../../../components/TagFilter'
 import { Button } from '../../../components/ui/Button'
 import { Pagination } from '../../../components/ui/Pagination'
@@ -12,6 +13,7 @@ import { Select } from '../../../components/ui/Select'
 import type { ContactRead } from '../../../api/types'
 import {
   channelState,
+  contactAttentionOptions,
   contactSortOptions,
   contactsQuery,
   exportAllContactsVcard,
@@ -30,7 +32,7 @@ export const Route = createFileRoute('/_authed/contacts/')({
 function ContactsList() {
   const { api } = Route.useRouteContext()
   const filters = Route.useSearch()
-  const { q = '', status, relation, tag: tags = [], sort, archived = false, page = 1 } = filters
+  const { q = '', status, relation, tag: tags = [], sort, attention, archived = false, page = 1 } = filters
   const navigate = Route.useNavigate()
 
   const [input, setInput] = useState(q)
@@ -43,10 +45,11 @@ function ContactsList() {
   }, [search, q, navigate])
 
   const { data, error, isPending, isPlaceholderData } = useQuery(
-    contactsQuery(api, { q: search, status, relation, tags, sort, archived, page }),
+    contactsQuery(api, { q: search, status, relation, tags, sort, attention, archived, page }),
   )
   const [exportError, setExportError] = useState<string | null>(null)
-  const filtered = Boolean(search || status || relation || tags.length)
+  const [bulkOpen, setBulkOpen] = useState(false)
+  const filtered = Boolean(search || status || relation || tags.length || attention)
 
   const handleExport = async () => {
     setExportError(null)
@@ -66,6 +69,15 @@ function ContactsList() {
             Export vCards
           </Button>
           <ImportVCardDialog api={api} />
+          {/* Only for a tag filter on the live list: the bulk write reaches every live contact with these tags. */}
+          {tags.length > 0 && !archived && (
+            <>
+              <Button variant="quiet" onPress={() => setBulkOpen(true)}>
+                Keep in touch…
+              </Button>
+              {bulkOpen && <KeepInTouchBulkDialog api={api} tags={tags} isOpen onOpenChange={setBulkOpen} />}
+            </>
+          )}
           <Link to="/contacts/scan" search={filters} className="button button-quiet">
             Scan card
           </Link>
@@ -97,6 +109,16 @@ function ContactsList() {
           value={relation ?? ''}
           onChange={(v) =>
             void navigate({ search: (prev) => ({ ...prev, relation: v || undefined, page: undefined }), replace: true })
+          }
+        />
+        <Select
+          label="Activity"
+          hideLabel
+          emptyLabel="Any activity"
+          options={contactAttentionOptions}
+          value={attention ?? ''}
+          onChange={(v) =>
+            void navigate({ search: (prev) => ({ ...prev, attention: v || undefined, page: undefined }), replace: true })
           }
         />
         <TagFilter

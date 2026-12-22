@@ -23,7 +23,16 @@
     {% endfor %}
 </ul>
 {% endif %}
-<p style="margin:20px 0 0;">Open offers: {{ offers }}<br>Overdue tasks: {{ overdue_tasks }}<br>Sequence steps due by Sunday: {{ sequence_steps_due }}</p>
+<p style="margin:20px 0 0;">Open offers: {{ offers }}<br>Overdue tasks: {{ overdue_tasks }}<br>Sequence steps due by Sunday: {{ sequence_steps_due }}<br>Active partnerships: {{ partnerships.active }} of {{ partnerships.total }} (goal 1–2)</p>
+<h2 style="margin:20px 0 8px;font-size:15px;">Keep in touch: {{ keep_in_touch_due }} due</h2>
+{% if keep_in_touch %}
+<ul style="margin:0;padding-left:20px;">
+    {% for c in keep_in_touch %}
+    <li style="margin:0 0 6px;"><strong>{{ c.name }}</strong>{% if c.organization %} · {{ c.organization }}{% endif %} · {{ c.days }} day{{ "" if c.days == 1 else "s" }} quiet{% if c.reactivate %} · reactivate{% endif %}</li>
+    {% endfor %}
+</ul>
+<p style="margin:8px 0 0;">{% if keep_in_touch_more %}…and {{ keep_in_touch_more }} more. {% endif %}<a href="{{ keep_in_touch_url }}" style="color:#1c1917;">Open the list</a></p>
+{% endif %}
 <h2 style="margin:20px 0 8px;font-size:15px;">How far it gets (last {{ rates_days }} days)</h2>
 <ul style="margin:0;padding-left:20px;">
     {% for r in rates %}

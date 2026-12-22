@@ -18,14 +18,18 @@ PATCH has to apply exactly the same rules as the stage endpoint, or a deal's
 history depends on which button was pressed.
 """
 
+from datetime import date
 from typing import Any
 
+import pytest
 from httpx2 import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.deal import WON_STAGES, Deal
 from tests.conftest import Account, create_resource, erase
+from tests.test_metrics import _deal as deal_row
+from tests.test_metrics import _seed, pinned_clock  # noqa: F401
 
 
 async def _deal(client: AsyncClient, account: Account, **fields: Any) -> dict[str, Any]:
@@ -1217,3 +1221,32 @@ async def test_why_we_lost_and_where_wins_came_from_are_one_group_by_each(
 
     assert lost_by_category == {"price": 2, "timing": 1}
     assert won_by_source == {"referral": 2, "inbound": 1}
+
+
+@pytest.mark.usefixtures("pinned_clock")
+async def test_the_revisit_filter_pages_by_date_and_combines(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+) -> None:
+    await _seed(
+        session_factory,
+        deal_row(alice, "Second", "lost", revisit_at=date(2026, 9, 1)),
+        deal_row(alice, "First", "lost", revisit_at=date(2026, 8, 1)),
+        deal_row(alice, "Tender", "lost", revisit_at=date(2026, 9, 2), deal_kind="tender"),
+        deal_row(alice, "Later", "lost", revisit_at=date(2026, 10, 1)),
+        deal_row(bob, "Bob's", "lost", revisit_at=date(2026, 8, 1)),
+    )
+
+    async def listed(**params: str) -> tuple[list[str], int]:
+        response = await client.get(
+            "/deals/", params={"revisit": "true", **params}, headers=alice.headers
+        )
+        assert response.status_code == 200, response.text
+        page = response.json()
+        return [d["title"] for d in page["items"]], page["total"]
+
+    assert await listed() == (["First", "Second", "Tender"], 3)
+    assert await listed(limit="1", skip="1") == (["Second"], 3)
+    assert await listed(kind="tender") == (["Tender"], 1)

@@ -32,7 +32,7 @@ from app.jobs.briefing import (
     send_briefing_mail,
     send_weekly_digest,
 )
-from app.models import Task
+from app.models import Contact, Task
 from tests.conftest import Account, Outbox
 
 RunJobs = Callable[[], Awaitable[None]]
@@ -503,6 +503,43 @@ async def test_the_digest_says_what_numbers_says(
     # Nothing to divide by is not a rate of zero, and both counts are there.
     assert "Letter to reply: – · 0 of 0" in mail.text
     assert "Offer to won: – · 0 of 0" in mail.html
+
+
+async def test_the_digest_lists_at_most_ten_due_contacts_and_counts_the_rest(
+    session_factory: Sessions,
+    alice: Account,
+    outbox: Outbox,
+    slack: Slack,
+    scheduled: None,
+    run_jobs: RunJobs,
+    client: AsyncClient,
+) -> None:
+    async with session_factory() as session:
+        session.add_all(
+            Contact(
+                user_id=alice.id,
+                name=f"Contact {n:02d}",
+                keep_in_touch_days=30,
+                created_at=datetime(2026, 1, 1) + timedelta(days=n),
+            )
+            for n in range(12)
+        )
+        session.add(Contact(user_id=alice.id, name="Partner", relation_type="partner"))
+        await session.commit()
+
+    await _monday(run_jobs)
+
+    [mail] = outbox.sent
+    body = (await client.get("/metrics/dashboard", headers=alice.headers)).json()["outreach"]
+    assert body["keep_in_touch_due"] == 12
+    for text in (mail.text, mail.html):
+        assert "Keep in touch: 12 due" in text
+        assert "Contact 00" in text and "Contact 09" in text
+        # Oldest first, ten of them; the other two are counted, not named.
+        assert "Contact 10" not in text and "Contact 11" not in text
+        assert "…and 2 more" in text
+        assert "Active partnerships: 0 of 1 (goal 1–2)" in text
+        assert "https://crm.example.com/keep-in-touch" in text
 
 
 # --- Send now -----------------------------------------------------------------

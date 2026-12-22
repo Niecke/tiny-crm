@@ -1,8 +1,14 @@
 """Projects: CRUD plus the link lists that fan out to other tables."""
 
-from httpx2 import AsyncClient
+from datetime import date
 
+import pytest
+from httpx2 import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.models import Project
 from tests.conftest import Account, create_resource, erase
+from tests.test_metrics import _seed, pinned_clock  # noqa: F401
 
 
 async def test_a_project_survives_a_full_round_trip(client: AsyncClient, alice: Account) -> None:
@@ -198,3 +204,35 @@ async def test_deleting_the_deal_keeps_the_project(client: AsyncClient, alice: A
     survivor = await client.get(f"/projects/{project['id']}", headers=alice.headers)
     assert survivor.status_code == 200
     assert survivor.json()["deal_id"] is None
+
+
+@pytest.mark.usefixtures("pinned_clock")
+async def test_the_quiet_filter_pages_and_combines(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+) -> None:
+    def project(account: Account, name: str, start: date) -> Project:
+        return Project(user_id=account.id, name=name, start_date=start)
+
+    await _seed(
+        session_factory,
+        project(alice, "Alpha", date(2026, 7, 3)),
+        project(alice, "Beta", date(2026, 7, 2)),
+        project(alice, "Gamma", date(2026, 7, 1)),
+        project(alice, "Fresh", date(2026, 9, 1)),
+        project(bob, "Bob's", date(2026, 7, 1)),
+    )
+
+    async def listed(**params: str) -> tuple[list[str], int]:
+        response = await client.get(
+            "/projects/", params={"quiet": "true", **params}, headers=alice.headers
+        )
+        assert response.status_code == 200, response.text
+        page = response.json()
+        return [p["name"] for p in page["items"]], page["total"]
+
+    assert await listed() == (["Alpha", "Beta", "Gamma"], 3)
+    assert await listed(limit="1", skip="1") == (["Beta"], 3)
+    assert await listed(search="gam") == (["Gamma"], 1)

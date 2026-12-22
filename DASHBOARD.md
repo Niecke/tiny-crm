@@ -85,8 +85,8 @@ The group that does not exist today at all, and the reason #115 is P0.
 | Won this period | Count and value, from `deal_stage_events` entering `won` within the window. Not `closed_at`, which moves when a deal flips from lost to won. Won to running is the same decision, not a second one |
 | Lost this period | Count and value, same source. A deal counts once, on the side it stands on now: lost and then won after all is a win, reopened is neither. A dropped draft was never sent, so it was not lost (#255) |
 | Win rate by count, and by value | Two numbers, deliberately. They diverge when the big deals are the lost ones, and the divergence is the finding |
-| Lost reasons, ranked | `GROUP BY lost_category`. **Needs #118** — free text cannot be grouped |
-| Win rate and won value by source | `GROUP BY source`. **Needs #118** — `Deal` has no `source` today, though `Capture` and `Contact` both do. The single most decision-changing number on this page: it is what says whether the watch sweeps, the meetup, or the referrals are worth the evening |
+| Lost reasons, ranked | `GROUP BY lost_category` over the period's lost deals (#118), most frequent first, the uncategorised last as `null`. The counts add up to the lost count |
+| Win rate and won value by source | `GROUP BY source` over the same decided deals (#118): won, lost, win rate by count, and won value per currency with its open-ended count; no source is one `null` row, last. The single most decision-changing number on this page: it is what says whether the watch sweeps, the meetup, or the referrals are worth the evening |
 
 ### D · What is rotting
 
@@ -97,12 +97,12 @@ filtered list — a number the operator cannot act on is decoration.
 |---|---|
 | Open deals with no next step | The `?stalled=true` filter. **Needs #116** |
 | Open deals past `expected_close_date` | The `?overdue=true` filter — a forecast that has expired. **Needs #117** |
-| Lost deals due to be revisited | `revisit_at <= today`. **Needs #118** |
+| Lost deals due to be revisited | The `?revisit=true` filter: lost, `revisit_at <= today` (#118) |
 | Captures waiting, and the age of the oldest | `status == "new"`. Available today; the briefing already computes it ([briefing.py:179](backend/app/briefing.py#L179)) |
 | Overdue tasks | Available today, same source as the briefing |
 | Planned interactions never confirmed | Available today — the log is lying until these are resolved |
-| Contacts untouched for 90 days | No interaction with `occurred_at` in the last 90 days. Scope it to contacts that are worth touching rather than every row, or the number is a constant |
-| Contacts awaiting a reply | Last interaction was `outbound` and nothing came back. **Needs #135** |
+| Contacts untouched for 90 days | The `?attention=untouched` filter. Worth touching: `lifecycle_status` `prospect` or `customer` and not `do_not_contact`. Untouched: no live, non-`internal`, past interaction since local midnight 90 days ago, and the contact was created before that. An entry counts if it is `done` or was filed after the fact (agent and API logs leave `done` false); a plan never confirmed does not |
+| Contacts awaiting a reply | The `?attention=awaiting_reply` filter (#135): a sent (`done`) outbound `letter` or `email` since local midnight 90 days ago, with no later inbound interaction, meeting or call (not an `internal` one) with that contact. A second letter or a note does not clear it, nor does a plan never confirmed (the same rule as untouched). `do_not_contact` contacts are left out |
 
 ### E · Am I doing the work
 
@@ -112,7 +112,7 @@ the cause was three months ago.
 | Metric | How |
 |---|---|
 | Interactions logged this period, by kind | `GROUP BY kind` over the window |
-| Outbound vs inbound | **Needs #135** |
+| Outbound vs inbound | The same interactions `GROUP BY direction` (#135): outbound, inbound and internal, zeros included. Entries from before the column read as outbound |
 | New deals opened this period | By `created_at` |
 | Captures converted vs dismissed | Triage throughput — whether the inbox is worked or merely filled |
 | Tasks completed this period | Against tasks created, so a rising backlog is visible as a trend rather than as a number. From `Task.completed_at`, stamped when `done` turns true and cleared when it turns back |
@@ -121,10 +121,9 @@ the cause was three months ago.
 
 | Metric | How |
 |---|---|
-| Running engagements, count and value | |
-| Completed this period | |
-| Projects with no activity in 30 days | |
-| **Needs** | **#119** is in place: `projects.deal_id` links a project to the deal that paid for it. The metrics themselves follow in phase 3 |
+| Running engagements, count and value | An engagement is a project. Running now: `start_date <= today` and no `end_date` before today. Its value is that of the live deal linked to it (#119), per currency, each deal counted once; projects with no such deal are counted as `without_deal` |
+| Completed this period | Projects whose `end_date` is in the period and before today, valued the same way |
+| Projects with no activity in 30 days | The `?quiet=true` filter: running, started before local midnight 30 days ago, with no live past interaction linked to it and no linked task created or completed since. Documents, interactions linked only to the deal, and plans never confirmed do not count |
 
 ### G · Is the outreach working
 
@@ -154,9 +153,14 @@ than 0 when there is nothing to divide by:
 | Meeting → offer | contacts whose first conversation is in the window | a deal with that `contact_id` entered `proposal` or `negotiation` at or after it |
 | Offer → won | deals first entering `proposal` or `negotiation` in the window | later entered a won stage |
 
-Sequences stopped by a reply and sequence steps due by Sunday (#548) are
-measured. Not here yet, and absent rather than zero: keep-in-touch contacts
-(#551) and anything LinkedIn (there is no such interaction kind).
+Also here: contacts due to keep in touch with (#551), the size of
+`/keep-in-touch`, and active partnerships as "n of m", partners being the
+distinct organizations of live contacts of type `partner` (goal: one or two
+active). Sequences stopped by a reply and sequence steps due by Sunday (#548)
+are measured too.
+
+Not here yet, and absent rather than zero: anything LinkedIn (there is no such
+interaction kind).
 
 ---
 
@@ -236,22 +240,17 @@ Win rate by source is the number to build the page around once it exists.
 
 **Phase 3 — after #119.** Group F.
 
-**Status.** Phase 0 and the schema-free part of phase 1 are built
-(`app/metrics.py`, `GET /metrics/dashboard`): groups A and E as above — the
-weighted pipeline included, since the stage defaults of #120 exist — all of B,
-and D's stalled and overdue deals alongside the briefing's rows — #117's
-`?overdue=true` filter came with it. From group C, the part the stage log
-already answers: won and lost in the period with their value, and the win rate
-by count and by value. #118 added `deals.lost_category`, `revisit_at` and
-`source` and the briefing's revisit section (`revisit_due_on`); the lost-reason,
-by-source and revisit figures on this page are not built yet. Tasks completed per period came with `Task.completed_at`; tasks finished
-before that column existed carry their last write as the completion time.
-Still open from phase 1, because it needs a decision first: contacts untouched
-for 90 days (which contacts are worth touching).
+**Status.** All four phases are built (`app/metrics.py`,
+`GET /metrics/dashboard`): groups A to F as above, and G with #550. #271 added
+the figures that waited on #118, #119 and #135 and settled which contacts are
+worth touching. Tasks completed per period came with `Task.completed_at`; tasks
+finished before that column existed carry their last write as the completion
+time. Deals from before #118 show as "Not recorded", and projects with no deal
+are counted as such.
 
-The React client renders it at `/numbers`. Every metric above that is not in
-the response yet shows there as a skeleton linking the issue it waits on, so
-the page states what is missing rather than implying zero.
+The React client renders it at `/numbers`. What is not in the response yet (in
+group G) shows there as a skeleton linking the issue it waits on, so the page
+states what is missing rather than implying zero.
 
 Phase 0 before the section-E tasks, deliberately: it is independent, it is small,
 and having the endpoint already in place means each velocity task ships its

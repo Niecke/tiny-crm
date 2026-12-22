@@ -3,6 +3,7 @@ from decimal import Decimal
 from typing import Any
 from urllib.parse import quote
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from sqlalchemy import (
@@ -31,9 +32,19 @@ from app.archive import (
 from app.audit import AuditEvent, check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
 from app.auth.users import User
+from app.briefing import DayWindow
+from app.config import settings
 from app.db import contains, count_rows, get_session, reserved_id
+from app.email_match import same_email
 from app.google_sync import DELETED_TAG
 from app.importers.vcard import contact_to_vcard, contacts_to_vcards, import_vcards
+from app.models.attention import (
+    REPLY_DAYS,
+    UNTOUCHED_DAYS,
+    awaiting_reply,
+    untouched,
+    window_start,
+)
 from app.models.capture import Capture
 from app.models.contact import Contact
 from app.models.deal import Deal
@@ -45,6 +56,7 @@ from app.models.project import Project
 from app.models.task import Task
 from app.routers.briefing import current_time
 from app.schemas.contact import (
+    ContactAttention,
     ContactCreate,
     ContactMerge,
     ContactRead,
@@ -126,6 +138,45 @@ def _merge_rate_fields(contact: Contact, updates: dict[str, Any]) -> None:
     )
 
 
+# What a customer or a partner is kept in touch for, unless the request says
+# otherwise (#551). Nobody has to remember to switch it on for the people who
+# bring the work.
+KEEP_IN_TOUCH_DEFAULT_DAYS = 90
+_CLOSE_RELATIONS = ("customer", "partner")
+
+
+def _becomes_close(before: Contact | None, values: dict[str, Any]) -> bool:
+    """Whether `values` makes the contact a customer or a partner.
+
+    A real change: a contact that already was one, by type or by status, is not
+    "becoming" one, so an interval that was switched off stays off.
+    """
+    if before is not None and (
+        before.relation_type in _CLOSE_RELATIONS or before.lifecycle_status == "customer"
+    ):
+        return False
+    return (
+        values.get("relation_type") in _CLOSE_RELATIONS
+        or values.get("lifecycle_status") == "customer"
+    )
+
+
+def with_default_interval(
+    values: dict[str, Any], *, sent: bool, before: Contact | None = None
+) -> dict[str, Any]:
+    """`values`, with 90 days for a contact that has just become a customer or
+    partner and whose request did not set the interval itself (`sent`).
+
+    An explicit `null` is an answer, and so is an interval that is already
+    there; only an empty one is filled.
+    """
+    if sent or (before is not None and before.keep_in_touch_days is not None):
+        return values
+    if _becomes_close(before, values):
+        return {**values, "keep_in_touch_days": KEEP_IN_TOUCH_DEFAULT_DAYS}
+    return values
+
+
 @router.get("/", response_model=Page[ContactRead])
 async def list_contacts(
     skip: int = Query(default=0, ge=0),
@@ -144,6 +195,8 @@ async def list_contacts(
     works_with_freelancers: FreelancerAnswer | None = Query(default=None),
     # Every given tag, exactly as GET /tags returns it: see app/tag_filter.py.
     tag: list[str] | None = Query(default=None),
+    # Who has not answered, or who has gone quiet, as the dashboard counts them.
+    attention: ContactAttention | None = Query(default=None),
     sort: ContactSort | None = Query(default=None),
     # The archive instead of the list, never the two mixed: see app/archive.py.
     archived: bool = Query(default=False),
@@ -181,6 +234,12 @@ async def list_contacts(
             q = q.where(Contact.works_with_freelancers.is_(works_with_freelancers == "yes"))
     if (tagged := has_tags(Contact.tags, tag)) is not None:
         q = q.where(tagged)
+    if attention is not None:
+        day = DayWindow.containing(now, ZoneInfo(settings.briefing_timezone))
+        if attention == "awaiting_reply":
+            q = q.where(awaiting_reply(window_start(day, REPLY_DAYS), now))
+        else:
+            q = q.where(untouched(window_start(day, UNTOUCHED_DAYS), now))
 
     total = await count_rows(session, q)
     # Paging without a total order lets rows repeat or vanish between pages,
@@ -315,10 +374,6 @@ NAME_SIMILARITY = 0.5
 MAX_DUPLICATES = 10
 
 
-def _same_email(column: Any, email: str) -> ColumnElement[bool]:
-    return func.lower(func.trim(column)) == email
-
-
 @router.get("/duplicates", response_model=list[ContactRead])
 async def find_duplicates(
     name: str | None = Query(default=None),
@@ -343,8 +398,8 @@ async def find_duplicates(
     email_match: ColumnElement[bool] = false()
     if clean_email:
         email_match = or_(
-            _same_email(Contact.email, clean_email),
-            _same_email(Contact.email_secondary, clean_email),
+            same_email(Contact.email, clean_email),
+            same_email(Contact.email_secondary, clean_email),
         )
     similarity = (
         func.similarity(func.lower(Contact.name), clean_name) if clean_name else literal(0.0)
@@ -566,7 +621,10 @@ async def apply_create(
     """
     await _check_organization(session, body.organization_id, user)
     _reject_orphan_rate(body.known_day_rate, body.rate_currency)
-    contact = Contact(**body.model_dump(), user_id=user.id, **reserved_id(id))
+    values = with_default_interval(
+        body.model_dump(), sent="keep_in_touch_days" in body.model_fields_set
+    )
+    contact = Contact(**values, user_id=user.id, **reserved_id(id))
     session.add(contact)
     await session.flush()
     return contact
@@ -596,6 +654,7 @@ async def apply_update(
         await _check_organization(session, updates["organization_id"], user)
     if "known_day_rate" in updates or "rate_currency" in updates:
         _merge_rate_fields(contact, updates)
+    updates = with_default_interval(updates, sent="keep_in_touch_days" in updates, before=contact)
     before = snapshot(contact)
     # exclude_unset=True — only update fields the caller actually sent
     for field, value in updates.items():
@@ -624,6 +683,8 @@ _SLOT_PAIRS = (("email", "email_secondary"), ("phone", "phone_secondary"))
 # Bookkeeping and identity, never copied from the duplicate.
 _NOT_MERGED = frozenset(
     {"id", "user_id", "version", "created_at", "updated_at", "archived_at", "tags", "name"}
+    # Set by the keep-in-touch list's own actions, about this contact alone.
+    | {"keep_in_touch_snoozed_until", "keep_in_touch_stopped_on"}
     | {field for pair in _SLOT_PAIRS for field in pair}
 )
 
@@ -683,6 +744,10 @@ async def apply_merge(
     before = snapshot(survivor)
     for field in before:
         if field in _NOT_MERGED or field in _RATE_PAIR:
+            continue
+        # A stopped survivor stays stopped: the duplicate's interval would
+        # switch back on what the operator switched off.
+        if field == "keep_in_touch_days" and survivor.keep_in_touch_stopped_on is not None:
             continue
         if getattr(survivor, field) is None:
             setattr(survivor, field, getattr(duplicate, field))

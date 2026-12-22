@@ -20,6 +20,7 @@ from app import export
 from app.auth.users import User
 from app.models.business_card import BusinessCardScanRow
 from app.models.lead import LeadBlock, LeadCandidate
+from app.models.letter_sender import CompanySettings, UserLetterSender
 from app.routers import documents
 from tests.conftest import Account, create_resource
 from tests.test_cross_user_isolation import RESOURCES
@@ -348,3 +349,45 @@ async def test_open_card_scans_are_exported_without_their_photos(
     (row,) = _read(archive, "business_card_scans.json")
     assert set(row) == {"id", "status", "created_at", "reading"}
     assert (row["id"], row["reading"]) == (mine, {"name": "Ada Lovelace"})
+
+
+async def test_the_own_letter_sender_is_exported_and_nobody_elses(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    session_factory: async_sessionmaker[AsyncSession],
+    object_store: dict[str, bytes],
+) -> None:
+    assert _read(await _download(client, alice), "letter_sender.json") == []
+    own = {
+        "inhaber": "Alice Ahorn",
+        "rolle": "Inhaberin",
+        "email": "alice@beispiel.example",
+        "termin_url": "https://beispiel.example/alice",
+    }
+    async with session_factory() as session:
+        session.add(UserLetterSender(user_id=alice.id, **own))
+        session.add(UserLetterSender(user_id=bob.id, **{**own, "inhaber": "Bob Birke"}))
+        company = dict.fromkeys(
+            (
+                "firma",
+                "adresse_zeile1",
+                "adresse_zeile2",
+                "ort_kurz",
+                "web",
+                "gisa",
+                "fn",
+                "gericht",
+                "tagline",
+            ),
+            "Nur die Firma GmbH",
+        )
+        session.add(CompanySettings(id=1, **company))
+        await session.commit()
+
+    archive = await _download(client, alice)
+
+    assert _read(archive, "letter_sender.json") == [own]
+    everything = b"".join(archive.read(name) for name in archive.namelist())
+    assert b"Bob Birke" not in everything
+    assert b"Nur die Firma GmbH" not in everything
