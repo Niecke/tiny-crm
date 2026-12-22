@@ -106,6 +106,9 @@ function AccountPage() {
         <Link to="/account/stage-probabilities" className="button button-quiet">
           Stage probabilities
         </Link>
+        <Link to="/account/sequences" className="button button-quiet">
+          Sequences
+        </Link>
         <Link to="/account/api-tokens" className="button button-quiet">
           API tokens
         </Link>

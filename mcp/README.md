@@ -73,12 +73,14 @@ one `POST` each and need a token with the `propose` scope.
 | `tinycrm_get_pipeline` | none | `GET /v1/agent/deals/open` |
 | `tinycrm_get_deal` | `deal_id` (string, from search, pipeline or organization; any stage) | `GET /v1/agent/deals/{id}` |
 | `tinycrm_get_today_tasks` | none | `GET /v1/agent/tasks/today` |
+| `tinycrm_list_sequence_templates` | none | `GET /v1/agent/sequence-templates` |
 | `tinycrm_propose_contact_creation` | `name`, `reason`; optional `job_title`, `organization_id`, `email`, `phone`, `city`, `country`, `tags`, `notes` | `POST /v1/agent/proposals` |
 | `tinycrm_propose_contact_update` | `contact_id`, `changes` (object of contact fields), `reason` | `POST /v1/agent/proposals` |
 | `tinycrm_propose_deal_update` | `deal_id`, `changes` (object of deal fields), `reason` | `POST /v1/agent/proposals` |
 | `tinycrm_propose_task_creation` | `title`, `reason`, and at least one of `contact_id`, `deal_id`; optional `due_date`, `priority`, `description` | `POST /v1/agent/proposals` |
 | `tinycrm_propose_lead_candidate_creation` | `company_name`, `source`, `collected_on` (ISO date), `reason`; optional `address`, `postal_code`, `city`, `industry`, `firmenbuch_number`, `domain`, `source_url`, `score` (0-10), `verdict`, `category`, `entry_angle` | `POST /v1/agent/proposals` |
-| `tinycrm_propose_interaction_log` | `subject`, `occurred_at`, `reason`, and at least one id in `contact_ids`, `organization_ids` or `deal_ids`; optional `kind` (default `note`), `notes` | `POST /v1/agent/proposals` |
+| `tinycrm_propose_interaction_log` | `subject`, `occurred_at`, `reason`, and at least one id in `contact_ids`, `organization_ids` or `deal_ids`; optional `kind` (default `note`), `notes`, `follow_up_days`, `sequence_template_id` | `POST /v1/agent/proposals` |
+| `tinycrm_propose_sequence_enrollment` | `sequence_template_id` (from `tinycrm_list_sequence_templates`), `deal_id`, `reason` | `POST /v1/agent/proposals` |
 
 Search covers contacts, organizations and **open** deals (not won, lost or
 archived ones).
@@ -152,6 +154,10 @@ always covers all of them.
 latest moves, newest first. `open_tasks` (same shape as on a contact, with `deal_id` /
 `deal_title`) lists the open tasks about the deal; `open_tasks_truncated: true` is
 added past 20.
+
+`tinycrm_list_sequence_templates` — `{templates: [{id, name, steps: [{offset_days, channel,
+title, note?, only_if_previous_done?}], end_action}]}`; the ids go into
+`tinycrm_propose_sequence_enrollment` and `tinycrm_propose_interaction_log`.
 
 `tinycrm_get_today_tasks`:
 

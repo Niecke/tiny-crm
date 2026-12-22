@@ -47,6 +47,30 @@ async def test_an_interaction_survives_a_full_round_trip(
     assert (await erase(client, alice, f"/interactions/{created['id']}")).status_code == 204
 
 
+async def test_logging_an_email_files_it_on_the_contact(
+    client: AsyncClient, alice: Account
+) -> None:
+    """What "Log this email" sends (#131)."""
+    contact = await create_resource(client, alice, "/contacts/", {"name": "Ada Lovelace"})
+    created = await create_resource(
+        client,
+        alice,
+        "/interactions/",
+        {
+            "kind": "email",
+            "subject": "Intro",
+            "occurred_at": PAST,
+            "done": True,
+            "contact_ids": [contact["id"]],
+        },
+    )
+
+    assert created["kind"] == "email"
+    assert created["direction"] == "outbound"
+    assert created["done"] is True
+    assert created["contact_ids"] == [contact["id"]]
+
+
 async def test_a_null_link_list_clears_the_links(client: AsyncClient, alice: Account) -> None:
     contact = await create_resource(client, alice, "/contacts/", {"name": "Ada Lovelace"})
     created = await create_resource(

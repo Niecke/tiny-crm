@@ -84,6 +84,7 @@ spec:
         # rotated password would leave the running pods on the old one.
         checksum/credentials: {{ printf "%s|%s|%s|%s|%s|%s|%s|%s|%s" .Values.postgres.password $jwt $s3SecretKey .Values.backend.mail.brevoApiKey .Values.backend.businessCards.anthropicApiKey (toJson .Values.backend.letters.sender) .Values.googleSync.clientSecret .Values.googleSync.tokenEncryptionKey .Values.backend.inboundMail.secret | sha256sum }}
     spec:
+      {{- include "tinycrm.podServiceAccount" (include "tinycrm.fullname" .) | nindent 6 }}
       {{- with .Values.priorityClassName }}
       priorityClassName: {{ . | quote }}
       {{- end }}

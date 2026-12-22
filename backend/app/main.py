@@ -35,6 +35,7 @@ from app.routers import (
     history,
     inbound_mail,
     interactions,
+    keep_in_touch,
     leads,
     letters,
     mail_inbox,
@@ -44,6 +45,7 @@ from app.routers import (
     projects,
     proposals,
     search,
+    sequences,
     tags,
     tasks,
     users,
@@ -171,6 +173,7 @@ app.include_router(google.router)
 app.include_router(organizations.router)
 app.include_router(deals.router)
 app.include_router(letters.router)
+app.include_router(sequences.router)
 app.include_router(tasks.router)
 app.include_router(documents.router)
 app.include_router(projects.router)
@@ -180,6 +183,7 @@ app.include_router(profiles.router)
 app.include_router(history.router)
 app.include_router(search.router)
 app.include_router(briefing.router)
+app.include_router(keep_in_touch.router)
 app.include_router(metrics.router)
 app.include_router(admin_jobs.router)
 app.include_router(tags.router)

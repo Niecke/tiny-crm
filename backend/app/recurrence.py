@@ -9,8 +9,11 @@ instance.
 """
 
 from calendar import monthrange
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Literal, get_args
+from zoneinfo import ZoneInfo
+
+from app.config import settings
 
 RecurrenceRule = Literal["daily", "weekly", "monthly", "yearly"]
 
@@ -90,3 +93,19 @@ def next_due_date(
     if until is not None and scheduled > _as_aware(until):
         return None
     return scheduled
+
+
+def follow_up_due(occurred_at: datetime, days: int) -> datetime:
+    """`days` calendar days after `occurred_at`, at 23:59 in the operator's zone.
+
+    The same convention as the task form's end-of-local-day due dates, and the
+    zone the briefing counts its days in, so the task lands in the briefing of
+    exactly that day — DST changes in between included.
+    """
+    zone = ZoneInfo(settings.briefing_timezone)
+    if occurred_at.tzinfo is None:
+        # A naive timestamp is read as UTC, as the database stores it, not in
+        # whatever zone the server process happens to run in.
+        occurred_at = occurred_at.replace(tzinfo=UTC)
+    day = occurred_at.astimezone(zone).date() + timedelta(days=days)
+    return datetime.combine(day, time(23, 59), tzinfo=zone)

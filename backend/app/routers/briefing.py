@@ -7,6 +7,7 @@ or confirmation filters and would need their own idea of where today starts.
 """
 
 from datetime import UTC, datetime
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends
@@ -17,13 +18,16 @@ from app.auth.users import User
 from app.briefing import Briefing, DayWindow, gather_briefing
 from app.config import settings
 from app.db import get_session
+from app.keep_in_touch import DueContact
 from app.models import Capture, Deal, Interaction, Task, Watch
 from app.schemas.briefing import (
     BriefingCapture,
     BriefingDeal,
     BriefingInteraction,
+    BriefingKeepInTouch,
     BriefingOverdueDeal,
     BriefingRead,
+    BriefingRepliedSequence,
     BriefingRevisitDeal,
     BriefingTask,
     BriefingTenderDeadline,
@@ -38,8 +42,13 @@ def current_time() -> datetime:
     return datetime.now(UTC)
 
 
-def _task(task: Task, window: DayWindow) -> BriefingTask:
+def _task(
+    task: Task, window: DayWindow, steps: dict[UUID, tuple[int, int]] | None = None
+) -> BriefingTask:
+    step = (steps or {}).get(task.id)
     return BriefingTask(
+        sequence_step=step[0] if step else None,
+        sequence_step_count=step[1] if step else None,
         id=task.id,
         title=task.title,
         due_date=task.due_date,
@@ -142,13 +151,25 @@ def _revisit_deal(deal: Deal, window: DayWindow) -> BriefingRevisitDeal:
     )
 
 
+def _keep_in_touch(due: DueContact) -> BriefingKeepInTouch:
+    return BriefingKeepInTouch(
+        id=due.contact.id,
+        name=due.contact.name,
+        organization_name=due.contact.organization_name,
+        days_quiet=due.days_quiet,
+        reasons=due.reasons,
+        last_subject=due.last_interaction.subject if due.last_interaction else None,
+        project_name=due.project.name if due.project else None,
+    )
+
+
 def to_read(briefing: Briefing) -> BriefingRead:
     window = briefing.window
     return BriefingRead(
         date=window.today,
         timezone=window.tz.key,
-        overdue_tasks=[_task(t, window) for t in briefing.overdue_tasks],
-        tasks_today=[_task(t, window) for t in briefing.tasks_today],
+        overdue_tasks=[_task(t, window, briefing.sequence_steps) for t in briefing.overdue_tasks],
+        tasks_today=[_task(t, window, briefing.sequence_steps) for t in briefing.tasks_today],
         interactions_today=[_interaction(i, window) for i in briefing.interactions_today],
         unconfirmed_interactions=[
             _interaction(i, window) for i in briefing.unconfirmed_interactions
@@ -159,6 +180,20 @@ def to_read(briefing: Briefing) -> BriefingRead:
         overdue_deals=[_overdue_deal(d, window) for d in briefing.overdue_deals],
         tender_deadlines=[_tender_deadline(d, window) for d in briefing.tender_deadlines],
         revisit_deals=[_revisit_deal(d, window) for d in briefing.revisit_deals],
+        keep_in_touch=[_keep_in_touch(d) for d in briefing.keep_in_touch],
+        keep_in_touch_total=briefing.keep_in_touch_count,
+        sequences_replied=[
+            BriefingRepliedSequence(
+                deal_id=r.deal.id,
+                deal_title=r.deal.title,
+                contact_name=r.deal.contact_name,
+                organization_name=r.deal.organization_name,
+                template_name=r.template_name,
+                ended_at=r.ended_at,
+            )
+            for r in briefing.sequences_replied
+        ],
+        sequence_steps_due=briefing.sequence_steps_due,
     )
 
 
