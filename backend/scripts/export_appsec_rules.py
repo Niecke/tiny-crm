@@ -45,6 +45,8 @@ HIDDEN_API_ROUTES: dict[str, set[str]] = {
     # A client may probe the feed with HEAD; allowed so the token in the path
     # does not end up in WAF alerts.
     "HEAD": {"/calendar/{token}.ics"},
+    # Brevo's inbound-mail webhook (app/routers/inbound_mail.py).
+    "POST": {"/inbound-mail/brevo"},
 }
 
 # The frontend allowances are read from their sources, so adding or removing a

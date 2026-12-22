@@ -1,7 +1,7 @@
 """company settings and per-user letter sender
 
 Revision ID: a5ff50b12a25
-Revises: f7a8b9c0d1e2
+Revises: c4e9a1f7b2d6
 Create Date: 2026-12-22
 
 """
@@ -14,7 +14,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "a5ff50b12a25"
-down_revision: str | Sequence[str] | None = "f7a8b9c0d1e2"
+down_revision: str | Sequence[str] | None = "c4e9a1f7b2d6"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

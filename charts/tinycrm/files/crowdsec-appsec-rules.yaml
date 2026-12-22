@@ -117,6 +117,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/users/me/mail\-inbox/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/watches/[^/]+/?\z
       not: true
 - and:
@@ -539,6 +545,12 @@ rules:
     match:
       type: regex
       value: \A/api/users/me/letter\-sender/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/users/me/mail\-inbox/?\z
       not: true
   - zones:
     - URI
@@ -1548,6 +1560,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/users/me/mail\-inbox/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/watches/[^/]+/?\z
       not: true
 - and:
@@ -1742,6 +1760,12 @@ rules:
     match:
       type: regex
       value: \A/api/google/sync/confirm/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/inbound\-mail/brevo/?\z
       not: true
   - zones:
     - URI
@@ -1952,6 +1976,12 @@ rules:
     match:
       type: regex
       value: \A/api/users/me/digest/send/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/users/me/mail\-inbox/?\z
       not: true
   - zones:
     - URI

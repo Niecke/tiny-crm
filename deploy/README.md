@@ -867,6 +867,54 @@ Links point at `https://<ingress.host>/reset-password`: the page exists only
 in the React client, so rolling `frontend` back to a `sha-` tag from before
 the cutover lands invites on an app that has no such page.
 
+### Turning on filing by BCC
+
+A user can put a private address in BCC and the sent mail is filed as an
+interaction (`app/inbound_mail.py`). Brevo's
+[inbound parsing](https://developers.brevo.com/docs/inbound-parse-webhooks)
+receives the mail and posts it to the backend. Until both values below are set,
+the feature is off.
+
+Once per environment:
+
+1. Choose a subdomain that receives no other mail, one per environment:
+   `inbox.example.com` for production, `inbox-staging.example.com` for staging.
+2. In Brevo, add and verify that domain.
+3. Give it two MX records: priority 10 `inbound1.sendinblue.com.` and priority
+   20 `inbound2.sendinblue.com.`.
+4. Generate a token, `openssl rand -hex 32`, and put both values where the
+   chart reads them. The secret goes into the `tinycrm-values` Secret; the
+   domain is not secret and may go under `values:` in the HelmRelease:
+
+   ```yaml
+   backend:
+     inboundMail:
+       domain: inbox.example.com
+       secret: ...
+   ```
+
+5. [Create the webhook](https://developers.brevo.com/reference/create-webhook),
+   with the same token:
+
+   ```bash
+   curl https://api.brevo.com/v3/webhooks \
+     -H "api-key: $BREVO_API_KEY" -H "content-type: application/json" \
+     -d '{
+       "type": "inbound",
+       "events": ["inboundEmailProcessed"],
+       "domain": "inbox.example.com",
+       "url": "https://crm.example.com/api/inbound-mail/brevo",
+       "auth": {"type": "bearer", "token": "..."}
+     }'
+   ```
+
+6. Turn the inbox on under Account and send one real mail with the address in
+   BCC. Do this on staging first: that Brevo lists a BCC'd address among the
+   envelope recipients is what the filing depends on.
+
+Brevo does not sign its payloads; the bearer token is the webhook's only
+credential. To rotate it, change the value and update the webhook's `auth`.
+
 ### Running admin CLI commands
 
 `deploy/admin-cli.sh <namespace> <cli args>` runs `python -m app.cli` against

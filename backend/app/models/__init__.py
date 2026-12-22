@@ -20,6 +20,7 @@ instead, and gets the whole registry from one import.
 from app.audit import AuditEvent
 from app.auth.api_tokens import ApiToken
 from app.auth.calendar_feed import CalendarFeed
+from app.auth.mail_inbox import InboundMail, MailInbox
 from app.models import next_step  # noqa: F401
 from app.models.capture import Capture
 from app.models.contact import Contact
@@ -56,10 +57,12 @@ __all__ = [
     "GoogleAccount",
     "GoogleContactLink",
     "GooglePendingDelete",
+    "InboundMail",
     "Interaction",
     "LeadBlock",
     "LeadCandidate",
     "Letter",
+    "MailInbox",
     "Organization",
     "Profile",
     "Project",
