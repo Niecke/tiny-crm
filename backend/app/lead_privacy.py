@@ -45,13 +45,22 @@ _PERSON = rf"{_NAME}(?:[ \t]+{_PARTICLE})?(?:[ \t]+{_NAME}){{1,2}}"
 _HONORIFIC = r"(?:Herrn?|Frau|Hr|Fr|Mr|Mrs|Ms)\.?"
 _DEGREE = r"(?:(?:Dr|Mag|DI|Ing|Prof|MBA|MSc|FH|Dipl)\.?(?:-Ing\.?)?[ \t]+)"
 _TITLE = rf"(?:{_DEGREE}|{_HONORIFIC}[ \t]+)"
-# "Mag" reads as a title or as a name. The lookaheads leave one reading: a leading
-# title is a title whenever a full name still follows it. Without them a list of
-# titled names backtracks exponentially.
-_PEOPLE = (
-    rf"{_TITLE}{{0,6}}(?!{_TITLE}{_PERSON}){_PERSON}"
-    rf"(?:[ \t]*(?:,|und|and|&)[ \t]*{_DEGREE}{{0,6}}(?!{_DEGREE}{_PERSON}){_PERSON}){{0,20}}"
-)
+# Whether a person starts here, in the fewest words that make one: much cheaper to
+# look ahead for than `_PERSON`, and true in the same places.
+_PERSON_AHEAD = rf"{_NAME}(?:[ \t]+{_PARTICLE})?[ \t]+{_NAME_PART}"
+
+
+def _people(max_titles: int) -> str:
+    """One person or a list of them, after up to `max_titles` leading titles."""
+    # "Mag" reads as a title or as a name. The lookaheads leave one reading: a leading
+    # title is a title whenever a full name still follows it. Without them a list of
+    # titled names backtracks exponentially.
+    return (
+        rf"{_TITLE}{{0,{max_titles}}}(?!{_TITLE}{_PERSON_AHEAD}){_PERSON}"
+        rf"(?:[ \t]*(?:,|und|and|&)[ \t]*{_DEGREE}{{0,6}}"
+        rf"(?!{_DEGREE}{_PERSON_AHEAD}){_PERSON}){{0,20}}"
+    )
+
 
 # "Herr Max Muster", "Frau Dr. Erika Muster", "Dr. Max Muster"
 # After an honorific a single surname is enough ("Frau Meier").
@@ -63,11 +72,14 @@ _TITLED = re.compile(
 _ROLE_THEN_NAME = re.compile(
     rf"(?P<role>\b(?:{_ROLES})\b(?:[ \t]*\([^)\n]{{0,200}}\))?"
     rf"(?:[ \t]*[:–—-][ \t]*|[ \t]+(?:ist|is|sind|are|war|was)[ \t]+|[ \t]+))"
-    rf"(?P<name>{_PEOPLE})"
+    rf"(?P<name>{_people(6)})"
 )
 # "Max Muster, Geschäftsführer", "Max Muster (CEO)"
+# Fewer leading titles here: this pattern is tried at every word, so each one costs
+# time. No name is lost to it, as a match can start at a later title; with more than
+# three, the first ones stay in the text.
 _NAME_THEN_ROLE = re.compile(
-    rf"(?P<name>{_PEOPLE})(?P<role>[ \t]*(?:,|\(|[–—-])[ \t]*(?:{_ROLES})\b)"
+    rf"(?P<name>{_people(3)})(?P<role>[ \t]*(?:,|\(|[–—-])[ \t]*(?:{_ROLES})\b)"
 )
 _PROFILE_LINK = re.compile(
     r"https?://(?:[\w-]+\.)?(?:linkedin\.com/(?:in|pub)/|xing\.com/(?:profile|pub)/|"

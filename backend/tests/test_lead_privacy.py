@@ -37,6 +37,8 @@ from tests.conftest import Account
         # "Mag" can be read as a title or as a name.
         ("Dr Mag Muster", "[name removed]"),
         ("CEO Mag Muster", "CEO [name removed]"),
+        # More titles than the pattern takes: the name still goes.
+        ("Prof. Dr. Mag. DI Ing. Max Muster, CEO", "[name removed], CEO"),
     ],
 )
 def test_names_anchored_by_a_title_or_role_are_removed(text: str, expected: str) -> None:
@@ -77,6 +79,8 @@ def test_an_overlong_address_does_not_stay_readable() -> None:
         ("Aa Aa, ", 20_000),
         ("Mag Max Muster, ", 5_000),
         ("Dr Dr Dr, ", 5_000),
+        # As long as `entry_angle` may be.
+        ("Mag Mag Mag Mag Mag Mag Mag Mag, ", 50_000),
     ],
 )
 def test_crafted_text_is_redacted_quickly(unit: str, size: int) -> None:
