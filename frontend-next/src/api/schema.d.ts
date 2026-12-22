@@ -2428,7 +2428,7 @@ export interface paths {
         put?: never;
         /**
          * Confirm Mfa Setup
-         * @description Turn MFA on with the first code from the authenticator.
+         * @description Turn MFA on with the password and the first code from the authenticator.
          */
         post: operations["confirm_mfa_setup_users_me_mfa_confirm_post"];
         delete?: never;
@@ -5497,8 +5497,13 @@ export interface components {
             /** Expires In */
             expires_in: number;
         };
-        /** MfaCode */
+        /**
+         * MfaCode
+         * @description The body that turns MFA on.
+         */
         MfaCode: {
+            /** Password */
+            password: string;
             /** Code */
             code: string;
         };

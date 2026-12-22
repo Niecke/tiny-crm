@@ -9183,7 +9183,7 @@
           "users"
         ],
         "summary": "Confirm Mfa Setup",
-        "description": "Turn MFA on with the first code from the authenticator.",
+        "description": "Turn MFA on with the password and the first code from the authenticator.",
         "operationId": "confirm_mfa_setup_users_me_mfa_confirm_post",
         "requestBody": {
           "content": {
@@ -19219,6 +19219,11 @@
       },
       "MfaCode": {
         "properties": {
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Password"
+          },
           "code": {
             "type": "string",
             "maxLength": 64,
@@ -19228,9 +19233,11 @@
         },
         "type": "object",
         "required": [
+          "password",
           "code"
         ],
-        "title": "MfaCode"
+        "title": "MfaCode",
+        "description": "The body that turns MFA on."
       },
       "MfaDisable": {
         "properties": {
