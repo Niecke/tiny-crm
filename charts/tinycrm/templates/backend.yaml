@@ -28,7 +28,7 @@ stringData:
   ANTHROPIC_API_KEY: {{ . | quote }}
   {{- end }}
   {{- with .Values.backend.letters.sender }}
-  # The sender printed on letter PDFs (app/letter_pdf.py). Unset = no PDF.
+  # Deprecated: only seeds the empty letter sender tables (#591).
   LETTER_SENDER: {{ toJson . | quote }}
   {{- end }}
   {{- with .Values.googleSync.clientSecret }}

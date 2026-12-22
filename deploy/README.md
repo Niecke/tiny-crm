@@ -717,15 +717,30 @@ model and tokens it used on the review screen, to compare the cost.
 ### Turning on letter PDFs
 
 The letter page's "Download PDF" button (`app/letter_pdf.py`, FEATURES.md
-"Letters") prints the sender — letterhead, return line, footer, signature — from
-`backend.letters.sender`. Without it the endpoint answers 503 and names
-`LETTER_SENDER`. The values are the company's address and register data, so
-they go in the private `tinycrm-values` Secret, not in git:
+"Letters") prints the company data — letterhead, return line, footer — and the
+personal data of the letter's owner. Both are kept in the database and edited in
+the app, with no Secret edit and no redeploy:
+
+- **Account → Company** (superusers): name, address, register data and,
+  optionally, your own Art. 14 privacy notice (link, German text, English
+  text).
+- **Account → Letter sender** (every user): name, role, e-mail, booking link.
+
+Until both are filled in, the endpoint answers 503 and says which page is
+missing.
+
+Every letter written in tinyCRM also carries an Art. 14 GDPR privacy notice
+that by default links to `https://<web>/datenschutz`: publish that page before
+the first letter.
+
+**Deprecated: `backend.letters.sender`.** An installation that set the sender
+there (`LETTER_SENDER`) is filled from it once, when the API starts and the
+tables are empty:
 
 ```yaml
 backend:
   letters:
-    sender:
+    sender: # in the private tinycrm-values Secret, not in git
       firma: ...
       inhaber: ...
       adresse_zeile1: ...
@@ -741,13 +756,17 @@ backend:
       termin_url: ...
 ```
 
-Every letter written in tinyCRM also carries an Art. 14 GDPR privacy notice that
-links to `https://<web>/datenschutz`: publish that page before the first letter.
+All thirteen keys are required. The personal keys go to one active account: the
+one whose login e-mail is `email`, else the only superuser, else the only user.
+If none of these applies, the API logs a warning and each user fills in the
+Letter sender page. Check the startup log after the upgrade. From then on the
+value is ignored, and it can be removed from the Secret once you no longer need
+to roll back to a release that reads it (that release does not see what was
+edited in the app). A later release removes the setting. On a fresh install, use
+the two pages.
 
-All thirteen keys are required. The chart writes them as JSON into the backend
-Secret and rolls the backend pods when they change. Staging's backend limit is
-256 Mi: a render runs in a child process that needs about 50 MiB, so watch the
-pod's memory after the rollout.
+Staging's backend limit is 256 Mi: a render runs in a child process that needs
+about 50 MiB, so watch the pod's memory after the rollout.
 
 ### Turning on Google Contacts sync
 

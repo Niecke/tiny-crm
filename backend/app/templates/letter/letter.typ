@@ -2,7 +2,7 @@
 // ported from niecke-it-consulting/typst/letter.typ.
 //
 // Data (JSON in sys.inputs.data, built by app/letter_pdf.py):
-//   absender   sender (from the LETTER_SENDER setting)
+//   absender   sender (company settings and the letter owner's data)
 //   empfaenger lines of the address block, the first is bold
 //   datum, betreff
 //   absaetze   body: a list of block nodes (see `blocks`)
