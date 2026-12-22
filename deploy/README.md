@@ -590,8 +590,11 @@ What to expect from it:
 
 - **Pools.** `worker.pools` gives each pool its queues and its number of
   parallel jobs. `mail` has two slots nothing else can take; `default` has one
-  and also runs the queue's housekeeping and the nightly deletion of expired
-  lead data (`worker.enabled: false` stops that too). All pools share one process and its
+  and also runs the queue's housekeeping, the nightly deletion of expired
+  lead data and the sweep of old card scans (`worker.enabled: false` stops those
+  too); `cards` has two and reads business cards. A `worker.pools` set in
+  `tinycrm-values` replaces the whole list, so it has to name `cards`, or every
+  scan fails after an hour. All pools share one process and its
   memory limit — if a heavy task ever gets the pod OOM-killed, mail waits until
   it is back. The fix then is a Deployment per pool, which is the same command
   with a one-entry `WORKER_POOLS`.
@@ -685,12 +688,15 @@ backend:
     anthropicApiKey: sk-ant-...
 ```
 
-The photos are sent to Anthropic to be read and are not stored anywhere.
+The worker reads the cards, so scanning needs `worker.enabled: true` (rendering
+fails with a key and no worker). The photos are kept in the database only until
+they are read — normally seconds, at most about an hour while a worker runs —
+then sent nowhere but Anthropic and deleted. The nightly backup leaves them out.
 
 The model that reads them is `backend.businessCards.model` (default
 `claude-opus-5-5`). It is not secret, so set it under `values:` in
 `deploy/flux/prod/helmrelease.yaml` — or in `tinycrm-values`, if you would
-rather not commit it. Either change rolls the backend pods with the new
+rather not commit it. Either change rolls the worker pods with the new
 `BUSINESS_CARD_MODEL`; no new image or release is needed. Each scan shows the
 model and tokens it used on the review screen, to compare the cost.
 

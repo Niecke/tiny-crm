@@ -132,26 +132,45 @@ company must never delete the people who worked there.
 
 ## Business card scanning
 
-`POST /business-cards/scan` · `POST /business-cards/import` · screen: Contacts → **Scan card** (#262)
+`POST /business-cards/scan` · `GET /business-cards/scans` ·
+`GET`/`DELETE /business-cards/scans/{id}` · `POST /business-cards/import` ·
+screen: Contacts → **Scan card** (#262, #287)
 
 **Read, check, then file — never in one step.** `scan` takes a photo of the
 card's front and, optionally, its back (multipart `front` / `back`; JPEG, PNG,
-GIF or WebP by their bytes, 5 MB a side) and returns a *draft*: the person, the
-company, and the company already on file it most likely is. Nothing is written
-and the photos are not kept. `import` files the corrected draft: either a new
-`organization` or `contact.organization_id` for one on file (both is a 422),
-created in one transaction so a refused contact never leaves a company behind.
+GIF or WebP by their bytes, 5 MB a side) and answers **202** with a scan id at
+once; the worker reads the card. A scan is `pending`, `reading`, `ready` or
+`failed`. A ready one holds a *draft*: the person, the company, and the company
+already on file it most likely is — matched when the scan is fetched, so it
+reflects the companies on file at review time. Nothing is filed until `import`
+files the corrected draft: either a new `organization` or
+`contact.organization_id` for one on file (both is a 422), created in one
+transaction so a refused contact never leaves a company behind. With `scan_id`
+the same transaction deletes the scan.
+
+**Scans wait to be reviewed.** `GET /scans` lists the caller's open ones, newest
+first, so drafts survive a closed tab. `DELETE` discards one in any state. The
+worker sweeps every 10 minutes: a scan still unread after an hour fails, and any
+scan is deleted 7 days after it was created.
+
+**The photos are stored only until read.** They wait in the scan's row in
+Postgres, never in the job's arguments, and are cleared in the same statement
+that records the result or the final failure. The nightly dump holds no rows of
+this table; a Hetzner server snapshot taken while a photo waits does.
 
 **The reading is Claude's.** `app/business_cards.py` sends the photos to the
 Anthropic API (`ANTHROPIC_API_KEY`, model `BUSINESS_CARD_MODEL`) and gets back a
 fixed schema rather than a column of OCR text — the hard part of a card is which
 line is the person and which number the switchboard. Without a key `scan` is a
-**503** naming the variable. A failed or declined read is a **502** with a
-message the screen shows as is; neither the photos nor the reading reach a log.
-Every scan also returns `usage` — the model that answered (after a refusal
-fallback, the one that took over) and the input and output tokens it billed —
-shown on the review screen and logged, so the cost of a read can be checked
-against the price list.
+**503** naming the variable, and so is a scan that cannot be queued
+(`QUEUE_UNAVAILABLE`). A timeout, a connection error, a rate limit or a 5xx is
+retried up to three times. A refusal, an unusable answer, any other error, or a
+card with neither a name nor a company fails the scan at once, with a message the
+screen shows as is; neither the photos nor the reading reach a log. A ready
+scan also carries `usage` — the model that answered (after a refusal fallback,
+the one that took over) and the input and output tokens it billed — shown on the
+review screen and logged, so the cost of a read can be checked against the price
+list.
 
 **Matching an existing company.** Same domain first — taken from the printed
 domain, the website, or the email unless that is a mailbox provider's
@@ -162,6 +181,10 @@ match is preselected on the review screen, so one company does not become two.
 **On the phone.** "Take photo" opens the rear camera; "Upload" picks a file.
 The screen shrinks each photo to 1600 px on its longest edge as a JPEG before
 sending it, which also turns an iPhone's HEIC into something the API accepts.
+After the upload the form is empty again, so a stack of cards can be
+photographed one after the other. The scans are listed below it and update while
+they are read; **Review** opens a draft. The photos are shown beside it, and
+**Try again** offered on a failed scan, only in the tab that took them.
 
 ---
 
@@ -1059,7 +1082,8 @@ the export reads every table, and the erase is archive-then-`DELETE`.
 downloads `tinycrm-export-<date>.zip`. It holds one JSON file per record type —
 `contacts`, `organizations`, `deals`, `deal_stage_events`, `letters`, `tasks`,
 `interactions`, `projects`, `profiles`, `documents`, `watches`, `watch_checks`, `captures`,
-`lead_candidates`, `lead_blocks`, `proposals`, `history` (the change log) — each a list of rows in the shape the
+`lead_candidates`, `lead_blocks`, `proposals`, `history` (the change log),
+`business_card_scans` (open drafts, without photos) — each a list of rows in the shape the
 API returns them in, links as id lists. **Archived records are included.**
 `profile.json` has the account's id, email and name; `manifest.json` the export
 time, the app version and a count per file. Every document's current file is
@@ -1087,8 +1111,9 @@ under them (the links are `SET NULL`); a person's documents have to be deleted
 one by one, and so do the interactions and tasks that name them in free text.
 
 **Retention.** Apart from lead candidates and blocks, which a nightly job
-deletes after fixed periods (Lead candidates, above), nothing is purged
-automatically. A record stays until it is
+deletes after fixed periods (Lead candidates, above), and business card scans,
+gone after 7 days at the latest (Business card scanning, above), nothing is
+purged automatically. A record stays until it is
 deleted by hand, archived or not: archiving takes it out of the lists, it does
 not start a clock. Once erased or purged, it is gone from the database and the bucket at
 once, but copies remain in backups until those expire:
@@ -1096,6 +1121,8 @@ once, but copies remain in backups until those expire:
 - **Off-site backup** (`backup` in `charts/tinycrm/values.yaml`): a daily
   database dump plus the documents, in a GCS bucket whose lifecycle rule keeps
   **14 days**. That rule is set on the bucket by hand, outside this repository.
+  The dump leaves out the rows of `business_card_scans`, so unreviewed drafts
+  are gone after a restore.
 - **Hetzner server snapshots** hold the database as well. Their retention is
   set in Hetzner, not here, and is not recorded in this repository.
 
@@ -1512,6 +1539,10 @@ queue (`send_briefing_mail`, `send_briefing_slack`, `send_weekly_digest`, queued
 by `dispatch_briefings` and `dispatch_weekly_digests`), so a delivery that failed
 shows here.
 
+Business cards are read by `read_business_card` on the `cards` queue, which has
+a pool of its own so a slow model call never holds up housekeeping. A failed read
+shows here too. `sweep_card_scans` runs every 10 minutes on `default`.
+
 It is **read-only** (no retry, no cancel) and never shows job arguments or
 locks. Why a job failed is only in the worker's log: the queue does not store
 it. Finished jobs are kept 7 days (succeeded) and 30 days (the rest), so the
@@ -1654,7 +1685,7 @@ All via env or `backend/.env` (see `.env.example`).
 | `SEND_NOW_COOLDOWN_SECONDS` | 60 | between two "Send now" per user and kind |
 | `BRIEFING_TIMEZONE` | `Europe/Berlin` | the zone of the schedules and of "today" |
 | `APP_URL` | unset | the links in the briefing and the mails |
-| `ANTHROPIC_API_KEY` | unset | reads scanned business cards; without it scanning answers 503 |
+| `ANTHROPIC_API_KEY` | unset | reads scanned business cards; the API and the worker both need it, and without it scanning answers 503 |
 | `BUSINESS_CARD_MODEL` | `claude-opus-5-5` | the Claude model that reads the cards |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | unset | the Google OAuth client; without them (and the two below, and `APP_URL`) Google sync answers 503 |
 | `GOOGLE_REDIRECT_URI` | unset | `https://<host>/api/google/callback`, as registered on the OAuth client |
