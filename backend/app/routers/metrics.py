@@ -21,6 +21,7 @@ from app.metrics import (
     PeriodKind,
     activity_metrics,
     attention_metrics,
+    delivery_metrics,
     outcome_metrics,
     outreach_metrics,
     pipeline_metrics,
@@ -42,10 +43,11 @@ async def get_dashboard_metrics(
 ) -> DashboardMetrics:
     """The dashboard's numbers for the calendar `period` containing today.
 
-    Pipeline, the per-stage ages and the attention counts are as of now; the
-    rest covers the period, which is echoed back resolved. `trends` is always
-    the last ten weeks, and `outreach` has fixed windows of its own. Today is a
-    calendar day in BRIEFING_TIMEZONE, as in the morning briefing.
+    Pipeline, the per-stage ages, the attention counts and the running and quiet
+    projects are as of now; the rest covers the period, which is echoed back
+    resolved. `trends` is always the last ten weeks, and `outreach` has fixed
+    windows of its own. Today is a calendar day in BRIEFING_TIMEZONE, as in the
+    morning briefing.
     """
     window = Period.containing(period, now, ZoneInfo(settings.briefing_timezone))
     # One session, so the queries run one after another: an AsyncSession is
@@ -62,8 +64,9 @@ async def get_dashboard_metrics(
         pipeline=await pipeline_metrics(session, user.id),
         velocity=await velocity_metrics(session, user.id, window),
         outcomes=await outcome_metrics(session, user.id, window),
-        attention=await attention_metrics(session, user.id, window),
+        attention=await attention_metrics(session, user.id, window, now),
         activity=await activity_metrics(session, user.id, window),
+        delivery=await delivery_metrics(session, user.id, window, now),
         trends=await trend_metrics(session, user.id, now, window.tz),
         outreach=await outreach_metrics(session, user.id, now, window.tz),
     )

@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, test } from 'vitest'
 import type { ProjectRead } from './api/types'
-import { createProject, dealProjectsQuery, statusOf, updateProject } from './projects'
+import { createProject, dealProjectsQuery, projectsQuery, statusOf, updateProject } from './projects'
 import { http, server, testApi } from './test/server'
 
 describe('statusOf', () => {
@@ -83,5 +83,24 @@ describe('the deal that paid for a project (#119)', () => {
 
     expect(query?.get('deal_id')).toBe('deal-1')
     expect(page.items.map((p) => p.id)).toEqual(['project-1'])
+  })
+})
+
+describe('the quiet filter (#271)', () => {
+  const asked = async (quiet?: boolean) => {
+    let params: URLSearchParams | undefined
+    server.use(
+      http.get('/projects/', ({ request, response }) => {
+        params = new URL(request.url).searchParams
+        return response(200).json({ items: [], total: 0, skip: 0, limit: 25 })
+      }),
+    )
+    await new QueryClient().fetchQuery(projectsQuery(testApi(), { quiet }))
+    return params!
+  }
+
+  test('asks for quiet projects only when set', async () => {
+    expect((await asked(true)).get('quiet')).toBe('true')
+    expect((await asked()).has('quiet')).toBe(false)
   })
 })

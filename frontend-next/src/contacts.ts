@@ -122,6 +122,7 @@ export type ContactFilters = {
   // Only contacts carrying every one of these, picked from GET /tags (#15).
   tags?: string[]
   sort?: ContactSort
+  attention?: ContactAttention
   // The archive instead of the list (#140).
   archived?: boolean
   page?: number
@@ -129,15 +130,23 @@ export type ContactFilters = {
 
 export type ContactSort = 'name' | 'last_contact'
 
+export type ContactAttention = 'awaiting_reply' | 'untouched'
+
+// Who needs attention, as the Numbers page counts them (#271).
+export const contactAttentionOptions: { value: ContactAttention; label: string }[] = [
+  { value: 'awaiting_reply', label: 'Awaiting a reply' },
+  { value: 'untouched', label: 'Untouched for 90 days' },
+]
+
 export const contactSortOptions: { value: ContactSort; label: string }[] = [
   { value: 'name', label: 'Name' },
   { value: 'last_contact', label: 'Last contact' },
 ]
 
 // Sorted by name on the server unless `sort` says otherwise.
-export const contactsQuery = (api: Api, { q, status, relation, tags, sort, archived, page = 1 }: ContactFilters) =>
+export const contactsQuery = (api: Api, { q, status, relation, tags, sort, attention, archived, page = 1 }: ContactFilters) =>
   queryOptions({
-    queryKey: ['contacts', 'list', { q, status, relation, tags, sort, archived, page }],
+    queryKey: ['contacts', 'list', { q, status, relation, tags, sort, attention, archived, page }],
     queryFn: () =>
       unwrap(
         api.GET('/contacts/', {
@@ -148,6 +157,7 @@ export const contactsQuery = (api: Api, { q, status, relation, tags, sort, archi
               relation_type: relation,
               tag: tags?.length ? tags : undefined,
               sort,
+              attention,
               archived: archived || undefined,
               skip: (page - 1) * PAGE_SIZE,
               limit: PAGE_SIZE,

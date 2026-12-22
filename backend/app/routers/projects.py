@@ -1,4 +1,6 @@
+from datetime import datetime
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
@@ -8,13 +10,17 @@ from app.archive import archived_is, require_archived, require_live, set_archive
 from app.audit import check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
 from app.auth.users import User
+from app.briefing import DayWindow
+from app.config import settings
 from app.db import contains, count_rows, get_session
 from app.links import load_scoped
+from app.models.attention import QUIET_DAYS, quiet_project, window_start
 from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.document import Document
 from app.models.project import Project
 from app.models.task import Task
+from app.routers.briefing import current_time
 from app.schemas.page import Page
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
 
@@ -71,6 +77,9 @@ async def list_projects(
     search: str | None = None,
     archived: bool = False,
     deal_id: UUID | None = Query(default=None),
+    # Running, with no interaction or task activity in 30 days (#271).
+    quiet: bool = Query(default=False),
+    now: datetime = Depends(current_time),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
 ) -> Page[ProjectRead]:
@@ -79,6 +88,9 @@ async def list_projects(
         query = query.where(contains(Project.name, search))
     if deal_id is not None:
         query = query.where(Project.deal_id == deal_id)
+    if quiet:
+        day = DayWindow.containing(now, ZoneInfo(settings.briefing_timezone))
+        query = query.where(quiet_project(day.today, window_start(day, QUIET_DAYS), now))
     total = await count_rows(session, query)
     result = await session.execute(
         query.order_by(Project.start_date.desc(), Project.id.asc()).offset(skip).limit(limit)
