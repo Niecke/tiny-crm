@@ -71,7 +71,12 @@ jobs_app = App(
     ),
     # Every module that defines tasks. A worker that meets a job whose module
     # it never imported fails it as "task not found".
-    import_paths=["app.jobs.mail", "app.jobs.briefing", "app.jobs.leads"],
+    import_paths=[
+        "app.jobs.mail",
+        "app.jobs.briefing",
+        "app.jobs.leads",
+        "app.jobs.paperless",
+    ],
     worker_defaults={"stalled_worker_timeout": STALLED_WORKER_SECONDS},
 )
 

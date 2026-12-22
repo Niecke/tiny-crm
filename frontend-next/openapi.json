@@ -5183,6 +5183,55 @@
         }
       }
     },
+    "/documents/{document_id}/paperless": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Send Document To Paperless",
+        "description": "Queue the document's file for Paperless-ngx. The worker does the upload.\n\nSafe to repeat: a finished or running hand-over comes back as it is, and the\nworker looks for the same bytes in Paperless before it uploads.",
+        "operationId": "send_document_to_paperless_documents__document_id__paperless_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/documents/{document_id}/archive": {
       "post": {
         "tags": [
@@ -5279,6 +5328,32 @@
             }
           }
         }
+      }
+    },
+    "/paperless/status": {
+      "get": {
+        "tags": [
+          "paperless"
+        ],
+        "summary": "Paperless Status",
+        "operationId": "paperless_status_paperless_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperlessStatus"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
       }
     },
     "/projects/": {
@@ -15031,6 +15106,16 @@
             "type": "integer",
             "title": "Version"
           },
+          "paperless": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaperlessHandoverRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "has_preview": {
             "type": "boolean",
             "title": "Has Preview",
@@ -18363,6 +18448,85 @@
           "limit"
         ],
         "title": "Page[WatchRead]"
+      },
+      "PaperlessHandoverRead": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "uploading",
+              "processing",
+              "done",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "outdated": {
+            "type": "boolean",
+            "title": "Outdated"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url",
+            "description": "The document in Paperless' web interface (VPN only).",
+            "readOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "error",
+          "outdated",
+          "sent_at",
+          "url"
+        ],
+        "title": "PaperlessHandoverRead",
+        "description": "A document's copy in Paperless, or how far getting it there is."
+      },
+      "PaperlessStatus": {
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          }
+        },
+        "type": "object",
+        "required": [
+          "configured"
+        ],
+        "title": "PaperlessStatus",
+        "description": "Whether documents can be handed over to Paperless-ngx at all."
       },
       "PasswordChange": {
         "properties": {

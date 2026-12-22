@@ -10,6 +10,7 @@ import zipfile
 from collections.abc import AsyncIterator, Iterator
 from datetime import date
 from typing import Any, BinaryIO
+from uuid import UUID
 
 import pytest
 from botocore.exceptions import ClientError
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app import export
 from app.auth.users import User
 from app.models.lead import LeadBlock, LeadCandidate
+from app.models.paperless import PaperlessHandover
 from app.routers import documents
 from tests.conftest import Account, create_resource
 from tests.test_cross_user_isolation import RESOURCES
@@ -127,6 +129,27 @@ async def test_the_export_holds_every_documents_file(
     # The slash in the title must not become a directory in the archive.
     assert archive.read(f"documents/{document_id}/Q3 _ contract.md") == b"# Signed\n"
     assert _read(archive, "manifest.json")["documents_missing_file"] == []
+
+
+async def test_the_export_says_which_documents_are_in_paperless(
+    client: AsyncClient,
+    alice: Account,
+    object_store: dict[str, bytes],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    created = await RESOURCES[-1].create(client, alice)
+    async with session_factory() as session:
+        session.add(
+            PaperlessHandover(
+                document_id=UUID(created["id"]), status="done", paperless_document_id=8
+            )
+        )
+        await session.commit()
+
+    archive = await _download(client, alice)
+
+    [row] = _read(archive, "documents.json")
+    assert row["paperless"]["status"] == "done"
 
 
 async def test_a_document_without_its_file_is_named_not_dropped(

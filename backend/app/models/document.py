@@ -11,12 +11,18 @@ from app.db import Base
 from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.organization import Organization
+from app.models.paperless import PaperlessHandover
 
 if TYPE_CHECKING:
     # Runtime import would be a cycle: project.py imports this module. The
     # relationship below resolves "Project" through SQLAlchemy's registry
     # instead, so only the annotation needs the name.
     from app.models.project import Project
+
+
+# The file extension a download is named with, per stored format. Shared by the
+# download, the data export and the hand-over to Paperless.
+EXTENSIONS = {"pdf": "pdf", "markdown": "md", "txt": "txt"}
 
 
 def _link_table(name: str, other: str, other_table: str) -> Table:
@@ -73,6 +79,15 @@ class Document(Record, Base):
         secondary="project_documents",
         back_populates="documents",
         lazy="selectin",
+    )
+
+    # The copy in Paperless-ngx, if one was asked for. Not part of the change
+    # history: the audit snapshot only reads many-to-many relationships.
+    paperless: Mapped[PaperlessHandover | None] = relationship(
+        lazy="selectin",
+        uselist=False,
+        passive_deletes=True,
+        cascade="all, delete-orphan",
     )
 
     # The API speaks in ids; these keep DocumentRead a plain model_validate

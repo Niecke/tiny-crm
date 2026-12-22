@@ -38,6 +38,7 @@ from app.routers import (
     letters,
     metrics,
     organizations,
+    paperless,
     profiles,
     projects,
     proposals,
@@ -171,6 +172,7 @@ app.include_router(deals.router)
 app.include_router(letters.router)
 app.include_router(tasks.router)
 app.include_router(documents.router)
+app.include_router(paperless.router)
 app.include_router(projects.router)
 app.include_router(interactions.router)
 app.include_router(watches.router)
