@@ -7,8 +7,8 @@ Expand only: the previous release neither reads nor writes the two new tables,
 and its inserts into `agent_proposals` get the server default for `source`.
 Nothing to backfill: every existing proposal came from an agent.
 
-Revision ID: e6f7a8b9c0d1
-Revises: d5e6f7a8b9c0
+Revision ID: f7a8b9c0d1e2
+Revises: e6f7a8b9c0d1
 Create Date: 2026-12-22 12:00:00.000000
 
 """
@@ -20,8 +20,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "e6f7a8b9c0d1"
-down_revision: str | Sequence[str] | None = "d5e6f7a8b9c0"
+revision: str = "f7a8b9c0d1e2"
+down_revision: str | Sequence[str] | None = "e6f7a8b9c0d1"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

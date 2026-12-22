@@ -31,17 +31,20 @@ from app.leads import domain_key, lead_lock_key, same_company
 from app.models import Contact, Deal, Interaction, Organization, Project, Task
 from app.models.lead import LeadCandidate
 from app.models.proposal import AgentProposal
-from app.routers import contacts, deals, interactions, leads, organizations, tasks
+from app.models.sequence import SequenceEnrollment, SequenceTemplate
+from app.routers import contacts, deals, interactions, leads, organizations, sequences, tasks
 from app.schemas.contact import ContactCreate, ContactRead, ContactUpdate
 from app.schemas.deal import DealCreate, DealRead, DealUpdate
 from app.schemas.interaction import InteractionCreate, InteractionRead, InteractionUpdate
 from app.schemas.lead import LeadCandidateCreate, LeadCandidateRead
 from app.schemas.organization import OrganizationCreate, OrganizationRead, OrganizationUpdate
 from app.schemas.proposal import EntityType, ProposalAction, ProposalSource
+from app.schemas.sequence import SequenceEnrollmentCreate, SequenceEnrollmentRead
 from app.schemas.task import TaskCreate, TaskRead, TaskUpdate
 
 # entity type -> (Create, Update, Read) schemas.
-# A lead candidate has no Update schema: it can only be proposed as a create.
+# A lead candidate and a sequence enrollment have no Update schema: they can only
+# be proposed as a create.
 SCHEMAS: dict[EntityType, tuple[type[BaseModel], type[BaseModel] | None, type[BaseModel]]] = {
     "contact": (ContactCreate, ContactUpdate, ContactRead),
     "organization": (OrganizationCreate, OrganizationUpdate, OrganizationRead),
@@ -49,7 +52,11 @@ SCHEMAS: dict[EntityType, tuple[type[BaseModel], type[BaseModel] | None, type[Ba
     "task": (TaskCreate, TaskUpdate, TaskRead),
     "interaction": (InteractionCreate, InteractionUpdate, InteractionRead),
     "lead_candidate": (LeadCandidateCreate, None, LeadCandidateRead),
+    "sequence_enrollment": (SequenceEnrollmentCreate, None, SequenceEnrollmentRead),
 }
+
+# Types that exist only as a create: there is nothing to edit or archive.
+CREATE_ONLY: frozenset[EntityType] = frozenset({"lead_candidate", "sequence_enrollment"})
 
 # Create proposals of these types must link to at least one other record (#417):
 # an interaction or task about nothing shows up on no contact, deal or project
@@ -67,6 +74,7 @@ MODELS: dict[EntityType, tuple[Any, str, str]] = {
     "task": (Task, "title", "Task"),
     "interaction": (Interaction, "subject", "Interaction"),
     "lead_candidate": (LeadCandidate, "company_name", "Lead candidate"),
+    "sequence_enrollment": (SequenceEnrollment, "template_name", "Sequence"),
 }
 
 # Payload fields that hold the id of another record, and what they point at.
@@ -77,6 +85,7 @@ _REFERENCE_MODELS: dict[str, Any] = {
     "deal": Deal,
     "interaction": Interaction,
     "project": Project,
+    "sequence_template": SequenceTemplate,
 }
 # The entity type of a proposal that can reserve an id for each model. Projects
 # cannot be proposed, so no reserved id is ever one.
@@ -92,6 +101,7 @@ _REFERENCE_LABELS = {
     Deal: "title",
     Interaction: "subject",
     Project: "name",
+    SequenceTemplate: "name",
 }
 
 
@@ -126,9 +136,10 @@ def validate_payload(
     The result is what gets stored: JSON-safe and holding only the fields that
     were sent, so approving it later means exactly what the agent asked for.
     """
-    if entity_type == "lead_candidate" and action != "create":
+    if entity_type in CREATE_ONLY and action != "create":
         raise HTTPException(
-            status_code=422, detail="A lead candidate can only be proposed as a create"
+            status_code=422,
+            detail=f"A {entity_label(entity_type).lower()} can only be proposed as a create",
         )
     if action == "archive":
         if payload:
@@ -143,7 +154,7 @@ def validate_payload(
     if action == "update" and not payload:
         raise HTTPException(status_code=422, detail="An update needs at least one field")
     schema = create_schema if action == "create" else update_schema
-    assert schema is not None  # a lead candidate's update was refused above
+    assert schema is not None  # an update of a create-only type was refused above
     # The schemas ignore unknown fields, which suits the web forms but turned a
     # misspelt field (`contact_id` for `contact_ids`) into a silently dropped
     # one (#417). Refuse them here, in pydantic's own error shape, together
@@ -467,6 +478,10 @@ async def apply(
                 created = await leads.apply_create(
                     session, cast(LeadCandidateCreate, body), user, id=proposal.entity_id
                 )
+            case "sequence_enrollment":
+                created = await sequences.apply_create(
+                    session, cast(SequenceEnrollmentCreate, body), user, id=proposal.entity_id
+                )
         return cast(UUID, created.id)
 
     target_id = proposal.target_id
@@ -496,7 +511,7 @@ async def apply(
             await interactions.apply_update(
                 session, target_id, cast(InteractionUpdate, update), user
             )
-        case "lead_candidate":
+        case "lead_candidate" | "sequence_enrollment":
             raise HTTPException(status_code=409, detail="This kind of record cannot be updated")
     return target_id
 

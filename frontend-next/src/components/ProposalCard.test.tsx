@@ -183,3 +183,52 @@ describe('ProposalCard provenance', () => {
     expect(screen.getByText('a deleted token')).toBeInTheDocument()
   })
 })
+
+describe('ProposalCard sequence enrollment', () => {
+  const proposal = {
+    id: 'p9',
+    entity_type: 'sequence_enrollment',
+    action: 'create',
+    target_id: null,
+    entity_id: null,
+    depends_on: [],
+    proposed_payload: { sequence_template_id: 't1', deal_id: 'd1' },
+    reason: 'Start the outreach',
+    status: 'pending',
+    created_at: '2026-12-01T10:00:00Z',
+    source: 'agent',
+    token_name: 'agent',
+    target_label: null,
+    current: null,
+  } as ProposalRead
+
+  test('names the sequence and the deal instead of their ids', () => {
+    render(
+      <ul>
+        <ProposalCard
+          proposal={proposal}
+          labels={{ t1: 'Letter + LinkedIn', d1: 'Platform migration' }}
+          onApprove={() => {}}
+          onReject={() => {}}
+        />
+      </ul>,
+    )
+    expect(screen.getByText('New sequence')).toBeInTheDocument()
+    expect(screen.getByText('Letter + LinkedIn')).toBeInTheDocument()
+    expect(screen.getByText('Platform migration')).toBeInTheDocument()
+  })
+
+  test('once approved it links to the deal', () => {
+    render(
+      <ul>
+        <ProposalCard
+          proposal={{ ...proposal, status: 'approved', target_id: 'e1' } as ProposalRead}
+          labels={{}}
+          onApprove={() => {}}
+          onReject={() => {}}
+        />
+      </ul>,
+    )
+    expect(screen.getByRole('link', { name: 'Open the deal' })).toBeInTheDocument()
+  })
+})

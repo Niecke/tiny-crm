@@ -46,9 +46,10 @@ from app.models.organization import Organization
 from app.models.profile import Profile
 from app.models.project import Project
 from app.models.proposal import AgentProposal
+from app.models.sequence import SequenceEnrollment, SequenceTemplate
 from app.models.task import Task
 from app.models.watch import Watch, WatchCheck
-from app.routers import organizations, projects, proposals, watches
+from app.routers import organizations, projects, proposals, sequences, watches
 from app.routers.documents import EXTENSIONS
 from app.schemas.audit import AuditEventRead
 from app.schemas.capture import CaptureRead
@@ -59,6 +60,7 @@ from app.schemas.interaction import InteractionRead
 from app.schemas.lead import LeadBlockRead, LeadCandidateRead
 from app.schemas.letter import LetterRead
 from app.schemas.profile import ProfileRead
+from app.schemas.sequence import SequenceTemplateRead
 from app.schemas.task import TaskRead
 from app.schemas.watch import WatchCheckRead
 from app.storage import get_object_stream
@@ -152,6 +154,12 @@ async def _records(session: AsyncSession, user: User) -> dict[str, list[Row]]:
         ),
         "lead_blocks": _dump([LeadBlockRead.model_validate(r) for r in await rows(LeadBlock)]),
         "proposals": _dump([proposals._read(p, name, {}) for p, name in proposal_rows.all()]),
+        "sequence_templates": _dump(
+            [SequenceTemplateRead.model_validate(r) for r in await rows(SequenceTemplate)]
+        ),
+        "sequence_enrollments": _dump(
+            await sequences.read_enrollments(session, await rows(SequenceEnrollment))
+        ),
         "history": _dump([AuditEventRead.model_validate(r) for r in await rows(AuditEvent)]),
     }
 

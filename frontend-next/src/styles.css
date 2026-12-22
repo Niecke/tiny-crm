@@ -3999,3 +3999,74 @@ textarea.input {
 .research-actions {
   flex-wrap: wrap;
 }
+
+/* Outreach sequences (#548) */
+.sequence-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3, 0.75rem);
+}
+.sequence-step {
+  padding: var(--space-3, 0.75rem);
+  display: grid;
+  gap: var(--space-2, 0.5rem);
+}
+.sequence-step-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2, 0.5rem);
+}
+.sequence-progress {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.sequence-progress li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+}
+.sequence-progress [data-state='open'] {
+  font-weight: 600;
+}
+.sequence-progress [data-state='skipped'],
+.sequence-progress [data-state='cancelled'] {
+  color: var(--color-text-muted);
+}
+/* The deal panel is narrow: the state goes under the title, not beside it. */
+.sequence-progress li {
+  flex-wrap: wrap;
+  column-gap: 0.5rem;
+  row-gap: 0;
+}
+.sequence-progress li > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sequence-actions {
+  margin-top: var(--space-3, 0.75rem);
+  flex-wrap: wrap;
+}
+.sequence-last {
+  margin: 0 0 var(--space-3, 0.75rem);
+}
+.sequence-start {
+  margin-top: var(--space-3, 0.75rem);
+}
+.row-meta.row-late {
+  color: var(--color-danger);
+  white-space: nowrap;
+}
+@media (max-width: 40rem) {
+  /* Keep the last step clear of the floating add button. */
+  .sequence-progress {
+    padding-right: 3.5rem;
+  }
+  .sequence-step-fields {
+    grid-template-columns: 1fr;
+  }
+}
