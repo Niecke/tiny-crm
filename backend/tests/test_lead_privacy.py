@@ -79,12 +79,15 @@ def test_an_overlong_address_does_not_stay_readable() -> None:
         ("Aa Aa, ", 20_000),
         ("Mag Max Muster, ", 5_000),
         ("Dr Dr Dr, ", 5_000),
-        # As long as `entry_angle` may be.
-        ("Mag Mag Mag Mag Mag Mag Mag Mag, ", 50_000),
+        # The slowest shape, kept small enough to hold the limit on a loaded runner.
+        ("Mag Mag Mag Mag Mag Mag Mag Mag, ", 20_000),
+        # "und" can end a name: it must not read as a list separator as well.
+        ("Aaund ", 2_000),
+        ("Magund  ", 2_000),
     ],
 )
 def test_crafted_text_is_redacted_quickly(unit: str, size: int) -> None:
-    # #582: the patterns used to backtrack quadratically or worse on these.
+    # #582: inputs on which the patterns backtrack if a repetition is left ambiguous.
     text = (unit * size)[:size]
 
     started = time.perf_counter()

@@ -55,10 +55,11 @@ def _people(max_titles: int) -> str:
     """One person or a list of them, after up to `max_titles` leading titles."""
     # "Mag" reads as a title or as a name. The lookaheads leave one reading: a leading
     # title is a title whenever a full name still follows it. Without them a list of
-    # titled names backtracks exponentially.
+    # titled names backtracks exponentially. So does "Aaund Aaund ..." unless "und" and
+    # "and" need blanks around them: without, they end a name or separate two.
     return (
         rf"{_TITLE}{{0,{max_titles}}}(?!{_TITLE}{_PERSON_AHEAD}){_PERSON}"
-        rf"(?:[ \t]*(?:,|und|and|&)[ \t]*{_DEGREE}{{0,6}}"
+        rf"(?:(?:[ \t]*[,&][ \t]*|[ \t]+(?:und|and)[ \t]+){_DEGREE}{{0,6}}"
         rf"(?!{_DEGREE}{_PERSON_AHEAD}){_PERSON}){{0,20}}"
     )
 
