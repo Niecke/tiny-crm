@@ -230,6 +230,79 @@ jobs:
             done
           done
 
+  # No application pod gets an API token or runs as the `default` account (#385).
+  # Every pull request, like flux-render: the `changes` filter does not cover the
+  # chart templates.
+  helm-lint:
+    name: Helm chart
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      # renovate: datasource=github-releases depName=helm/helm
+      HELM_VERSION: v4.3.3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Lint, render and check
+        run: |
+          set -euo pipefail
+          # A failed `[ ... ]` prints nothing: name the line that stopped the job.
+          trap 'echo "::error::helm-lint stopped at line $LINENO: $BASH_COMMAND" >&2' ERR
+          # Preinstalled on ubuntu-latest, not pinned by us: fail loudly if gone.
+          yq --version
+
+          out="$RUNNER_TEMP"
+          # Throwaway values: enough to render all six pod templates.
+          values=()
+          for v in backend.image.tag frontend.image.tag backup.image.tag \
+            postgres.password backend.jwtSecret s3.accessKey s3.secretKey \
+            backup.gcs.accessKey backup.gcs.secretKey googleSync.clientId \
+            googleSync.clientSecret googleSync.tokenEncryptionKey; do
+            values+=(--set "$v=ci")
+          done
+          values+=(--set googleSync.enabled=true)
+
+          helm lint charts/tinycrm "${values[@]}"
+          helm template tinycrm charts/tinycrm "${values[@]}" > "$out/install.yaml"
+          helm template tinycrm charts/tinycrm "${values[@]}" --is-upgrade > "$out/upgrade.yaml"
+
+          # Each check runs yq in the job's own shell, never inside `[ "$(...)" ]`:
+          # a failed command substitution there is ignored, so a yq error would
+          # read as "0 found" and every `-eq 0` check would pass.
+          fail() { echo "::error::helm-lint: $*" >&2; exit 1; }
+          # eval-all: one result over all documents of a render.
+          q() { R=$(yq ea -N "$2" "$out/$1.yaml") || fail "yq failed on $1: $2"; }
+          expect_count() {  # render, select expression, number of matches
+            q "$1" "[select($2)] | length"
+            [ "$R" = "$3" ] || fail "$1: $R matches of $2, want $3"
+          }
+
+          # A new workload has to raise these counts on purpose.
+          for r in install upgrade; do
+            expect_count $r '.kind == "Deployment"' 3
+            expect_count $r '.kind == "Job"' 1
+            expect_count $r '.kind == "CronJob"' 2
+            expect_count $r '.kind == "StatefulSet" or .kind == "DaemonSet" or .kind == "ReplicaSet" or .kind == "ReplicationController" or .kind == "Pod"' 0
+
+            # Every pod template names its account and mounts no token.
+            expect_count $r '.kind == "Deployment" and .spec.template.spec.serviceAccountName == "tinycrm" and .spec.template.spec.automountServiceAccountToken == false' 3
+            expect_count $r '.kind == "Job" and .spec.template.spec.serviceAccountName == "tinycrm-migrate" and .spec.template.spec.automountServiceAccountToken == false' 1
+            expect_count $r '.kind == "CronJob" and .spec.jobTemplate.spec.template.spec.serviceAccountName == "tinycrm" and .spec.jobTemplate.spec.template.spec.automountServiceAccountToken == false' 2
+
+            expect_count $r '.kind == "ServiceAccount"' 2
+            expect_count $r '.kind == "ServiceAccount" and .automountServiceAccountToken == false' 2
+            expect_count $r '.kind == "ServiceAccount" and .metadata.name == "tinycrm" and .metadata.annotations["helm.sh/resource-policy"] == "keep"' 1
+            # The hook's account has to exist before the hook's Job.
+            expect_count $r '.kind == "ServiceAccount" and .metadata.name == "tinycrm-migrate" and .metadata.annotations["helm.sh/hook"] == "post-install,pre-upgrade" and .metadata.annotations["helm.sh/hook-weight"] == "-10"' 1
+            expect_count $r '.kind == "Job" and .metadata.annotations["helm.sh/hook-weight"] == "-5"' 1
+
+            expect_count $r '.kind == "Role" or .kind == "RoleBinding" or .kind == "ClusterRole" or .kind == "ClusterRoleBinding"' 0
+          done
+
   # Lint and types run next to the tests, not before them: mypy takes ~20 s and
   # should not delay the test legs.
   backend-lint:
