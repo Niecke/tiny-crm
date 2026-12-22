@@ -371,6 +371,26 @@ not re-signed. In staging the same holds for `sha-<short>` tags promoted before
 - If Kyverno itself is the problem, it is operated from Niecke/infrastructure:
   see its runbook.
 
+## Service accounts
+
+No application pod needs the Kubernetes API, so none gets a token:
+`automountServiceAccountToken: false` is set on the accounts and on every pod
+spec, and the chart has no Role or RoleBinding.
+
+- `tinycrm`: backend, frontend, worker, backup and Google sync.
+- `tinycrm-migrate`: the migration Job. It is a hook of its own, because a
+  pre-upgrade hook runs before the release's regular manifests are applied.
+
+The database pods are the exception: CloudNativePG creates their account and
+they talk to the API.
+
+`tinycrm` carries `helm.sh/resource-policy: keep`, so that a rollback to a
+release without it cannot delete an account a Deployment still names.
+`helm uninstall` therefore leaves this one account, without any rights, behind.
+
+A new workload has to use one of these accounts and raise the counts in the
+"Helm chart" check (`.github/workflows/ci.yml`).
+
 ## Cutover
 
 Phase 7's DNS flip pairs with editing one line in

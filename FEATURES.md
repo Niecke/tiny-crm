@@ -1699,7 +1699,8 @@ the frontend polls it to prompt a reload after a deploy.
 - **Deploy**: Flux, pull-based. `deploy/flux/` + `charts/tinycrm/`. Merging to
   `main` deploys to staging (`crm-staging.niecke-it.de`, namespace
   `tinycrm-staging`); production is fed by release tags (#114). No cluster
-  credentials live in GitHub. Rollback is
+  credentials live in GitHub. No application pod gets a Kubernetes API token or
+  runs as the `default` ServiceAccount; CI checks it. Rollback is
   `helm -n tinycrm rollback tinycrm`, and a failed upgrade rolls itself back
   after three retries.
   The Talos cluster has its own entry points, `deploy/flux/staging-talos/` and
