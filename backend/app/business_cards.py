@@ -41,6 +41,11 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024
 # most 1600.
 MAX_PHOTO_SIDE = 3000
 
+# Every scan of a progressive JPEG is another pass over the whole picture, and a
+# scan takes only a few bytes, so a small file can keep a decode busy for
+# minutes. An ordinary one has about 10.
+MAX_PHOTO_SCANS = 100
+
 # Long enough for a slow vision request, short enough that the scan screen
 # gives up rather than spins.
 READ_TIMEOUT_SECONDS = 60
@@ -70,6 +75,16 @@ def sniff_image_type(data: bytes) -> ImageType | None:
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
     return None
+
+
+def jpeg_scans(data: bytes) -> int:
+    """How many scans a JPEG has, at most.
+
+    Counts the start-of-scan marker, which compressed picture data cannot
+    contain. A thumbnail in the metadata adds its own, so the count can be too
+    high, never too low.
+    """
+    return data.count(b"\xff\xda")
 
 
 def jpeg_size(data: bytes) -> tuple[int, int] | None:

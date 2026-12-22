@@ -6,7 +6,7 @@ import { FileTrigger } from 'react-aria-components'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import type { BusinessCardImport, BusinessCardScan } from '../../../api/types'
-import { cropPhoto, importCard, scanCard, toBase64 } from '../../../businessCards'
+import { canStore, cropPhoto, importCard, scanCard, toBase64 } from '../../../businessCards'
 import { contactQuery, invalidateContacts, NO_CHANNEL_BASIS } from '../../../contacts'
 import { OrganizationPicker } from '../../../components/RecordPickers'
 import { Button } from '../../../components/ui/Button'
@@ -32,13 +32,14 @@ function ScanCard() {
   const reading = useMutation({
     mutationFn: async ({ front, back }: { front: File; back: File | null }): Promise<Read> => {
       const { scan, sent } = await scanCard(api, front, back)
-      const side = async (label: Side['label'], whole: Blob, box: number[] | null | undefined) => ({
+      const side = async (label: Side['label'], original: File, whole: Blob, box: number[] | null | undefined) => ({
         label,
+        original,
         whole,
         cropped: await cropPhoto(whole, box),
       })
-      const sides = [await side('Front', sent.front, scan.front_box)]
-      if (sent.back) sides.push(await side('Back', sent.back, scan.back_box))
+      const sides = [await side('Front', front, sent.front, scan.front_box)]
+      if (back && sent.back) sides.push(await side('Back', back, sent.back, scan.back_box))
       return { scan, sides }
     },
     onSuccess: setRead,
@@ -183,13 +184,9 @@ function CardSide({
 // --- Step 2: check what was read --------------------------------------------
 
 // One side as sent to the scan, and the card cut out of it, if it could be.
-type Side = { label: 'Front' | 'Back'; whole: Blob; cropped: Blob | null }
+type Side = { label: 'Front' | 'Back'; original: File; whole: Blob; cropped: Blob | null }
 
 type Read = { scan: BusinessCardScan; sides: Side[] }
-
-// Only a JPEG can be stored. shrinkPhoto hands back the original file when the
-// browser cannot decode it.
-const storable = (blob: Blob) => blob.type === 'image/jpeg'
 
 // An image of a blob, its object URL released when it goes or is swapped.
 function BlobImage({ blob, alt }: { blob: Blob; alt: string }) {
@@ -226,7 +223,7 @@ function ReviewSide({
           </Button>
         </div>
       )}
-      {!storable(shown) && <p className="muted">This side will not be stored: it could not be turned into a JPEG.</p>}
+      {!canStore(shown, side.original) && <p className="muted">This side will not be stored: it could not be turned into a JPEG.</p>}
     </div>
   )
 }
@@ -373,9 +370,10 @@ function CardReview({
   const company = useWatch({ control, name: 'company' })
   // Which sides are stored whole although a crop was found.
   const [wholeSides, setWholeSides] = useState<Side['label'][]>([])
-  const chosen = sides
-    .map((side) => (wholeSides.includes(side.label) ? side.whole : (side.cropped ?? side.whole)))
-    .filter(storable)
+  const chosen = sides.flatMap((side) => {
+    const photo = wholeSides.includes(side.label) ? side.whole : (side.cropped ?? side.whole)
+    return canStore(photo, side.original) ? [photo] : []
+  })
 
   const mutation = useMutation({
     mutationFn: async (body: CardFields) =>

@@ -697,6 +697,10 @@ rather not commit it. Either change rolls the backend pods with the new
 `BUSINESS_CARD_MODEL`; no new image or release is needed. Each scan shows the
 model and tokens it used on the review screen, to compare the cost.
 
+Pick a high-resolution model, like the default. A standard-resolution one
+downscales a photo past 1568 pixels before reading it, while the screen sends up
+to 1600, so the card is then cropped in the wrong place.
+
 ### Turning on letter PDFs
 
 The letter page's "Download PDF" button (`app/letter_pdf.py`, FEATURES.md

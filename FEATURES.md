@@ -139,8 +139,10 @@ company must never delete the people who worked there.
 card's front and, optionally, its back (multipart `front` / `back`; JPEG, PNG,
 GIF or WebP by their bytes, 5 MB a side) and returns a *draft*: the person, the
 company, the company already on file it most likely is, and where the card sits
-in each photo (`front_box` / `back_box`: `[left, top, right, bottom]` in pixels,
-or `null`). Nothing is written and the photos are not kept. `import` files the
+in each photo (`front_box` / `back_box`: `[left, top, right, bottom]` in pixels
+of the photo as the model saw it, or `null`). Those are the upload's own pixels
+unless the model downscaled a large photo first; the screen sends at most 1600
+pixels a side, which the default model does not downscale. Nothing is written and the photos are not kept. `import` files the
 corrected draft: either a new `organization` or `contact.organization_id` for
 one on file (both is a 422), created in one transaction so a refused contact
 never leaves a company behind.
@@ -148,8 +150,8 @@ never leaves a company behind.
 **The card is kept.** `import` also takes `photos`: up to two base64 JPEGs, front
 first, 5 MB each. They become one PDF, a page per side, filed on the new contact
 as the document `Business card – <name>`. A photo that is too large (413), not a
-JPEG (415), over 3000 pixels a side (413), undecodable (422) or a third one (422) is refused before anything is
-written; if the object store refuses the file, the answer is **502** and no
+JPEG (415), over 3000 pixels a side (413), with more than 100 scans (422),
+undecodable (422) or a third one (422) is refused before anything is written; if the object store refuses the file, the answer is **502** and no
 contact, company or document is filed. Without `photos` no document is made.
 
 **Cropping.** The model returns the card's edges along with the fields. The

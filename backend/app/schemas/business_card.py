@@ -54,7 +54,9 @@ class BusinessCardScan(BaseModel):
     match: OrganizationMatch | None = None
     usage: CardReadUsage
     # Where the card sits in each photo, as [left, top, right, bottom] in the
-    # pixels of the upload. None when no usable box was found.
+    # pixels of the photo as the model saw it. Those are the upload's own
+    # unless the model downscaled it (ClaudeCardReader.read). None when no
+    # usable box was found.
     front_box: list[int] | None = None
     back_box: list[int] | None = None
 

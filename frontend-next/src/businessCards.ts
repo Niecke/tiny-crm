@@ -12,7 +12,7 @@ const toJpeg = (canvas: HTMLCanvasElement) =>
 // The photo as a JPEG no larger than MAX_EDGE on its longest side. Drawing it
 // through a canvas also turns what a phone camera produces (HEIC on an iPhone)
 // into something the backend accepts. A file the browser cannot decode is
-// sent as it is, and the backend says what is wrong with it.
+// sent to be read as it is, and the backend says what is wrong with it.
 export async function shrinkPhoto(file: File): Promise<Blob> {
   const url = URL.createObjectURL(file)
   try {
@@ -71,6 +71,11 @@ export function cropRect(box: number[] | null | undefined, width: number, height
   const h = Math.min(height, Math.ceil(bottom + marginY)) - y
   return w >= width * MIN_CROP_SHARE && h >= height * MIN_CROP_SHARE ? { x, y, width: w, height: h } : null
 }
+
+// Whether a side can be stored. shrinkPhoto hands back the original file when it
+// cannot redraw it: that one is full size and still carries its metadata, such
+// as where it was taken.
+export const canStore = (photo: Blob, original: File) => photo !== original && photo.type === 'image/jpeg'
 
 // The card cut out of its photo, or null — then the whole photo is used.
 export async function cropPhoto(blob: Blob, box: number[] | null | undefined): Promise<Blob | null> {

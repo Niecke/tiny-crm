@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { cropRect, importCard, toBase64 } from './businessCards'
+import { canStore, cropRect, importCard, toBase64 } from './businessCards'
 import { NO_CHANNEL_BASIS } from './contacts'
 import { contact } from './test/fixtures'
 import { http, server, testApi } from './test/server'
@@ -26,6 +26,13 @@ describe('cropRect', () => {
   ])('%s is no crop', (_, box) => {
     expect(cropRect(box, 1600, 1200)).toBeNull()
   })
+})
+
+test('only a redrawn JPEG can be stored, never the original file', () => {
+  const original = new File(['photo'], 'card.jpg', { type: 'image/jpeg' })
+  expect(canStore(new Blob(['redrawn'], { type: 'image/jpeg' }), original)).toBe(true)
+  expect(canStore(original, original)).toBe(false)
+  expect(canStore(new Blob(['other'], { type: 'image/heic' }), original)).toBe(false)
 })
 
 test('toBase64 encodes the bytes, without a data: prefix', async () => {

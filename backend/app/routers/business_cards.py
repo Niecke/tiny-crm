@@ -26,6 +26,7 @@ from app.auth import current_active_user
 from app.auth.users import User
 from app.business_cards import (
     MAX_IMAGE_BYTES,
+    MAX_PHOTO_SCANS,
     MAX_PHOTO_SIDE,
     CardImage,
     CardReader,
@@ -33,6 +34,7 @@ from app.business_cards import (
     CardReading,
     card_pdf,
     get_card_reader,
+    jpeg_scans,
     jpeg_size,
     sniff_image_type,
     usable_box,
@@ -107,6 +109,8 @@ def _card_document(photos: list[bytes]) -> bytes | None:
             raise HTTPException(status_code=413, detail=f"The {side} photo is larger than 5 MB")
         if sniff_image_type(data) != "image/jpeg":
             raise HTTPException(status_code=415, detail=f"The {side} photo must be a JPEG image")
+        if jpeg_scans(data) > MAX_PHOTO_SCANS:
+            raise HTTPException(status_code=422, detail=f"The {side} photo has too many scans")
         size = jpeg_size(data)
         if size is None:
             raise HTTPException(status_code=422, detail="A card photo could not be read")

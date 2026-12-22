@@ -17,6 +17,7 @@ from botocore.exceptions import ClientError, EndpointConnectionError
 from httpx2 import AsyncClient
 
 from app.business_cards import (
+    MAX_PHOTO_SCANS,
     MAX_PHOTO_SIDE,
     CardImage,
     CardRead,
@@ -26,6 +27,7 @@ from app.business_cards import (
     ClaudeCardReader,
     card_pdf,
     get_card_reader,
+    jpeg_scans,
     jpeg_size,
     sniff_image_type,
     usable_box,
@@ -414,6 +416,31 @@ def test_a_fake_frame_header_does_not_hide_the_real_size(data: bytes) -> None:
     assert jpeg_size(data) == (MAX_PHOTO_SIDE + 1, 8)
 
 
+# A real 16x16 progressive JPEG, which PyMuPDF cannot write.
+PROGRESSIVE = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERX"
+    "RTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/2wBDARESEhgVGC8aGi9jQjhCY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2Nj"
+    "Y2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2P/wgARCAAQABADASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAA"
+    "AAX/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAGkD//EABQQAQAAAAAAAAAAAAAAAAAAACD/2gAI"
+    "AQEAAQUCH//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQMBAT8Bf//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAI"
+    "AQIBAT8Bf//EABQQAQAAAAAAAAAAAAAAAAAAACD/2gAIAQEABj8CH//EABQQAQAAAAAAAAAAAAAAAAAAACD/2gAI"
+    "AQEAAT8hH//aAAwDAQACAAMAAAAQA//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQMBAT8Qf//EABQRAQAAAAAA"
+    "AAAAAAAAAAAAAAD/2gAIAQIBAT8Qf//EABQQAQAAAAAAAAAAAAAAAAAAACD/2gAIAQEAAT8QH//Z"
+)
+# The same with its last scan repeated, past the bound on scans.
+_LAST_SCAN = PROGRESSIVE[PROGRESSIVE.rindex(b"\xff\xda") : -2]
+TOO_MANY_SCANS = PROGRESSIVE[:-2] + _LAST_SCAN * MAX_PHOTO_SCANS + PROGRESSIVE[-2:]
+
+
+async def test_an_ordinary_progressive_jpeg_is_kept(
+    client: AsyncClient, alice: Account, object_store: FakeStore
+) -> None:
+    assert 1 < jpeg_scans(PROGRESSIVE) <= MAX_PHOTO_SCANS
+    response = await _import(client, alice, PROGRESSIVE)
+    assert response.status_code == 201, response.text
+    assert await _total(client, alice, "/documents/") == 1
+
+
 def test_a_very_narrow_photo_makes_no_huge_page() -> None:
     with pymupdf.open(stream=card_pdf([_jpeg(8, MAX_PHOTO_SIDE)]), filetype="pdf") as pdf:
         assert pdf[0].rect.height == pytest.approx(243)
@@ -531,6 +558,8 @@ async def test_another_user_cannot_see_the_cards_document(
         ([FRONT, _jpeg(8, MAX_PHOTO_SIDE + 1)], 413),
         ([JPEG], 422),
         ([FRONT, BACK, FRONT], 422),
+        ([TOO_MANY_SCANS], 422),
+        ([FRONT, TOO_MANY_SCANS], 422),
         *(([data], 413) for data in DISGUISED.values()),
     ],
     ids=[
@@ -541,6 +570,8 @@ async def test_another_user_cannot_see_the_cards_document(
         "too-tall",
         "undecodable",
         "three",
+        "too-many-scans",
+        "too-many-scans-at-the-back",
         *DISGUISED,
     ],
 )
