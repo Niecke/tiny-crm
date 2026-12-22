@@ -63,12 +63,15 @@ export RCLONE_CONFIG_GCS_TYPE=s3 RCLONE_CONFIG_GCS_PROVIDER=GCS \
 
 echo "==> dumping ${DATABASE_NAME} from ${DATABASE_HOST}"
 # Same flags the compose-era script used, so RESTORE.md stays accurate: a plain
-# SQL script that restores as whoever runs psql.
+# SQL script that restores as whoever runs psql. Card scans are left empty: they
+# hold photos and drafts that are meant to be deleted within days, and a backup
+# would keep them for as long as it lives.
 pg_dump \
     --host="$DATABASE_HOST" \
     --username="$DATABASE_USER" \
     --dbname="$DATABASE_NAME" \
     --format=plain --no-owner --no-privileges \
+    --exclude-table-data=business_card_scans \
     | brotli -q "$BROTLI_QUALITY" > "${work}/dump.sql.br"
 
 echo "==> copying documents from ${S3_BUCKET}"

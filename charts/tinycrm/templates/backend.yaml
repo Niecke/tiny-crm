@@ -24,7 +24,8 @@ stringData:
   BREVO_API_KEY: {{ . | quote }}
   {{- end }}
   {{- with .Values.backend.businessCards.anthropicApiKey }}
-  # Reads scanned business cards (app/business_cards.py). Unset = no scanning.
+  # Unset = no scanning. The worker reads the cards; the API only needs to
+  # know whether it can, to answer 503 when not.
   ANTHROPIC_API_KEY: {{ . | quote }}
   {{- end }}
   {{- with .Values.backend.letters.sender }}
@@ -140,10 +141,6 @@ spec:
             {{- end }}
             - name: MAIL_FROM_NAME
               value: {{ .Values.backend.mail.fromName | quote }}
-            # The Claude model that reads scanned business cards. A values
-            # change, not a release, to trade cost against accuracy.
-            - name: BUSINESS_CARD_MODEL
-              value: {{ .Values.backend.businessCards.model | quote }}
             # Google Contacts sync: "Connect Google" and "Sync now" run in the
             # API, so it needs the OAuth client even with the CronJob off.
             {{- with .Values.googleSync.clientId }}
