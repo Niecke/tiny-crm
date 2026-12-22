@@ -142,8 +142,13 @@ async def export_my_data(
     )
 
 
-@router.post("/me/password", status_code=status.HTTP_204_NO_CONTENT)
+@router.post(
+    "/me/password",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(enforce_login_rate_limit)],
+)
 async def change_password(
+    request: Request,
     body: PasswordChange,
     user: User = Depends(current_active_user),
     session_id: UUID = Depends(current_session_id),
@@ -155,11 +160,13 @@ async def change_password(
     Every other device has to sign in again with the new one — which is the
     point when the reason for the change is a lost laptop.
     """
+    await _claim_guess(request, user_manager, user)
     verified, _ = user_manager.password_helper.verify_and_update(
         body.old_password, user.hashed_password
     )
     if not verified:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="INVALID_OLD_PASSWORD")
+    await clear_login(user_manager.db, user.email)
 
     await user_manager.validate_password(body.new_password, user)
     new_hash = user_manager.password_helper.hash(body.new_password)
@@ -191,10 +198,10 @@ def _conflict(detail: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
 
 
-# Two-factor sign-in (app/auth/mfa.py has the design). Setup and confirm need
-# no password: the caller is signed in, and nothing changes for them until a
-# code from the new authenticator proves it works. Turning it on or off ends
-# every other session, as a password change does.
+# Two-factor sign-in (app/auth/mfa.py has the design). Setup needs no password:
+# a pending secret changes nothing. Confirm needs it, so a stolen session cannot
+# turn MFA on with its own authenticator and lock the owner out. Turning it on
+# or off ends every other session, as a password change does.
 
 
 @router.post("/me/mfa/setup", response_model=MfaSetup)
@@ -211,22 +218,30 @@ async def start_mfa_setup(
     return MfaSetup(secret=secret, otpauth_uri=mfa.provisioning_uri(user.email, secret))
 
 
-@router.post("/me/mfa/confirm", response_model=MfaRecoveryCodes)
+@router.post(
+    "/me/mfa/confirm",
+    response_model=MfaRecoveryCodes,
+    dependencies=[Depends(enforce_login_rate_limit)],
+)
 async def confirm_mfa_setup(
+    request: Request,
     body: MfaCode,
     user: User = Depends(current_active_user),
     session_id: UUID = Depends(current_session_id),
     user_manager: UserManager = Depends(get_user_manager),
 ) -> MfaRecoveryCodes:
-    """Turn MFA on with the first code from the authenticator."""
+    """Turn MFA on with the password and the first code from the authenticator."""
     if mfa.is_enabled(user):
         raise _conflict("MFA_ALREADY_ENABLED")
     secret = mfa.unseal(user.mfa_secret) if user.mfa_secret else None
     if secret is None:
         raise _conflict("MFA_SETUP_NOT_STARTED")
+    await _claim_guess(request, user_manager, user)
+    _check_password(user_manager, user, body.password)
     step = mfa.matching_step(secret, body.code)
     if step is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="MFA_CODE_INVALID")
+    await clear_login(user_manager.db, user.email)
     codes = await mfa.enable(user_manager.db, user, step)
     if codes is None:
         # Another setup replaced the secret this code was checked against.

@@ -41,7 +41,9 @@ async def enroll(client: AsyncClient, account: Account) -> Enrolled:
     assert setup.status_code == 200, setup.text
     secret = setup.json()["secret"]
     confirm = await client.post(
-        "/users/me/mfa/confirm", json={"code": code(secret)}, headers=account.headers
+        "/users/me/mfa/confirm",
+        json={"password": account.password, "code": code(secret)},
+        headers=account.headers,
     )
     assert confirm.status_code == 200, confirm.text
     return Enrolled(account, secret, confirm.json()["recovery_codes"])
@@ -121,7 +123,9 @@ async def test_a_wrong_confirmation_code_leaves_mfa_off(
     wrong = str((int(code(secret)) + 1) % 1_000_000).zfill(6)
 
     response = await client.post(
-        "/users/me/mfa/confirm", json={"code": wrong}, headers=alice.headers
+        "/users/me/mfa/confirm",
+        json={"password": alice.password, "code": wrong},
+        headers=alice.headers,
     )
 
     assert response.status_code == 400
@@ -131,7 +135,9 @@ async def test_a_wrong_confirmation_code_leaves_mfa_off(
 
 async def test_confirm_without_setup_is_refused(client: AsyncClient, alice: Account) -> None:
     response = await client.post(
-        "/users/me/mfa/confirm", json={"code": "123456"}, headers=alice.headers
+        "/users/me/mfa/confirm",
+        json={"password": alice.password, "code": "123456"},
+        headers=alice.headers,
     )
 
     assert response.status_code == 409
@@ -166,6 +172,79 @@ async def test_turning_mfa_on_signs_out_every_other_session(
     gone = await client.get("/users/me", headers={"Authorization": f"Bearer {other}"})
     assert gone.status_code == 401
     assert await session_count(session_factory, alice) == 1
+
+
+async def test_confirming_without_a_password_is_refused(
+    client: AsyncClient, alice: Account
+) -> None:
+    secret = (await client.post("/users/me/mfa/setup", headers=alice.headers)).json()["secret"]
+
+    response = await client.post(
+        "/users/me/mfa/confirm", json={"code": code(secret)}, headers=alice.headers
+    )
+
+    assert response.status_code == 422
+    me = await client.get("/users/me", headers=alice.headers)
+    assert me.json()["mfa_enabled_at"] is None
+
+
+async def test_confirming_with_a_wrong_password_leaves_mfa_off(
+    client: AsyncClient, alice: Account
+) -> None:
+    other = (await login(client, alice))["access_token"]
+    secret = (await client.post("/users/me/mfa/setup", headers=alice.headers)).json()["secret"]
+
+    response = await client.post(
+        "/users/me/mfa/confirm",
+        json={"password": "not it", "code": code(secret)},
+        headers=alice.headers,
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "PASSWORD_INCORRECT"
+    me = await client.get("/users/me", headers={"Authorization": f"Bearer {other}"})
+    assert me.status_code == 200
+    assert me.json()["mfa_enabled_at"] is None
+
+
+@pytest.mark.parametrize("wrong", ["password", "code"])
+async def test_guesses_at_confirming_run_into_the_account_backoff(
+    client: AsyncClient, alice: Account, wrong: str
+) -> None:
+    secret = (await client.post("/users/me/mfa/setup", headers=alice.headers)).json()["secret"]
+    body = {"password": alice.password, "code": code(secret)}
+    body[wrong] = (
+        "not it" if wrong == "password" else str((int(body["code"]) + 1) % 1_000_000).zfill(6)
+    )
+
+    statuses = [
+        (await client.post("/users/me/mfa/confirm", json=body, headers=alice.headers)).status_code
+        for _ in range(5)
+    ]
+
+    assert statuses == [400, 400, 400, 400, 429]
+
+
+async def test_confirming_clears_the_backoff(client: AsyncClient, alice: Account) -> None:
+    secret = (await client.post("/users/me/mfa/setup", headers=alice.headers)).json()["secret"]
+    for _ in range(2):
+        await client.post(
+            "/users/me/mfa/confirm",
+            json={"password": "not it", "code": code(secret)},
+            headers=alice.headers,
+        )
+    ok = await client.post(
+        "/users/me/mfa/confirm",
+        json={"password": alice.password, "code": code(secret)},
+        headers=alice.headers,
+    )
+    assert ok.status_code == 200
+
+    for _ in range(3):
+        again = await client.post(
+            "/auth/jwt/login", data={"username": alice.email, "password": "not it"}
+        )
+        assert again.status_code == 400
 
 
 # Signing in
@@ -237,7 +316,12 @@ async def test_a_code_works_only_once(client: AsyncClient, enrolled: Enrolled) -
 async def test_the_confirmation_code_cannot_sign_in(client: AsyncClient, alice: Account) -> None:
     secret = (await client.post("/users/me/mfa/setup", headers=alice.headers)).json()["secret"]
     used = code(secret)
-    await client.post("/users/me/mfa/confirm", json={"code": used}, headers=alice.headers)
+    confirm = await client.post(
+        "/users/me/mfa/confirm",
+        json={"password": alice.password, "code": used},
+        headers=alice.headers,
+    )
+    assert confirm.status_code == 200
 
     challenge = await login(client, alice)
     response = await client.post(

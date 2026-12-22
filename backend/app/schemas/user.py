@@ -72,6 +72,9 @@ class MfaSetup(BaseModel):
 
 
 class MfaCode(BaseModel):
+    """The body that turns MFA on."""
+
+    password: str = Field(min_length=1)
     code: str = Field(min_length=1, max_length=64)
 
 
