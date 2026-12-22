@@ -68,6 +68,22 @@ export async function downloadLetter(api: Api, id: string) {
   saveBlob(data as unknown as Blob, name ?? 'letter.md')
 }
 
+// The finished letter (#536), rendered on the server. A refusal is shown with
+// the API's own words: 503 names the setting to configure, 422 says what is
+// too long or too deep.
+export async function downloadLetterPdf(api: Api, id: string) {
+  const { data, error, response } = await api.GET('/letters/{letter_id}/pdf', {
+    params: { path: { letter_id: id } },
+    parseAs: 'blob',
+  })
+  if (!response.ok) {
+    const detail = (error as { detail?: unknown } | undefined)?.detail
+    throw new ApiError(response.status, detail, typeof detail === 'string' ? detail : `PDF download failed (${response.status})`)
+  }
+  const name = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1]
+  saveBlob(data as unknown as Blob, name ?? 'letter.pdf')
+}
+
 export const invalidateLetters = (queryClient: QueryClient) => queryClient.invalidateQueries({ queryKey: ['letters'] })
 
 // Sending logs an interaction, moves a draft deal to lead and may file a

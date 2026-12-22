@@ -302,8 +302,8 @@ async def convert_capture(
     interaction: Interaction | None = None
     if body.interaction is not None:
         occurred_at = body.interaction.occurred_at or datetime.now(UTC)
-        # The same body and the same code as POST /interactions/, so a message
-        # logged in triage cannot differ from one logged on the contact page.
+        # The same create path as POST /interactions/, which the contact page
+        # posts to. Triage asks for no follow-up, so it files no follow-up task.
         interaction = await interactions.apply_create(
             session,
             InteractionCreate(

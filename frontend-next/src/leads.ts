@@ -1,6 +1,6 @@
 import { keepPreviousData, type QueryClient, queryOptions } from '@tanstack/react-query'
 import { type Api, unwrap } from './api/client'
-import type { LeadPromote, LeadRead } from './api/types'
+import type { LeadOrganizationMatch, LeadPromote, LeadRead } from './api/types'
 import { PAGE_SIZE } from './contacts'
 import { invalidateDeals } from './deals'
 
@@ -110,7 +110,26 @@ export const promoteLead = (api: Api, id: string, body: LeadPromote) =>
     }),
   )
 
-// A promote makes an organization and a deal, and marks the lead.
+// Link to an organization that already exists: no organization, no deal.
+export const linkLead = (api: Api, id: string, organizationId: string) =>
+  unwrap(
+    api.POST('/leads/{lead_id}/link', {
+      params: { path: { lead_id: id } },
+      body: { organization_id: organizationId },
+    }),
+  )
+
+const reasonLabels: Record<LeadOrganizationMatch['matched_by'][number], string> = {
+  firmenbuch: 'Firmenbuch number',
+  name: 'name',
+  domain: 'domain',
+}
+
+// "same name, domain": why an organization is offered for a lead.
+export const matchedByLabel = (m: Pick<LeadOrganizationMatch, 'matched_by'>) =>
+  `same ${m.matched_by.map((r) => reasonLabels[r]).join(', ')}`
+
+// A promote or a link marks the lead; a promote also makes an organization and a deal, and marks the lead.
 export const invalidateAfterPromote = (queryClient: QueryClient) =>
   Promise.all([
     queryClient.invalidateQueries({ queryKey: ['leads'] }),
