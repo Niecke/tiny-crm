@@ -2,11 +2,12 @@
 
 import hashlib
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from httpx2 import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auth.mail_inbox import MailInbox
@@ -53,6 +54,7 @@ async def test_the_inbox_is_off_until_turned_on(client: AsyncClient, alice: Acco
         "senders": [],
         "created_at": None,
         "last_used_at": None,
+        "forwarding": None,
     }
 
 
@@ -156,6 +158,58 @@ async def test_users_manage_only_their_own(
     assert (await read(client, bob))["enabled"] is False
     await client.delete(URL, headers=bob.headers)
     assert (await read(client, alice))["senders"] == ["me@work.example"]
+
+
+async def confirmation_arrived(
+    factory: async_sessionmaker[AsyncSession], account: Account, ago: timedelta
+) -> None:
+    async with factory() as session:
+        await session.execute(
+            update(MailInbox)
+            .where(MailInbox.user_id == account.id)
+            .values(
+                forwarding_code="123456789",
+                forwarding_link="https://mail.google.com/mail/vf-abc",
+                forwarding_received_at=datetime.now(UTC) - ago,
+            )
+        )
+        await session.commit()
+
+
+async def test_a_forwarding_confirmation_is_shown_for_a_day(
+    client: AsyncClient, alice: Account, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await turn_on(client, alice)
+    await confirmation_arrived(session_factory, alice, timedelta(hours=23))
+
+    forwarding = (await read(client, alice))["forwarding"]
+    assert forwarding["code"] == "123456789"
+    assert forwarding["link"] == "https://mail.google.com/mail/vf-abc"
+    assert datetime.fromisoformat(forwarding["received_at"]) < datetime.now(UTC)
+
+    await confirmation_arrived(session_factory, alice, timedelta(hours=24, minutes=1))
+    assert (await read(client, alice))["forwarding"] is None
+
+
+@pytest.mark.parametrize("retire", ["replace", "off"])
+async def test_replacing_or_turning_off_drops_the_confirmation(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    session_factory: async_sessionmaker[AsyncSession],
+    retire: str,
+) -> None:
+    await turn_on(client, alice)
+    await turn_on(client, bob)
+    await confirmation_arrived(session_factory, alice, timedelta())
+    assert (await read(client, bob))["forwarding"] is None
+
+    if retire == "replace":
+        await turn_on(client, alice)
+    else:
+        await client.delete(URL, headers=alice.headers)
+
+    assert (await read(client, alice))["forwarding"] is None
 
 
 async def test_management_needs_a_signed_in_session(client: AsyncClient, alice: Account) -> None:
