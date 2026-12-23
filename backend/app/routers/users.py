@@ -162,6 +162,7 @@ async def change_password(
     point when the reason for the change is a lost laptop.
     """
     await _claim_guess(request, user_manager, user)
+    await user_manager.release_connection()
     verified, _ = await verify_password(
         user_manager.password_helper, body.old_password, user.hashed_password
     )
@@ -182,6 +183,7 @@ async def change_password(
 
 
 async def _check_password(user_manager: UserManager, user: User, password: str) -> None:
+    await user_manager.release_connection()
     verified, _ = await verify_password(
         user_manager.password_helper, password, user.hashed_password
     )

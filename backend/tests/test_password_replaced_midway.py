@@ -14,6 +14,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from fastapi_users.db import SQLAlchemyUserDatabase
 from fastapi_users.password import PasswordHelper
 from httpx2 import AsyncClient, Response
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auth.sessions import open_session
@@ -224,3 +225,67 @@ async def test_mfa_setup_overtaken_by_a_reset_is_not_turned_on(
     async with session_factory() as session:
         user = await session.get(User, alice.id)
         assert user is not None and user.mfa_enabled_at is None
+
+
+@pytest.mark.parametrize("path", ["login", "unknown address", "password change", "new codes"])
+async def test_no_transaction_is_held_while_waiting_for_the_hash(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+    path: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An open transaction keeps its connection, and sign-ins queue for the hash."""
+    if path == "new codes":
+        setup = await client.post("/users/me/mfa/setup", headers=alice.headers)
+        confirmed = await client.post(
+            "/users/me/mfa/confirm",
+            json={"password": alice.password, "code": pyotp.TOTP(setup.json()["secret"]).now()},
+            headers=alice.headers,
+        )
+        assert confirmed.status_code == 200, confirmed.text
+    held, release = threading.Event(), threading.Event()
+    # An unknown address is only hashed, the others are verified.
+    name = "hash" if path == "unknown address" else "verify_and_update"
+    real = getattr(PasswordHelper, name)
+
+    def slow(self: PasswordHelper, *args: str) -> object:
+        held.set()
+        release.wait(10)
+        return real(self, *args)
+
+    monkeypatch.setattr(PasswordHelper, name, slow)
+    requests = {
+        "login": lambda: _login(client, alice.email, alice.password),
+        "unknown address": lambda: _login(client, "nobody@example.com", alice.password),
+        "password change": lambda: client.post(
+            "/users/me/password",
+            json={"old_password": alice.password, "new_password": NEW_PASSWORD},
+            headers=alice.headers,
+        ),
+        "new codes": lambda: client.post(
+            "/users/me/mfa/recovery-codes",
+            json={"password": alice.password},
+            headers=alice.headers,
+        ),
+    }
+
+    task = asyncio.ensure_future(requests[path]())
+    try:
+        assert await asyncio.to_thread(held.wait, 10)
+        async with session_factory() as session:
+            open_transactions = await session.scalar(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                    "AND pid != pg_backend_pid() AND state LIKE 'idle in transaction%'"
+                )
+            )
+    finally:
+        release.set()
+    response = await task
+
+    assert open_transactions == 0
+    if path == "unknown address":
+        assert response.status_code == 400, response.text
+    else:
+        assert response.is_success, response.text

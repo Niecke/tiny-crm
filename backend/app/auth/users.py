@@ -92,9 +92,11 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, UUID]):
         try:
             user = await self.get_by_email(credentials.username)
         except exceptions.UserNotExists:
+            await self.release_connection()
             # Hash anyway, so an unknown address takes as long as a known one.
             await hash_password(self.password_helper, credentials.password)
             return None
+        await self.release_connection()
         verified, new_hash = await verify_password(
             self.password_helper, credentials.password, user.hashed_password
         )
@@ -115,6 +117,15 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, UUID]):
             if rehashed is None:
                 return None
         return user
+
+    async def release_connection(self) -> None:
+        """End the read transaction before waiting for the hash pool.
+
+        The pool has one thread, so sign-ins queue there; each would keep a
+        database connection, and other requests would find none left. What was
+        read may be stale afterwards: `lock_verified_password` checks again.
+        """
+        await self.db.commit()
 
     async def lock_verified_password(self, user: User) -> bool:
         """Whether the password just verified against `user` is still the
