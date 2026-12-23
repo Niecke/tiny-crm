@@ -346,7 +346,11 @@ class FallbackStore:
         self._retry_at = 0.0
 
     async def _run[T](self, operation: Callable[[Store], Awaitable[T]]) -> T:
-        if time.monotonic() >= self._retry_at:
+        now = time.monotonic()
+        if now >= self._retry_at:
+            if self._down:
+                # One request probes; the others do not wait for its timeout too.
+                self._retry_at = now + _SKIP_AFTER_FAILURE_SECONDS
             try:
                 result = await operation(self.primary)
             except (RedisError, OSError) as exc:
@@ -360,6 +364,7 @@ class FallbackStore:
             else:
                 if self._down:
                     self._down = False
+                    self._retry_at = 0.0
                     logger.info("Redis is back: rate limits are shared again")
                 return result
         return await operation(self.memory)

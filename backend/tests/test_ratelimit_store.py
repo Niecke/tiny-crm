@@ -206,6 +206,37 @@ async def test_redis_is_left_alone_right_after_a_failure() -> None:
     assert await primary.client.get("rl:k") is None
 
 
+async def test_only_one_request_probes_a_redis_that_is_down(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    primary = fake_redis_store()
+    probes = 0
+    answer = asyncio.Event()
+
+    async def unanswered(key: str, limit: int, window: int) -> int | None:
+        nonlocal probes
+        probes += 1
+        if probes > 1:
+            await answer.wait()
+        raise TimeoutError
+
+    monkeypatch.setattr(primary, "hit", unanswered)
+    monkeypatch.setattr(ratelimit_store, "_SKIP_AFTER_FAILURE_SECONDS", 0.05)
+    store = FallbackStore(primary, MemoryStore())
+    await store.hit("k", 5, 60)
+    await asyncio.sleep(0.06)
+
+    probe = asyncio.create_task(store.hit("k", 5, 60))
+    await asyncio.sleep(0)
+    # Answered from memory while the probe is still waiting.
+    async with asyncio.timeout(1):
+        await store.hit("k", 5, 60)
+
+    answer.set()
+    await probe
+    assert probes == 2
+
+
 async def test_clear_reaches_both_sides() -> None:
     server = FakeServer()
     primary = fake_redis_store(server)

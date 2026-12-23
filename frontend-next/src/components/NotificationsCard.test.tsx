@@ -136,6 +136,21 @@ describe('NotificationsCard', () => {
     expect(screen.queryByText('Queued')).not.toBeInTheDocument()
   })
 
+  test('"Send now" passes on the general request limit as it is', async () => {
+    server.use(
+      http.post('/users/me/briefing/send', ({ response }) =>
+        response.untyped(
+          HttpResponse.json({ detail: 'Too many requests. Try again in 12 seconds.' }, { status: 429 }),
+        ),
+      ),
+    )
+    setup()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Send briefing now' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Try again in 12 seconds')
+  })
+
   test('"Send now" says when mail is not set up', async () => {
     server.use(
       http.post('/users/me/digest/send', ({ response }) =>
