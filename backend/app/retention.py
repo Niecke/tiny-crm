@@ -665,12 +665,17 @@ async def plan_erasure(
 
 
 async def _lock(session: AsyncSession, user_id: UUID, party: Party) -> None:
-    """Lock the party's organization, contacts and deals until the transaction
-    ends. An insert that links to a locked row waits for it, so a contact logged
-    while the erase runs is not lost unseen."""
+    """Lock the party's records until the transaction ends, before they are
+    judged. A change to one of them, or a new link to one, waits.
+
+    The organization, contacts and deals come first: a record that is linked to
+    one of them from then on cannot slip past the locks on what already is.
+    """
     kind, party_id = party
+    organization_ids: list[UUID] = []
     contact_ids: list[UUID] = []
     if kind == "organization":
+        organization_ids = [party_id]
         await session.execute(
             select(Organization.id)
             .where(Organization.id == party_id, Organization.user_id == user_id)
@@ -685,6 +690,7 @@ async def _lock(session: AsyncSession, user_id: UUID, party: Party) -> None:
         )
         owned = or_(Deal.organization_id == party_id, Deal.contact_id.in_(contact_ids))
     elif kind == "contact":
+        contact_ids = [party_id]
         await session.execute(
             select(Contact.id)
             .where(Contact.id == party_id, Contact.user_id == user_id)
@@ -693,7 +699,56 @@ async def _lock(session: AsyncSession, user_id: UUID, party: Party) -> None:
         owned = Deal.contact_id == party_id
     else:
         owned = Deal.id == party_id
-    await session.execute(select(Deal.id).where(owned, Deal.user_id == user_id).with_for_update())
+    deal_ids = list(
+        await session.scalars(
+            select(Deal.id).where(owned, Deal.user_id == user_id).with_for_update()
+        )
+    )
+
+    interactions = or_(
+        *(
+            Interaction.id.in_(select(table.c.interaction_id).where(table.c[column].in_(ids)))
+            for table, column, ids in (
+                (interaction_organizations, "organization_id", organization_ids),
+                (interaction_contacts, "contact_id", contact_ids),
+                (interaction_deals, "deal_id", deal_ids),
+            )
+        )
+    )
+    interaction_ids = list(
+        await session.scalars(
+            select(Interaction.id)
+            .where(Interaction.user_id == user_id, interactions)
+            .with_for_update()
+        )
+    )
+    documents = or_(
+        *(
+            Document.id.in_(select(table.c.document_id).where(table.c[column].in_(ids)))
+            for table, column, ids in (
+                (document_organizations, "organization_id", organization_ids),
+                (document_contacts, "contact_id", contact_ids),
+                (document_deals, "deal_id", deal_ids),
+            )
+        )
+    )
+    for query in (
+        select(Document.id).where(Document.user_id == user_id, documents),
+        select(Letter.id).where(Letter.user_id == user_id, Letter.deal_id.in_(deal_ids)),
+        select(Task.id).where(
+            Task.user_id == user_id,
+            or_(
+                Task.contact_id.in_(contact_ids),
+                Task.deal_id.in_(deal_ids),
+                Task.interaction_id.in_(interaction_ids),
+            ),
+        ),
+        select(Capture.id).where(
+            Capture.user_id == user_id,
+            or_(Capture.contact_id.in_(contact_ids), Capture.deal_id.in_(deal_ids)),
+        ),
+    ):
+        await session.execute(query.with_for_update())
 
 
 async def erase_party(
@@ -772,6 +827,7 @@ async def _erase_rows(
     ):
         await session.execute(delete(model).where(model.user_id == user_id, model.id.in_(ids)))
 
+    await _detach_deals(session, user_id, plan.deals)
     await _mask_deals(session, user_id, plan.deals, now)
 
     for parent, parent_ids in (
@@ -824,6 +880,40 @@ async def _delete_proposals(session: AsyncSession, user_id: UUID, record_ids: li
     await session.execute(
         delete(AgentProposal).where(AgentProposal.user_id == user_id, AgentProposal.id.in_(doomed))
     )
+
+
+async def _detach_deals(session: AsyncSession, user_id: UUID, deal_ids: list[UUID]) -> None:
+    """Take the deals off the records that stay. A masked deal's row survives,
+    so no cascade does it, and its page would still show them."""
+    # Counted as a write, so that a form still open on a record cannot put the
+    # link back.
+    linked: tuple[tuple[type[Interaction] | type[Document], Table], ...] = (
+        (Interaction, interaction_deals),
+        (Document, document_deals),
+    )
+    for model, table in linked:
+        own_id = table.c[0]
+        await session.execute(
+            update(model)
+            .where(
+                model.user_id == user_id,
+                model.id.in_(select(own_id).where(table.c.deal_id.in_(deal_ids))),
+            )
+            .values(version=model.version + 1)
+        )
+        await session.execute(
+            delete(table).where(
+                table.c.deal_id.in_(
+                    select(Deal.id).where(Deal.user_id == user_id, Deal.id.in_(deal_ids))
+                )
+            )
+        )
+    for record in (Task, Capture):
+        await session.execute(
+            update(record)
+            .where(record.user_id == user_id, record.deal_id.in_(deal_ids))
+            .values(deal_id=None, version=record.version + 1)
+        )
 
 
 async def _mask_deals(

@@ -13,7 +13,8 @@ import pytest
 from httpx2 import AsyncClient, Response
 from procrastinate.exceptions import ProcrastinateException
 from procrastinate.testing import InMemoryConnector
-from sqlalchemy import select
+from sqlalchemy import insert, select, text, update
+from sqlalchemy.exc import DBAPIError
 
 from app import retention
 from app.auth.users import User
@@ -38,6 +39,7 @@ from app.models import (
     RetentionMark,
     Task,
 )
+from app.models.document import document_contacts
 from app.routers import retention as retention_router
 from app.storage import StorageEraseError
 from tests.conftest import Account
@@ -321,6 +323,92 @@ async def test_shared_and_project_records_stay_without_the_erased_link(
         assert (await session.get_one(Document, in_project.id)).contacts == []
         assert (await session.get_one(Deal, sale.id)).anonymized_at is not None
         assert (await session.get_one(Deal, shared_deal.id)).anonymized_at is None
+
+
+async def test_records_that_stay_are_taken_off_the_masked_deal(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    async with session_factory() as session:
+        gone = await contact(session, alice, "gone", source="outbound")
+        other = await contact(session, alice, "other")
+        sale = await deal(session, alice, contact_id=gone.id)
+        call = await interaction(session, alice, contacts=[other], deals=[sale])
+        paper = await document(session, alice, contacts=[other], deals=[sale])
+        task = await add(
+            session, Task(user_id=alice.id, title="t", contact_id=other.id, deal_id=sale.id)
+        )
+        capture = await add(
+            session, Capture(user_id=alice.id, raw="r", contact_id=other.id, deal_id=sale.id)
+        )
+        await session.commit()
+    await _nightly(run_jobs)
+    [entry] = await _entries(client, alice)
+
+    await _approve(client, alice, entry["id"])
+    await run_jobs()
+
+    async with session_factory() as session:
+        assert (await session.get_one(Deal, sale.id)).anonymized_at is not None
+        kept_call = await session.get_one(Interaction, call.id)
+        kept_paper = await session.get_one(Document, paper.id)
+        assert kept_call.deals == []
+        assert kept_paper.deals == []
+        assert (kept_call.version, kept_paper.version) == (call.version + 1, paper.version + 1)
+        assert (await session.get_one(Task, task.id)).deal_id is None
+        assert (await session.get_one(Capture, capture.id)).deal_id is None
+
+
+async def test_the_erase_locks_what_it_judges(
+    session_factory: Sessions, alice: Account, monkeypatch: pytest.MonkeyPatch, store: Store
+) -> None:
+    """A change to the party's interaction or document, and a new link to one,
+    wait for the erase: seen from a second session while the files go."""
+    acme = await seed_acme(session_factory, alice)
+    async with session_factory() as session:
+        other = await contact(session, alice, "other")
+        mark = await add(
+            session,
+            RetentionMark(
+                user_id=alice.id,
+                organization_id=acme.ids["organization"],
+                marked_at=datetime.now(UTC),
+                approved_at=datetime.now(UTC),
+            ),
+        )
+        await session.commit()
+
+    refused: list[str] = []
+
+    async def try_writes(key: str) -> None:
+        if refused:
+            return
+        for name, statement in (
+            (
+                "interaction",
+                update(Interaction)
+                .where(Interaction.id == acme.ids["interaction"])
+                .values(occurred_at=datetime.now(UTC)),
+            ),
+            (
+                "link",
+                insert(document_contacts).values(
+                    document_id=acme.ids["document"], contact_id=other.id
+                ),
+            ),
+        ):
+            async with session_factory() as second:
+                await second.execute(text("SET LOCAL lock_timeout = '200ms'"))
+                try:
+                    await second.execute(statement)
+                except DBAPIError:
+                    refused.append(name)
+
+    monkeypatch.setattr(retention, "delete_object_all_versions", try_writes)
+    async with session_factory() as session:
+        assert await retention.erase_party(session, alice.id, mark.id, datetime.now(UTC))
+        await session.commit()
+
+    assert refused == ["interaction", "link"]
 
 
 async def test_a_deal_of_two_parties_is_not_masked_with_the_first(
