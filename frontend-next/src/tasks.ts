@@ -1,8 +1,9 @@
 import { keepPreviousData, type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { type Api, unwrap } from './api/client'
-import type { TaskCreate, TaskRead, TaskUpdate } from './api/types'
+import type { TaskCreate, TaskRead, TaskSequenceRead, TaskUpdate } from './api/types'
 import { PAGE_SIZE, PICKER_LIMIT } from './contacts'
+import { invalidateSequences } from './sequences'
 
 // Priority is 0–2 on the model. Low is the default and says nothing, so only
 // Medium and High get a badge (PriorityBadge); the text is always there, since
@@ -151,16 +152,21 @@ export const invalidateTasks = (queryClient: QueryClient) =>
 export function useToggleDone(api: Api) {
   const queryClient = useQueryClient()
   const [repeated, setRepeated] = useState<{ title: string; due: string } | null>(null)
+  // What ticking off a sequence step did: the next step, or the end (#548).
+  const [sequence, setSequence] = useState<TaskSequenceRead | null>(null)
   const mutation = useMutation({
     mutationFn: (task: TaskRead) =>
       unwrap(api.PATCH('/tasks/{task_id}', { params: { path: { task_id: task.id } }, body: { done: !task.done } })),
     onSuccess: async (saved) => {
       const next = saved.next_occurrence
       setRepeated(next?.due_date ? { title: next.title, due: next.due_date } : null)
+      setSequence(saved.sequence ?? null)
       await invalidateTasks(queryClient)
+      // A sequence moved on, and may have lost the deal.
+      if (saved.sequence) await invalidateSequences(queryClient)
     },
   })
-  return { toggle: mutation.mutate, pendingId: mutation.isPending ? mutation.variables?.id : undefined, error: mutation.error, repeated }
+  return { toggle: mutation.mutate, pendingId: mutation.isPending ? mutation.variables?.id : undefined, error: mutation.error, repeated, sequence }
 }
 
 // Suggestions for a task picker, by title, open ones first.

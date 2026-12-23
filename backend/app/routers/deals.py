@@ -8,7 +8,9 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import delete, not_, nulls_last, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import UnaryExpression
 
+from app import sequences
 from app.archive import archived_is, require_archived, require_live, set_archived
 from app.audit import check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
@@ -29,6 +31,7 @@ from app.models.deal import (
     Deal,
     DealStageEvent,
     overdue_on,
+    revisit_due_on,
 )
 from app.models.organization import Organization
 from app.models.stage_probability import StageProbability
@@ -314,6 +317,9 @@ async def list_deals(
     # BRIEFING_TIMEZONE — so this and the dashboard agree on what day it is.
     # The default order already puts the furthest past first.
     overdue: bool = Query(default=False),
+    # Lost, with a revisit date today or earlier (#118), on the same day as
+    # `overdue`. Oldest date first unless `sort` says otherwise.
+    revisit: bool = Query(default=False),
     sort: DealSort | None = Query(default=None),
     # Only direct deals, or only public tenders.
     kind: DealKind | None = Query(default=None),
@@ -348,14 +354,20 @@ async def list_deals(
         q = q.where(Deal.organization_id == organization_id)
     if stalled:
         q = q.where(Deal.stage.in_(IN_PLAY_STAGES), not_(Deal.has_next_step))
+    today = DayWindow.containing(now, ZoneInfo(settings.briefing_timezone)).today
     if overdue:
-        today = DayWindow.containing(now, ZoneInfo(settings.briefing_timezone)).today
         q = q.where(overdue_on(today))
+    if revisit:
+        q = q.where(revisit_due_on(today))
 
     total = await count_rows(session, q)
+    by_revisit = revisit and sort is None
     if sort is None:
         sort = "stage_changed_at" if stalled else "expected_close_date"
-    if sort == "stage_changed_at":
+    order: UnaryExpression[Any]
+    if by_revisit:
+        order = Deal.revisit_at.asc()
+    elif sort == "stage_changed_at":
         # Longest in its current stage first — the deal that has gone quiet is
         # the one to look at. Never NULL, so no placement rule is needed.
         order = Deal.stage_changed_at.asc()
@@ -575,6 +587,7 @@ async def apply_update(session: AsyncSession, deal_id: UUID, body: DealUpdate, u
     lost = {field: sent_lost.get(field, getattr(deal, field)) for field in LOST_FIELDS}
 
     before = snapshot(deal)
+    previous_stage = deal.stage
     for field, value in updates.items():
         setattr(deal, field, value)
     # Runs last, so a probability sent alongside a close is overridden by the
@@ -585,6 +598,8 @@ async def apply_update(session: AsyncSession, deal_id: UUID, body: DealUpdate, u
     if "probability" in updates and stage not in DECIDED_STAGES:
         deal.probability = updates["probability"]
     record_update(session, user, deal, before)
+    if deal.stage != previous_stage:
+        await sequences.stop_for_stage(session, user, deal)
     return deal
 
 
@@ -650,8 +665,11 @@ async def change_stage(
     kept = {field for field in LOST_FIELDS if stays_lost and field not in body.model_fields_set}
     lost = {field: getattr(deal if field in kept else body, field) for field in LOST_FIELDS}
     before = snapshot(deal)
+    previous_stage = deal.stage
     apply_stage(deal, body.stage, lost["lost_reason"], lost["lost_category"], lost["revisit_at"])
     record_update(session, user, deal, before)
+    if deal.stage != previous_stage:
+        await sequences.stop_for_stage(session, user, deal)
 
     await session.commit()
     await session.refresh(deal)

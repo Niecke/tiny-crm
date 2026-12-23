@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.recurrence import MAX_RECURRENCE_INTERVAL, RecurrenceRule
 from app.schemas.common import VersionedUpdate
+from app.schemas.sequence import EnrollmentStatus
 
 # How the list is ordered. Due date is the working order; priority puts the
 # most important first and the soonest due among equals (#15).
@@ -108,6 +109,17 @@ class TaskRead(TaskCreate):
     model_config = {"from_attributes": True}
 
 
+class TaskSequenceRead(BaseModel):
+    """What ticking off a sequence task did, for the notice on the screen."""
+
+    template_name: str
+    status: EnrollmentStatus
+    # The task of the step that follows; None when the sequence ended.
+    next_task: TaskRead | None = None
+    # The end action set the deal to lost.
+    deal_lost: bool = False
+
+
 class TaskCompletionRead(TaskRead):
     """A patched task, plus the instance that completing it created.
 
@@ -117,3 +129,5 @@ class TaskCompletionRead(TaskRead):
     """
 
     next_occurrence: TaskRead | None = None
+    # Filled in when the task was a sequence step (#548).
+    sequence: TaskSequenceRead | None = None

@@ -17,6 +17,8 @@ from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.interaction import Interaction
 from app.models.organization import Organization
+from app.routers import interactions
+from app.routers.contacts import with_default_interval
 from app.routers.deals import apply_stage
 from app.schemas.capture import (
     CaptureConvert,
@@ -28,7 +30,7 @@ from app.schemas.capture import (
     CaptureUpdate,
 )
 from app.schemas.contact import ContactRead
-from app.schemas.interaction import InteractionRead
+from app.schemas.interaction import InteractionCreate, InteractionRead
 from app.schemas.page import Page
 from app.stage_probabilities import read_deal, stage_defaults
 
@@ -251,7 +253,9 @@ async def convert_capture(
     if body.contact is not None:
         await _check_organization(session, body.contact.organization_id, user)
         contact = Contact(
-            **body.contact.model_dump(exclude={"source"}),
+            # CaptureContact has no interval of its own, so a customer or
+            # partner always gets the default (#551).
+            **with_default_interval(body.contact.model_dump(exclude={"source"}), sent=False),
             # The capture already knows where this person came from; the body
             # only has to say when it disagrees.
             source=body.contact.source or capture.source,
@@ -301,22 +305,26 @@ async def convert_capture(
     interaction: Interaction | None = None
     if body.interaction is not None:
         occurred_at = body.interaction.occurred_at or datetime.now(UTC)
-        interaction = Interaction(
-            user_id=user.id,
-            kind=body.interaction.kind,
-            subject=body.interaction.subject,
-            notes=body.interaction.notes,
-            occurred_at=occurred_at,
-            # Anything logged in the past already happened — the same rule the
-            # interaction form applies. Without it the briefing would list
-            # every outreach under "planned, never confirmed" the next morning.
-            done=occurred_at <= datetime.now(UTC),
+        # The same create path as POST /interactions/, which the contact page
+        # posts to. Triage asks for no follow-up, so it files no follow-up task.
+        interaction = await interactions.apply_create(
+            session,
+            InteractionCreate(
+                kind=body.interaction.kind,
+                subject=body.interaction.subject,
+                notes=body.interaction.notes,
+                occurred_at=occurred_at,
+                # Anything logged in the past already happened — the same rule
+                # the interaction form applies. Without it the briefing would
+                # list every outreach under "planned, never confirmed" the next
+                # morning.
+                done=occurred_at <= datetime.now(UTC),
+                contact_ids=[contact.id],
+                # So "every message about this lead" has an answer.
+                deal_ids=[] if deal is None else [deal.id],
+            ),
+            user,
         )
-        interaction.contacts.append(contact)
-        if deal is not None:
-            # So "every message about this lead" has an answer.
-            interaction.deals.append(deal)
-        session.add(interaction)
 
     before = snapshot(capture)
     capture.status = "converted"

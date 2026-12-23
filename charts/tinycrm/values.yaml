@@ -36,7 +36,10 @@ postgres:
   # on the same disk and buy no availability — only contention. Restarts are
   # therefore downtime; that is the accepted trade for this deployment.
   instances: 1
-  image: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
+  # Keep tag and digest: CNPG reads the Postgres major version from the tag.
+  # Renovate updates both; a change restarts the database. The digest is the
+  # one in backup/Dockerfile.
+  image: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie@sha256:48a0038fdd9672d12853d5300666b2592f97f9d34a993ea42e3ecb5a9a5e43e3
 
   database: crm
   username: crm
@@ -124,9 +127,30 @@ backend:
     # A bearer credential: it belongs in the cluster Secret, never in git.
     anthropicApiKey: ""
     # The model that reads the cards. Not secret — set it under `values:` in the
-    # HelmRelease (or in tinycrm-values); either way it rolls the backend pods
+    # HelmRelease (or in tinycrm-values); either way it rolls the worker pods
     # without a new image. claude-haiku-5-5 costs a fraction of this.
     model: claude-opus-5-5
+
+  # Filing sent mail by BCC: Brevo's inbound parsing receives mail for `domain`
+  # and posts it to https://<ingress.host>/api/inbound-mail/brevo with `secret`
+  # as its bearer token (deploy/README.md, "Turning on filing by BCC").
+  # Optional — unless both are set the webhook answers 503 and no user can
+  # turn an inbox on.
+  inboundMail:
+    # A subdomain whose MX records point at Brevo. Not secret.
+    domain: ""
+    # A bearer credential: `openssl rand -hex 32`. It belongs in the cluster
+    # Secret, never in git.
+    secret: ""
+
+  # Letter PDFs: DEPRECATED, a one-time seed (#591). The sender is edited in
+  # the app (Account → Company and Account → Letter sender). A value here only
+  # fills the empty database tables when the API starts, and a later release
+  # removes it. It belongs in the private tinycrm-values Secret, never in git.
+  # Keys: firma, inhaber, adresse_zeile1, adresse_zeile2,
+  # ort_kurz, email, web, gisa, fn, gericht, tagline, rolle, termin_url.
+  letters:
+    sender: {}
 
   resources:
     requests:
@@ -137,15 +161,16 @@ backend:
 
 # ---------------------------------------------------------------------------
 # The background worker: the backend image started as `python -m app.worker`.
-# It runs the jobs the API defers — mail first (password-reset links), later
-# anything too slow for a request. The queue lives in Postgres, so there is no
-# broker to deploy.
+# It runs the jobs the API defers — mail first (password-reset links), and
+# whatever is too slow for a request, such as reading business cards. The queue
+# lives in Postgres, so there is no broker to deploy.
 #
 # Mail is configured once, under backend.mail, and read by both.
 # ---------------------------------------------------------------------------
 worker:
   # Off means queued mail is never sent: a forgot-password still answers 202
-  # and the job waits in the database for a worker.
+  # and the job waits in the database for a worker. Rendering fails when it is
+  # off and business card scanning has a key.
   enabled: true
   # Set by hand. Any number is safe — jobs are claimed with SKIP LOCKED.
   replicas: 1
@@ -161,10 +186,15 @@ worker:
     - name: default
       queues: [default]
       concurrency: 1
+    # Business card reads: each waits up to a minute on the model.
+    - name: cards
+      queues: [cards]
+      concurrency: 2
 
   # How long a stopping pod may finish what it is running. Above the longest
-  # task; the worker aborts what is left ten seconds before this runs out.
-  terminationGracePeriodSeconds: 60
+  # task (a card read, up to 60 s); the worker aborts what is left ten seconds
+  # before this runs out.
+  terminationGracePeriodSeconds: 90
 
   resources:
     requests:

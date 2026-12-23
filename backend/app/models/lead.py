@@ -32,10 +32,13 @@ class LeadCandidate(Base):
     Kept apart from `organizations` on purpose: an organization is somebody you
     deal with, a candidate is somebody you have only read about. Promoting one
     (`POST /leads/{id}/promote`) creates or picks an organization, opens a draft
-    deal and sets `promoted_organization_id`.
+    deal and sets `promoted_organization_id`; `POST /leads/{id}/link` sets only
+    that link, to an organization that already exists.
 
-    Plain `Base`, not `Record`: no archive, version or history. The only write
-    endpoint is promote; the link and the deal's first stage event are its record.
+    Plain `Base`, not `Record`: no archive, version or history. The write
+    endpoints are promote and link; the link and the deal's first stage event
+    are their record. A `checked` lead also becomes `contacted` by itself when
+    a letter or mail goes out on a deal of its organization.
     """
 
     __tablename__ = "lead_candidates"
@@ -81,7 +84,9 @@ class LeadCandidate(Base):
     status: Mapped[str] = mapped_column(
         String, default="checked", server_default="checked", index=True
     )
-    # When the company was first written to; set by the import.
+    # When the company was first written to; set by the import, by linking to an
+    # organization that was written to already, or by the first letter or mail
+    # sent to its organization.
     contacted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     dnc_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     dnc_note: Mapped[str | None]

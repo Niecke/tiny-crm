@@ -1,8 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute, Link, type LinkProps } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { z } from 'zod'
-import type { AttentionRow, DashboardMetrics, MoneyByCurrency } from '../../api/types'
-import { Panel, Pending } from '../../components/NumbersPanel'
+import type { DashboardMetrics, MoneyByCurrency } from '../../api/types'
+import { AttentionItem } from '../../components/AttentionItem'
+import { DeliveryPanel } from '../../components/DeliveryPanel'
+import { Panel } from '../../components/NumbersPanel'
+import { OutcomeBreakdown } from '../../components/OutcomeBreakdown'
 import { OutreachPanel } from '../../components/OutreachPanel'
 import { Segmented } from '../../components/ui/Segmented'
 import { WeeklyDeals } from '../../components/WeeklyDeals'
@@ -39,8 +42,8 @@ export const Route = createFileRoute('/_authed/numbers')({
 
 // The dashboard's aggregates (#138, DASHBOARD.md). Each panel answers one
 // question and says whether it shows now or the chosen period. What cannot be
-// measured yet is a placeholder naming the issue it waits on — never a zero,
-// which would claim something the data cannot say.
+// measured yet is a placeholder naming the issue it waits on (in the Outreach
+// panel) — never a zero, which would claim something the data cannot say.
 function Numbers() {
   const { api } = Route.useRouteContext()
   const { period: chosen } = Route.useSearch()
@@ -84,7 +87,7 @@ function Numbers() {
           </div>
           <Activity data={data!} />
           <OutreachPanel outreach={data!.outreach} />
-          <Delivery />
+          <DeliveryPanel delivery={data!.delivery} period={periodLabel(data!.period.kind)} />
         </>
       )}
     </div>
@@ -346,11 +349,7 @@ function Outcomes({ data }: { data: DashboardMetrics }) {
         neither. The two rates differ when the big deals are the lost ones. Open-ended deals count, and have no amount
         to weigh.
       </p>
-      <Pending
-        what="Lost reasons, win rate by source"
-        why="Free-text reasons cannot be grouped, and a deal has no source yet."
-        issue={118}
-      />
+      <OutcomeBreakdown outcomes={outcomes} period={label} />
     </Panel>
   )
 }
@@ -404,52 +403,23 @@ function Attention({ data }: { data: DashboardMetrics }) {
           hint={captureAge != null && captureAge > 0 ? `oldest ${daysText(captureAge)}` : undefined}
           link={{ to: '/inbox' }}
         />
+        <AttentionItem
+          row={attention.revisit_deals}
+          label="Lost deals due to be revisited"
+          link={{ to: '/deals', search: { scope: 'revisit', view: 'list' } }}
+        />
+        <AttentionItem
+          row={attention.awaiting_reply}
+          label="Contacts awaiting a reply"
+          link={{ to: '/contacts', search: { attention: 'awaiting_reply' } }}
+        />
+        <AttentionItem
+          row={attention.untouched_contacts}
+          label="Prospects and customers untouched for 90 days"
+          link={{ to: '/contacts', search: { attention: 'untouched' } }}
+        />
       </ul>
-      <Pending
-        what="Lost deals due to be revisited"
-        why="Needs a revisit date on lost deals."
-        issue={118}
-        lines={1}
-      />
-      <Pending
-        what="Contacts awaiting a reply"
-        why="Needs a direction on interactions."
-        issue={135}
-        lines={1}
-      />
-      <Pending
-        what="Contacts untouched for 90 days"
-        why="Waits on deciding which contacts are worth touching."
-        issue={271}
-        lines={1}
-      />
     </Panel>
-  )
-}
-
-function AttentionItem({
-  row,
-  label,
-  hint,
-  link,
-  tone = 'warning',
-}: {
-  row: AttentionRow
-  label: string
-  hint?: string
-  link: Pick<LinkProps, 'to' | 'search'>
-  tone?: 'warning' | 'danger'
-}) {
-  return (
-    <li className="numbers-attention-row" data-tone={row.count > 0 ? tone : undefined}>
-      <span className="queue-count">{row.count}</span>
-      <span className="row-main">
-        <Link {...link} className="row-link">
-          {label}
-        </Link>
-        {hint && <span className="row-meta">{hint}</span>}
-      </span>
-    </li>
   )
 }
 
@@ -460,6 +430,7 @@ function Activity({ data }: { data: DashboardMetrics }) {
   const label = periodLabel(data.period.kind)
   const kinds = [...activity.interactions_by_kind].sort((a, b) => b.count - a.count)
   const most = Math.max(1, ...kinds.map((k) => k.count))
+  const mostByDirection = Math.max(1, ...activity.interactions_by_direction.map((d) => d.count))
 
   return (
     <Panel title="Am I doing the work" when={label}>
@@ -475,12 +446,17 @@ function Activity({ data }: { data: DashboardMetrics }) {
               </li>
             ))}
           </ul>
-          <Pending
-            what="Outbound vs inbound"
-            why="Needs a direction on interactions."
-            issue={135}
-            lines={1}
-          />
+          <h3>By direction</h3>
+          <ul className="numbers-kinds">
+            {activity.interactions_by_direction.map((d) => (
+              <li key={d.direction}>
+                <span className="numbers-kind">{d.direction}</span>
+                <Bar ratio={d.count / mostByDirection} />
+                <span className="col-num">{d.count}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="muted small">Entries from before directions existed count as outbound.</p>
         </div>
         <div className="numbers-activity-col">
           <h3>Throughput</h3>
@@ -512,21 +488,6 @@ function Activity({ data }: { data: DashboardMetrics }) {
         <h3>New deals per week · last 10 weeks</h3>
         <WeeklyDeals weeks={data.trends.deals_opened_weekly} />
       </div>
-    </Panel>
-  )
-}
-
-// --- F · Delivery -------------------------------------------------------------
-
-function Delivery() {
-  return (
-    <Panel title="Delivery" when="Not measured yet" pending>
-      <Pending
-        what="Running engagements, completed projects, projects without activity"
-        why="Needs a project to link to the deal that paid for it."
-        issue={119}
-        lines={3}
-      />
     </Panel>
   )
 }

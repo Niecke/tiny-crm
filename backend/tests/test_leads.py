@@ -23,6 +23,7 @@ from app.leads import (
 )
 from app.models import Deal, DealStageEvent
 from app.models.lead import LeadBlock, LeadCandidate
+from app.models.letter import Letter
 from app.models.organization import Organization
 from app.routers import deals as deals_router
 from tests.conftest import Account
@@ -524,7 +525,44 @@ async def test_organization_matches(
     response = await client.get(f"/leads/{lead}/organization-matches", headers=alice.headers)
     assert response.status_code == 200
     assert [m["id"] for m in response.json()] == [str(by_name), str(by_domain)]
-    assert set(response.json()[0]) == {"id", "name", "domain", "do_not_contact"}
+    assert set(response.json()[0]) == {"id", "name", "domain", "do_not_contact", "matched_by"}
+    assert [m["matched_by"] for m in response.json()] == [["name"], ["domain"]]
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [
+        "Firmenbuch: 299732h\nSource: WKO, collected 2026-12-01",
+        "Firmenbuch: FN 299732 h | Source: lead-gen",
+        "Source: lead-gen | Firmenbuch: 299732h | https://foo.at",
+    ],
+)
+async def test_organization_matches_by_the_firmenbuch_number_in_the_notes(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+    notes: str,
+) -> None:
+    lead = await _lead(session_factory, alice, company_name="Foo", firmenbuch_number="299732h")
+    org = await _org(session_factory, alice, name="Totally different", notes=notes)
+    await _org(session_factory, alice, name="Other", notes="Firmenbuch: 111111a")
+    response = await client.get(f"/leads/{lead}/organization-matches", headers=alice.headers)
+    assert [(m["id"], m["matched_by"]) for m in response.json()] == [(str(org), ["firmenbuch"])]
+
+
+async def test_a_match_lists_every_reason(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+) -> None:
+    lead = await _lead(
+        session_factory, alice, company_name="Foo", domain="foo.at", firmenbuch_number="299732h"
+    )
+    await _org(
+        session_factory, alice, name="Foo GmbH", domain="www.foo.at", notes="Firmenbuch: 299732h"
+    )
+    response = await client.get(f"/leads/{lead}/organization-matches", headers=alice.headers)
+    assert response.json()[0]["matched_by"] == ["firmenbuch", "name", "domain"]
 
 
 @pytest.mark.parametrize(
@@ -710,3 +748,175 @@ def test_same_company(
 
     assert call(a, b) is expected
     assert call(b, a) is expected
+
+
+# --- link (#568) -----------------------------------------------------------
+
+
+async def _link(client: AsyncClient, account: Account, lead: UUID, org: UUID | str) -> Any:
+    return await client.post(
+        f"/leads/{lead}/link", json={"organization_id": str(org)}, headers=account.headers
+    )
+
+
+async def test_link_sets_the_link_and_creates_nothing(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+) -> None:
+    lead = await _lead(session_factory, alice, status="contacted")
+    org = await _org(session_factory, alice, name="Acme")
+    before = await _counts(session_factory, alice)
+
+    response = await _link(client, alice, lead, org)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["promoted_organization_id"] == str(org)
+    assert body["organization_name"] == "Acme"
+    assert body["status"] == "contacted"
+    assert body["open_deal"] is None
+    assert body["last_activity_on"] is None
+    assert await _counts(session_factory, alice) == before
+    detail = await client.get(f"/leads/{lead}", headers=alice.headers)
+    assert detail.json()["promoted_organization_id"] == str(org)
+
+
+async def test_link_refusals_write_nothing(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+) -> None:
+    org = await _org(session_factory, alice, name="Acme")
+    other = await _org(session_factory, alice, name="Other")
+    linked = await _lead(
+        session_factory, alice, company_name="Linked", promoted_organization_id=other
+    )
+    dnc = await _lead(session_factory, alice, company_name="Dnc", status="dnc")
+    await _block(session_factory, alice, "Blocked GmbH")
+    blocked = await _lead(session_factory, alice, company_name="BLOCKED  gmbh")
+    plain = await _lead(session_factory, alice, company_name="Plain")
+    archived = await _org(session_factory, alice, name="Old", archived_at=datetime.now(UTC))
+    dnc_org = await _org(session_factory, alice, name="Nope", do_not_contact=True)
+    before = await _counts(session_factory, alice)
+
+    for lead, target in [
+        (linked, org),
+        (dnc, org),
+        (blocked, org),
+        (plain, archived),
+        (plain, dnc_org),
+    ]:
+        response = await _link(client, alice, lead, target)
+        assert response.status_code == 409, response.text
+    assert await _counts(session_factory, alice) == before
+    detail = await client.get(f"/leads/{linked}", headers=alice.headers)
+    assert detail.json()["promoted_organization_id"] == str(other)
+    for lead in (dnc, blocked, plain):
+        detail = await client.get(f"/leads/{lead}", headers=alice.headers)
+        assert detail.json()["promoted_organization_id"] is None
+
+
+async def test_link_is_scoped_to_the_caller(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+    bob: Account,
+) -> None:
+    theirs = await _lead(session_factory, bob, company_name="Theirs")
+    mine = await _lead(session_factory, alice, company_name="Mine")
+    bobs_org = await _org(session_factory, bob, name="Bobs")
+    mine_org = await _org(session_factory, alice, name="Mine")
+
+    assert (await _link(client, alice, theirs, mine_org)).status_code == 404
+    assert (await _link(client, alice, mine, bobs_org)).status_code == 404
+    assert (await _link(client, alice, mine, UUID(int=1))).status_code == 404
+    assert (await _link(client, alice, UUID(int=1), mine_org)).status_code == 404
+    detail = await client.get(f"/leads/{mine}", headers=alice.headers)
+    assert detail.json()["promoted_organization_id"] is None
+
+
+async def test_link_refuses_anonymous_calls(client: AsyncClient) -> None:
+    response = await client.post(
+        f"/leads/{UUID(int=1)}/link", json={"organization_id": str(UUID(int=2))}
+    )
+    assert response.status_code == 401
+
+
+async def test_two_simultaneous_links_give_one_success(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+) -> None:
+    lead = await _lead(session_factory, alice)
+    org = await _org(session_factory, alice)
+    other = await _org(session_factory, alice, name="Other")
+    responses = await asyncio.gather(
+        _link(client, alice, lead, org), _link(client, alice, lead, other)
+    )
+    assert sorted(r.status_code for r in responses) == [200, 409]
+
+
+async def test_a_linked_lead_cannot_be_promoted(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+) -> None:
+    lead = await _lead(session_factory, alice)
+    org = await _org(session_factory, alice)
+    assert (await _link(client, alice, lead, org)).status_code == 200
+    again = await client.post(f"/leads/{lead}/promote", json={}, headers=alice.headers)
+    assert again.status_code == 409
+
+
+async def _sent_letter(
+    session_factory: async_sessionmaker[AsyncSession],
+    account: Account,
+    org: UUID,
+    *,
+    sent_on: date | None,
+) -> None:
+    async with session_factory() as session:
+        deal = Deal(
+            user_id=account.id,
+            title="Outreach",
+            stage="lead",
+            organization_id=org,
+            stage_changed_at=datetime.now(UTC),
+        )
+        session.add(deal)
+        await session.flush()
+        session.add(Letter(user_id=account.id, deal_id=deal.id, sent_on=sent_on))
+        await session.commit()
+
+
+async def test_linking_to_an_organization_with_sent_letters_sets_contacted_at_the_first(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+) -> None:
+    lead = await _lead(session_factory, alice)
+    org = await _org(session_factory, alice)
+    await _sent_letter(session_factory, alice, org, sent_on=date(2026, 11, 20))
+    await _sent_letter(session_factory, alice, org, sent_on=date(2026, 10, 5))
+    await _sent_letter(session_factory, alice, org, sent_on=None)
+
+    response = await _link(client, alice, lead, org)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "contacted"
+    assert response.json()["contacted_at"].startswith("2026-10-05")
+    assert response.json()["last_activity_on"] == "2026-11-20"
+
+
+async def test_a_planned_letter_does_not_make_a_linked_lead_contacted(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+) -> None:
+    lead = await _lead(session_factory, alice)
+    org = await _org(session_factory, alice)
+    await _sent_letter(session_factory, alice, org, sent_on=None)
+    response = await _link(client, alice, lead, org)
+    assert response.json()["status"] == "checked"
+    assert response.json()["contacted_at"] is None

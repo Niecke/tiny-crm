@@ -870,14 +870,6 @@ a {
   color: var(--color-text-muted);
 }
 
-/* A group nothing can be computed for yet: the outline says "planned". */
-.numbers-panel[data-pending] {
-  background: transparent;
-  box-shadow: none;
-  border-style: dashed;
-  border-color: var(--color-border-strong);
-}
-
 .numbers-scroll {
   overflow-x: auto;
 }
@@ -2350,7 +2342,14 @@ textarea.input {
 
 /* The leads list: the company gets the room, the short columns stay narrow. */
 .leads-table .col-company {
-  width: 34%;
+  width: 28%;
+}
+
+/* A long name wraps the badge to a second line instead of clipping it. */
+.leads-table .col-company .cell-title {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .leads-table .col-short {
@@ -2362,7 +2361,23 @@ textarea.input {
 }
 
 .leads-table .col-optional {
-  width: 18%;
+  width: 9%;
+}
+
+.leads-table .col-deal {
+  width: 20%;
+}
+
+.leads-table .col-activity {
+  width: 9.5rem;
+}
+
+/* The two ways to use a suggested organization sit together. */
+.match-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
 }
 
 /* A one-line notice: text and badge on a common middle line. */
@@ -3421,6 +3436,15 @@ textarea.input {
   font-size: 0.875em;
 }
 
+/* The open scans, under the photo form. */
+.card-scans {
+  margin-top: var(--space-4);
+}
+
+.card-scans .rows>li {
+  align-items: center;
+}
+
 /* On the review the photos are a reference, not the subject: keep them small. */
 .card-sides-review {
   grid-template-columns: repeat(auto-fit, minmax(10rem, 16rem));
@@ -3880,6 +3904,7 @@ textarea.input {
 [data-theme='new'] .segment[data-selected] {
   background: var(--color-accent-soft);
   color: var(--color-accent);
+}
 
 /* ---------- Email without a basis for an unsolicited approach (#125) ---------- */
 
@@ -3924,4 +3949,152 @@ textarea.input {
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-1) 0;
+}
+
+/* A sent letter (#535): the address as it is printed, one line each. */
+.letter-address-line {
+  display: block;
+}
+
+.letter-meta {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+/* Keep in touch (#551): one panel per contact, the reasons and links on the
+   left, the three actions on the right. Colours and spacing come from the
+   tokens, so both themes follow. */
+.keep-in-touch-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.keep-in-touch-list[data-stale] {
+  opacity: 0.6;
+}
+
+.keep-in-touch-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+}
+
+.keep-in-touch-main {
+  min-width: 0;
+}
+
+.keep-in-touch-main p {
+  margin: var(--space-1) 0 0;
+}
+
+.keep-in-touch-main .badge {
+  margin-left: var(--space-2);
+}
+
+.keep-in-touch-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.plain-list {
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip-link {
+  display: inline-block;
+  margin: var(--space-1) var(--space-2) 0 0;
+}
+
+/* A narrow screen stacks the actions under the row. */
+@media (max-width: 767px) {
+  .keep-in-touch-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .keep-in-touch-actions {
+    flex-wrap: wrap;
+  }
+}
+
+/* Outreach sequences (#548) */
+.sequence-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3, 0.75rem);
+}
+.sequence-step {
+  padding: var(--space-3, 0.75rem);
+  display: grid;
+  gap: var(--space-2, 0.5rem);
+}
+.sequence-step-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2, 0.5rem);
+}
+.sequence-progress {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.sequence-progress li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+}
+.sequence-progress [data-state='open'] {
+  font-weight: 600;
+}
+.sequence-progress [data-state='skipped'],
+.sequence-progress [data-state='cancelled'] {
+  color: var(--color-text-muted);
+}
+/* The deal panel is narrow: the state goes under the title, not beside it. */
+.sequence-progress li {
+  flex-wrap: wrap;
+  column-gap: 0.5rem;
+  row-gap: 0;
+}
+.sequence-progress li > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sequence-actions {
+  margin-top: var(--space-3, 0.75rem);
+  flex-wrap: wrap;
+}
+.sequence-last {
+  margin: 0 0 var(--space-3, 0.75rem);
+}
+.sequence-start {
+  margin-top: var(--space-3, 0.75rem);
+}
+.row-meta.row-late {
+  color: var(--color-danger);
+  white-space: nowrap;
+}
+@media (max-width: 40rem) {
+  /* Keep the last step clear of the floating add button. */
+  .sequence-progress {
+    padding-right: 3.5rem;
+  }
+  .sequence-step-fields {
+    grid-template-columns: 1fr;
+  }
 }

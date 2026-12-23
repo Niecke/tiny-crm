@@ -485,11 +485,35 @@ export interface paths {
         };
         /**
          * Organization Matches
-         * @description Organizations that look like this company. Informs, never blocks.
+         * @description Organizations that look like this company, and why. Informs, never blocks.
          */
         get: operations["organization_matches_leads__lead_id__organization_matches_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/leads/{lead_id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link Lead To Organization
+         * @description Link a candidate to an organization that already exists. Creates no
+         *     organization and no deal.
+         *
+         *     The same lock and checks as promote. A `checked` candidate whose
+         *     organization has been written to already becomes `contacted`.
+         */
+        post: operations["link_lead_to_organization_leads__lead_id__link_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -617,12 +641,58 @@ export interface paths {
         put?: never;
         /**
          * Scan Business Card
-         * @description Read a card from photos of its front and, if it has one, its back.
+         * @description Take photos of a card's front and, if it has one, its back, to be read.
          *
-         *     Returns a draft to correct, never a filed record. The photos are not kept.
+         *     Answers at once; the worker reads the card and GET /scans/{id} shows the
+         *     draft. The photos are kept only until then.
          */
         post: operations["scan_business_card_business_cards_scan_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/business-cards/scans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Card Scans
+         * @description The scans not yet imported or discarded, newest first.
+         */
+        get: operations["list_card_scans_business_cards_scans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/business-cards/scans/{scan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Card Scan
+         * @description One scan and, when it is ready, the draft with the company on file the
+         *     card most likely belongs to — matched now, not when the card was read.
+         */
+        get: operations["get_card_scan_business_cards_scans__scan_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Discard Card Scan
+         * @description Throw a scan away, photos and draft, whatever state it is in.
+         */
+        delete: operations["discard_card_scan_business_cards_scans__scan_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1000,6 +1070,247 @@ export interface paths {
          * @description Bring an archived deal back, in the stage it was put away in.
          */
         post: operations["restore_deal_deals__deal_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/letters/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Letters
+         * @description The letters, newest first; `deal_id` keeps those of one deal.
+         */
+        get: operations["list_letters_letters__get"];
+        put?: never;
+        /**
+         * Create Letter
+         * @description A new draft on the deal, filled in from it: company, contact, address,
+         *     language, a salutation and a closing line.
+         */
+        post: operations["create_letter_letters__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/letters/{letter_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Letter */
+        get: operations["get_letter_letters__letter_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Letter
+         * @description Delete a draft or a sent letter, so a wrongly imported one can go. The
+         *     interaction that records the sending stays.
+         */
+        delete: operations["delete_letter_letters__letter_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Letter */
+        patch: operations["update_letter_letters__letter_id__patch"];
+        trace?: never;
+    };
+    "/letters/{letter_id}/markdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Letter
+         * @description The letter as a file in the format `briefe/vorlage.md` has, which the
+         *     letter generator reads.
+         */
+        get: operations["download_letter_letters__letter_id__markdown_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/letters/{letter_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Letter Pdf
+         * @description The finished DIN 5008 letter, drafts and sent letters alike. Not stored:
+         *     it is made on each request, in a separate process (app/letter_pdf.py). A
+         *     sent letter keeps its text, but the company and sender data printed are
+         *     always the current ones.
+         */
+        get: operations["download_letter_pdf_letters__letter_id__pdf_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/letters/{letter_id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Letter
+         * @description Mark the letter as sent: it is frozen, the sending is logged as a done
+         *     outbound `letter` interaction, and a draft deal moves to `lead`.
+         *
+         *     One transaction. The row lock makes a double click wait for the first
+         *     request, which then finds the letter sent and gets 409.
+         */
+        post: operations["send_letter_letters__letter_id__send_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/letters/{letter_id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Duplicate Letter
+         * @description A new editable draft with the content of this letter, on the same deal.
+         *     The sent date, the letter date, the interaction and the source file stay
+         *     behind.
+         */
+        post: operations["duplicate_letter_letters__letter_id__duplicate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sequences/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Templates */
+        get: operations["list_templates_sequences_templates_get"];
+        put?: never;
+        /** Create Template */
+        post: operations["create_template_sequences_templates_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sequences/templates/{template_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Template */
+        get: operations["get_template_sequences_templates__template_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Template
+         * @description Delete the template. Sequences already running keep their own copy.
+         */
+        delete: operations["delete_template_sequences_templates__template_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Template */
+        patch: operations["update_template_sequences_templates__template_id__patch"];
+        trace?: never;
+    };
+    "/sequences/enrollments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Enrollments
+         * @description Running sequences by step, then by when the step is due.
+         *
+         *     Those on archived deals are left out unless asked for by `deal_id`.
+         */
+        get: operations["list_enrollments_sequences_enrollments_get"];
+        put?: never;
+        /** Create Enrollment */
+        post: operations["create_enrollment_sequences_enrollments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sequences/enrollments/{enrollment_id}/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Skip Step
+         * @description Complete the current step without doing it and open the next.
+         */
+        post: operations["skip_step_sequences_enrollments__enrollment_id__skip_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sequences/enrollments/{enrollment_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop Sequence
+         * @description End the sequence by hand. The open task is put away; the deal stays as it is.
+         */
+        post: operations["stop_sequence_sequences_enrollments__enrollment_id__stop_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1669,6 +1980,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/keep-in-touch/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Due
+         * @description Contacts due to hear from me, longest without contact first.
+         */
+        get: operations["list_due_keep_in_touch__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/keep-in-touch/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Interval By Tag
+         * @description Set (or switch off) the interval on every live contact with all the tags.
+         */
+        post: operations["set_interval_by_tag_keep_in_touch_bulk_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/keep-in-touch/{contact_id}/snooze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Snooze
+         * @description Hide the contact from the list for 30 days (or `days`).
+         */
+        post: operations["snooze_keep_in_touch__contact_id__snooze_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/keep-in-touch/{contact_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop
+         * @description Switch the interval off and set the current reactivation reasons aside.
+         *
+         *     Only a lost deal or project that ends *after* today brings the contact back.
+         */
+        post: operations["stop_keep_in_touch__contact_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/metrics/dashboard": {
         parameters: {
             query?: never;
@@ -1680,10 +2073,11 @@ export interface paths {
          * Get Dashboard Metrics
          * @description The dashboard's numbers for the calendar `period` containing today.
          *
-         *     Pipeline, the per-stage ages and the attention counts are as of now; the
-         *     rest covers the period, which is echoed back resolved. `trends` is always
-         *     the last ten weeks, and `outreach` has fixed windows of its own. Today is a
-         *     calendar day in BRIEFING_TIMEZONE, as in the morning briefing.
+         *     Pipeline, the per-stage ages, the attention counts and the running and quiet
+         *     projects are as of now; the rest covers the period, which is echoed back
+         *     resolved. `trends` is always the last ten weeks, and `outreach` has fixed
+         *     windows of its own. Today is a calendar day in BRIEFING_TIMEZONE, as in the
+         *     morning briefing.
          */
         get: operations["get_dashboard_metrics_metrics_dashboard_get"];
         put?: never;
@@ -1730,6 +2124,30 @@ export interface paths {
          */
         get: operations["get_jobs_admin_jobs_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/company": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Company Settings
+         * @description The company data, or null when nothing is saved yet.
+         */
+        get: operations["read_company_settings_admin_company_get"];
+        /**
+         * Put Company Settings
+         * @description Replace the company data. The last save wins.
+         */
+        put: operations["put_company_settings_admin_company_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2056,7 +2474,7 @@ export interface paths {
         put?: never;
         /**
          * Confirm Mfa Setup
-         * @description Turn MFA on with the first code from the authenticator.
+         * @description Turn MFA on with the password and the first code from the authenticator.
          */
         post: operations["confirm_mfa_setup_users_me_mfa_confirm_post"];
         delete?: never;
@@ -2177,6 +2595,64 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/users/me/letter-sender": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Letter Sender
+         * @description The user's sender data, or null when nothing is saved yet.
+         */
+        get: operations["read_letter_sender_users_me_letter_sender_get"];
+        /**
+         * Put Letter Sender
+         * @description Replace the user's sender data. The last save wins.
+         */
+        put: operations["put_letter_sender_users_me_letter_sender_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/me/mail-inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Mail Inbox
+         * @description Whether the inbox is on, from which addresses it files, and when it was used.
+         */
+        get: operations["read_mail_inbox_users_me_mail_inbox_get"];
+        put?: never;
+        /**
+         * Create Mail Inbox
+         * @description Turn the inbox on, or replace its address. The old one files nothing from now on.
+         *
+         *     The address is in this response and nowhere else, ever.
+         */
+        post: operations["create_mail_inbox_users_me_mail_inbox_post"];
+        /**
+         * Delete Mail Inbox
+         * @description Turn the inbox off. Turning off an inbox that is off is not an error.
+         */
+        delete: operations["delete_mail_inbox_users_me_mail_inbox_delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Mail Inbox
+         * @description Replace the list of other addresses the user sends from.
+         */
+        patch: operations["update_mail_inbox_users_me_mail_inbox_patch"];
         trace?: never;
     };
     "/v1/agent/search": {
@@ -2308,6 +2784,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agent/sequence-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sequence Templates
+         * @description The operator's outreach sequences: the ids a sequence_template_id refers to (#548).
+         */
+        get: operations["sequence_templates_v1_agent_sequence_templates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agent/proposals": {
         parameters: {
             query?: never;
@@ -2381,11 +2877,13 @@ export interface components {
     schemas: {
         /**
          * ActivityMetrics
-         * @description In the period. Outbound vs inbound waits for #135.
+         * @description In the period.
          */
         ActivityMetrics: {
             /** Interactions By Kind */
             interactions_by_kind: components["schemas"]["InteractionKindCount"][];
+            /** Interactions By Direction */
+            interactions_by_direction: components["schemas"]["InteractionDirectionCount"][];
             /** Deals Opened */
             deals_opened: number;
             /** Captures Converted */
@@ -2646,6 +3144,38 @@ export interface components {
             /** Hits */
             hits: components["schemas"]["AgentHit"][];
         };
+        /** AgentSequenceStep */
+        AgentSequenceStep: {
+            /** Offset Days */
+            offset_days: number;
+            /** Channel */
+            channel: string;
+            /** Title */
+            title: string;
+            /** Note */
+            note?: string | null;
+            /** Only If Previous Done */
+            only_if_previous_done?: boolean | null;
+        };
+        /** AgentSequenceTemplate */
+        AgentSequenceTemplate: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Steps */
+            steps: components["schemas"]["AgentSequenceStep"][];
+            /** End Action */
+            end_action: string;
+        };
+        /** AgentSequenceTemplates */
+        AgentSequenceTemplates: {
+            /** Templates */
+            templates: components["schemas"]["AgentSequenceTemplate"][];
+        };
         /** AgentStageEvent */
         AgentStageEvent: {
             /** From Stage */
@@ -2778,8 +3308,7 @@ export interface components {
         };
         /**
          * AttentionMetrics
-         * @description Now. Rows that need later work are not fields yet: lost deals due for
-         *     a revisit (#118) and contacts awaiting a reply (#135).
+         * @description Now.
          */
         AttentionMetrics: {
             stalled_deals: components["schemas"]["AttentionRow"];
@@ -2787,6 +3316,9 @@ export interface components {
             overdue_tasks: components["schemas"]["AttentionRow"];
             unconfirmed_interactions: components["schemas"]["AttentionRow"];
             captures_waiting: components["schemas"]["AttentionRow"];
+            revisit_deals: components["schemas"]["AttentionRow"];
+            awaiting_reply: components["schemas"]["AttentionRow"];
+            untouched_contacts: components["schemas"]["AttentionRow"];
         };
         /** AttentionRow */
         AttentionRow: {
@@ -3017,6 +3549,26 @@ export interface components {
             /** Days Late */
             days_late: number;
         };
+        /** BriefingKeepInTouch */
+        BriefingKeepInTouch: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Organization Name */
+            organization_name: string | null;
+            /** Days Quiet */
+            days_quiet: number;
+            /** Reasons */
+            reasons: ("interval" | "revisit_deal" | "completed_project")[];
+            /** Last Subject */
+            last_subject: string | null;
+            /** Project Name */
+            project_name: string | null;
+        };
         /** BriefingOverdueDeal */
         BriefingOverdueDeal: {
             /**
@@ -3072,6 +3624,41 @@ export interface components {
             tender_deadlines: components["schemas"]["BriefingTenderDeadline"][];
             /** Revisit Deals */
             revisit_deals: components["schemas"]["BriefingRevisitDeal"][];
+            /** Keep In Touch */
+            keep_in_touch: components["schemas"]["BriefingKeepInTouch"][];
+            /** Keep In Touch Total */
+            keep_in_touch_total: number;
+            /**
+             * Sequences Replied
+             * @default []
+             */
+            sequences_replied: components["schemas"]["BriefingRepliedSequence"][];
+            /**
+             * Sequence Steps Due
+             * @default 0
+             */
+            sequence_steps_due: number;
+        };
+        /** BriefingRepliedSequence */
+        BriefingRepliedSequence: {
+            /**
+             * Deal Id
+             * Format: uuid
+             */
+            deal_id: string;
+            /** Deal Title */
+            deal_title: string;
+            /** Contact Name */
+            contact_name: string | null;
+            /** Organization Name */
+            organization_name: string | null;
+            /** Template Name */
+            template_name: string;
+            /**
+             * Ended At
+             * Format: date-time
+             */
+            ended_at: string;
         };
         /** BriefingRevisitDeal */
         BriefingRevisitDeal: {
@@ -3117,6 +3704,10 @@ export interface components {
             repeats: boolean;
             /** Days Late */
             days_late: number;
+            /** Sequence Step */
+            sequence_step?: number | null;
+            /** Sequence Step Count */
+            sequence_step_count?: number | null;
         };
         /** BriefingTenderDeadline */
         BriefingTenderDeadline: {
@@ -3173,6 +3764,8 @@ export interface components {
         BusinessCardImport: {
             contact: components["schemas"]["ContactCreate"];
             organization?: components["schemas"]["OrganizationCreate"] | null;
+            /** Scan Id */
+            scan_id?: string | null;
         };
         /** BusinessCardScan */
         BusinessCardScan: {
@@ -3246,7 +3839,7 @@ export interface components {
              */
             lifecycle_status: ("lead" | "prospect" | "customer" | "former") | null;
             /** Relation Type */
-            relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority") | null;
+            relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority" | "former_colleague" | "network") | null;
             /** Source */
             source?: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
             /** Birthday */
@@ -3489,6 +4082,115 @@ export interface components {
             /** Output Tokens */
             output_tokens: number;
         };
+        /**
+         * CardScanListItem
+         * @description One line of the list of open scans.
+         */
+        CardScanListItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "reading" | "ready" | "failed";
+            /** Error */
+            error?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Contact Name */
+            contact_name?: string | null;
+            /** Organization Name */
+            organization_name?: string | null;
+        };
+        /**
+         * CardScanRead
+         * @description One scan: where it stands and, once ready, the draft to correct.
+         */
+        CardScanRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "reading" | "ready" | "failed";
+            /** Error */
+            error?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            scan?: components["schemas"]["BusinessCardScan"] | null;
+        };
+        /** CompanySettingsRead */
+        CompanySettingsRead: {
+            /** Firma */
+            firma: string;
+            /** Firmeninhaber */
+            firmeninhaber: string | null;
+            /** Adresse Zeile1 */
+            adresse_zeile1: string;
+            /** Adresse Zeile2 */
+            adresse_zeile2: string;
+            /** Ort Kurz */
+            ort_kurz: string;
+            /** Web */
+            web: string;
+            /** Gisa */
+            gisa: string;
+            /** Fn */
+            fn: string;
+            /** Gericht */
+            gericht: string;
+            /** Tagline */
+            tagline: string;
+            /** Datenschutz Url */
+            datenschutz_url: string | null;
+            /** Datenschutz Hinweis */
+            datenschutz_hinweis: string | null;
+            /** Datenschutz Hinweis En */
+            datenschutz_hinweis_en: string | null;
+        };
+        /** CompanySettingsUpdate */
+        CompanySettingsUpdate: {
+            /** Firma */
+            firma: string;
+            /** Firmeninhaber */
+            firmeninhaber?: string | null;
+            /** Adresse Zeile1 */
+            adresse_zeile1: string;
+            /** Adresse Zeile2 */
+            adresse_zeile2: string;
+            /** Ort Kurz */
+            ort_kurz: string;
+            /** Web */
+            web: string;
+            /** Gisa */
+            gisa: string;
+            /** Fn */
+            fn: string;
+            /** Gericht */
+            gericht: string;
+            /** Tagline */
+            tagline: string;
+            /** Datenschutz Url */
+            datenschutz_url?: string | null;
+            /** Datenschutz Hinweis */
+            datenschutz_hinweis?: string | null;
+            /** Datenschutz Hinweis En */
+            datenschutz_hinweis_en?: string | null;
+        };
         /** ContactCreate */
         ContactCreate: {
             /** Name */
@@ -3518,7 +4220,7 @@ export interface components {
             /** Lifecycle Status */
             lifecycle_status?: ("lead" | "prospect" | "customer" | "former") | null;
             /** Relation Type */
-            relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority") | null;
+            relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority" | "former_colleague" | "network") | null;
             /** Source */
             source?: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
             /** Preferred Language */
@@ -3546,6 +4248,8 @@ export interface components {
              * @default false
              */
             do_not_contact: boolean;
+            /** Keep In Touch Days */
+            keep_in_touch_days?: number | null;
             /**
              * Tags
              * @default []
@@ -3597,7 +4301,7 @@ export interface components {
             /** Lifecycle Status */
             lifecycle_status?: ("lead" | "prospect" | "customer" | "former") | null;
             /** Relation Type */
-            relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority") | null;
+            relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority" | "former_colleague" | "network") | null;
             /** Source */
             source?: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
             /** Preferred Language */
@@ -3625,6 +4329,8 @@ export interface components {
              * @default false
              */
             do_not_contact: boolean;
+            /** Keep In Touch Days */
+            keep_in_touch_days?: number | null;
             /**
              * Tags
              * @default []
@@ -3639,6 +4345,10 @@ export interface components {
             id: string;
             /** Organization Name */
             organization_name?: string | null;
+            /** Keep In Touch Snoozed Until */
+            keep_in_touch_snoozed_until?: string | null;
+            /** Keep In Touch Stopped On */
+            keep_in_touch_stopped_on?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -3685,7 +4395,7 @@ export interface components {
             /** Lifecycle Status */
             lifecycle_status?: ("lead" | "prospect" | "customer" | "former") | null;
             /** Relation Type */
-            relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority") | null;
+            relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority" | "former_colleague" | "network") | null;
             /** Source */
             source?: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
             /** Preferred Language */
@@ -3706,6 +4416,8 @@ export interface components {
             consent_source?: string | null;
             /** Do Not Contact */
             do_not_contact?: boolean | null;
+            /** Keep In Touch Days */
+            keep_in_touch_days?: number | null;
             /** Tags */
             tags?: string[] | null;
             /** Notes */
@@ -3719,6 +4431,7 @@ export interface components {
             outcomes: components["schemas"]["OutcomeMetrics"];
             attention: components["schemas"]["AttentionMetrics"];
             activity: components["schemas"]["ActivityMetrics"];
+            delivery: components["schemas"]["DeliveryMetrics"];
             trends: components["schemas"]["TrendMetrics"];
             outreach: components["schemas"]["OutreachMetrics"];
         };
@@ -4005,6 +4718,12 @@ export interface components {
             /** Fit Reason */
             fit_reason?: string | null;
         };
+        /** DeliveryMetrics */
+        DeliveryMetrics: {
+            running: components["schemas"]["ProjectMoney"];
+            completed: components["schemas"]["ProjectMoney"];
+            quiet_projects: components["schemas"]["AttentionRow"];
+        };
         /** DocumentRead */
         DocumentRead: {
             /**
@@ -4199,6 +4918,18 @@ export interface components {
             tags: string[];
             /** Follow Up Days */
             follow_up_days?: number | null;
+            /** Sequence Template Id */
+            sequence_template_id?: string | null;
+        };
+        /** InteractionDirectionCount */
+        InteractionDirectionCount: {
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "outbound" | "inbound" | "internal";
+            /** Count */
+            count: number;
         };
         /** InteractionKindCount */
         InteractionKindCount: {
@@ -4326,6 +5057,116 @@ export interface components {
             /** Workers */
             workers: components["schemas"]["WorkerRead"][];
         };
+        /**
+         * KeepInTouchBulk
+         * @description Set the interval on every live contact carrying all of `tags`.
+         */
+        KeepInTouchBulk: {
+            /** Tags */
+            tags: string[];
+            /** Keep In Touch Days */
+            keep_in_touch_days: number | null;
+        };
+        /** KeepInTouchBulkResult */
+        KeepInTouchBulkResult: {
+            /** Updated */
+            updated: number;
+        };
+        /** KeepInTouchDeal */
+        KeepInTouchDeal: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "draft" | "lead" | "qualified" | "proposal" | "negotiation" | "won" | "running" | "completed" | "lost";
+        };
+        /** KeepInTouchInteraction */
+        KeepInTouchInteraction: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "call" | "meeting" | "event" | "email" | "letter" | "note" | "other";
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "outbound" | "inbound" | "internal";
+            /** Subject */
+            subject: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+        };
+        /** KeepInTouchLostDeal */
+        KeepInTouchLostDeal: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Lost Category */
+            lost_category: ("price" | "timing" | "scope" | "competitor" | "no_response" | "other") | null;
+            /**
+             * Revisit At
+             * Format: date
+             */
+            revisit_at: string;
+        };
+        /** KeepInTouchProject */
+        KeepInTouchProject: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+        };
+        /** KeepInTouchRead */
+        KeepInTouchRead: {
+            contact: components["schemas"]["ContactRead"];
+            /** Reasons */
+            reasons: ("interval" | "revisit_deal" | "completed_project")[];
+            /** Last Contact At */
+            last_contact_at: string | null;
+            /** Days Quiet */
+            days_quiet: number;
+            last_interaction: components["schemas"]["KeepInTouchInteraction"] | null;
+            /** Open Deals */
+            open_deals: components["schemas"]["KeepInTouchDeal"][];
+            lost_deal: components["schemas"]["KeepInTouchLostDeal"] | null;
+            project: components["schemas"]["KeepInTouchProject"] | null;
+        };
+        /** KeepInTouchSnooze */
+        KeepInTouchSnooze: {
+            /**
+             * Days
+             * @default 30
+             */
+            days: number;
+        };
         /** LeadBlockCreate */
         LeadBlockCreate: {
             /** Company Name */
@@ -4443,6 +5284,29 @@ export interface components {
              */
             updated_at: string;
         };
+        /**
+         * LeadDeal
+         * @description The deal a linked lead is being worked on in.
+         */
+        LeadDeal: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Stage */
+            stage: string;
+        };
+        /** LeadLink */
+        LeadLink: {
+            /**
+             * Organization Id
+             * Format: uuid
+             */
+            organization_id: string;
+        };
         /** LeadOrganizationMatch */
         LeadOrganizationMatch: {
             /**
@@ -4456,6 +5320,8 @@ export interface components {
             domain: string | null;
             /** Do Not Contact */
             do_not_contact: boolean;
+            /** Matched By */
+            matched_by: ("firmenbuch" | "name" | "domain")[];
         };
         /** LeadPromote */
         LeadPromote: {
@@ -4463,11 +5329,183 @@ export interface components {
             deal_title?: string | null;
             /** Organization Id */
             organization_id?: string | null;
+            /** Sequence Template Id */
+            sequence_template_id?: string | null;
         };
         /** LeadPromoteResult */
         LeadPromoteResult: {
             lead: components["schemas"]["LeadCandidateRead"];
             deal: components["schemas"]["DealRead"];
+        };
+        /**
+         * LeadRead
+         * @description A lead as the lists and the lead page show it: with the current deal of
+         *     its organization and the day of the last activity there.
+         */
+        LeadRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Company Name */
+            company_name: string;
+            /** Address */
+            address: string | null;
+            /** Postal Code */
+            postal_code: string | null;
+            /** City */
+            city: string | null;
+            /** Industry */
+            industry: string | null;
+            /** Firmenbuch Number */
+            firmenbuch_number: string | null;
+            /** Domain */
+            domain: string | null;
+            /** Source */
+            source: string;
+            /** Source Url */
+            source_url: string | null;
+            /**
+             * Collected On
+             * Format: date
+             */
+            collected_on: string;
+            /** Score */
+            score: number | null;
+            /** Verdict */
+            verdict: ("hot" | "warm" | "watch" | "not_a_fit") | null;
+            /** Category */
+            category: ("client" | "partner") | null;
+            /** Entry Angle */
+            entry_angle: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "checked" | "contacted" | "dnc";
+            /** Contacted At */
+            contacted_at: string | null;
+            /** Dnc At */
+            dnc_at: string | null;
+            /** Dnc Note */
+            dnc_note: string | null;
+            /** Promoted Organization Id */
+            promoted_organization_id: string | null;
+            /** Organization Name */
+            organization_name: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            open_deal?: components["schemas"]["LeadDeal"] | null;
+            /** Last Activity On */
+            last_activity_on?: string | null;
+        };
+        /** LetterCreate */
+        LetterCreate: {
+            /**
+             * Deal Id
+             * Format: uuid
+             */
+            deal_id: string;
+        };
+        /** LetterRead */
+        LetterRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Deal Id
+             * Format: uuid
+             */
+            deal_id: string;
+            /** Deal Title */
+            deal_title: string;
+            /** Recipient Company */
+            recipient_company: string;
+            /** Recipient Contact */
+            recipient_contact: string | null;
+            /** Recipient Address */
+            recipient_address: string | null;
+            /** Recipient City */
+            recipient_city: string | null;
+            /** Subject */
+            subject: string;
+            /** Letter Date */
+            letter_date: string | null;
+            /** Language */
+            language: ("de" | "en") | null;
+            /** Qr Code */
+            qr_code: boolean;
+            /** Qr Url */
+            qr_url: string | null;
+            /** Created By */
+            created_by: string | null;
+            /** Body */
+            body: string;
+            /** Sent On */
+            sent_on: string | null;
+            /** Interaction Id */
+            interaction_id: string | null;
+            /** Source File */
+            source_file: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /** LetterSend */
+        LetterSend: {
+            /** Version */
+            version?: number | null;
+            /** Sent On */
+            sent_on?: string | null;
+            /** Follow Up Days */
+            follow_up_days?: number | null;
+        };
+        /** LetterUpdate */
+        LetterUpdate: {
+            /** Version */
+            version?: number | null;
+            /** Recipient Company */
+            recipient_company?: string | null;
+            /** Recipient Contact */
+            recipient_contact?: string | null;
+            /** Recipient Address */
+            recipient_address?: string | null;
+            /** Recipient City */
+            recipient_city?: string | null;
+            /** Subject */
+            subject?: string | null;
+            /** Letter Date */
+            letter_date?: string | null;
+            /** Language */
+            language?: ("de" | "en") | null;
+            /** Qr Code */
+            qr_code?: boolean | null;
+            /** Qr Url */
+            qr_url?: string | null;
+            /** Created By */
+            created_by?: string | null;
+            /** Body */
+            body?: string | null;
         };
         /**
          * ListQuery
@@ -4490,6 +5528,57 @@ export interface components {
             /** Field */
             field?: string | null;
         };
+        /** LostReasonCount */
+        LostReasonCount: {
+            /** Category */
+            category: ("price" | "timing" | "scope" | "competitor" | "no_response" | "other") | null;
+            /** Count */
+            count: number;
+        };
+        /**
+         * MailInboxCreated
+         * @description The only response that ever carries the inbox address.
+         */
+        MailInboxCreated: {
+            /**
+             * Address
+             * @description The address to BCC. Shown once; only a hash is kept.
+             */
+            address: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * MailInboxStatus
+         * @description Whether the caller's inbox is on. Never carries the address.
+         */
+        MailInboxStatus: {
+            /**
+             * Configured
+             * @description Whether this instance can receive mail at all.
+             */
+            configured: boolean;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Senders
+             * @description Other own addresses; the account email always counts.
+             * @default []
+             */
+            senders: string[];
+            /** Created At */
+            created_at?: string | null;
+            /** Last Used At */
+            last_used_at?: string | null;
+        };
+        /** MailInboxUpdate */
+        MailInboxUpdate: {
+            /** Senders */
+            senders: string[];
+        };
         /**
          * MfaChallenge
          * @description What a login answers instead of a TokenPair when the account has MFA on
@@ -4507,8 +5596,13 @@ export interface components {
             /** Expires In */
             expires_in: number;
         };
-        /** MfaCode */
+        /**
+         * MfaCode
+         * @description The body that turns MFA on.
+         */
         MfaCode: {
+            /** Password */
+            password: string;
             /** Code */
             code: string;
         };
@@ -4711,8 +5805,7 @@ export interface components {
          *
          *     A deal decided twice counts once, by where it ended up; one reopened since
          *     is undecided again and in neither list. A draft that was dropped was never
-         *     sent, so it was not lost (#255). Lost reasons and the split by source wait
-         *     for #118.
+         *     sent, so it was not lost (#255).
          */
         OutcomeMetrics: {
             /** Won */
@@ -4723,6 +5816,10 @@ export interface components {
             win_rate_by_count: number | null;
             /** Win Rate By Value */
             win_rate_by_value: components["schemas"]["WinRateByValue"][];
+            /** Lost Reasons */
+            lost_reasons: components["schemas"]["LostReasonCount"][];
+            /** By Source */
+            by_source: components["schemas"]["SourceOutcome"][];
         };
         /**
          * OutreachCounts
@@ -4749,14 +5846,19 @@ export interface components {
             deals_moved_forward: number;
             /** New Conversations By Source */
             new_conversations_by_source: components["schemas"]["SourceCount"][];
+            /**
+             * Sequences Replied
+             * @default 0
+             */
+            sequences_replied: number;
         };
         /**
          * OutreachMetrics
          * @description Is the outreach working. Always the same fixed windows, whatever
          *     `period` was asked for: a week is too small a sample for a rate.
          *
-         *     What cannot be computed yet (sequence steps, keep-in-touch, LinkedIn) is
-         *     not a field here, as with the other groups.
+         *     What cannot be computed yet (LinkedIn) is not a field here, as with the
+         *     other groups.
          */
         OutreachMetrics: {
             last_week: components["schemas"]["OutreachCounts"];
@@ -4765,6 +5867,14 @@ export interface components {
             open_offers: components["schemas"]["MoneyByCurrency"][];
             /** Overdue Tasks */
             overdue_tasks: number;
+            /** Keep In Touch Due */
+            keep_in_touch_due: number;
+            partnerships: components["schemas"]["PartnershipMetrics"];
+            /**
+             * Sequence Steps Due
+             * @default 0
+             */
+            sequence_steps_due: number;
             rates: components["schemas"]["OutreachRates"];
         };
         /**
@@ -4853,6 +5963,17 @@ export interface components {
             /** Limit */
             limit: number;
         };
+        /** Page[KeepInTouchRead] */
+        Page_KeepInTouchRead_: {
+            /** Items */
+            items: components["schemas"]["KeepInTouchRead"][];
+            /** Total */
+            total: number;
+            /** Skip */
+            skip: number;
+            /** Limit */
+            limit: number;
+        };
         /** Page[LeadBlockRead] */
         Page_LeadBlockRead_: {
             /** Items */
@@ -4864,10 +5985,21 @@ export interface components {
             /** Limit */
             limit: number;
         };
-        /** Page[LeadCandidateRead] */
-        Page_LeadCandidateRead_: {
+        /** Page[LeadRead] */
+        Page_LeadRead_: {
             /** Items */
-            items: components["schemas"]["LeadCandidateRead"][];
+            items: components["schemas"]["LeadRead"][];
+            /** Total */
+            total: number;
+            /** Skip */
+            skip: number;
+            /** Limit */
+            limit: number;
+        };
+        /** Page[LetterRead] */
+        Page_LetterRead_: {
+            /** Items */
+            items: components["schemas"]["LetterRead"][];
             /** Total */
             total: number;
             /** Skip */
@@ -4901,6 +6033,28 @@ export interface components {
         Page_ProjectRead_: {
             /** Items */
             items: components["schemas"]["ProjectRead"][];
+            /** Total */
+            total: number;
+            /** Skip */
+            skip: number;
+            /** Limit */
+            limit: number;
+        };
+        /** Page[SequenceEnrollmentRead] */
+        Page_SequenceEnrollmentRead_: {
+            /** Items */
+            items: components["schemas"]["SequenceEnrollmentRead"][];
+            /** Total */
+            total: number;
+            /** Skip */
+            skip: number;
+            /** Limit */
+            limit: number;
+        };
+        /** Page[SequenceTemplateRead] */
+        Page_SequenceTemplateRead_: {
+            /** Items */
+            items: components["schemas"]["SequenceTemplateRead"][];
             /** Total */
             total: number;
             /** Skip */
@@ -4951,6 +6105,17 @@ export interface components {
             skip: number;
             /** Limit */
             limit: number;
+        };
+        /**
+         * PartnershipMetrics
+         * @description Partners as parties, not as people: the organizations of the contacts
+         *     whose type is `partner`, a partner with no organization counting as one.
+         */
+        PartnershipMetrics: {
+            /** Active */
+            active: number;
+            /** Total */
+            total: number;
         };
         /** PasswordChange */
         PasswordChange: {
@@ -5186,6 +6351,18 @@ export interface components {
              */
             document_ids: string[];
         };
+        /**
+         * ProjectMoney
+         * @description Projects, and the value of the deals that paid for them.
+         */
+        ProjectMoney: {
+            /** Projects */
+            projects: number;
+            /** Without Deal */
+            without_deal: number;
+            /** Value */
+            value: components["schemas"]["MoneyByCurrency"][];
+        };
         /** ProjectRead */
         ProjectRead: {
             /**
@@ -5279,7 +6456,7 @@ export interface components {
              * Entity Type
              * @enum {string}
              */
-            entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate";
+            entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate" | "sequence_enrollment";
             /**
              * Action
              * @enum {string}
@@ -5326,7 +6503,7 @@ export interface components {
              * Entity Type
              * @enum {string}
              */
-            entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate";
+            entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate" | "sequence_enrollment";
             /**
              * Action
              * @enum {string}
@@ -5516,12 +6693,225 @@ export interface components {
             /** Queued */
             queued: string[];
         };
+        /** SequenceEnrollmentCreate */
+        SequenceEnrollmentCreate: {
+            /**
+             * Sequence Template Id
+             * Format: uuid
+             */
+            sequence_template_id: string;
+            /**
+             * Deal Id
+             * Format: uuid
+             */
+            deal_id: string;
+        };
+        /** SequenceEnrollmentRead */
+        SequenceEnrollmentRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Deal Id
+             * Format: uuid
+             */
+            deal_id: string;
+            /** Sequence Template Id */
+            sequence_template_id: string | null;
+            /** Template Name */
+            template_name: string;
+            /**
+             * End Action
+             * @enum {string}
+             */
+            end_action: "none" | "lost";
+            /** End Revisit Days */
+            end_revisit_days: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "completed" | "replied" | "advanced" | "stopped";
+            /** End Reason */
+            end_reason: ("manual" | "lost" | "deal_archived" | "do_not_contact") | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Ended At */
+            ended_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Deal Title */
+            deal_title: string;
+            /** Contact Name */
+            contact_name: string | null;
+            /** Organization Name */
+            organization_name: string | null;
+            /** Step Count */
+            step_count: number;
+            /** Current Position */
+            current_position: number | null;
+            /** Current Task Id */
+            current_task_id: string | null;
+            /** Current Task Archived */
+            current_task_archived: boolean;
+            /** Next Due */
+            next_due: string | null;
+            /** Steps */
+            steps: components["schemas"]["SequenceEnrollmentStepRead"][];
+        };
+        /** SequenceEnrollmentStepRead */
+        SequenceEnrollmentStepRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Position */
+            position: number;
+            /** Offset Days */
+            offset_days: number;
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "letter" | "linkedin_request" | "linkedin_message" | "email" | "call" | "other";
+            /** Title */
+            title: string;
+            /** Note */
+            note: string | null;
+            /** Only If Previous Done */
+            only_if_previous_done: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "open" | "done" | "skipped" | "cancelled";
+            /** Skip Reason */
+            skip_reason: ("manual" | "previous_skipped" | "email_not_allowed") | null;
+            /** Task Id */
+            task_id: string | null;
+            /** Finished At */
+            finished_at: string | null;
+        };
+        /**
+         * SequenceStep
+         * @description One step of a template: a task that falls due `offset_days` after the one before.
+         */
+        SequenceStep: {
+            /** Offset Days */
+            offset_days: number;
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "letter" | "linkedin_request" | "linkedin_message" | "email" | "call" | "other";
+            /** Title */
+            title: string;
+            /** Note */
+            note?: string | null;
+            /**
+             * Only If Previous Done
+             * @default false
+             */
+            only_if_previous_done: boolean;
+        };
+        /** SequenceTemplateCreate */
+        SequenceTemplateCreate: {
+            /** Name */
+            name: string;
+            /** Steps */
+            steps: components["schemas"]["SequenceStep"][];
+            /**
+             * End Action
+             * @default none
+             * @enum {string}
+             */
+            end_action: "none" | "lost";
+            /**
+             * End Revisit Days
+             * @default 180
+             */
+            end_revisit_days: number;
+        };
+        /** SequenceTemplateRead */
+        SequenceTemplateRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Steps */
+            steps: components["schemas"]["SequenceStep"][];
+            /**
+             * End Action
+             * @enum {string}
+             */
+            end_action: "none" | "lost";
+            /** End Revisit Days */
+            end_revisit_days: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /** SequenceTemplateUpdate */
+        SequenceTemplateUpdate: {
+            /** Version */
+            version?: number | null;
+            /** Name */
+            name?: string | null;
+            /** Steps */
+            steps?: components["schemas"]["SequenceStep"][] | null;
+            /** End Action */
+            end_action?: ("none" | "lost") | null;
+            /** End Revisit Days */
+            end_revisit_days?: number | null;
+        };
         /** SourceCount */
         SourceCount: {
             /** Source */
             source: string | null;
             /** Count */
             count: number;
+        };
+        /**
+         * SourceOutcome
+         * @description The decided deals of one source.
+         */
+        SourceOutcome: {
+            /** Source */
+            source: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
+            /** Won */
+            won: number;
+            /** Lost */
+            lost: number;
+            /** Win Rate */
+            win_rate: number | null;
+            /** Won Value */
+            won_value: components["schemas"]["MoneyByCurrency"][];
         };
         /**
          * StageConversion
@@ -5790,6 +7180,7 @@ export interface components {
             /** Version */
             version: number;
             next_occurrence?: components["schemas"]["TaskRead"] | null;
+            sequence?: components["schemas"]["TaskSequenceRead"] | null;
         };
         /** TaskCreate */
         TaskCreate: {
@@ -5902,6 +7293,25 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * TaskSequenceRead
+         * @description What ticking off a sequence task did, for the notice on the screen.
+         */
+        TaskSequenceRead: {
+            /** Template Name */
+            template_name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "completed" | "replied" | "advanced" | "stopped";
+            next_task?: components["schemas"]["TaskRead"] | null;
+            /**
+             * Deal Lost
+             * @default false
+             */
+            deal_lost: boolean;
+        };
         /** TaskUpdate */
         TaskUpdate: {
             /** Contact Id */
@@ -5987,6 +7397,28 @@ export interface components {
         TrendMetrics: {
             /** Deals Opened Weekly */
             deals_opened_weekly: components["schemas"]["WeekCount"][];
+        };
+        /** UserLetterSenderRead */
+        UserLetterSenderRead: {
+            /** Inhaber */
+            inhaber: string;
+            /** Rolle */
+            rolle: string;
+            /** Email */
+            email: string;
+            /** Termin Url */
+            termin_url: string;
+        };
+        /** UserLetterSenderUpdate */
+        UserLetterSenderUpdate: {
+            /** Inhaber */
+            inhaber: string;
+            /** Rolle */
+            rolle: string;
+            /** Email */
+            email: string;
+            /** Termin Url */
+            termin_url: string;
         };
         /**
          * UserPreferences
@@ -6377,11 +7809,12 @@ export interface operations {
                 search?: string | null;
                 organization_id?: string | null;
                 lifecycle_status?: ("lead" | "prospect" | "customer" | "former") | null;
-                relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority") | null;
+                relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority" | "former_colleague" | "network") | null;
                 source?: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
                 country?: string | null;
                 works_with_freelancers?: ("yes" | "no" | "unknown") | null;
                 tag?: string[] | null;
+                attention?: ("awaiting_reply" | "untouched") | null;
                 sort?: ("name" | "last_contact") | null;
                 archived?: boolean;
             };
@@ -7136,7 +8569,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_LeadCandidateRead_"];
+                    "application/json": components["schemas"]["Page_LeadRead_"];
                 };
             };
             /** @description Validation Error */
@@ -7261,7 +8694,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LeadCandidateRead"];
+                    "application/json": components["schemas"]["LeadRead"];
                 };
             };
             /** @description Validation Error */
@@ -7293,6 +8726,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeadOrganizationMatch"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    link_lead_to_organization_leads__lead_id__link_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lead_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeadLink"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadRead"];
                 };
             };
             /** @description Validation Error */
@@ -7345,7 +8813,7 @@ export interface operations {
         parameters: {
             query?: {
                 status?: "pending" | "approved" | "rejected" | "invalid";
-                entity_type?: ("contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate") | null;
+                entity_type?: ("contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate" | "sequence_enrollment") | null;
                 skip?: number;
                 limit?: number;
             };
@@ -7479,13 +8947,93 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardScanRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_card_scans_business_cards_scans_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BusinessCardScan"];
+                    "application/json": components["schemas"]["CardScanListItem"][];
                 };
+            };
+        };
+    };
+    get_card_scan_business_cards_scans__scan_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardScanRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_card_scan_business_cards_scans__scan_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -7877,6 +9425,7 @@ export interface operations {
                 organization_id?: string | null;
                 stalled?: boolean;
                 overdue?: boolean;
+                revisit?: boolean;
                 sort?: ("expected_close_date" | "stage_changed_at") | null;
                 kind?: ("direct" | "tender") | null;
                 archived?: boolean;
@@ -8207,6 +9756,620 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DealRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_letters_letters__get: {
+        parameters: {
+            query?: {
+                skip?: number;
+                limit?: number;
+                deal_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_LetterRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_letter_letters__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LetterCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_letter_letters__letter_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_letter_letters__letter_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_letter_letters__letter_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LetterUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_letter_letters__letter_id__markdown_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_letter_pdf_letters__letter_id__pdf_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The letter as a PDF */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": unknown;
+                };
+            };
+            /** @description No such letter */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Invalid ID, or the letter is too long or too deeply nested */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorModel"] | components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The render failed */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description No company or sender data, or the renderer is busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description The render took too long */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    send_letter_letters__letter_id__send_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LetterSend"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    duplicate_letter_letters__letter_id__duplicate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_templates_sequences_templates_get: {
+        parameters: {
+            query?: {
+                skip?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_SequenceTemplateRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_template_sequences_templates_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SequenceTemplateCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SequenceTemplateRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_template_sequences_templates__template_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SequenceTemplateRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_template_sequences_templates__template_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_template_sequences_templates__template_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SequenceTemplateUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SequenceTemplateRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_enrollments_sequences_enrollments_get: {
+        parameters: {
+            query?: {
+                deal_id?: string | null;
+                status?: ("active" | "completed" | "replied" | "advanced" | "stopped") | null;
+                skip?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_SequenceEnrollmentRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_enrollment_sequences_enrollments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SequenceEnrollmentCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SequenceEnrollmentRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    skip_step_sequences_enrollments__enrollment_id__skip_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrollment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SequenceEnrollmentRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_sequence_sequences_enrollments__enrollment_id__stop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrollment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SequenceEnrollmentRead"];
                 };
             };
             /** @description Validation Error */
@@ -8787,6 +10950,7 @@ export interface operations {
                 search?: string | null;
                 archived?: boolean;
                 deal_id?: string | null;
+                quiet?: boolean;
             };
             header?: never;
             path?: never;
@@ -9854,6 +12018,137 @@ export interface operations {
             };
         };
     };
+    list_due_keep_in_touch__get: {
+        parameters: {
+            query?: {
+                skip?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_KeepInTouchRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_interval_by_tag_keep_in_touch_bulk_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeepInTouchBulk"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeepInTouchBulkResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    snooze_keep_in_touch__contact_id__snooze_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["KeepInTouchSnooze"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_keep_in_touch__contact_id__stop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_dashboard_metrics_metrics_dashboard_get: {
         parameters: {
             query?: {
@@ -9924,6 +12219,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_company_settings_admin_company_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanySettingsRead"] | null;
+                };
+            };
+        };
+    };
+    put_company_settings_admin_company_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanySettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanySettingsRead"];
                 };
             };
             /** @description Validation Error */
@@ -10687,6 +13035,150 @@ export interface operations {
             };
         };
     };
+    read_letter_sender_users_me_letter_sender_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserLetterSenderRead"] | null;
+                };
+            };
+        };
+    };
+    put_letter_sender_users_me_letter_sender_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserLetterSenderUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserLetterSenderRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_mail_inbox_users_me_mail_inbox_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailInboxStatus"];
+                };
+            };
+        };
+    };
+    create_mail_inbox_users_me_mail_inbox_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailInboxCreated"];
+                };
+            };
+        };
+    };
+    delete_mail_inbox_users_me_mail_inbox_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_mail_inbox_users_me_mail_inbox_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailInboxUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailInboxStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     search_v1_agent_search_get: {
         parameters: {
             query: {
@@ -10848,6 +13340,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentTasks"];
+                };
+            };
+        };
+    };
+    sequence_templates_v1_agent_sequence_templates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSequenceTemplates"];
                 };
             };
         };

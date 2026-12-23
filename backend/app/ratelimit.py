@@ -32,11 +32,19 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 LOGIN_PATH = "/auth/jwt/login"
-# The second sign-in step and the MFA account endpoints (app/auth/mfa.py): a
-# wrong code or password there costs what a wrong password at login does.
+# The second sign-in step, the MFA account endpoints (app/auth/mfa.py) and the
+# password change: a wrong code or password there costs what a wrong password at
+# login does.
 MFA_PATH = "/auth/jwt/mfa"
 _GUESS_PATHS = frozenset(
-    {LOGIN_PATH, MFA_PATH, "/users/me/mfa/recovery-codes", "/users/me/mfa/disable"}
+    {
+        LOGIN_PATH,
+        MFA_PATH,
+        "/users/me/password",
+        "/users/me/mfa/confirm",
+        "/users/me/mfa/recovery-codes",
+        "/users/me/mfa/disable",
+    }
 )
 
 # Client address -> timestamps of its recent failed logins, oldest first.

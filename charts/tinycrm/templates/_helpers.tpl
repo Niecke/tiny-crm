@@ -115,3 +115,14 @@ spec:
       app.kubernetes.io/component: {{ .component }}
 {{- end }}
 {{- end -}}
+
+{{/*
+The ServiceAccount fields of a pod spec; no application pod needs the Kubernetes
+API. automountServiceAccountToken is set on the pod as well as on the account,
+because the pod field takes precedence over the account's.
+Call with the account name.
+*/}}
+{{- define "tinycrm.podServiceAccount" -}}
+serviceAccountName: {{ . }}
+automountServiceAccountToken: false
+{{- end -}}

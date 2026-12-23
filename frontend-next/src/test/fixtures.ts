@@ -1,10 +1,14 @@
 import type { components } from '../api/schema'
 import type {
   ContactRead,
+  KeepInTouchRead,
   DealRead,
   LeadRead,
+  LetterRead,
   OutreachMetrics,
   ProfileRead,
+  SequenceEnrollmentRead,
+  SequenceTemplateRead,
   WatchRead,
 } from '../api/types'
 
@@ -56,6 +60,30 @@ export const deal = (overrides: Partial<DealRead> = {}): DealRead => ({
   created_at: '2026-09-01T08:00:00Z',
   updated_at: '2026-09-01T08:00:00Z',
   version: 1,
+  ...overrides,
+})
+
+export const letter = (overrides: Partial<LetterRead> = {}): LetterRead => ({
+  id: 'letter-1',
+  deal_id: 'deal-1',
+  deal_title: 'Platform migration',
+  recipient_company: 'Foo GmbH',
+  recipient_contact: 'z. H. Frau Erika Muster',
+  recipient_address: 'Musterstraße 12',
+  recipient_city: '1010 Wien',
+  subject: 'Zweiter Blick',
+  letter_date: null,
+  language: null,
+  qr_code: true,
+  qr_url: null,
+  created_by: null,
+  body: 'Sehr geehrte Damen und Herren,\n\nText\n\nMit besten Grüßen aus Wien,',
+  sent_on: null,
+  interaction_id: null,
+  source_file: null,
+  created_at: '2026-12-20T08:00:00Z',
+  updated_at: '2026-12-20T08:00:00Z',
+  version: 3,
   ...overrides,
 })
 
@@ -142,6 +170,8 @@ export const lead = (overrides: Partial<LeadRead> = {}): LeadRead => ({
   dnc_note: null,
   promoted_organization_id: null,
   organization_name: null,
+  open_deal: null,
+  last_activity_on: null,
   created_at: '2026-12-01T08:00:00Z',
   updated_at: '2026-12-01T08:00:00Z',
   ...overrides,
@@ -174,6 +204,7 @@ export const outreach = (overrides: Partial<OutreachMetrics> = {}): OutreachMetr
     conversations: 0,
     deals_moved_forward: 0,
     new_conversations_by_source: [],
+    sequences_replied: 0,
   }
   const none = { rate: null, advanced: 0, out_of: 0 }
   return {
@@ -181,6 +212,9 @@ export const outreach = (overrides: Partial<OutreachMetrics> = {}): OutreachMetr
     last_90_days: { ...counts, start: '2026-06-06', end: '2026-09-04' },
     open_offers: [],
     overdue_tasks: 0,
+    keep_in_touch_due: 0,
+    partnerships: { active: 0, total: 0 },
+    sequence_steps_due: 0,
     rates: {
       start: '2026-03-08',
       end: '2026-09-04',
@@ -192,3 +226,95 @@ export const outreach = (overrides: Partial<OutreachMetrics> = {}): OutreachMetr
     ...overrides,
   }
 }
+
+export const keepInTouchRow = (overrides: Partial<KeepInTouchRead> = {}): KeepInTouchRead => ({
+  contact: contact({ keep_in_touch_days: 90, organization_name: 'ACME' }),
+  reasons: ['interval'],
+  last_contact_at: '2026-06-01T10:00:00Z',
+  days_quiet: 95,
+  last_interaction: {
+    id: 'interaction-1',
+    kind: 'call',
+    direction: 'outbound',
+    subject: 'About the framework contract',
+    occurred_at: '2026-06-01T10:00:00Z',
+  },
+  open_deals: [],
+  lost_deal: null,
+  project: null,
+  ...overrides,
+})
+
+// A sequence template and a deal running one (#548): two steps, the first open.
+export const sequenceTemplate = (overrides: Partial<SequenceTemplateRead> = {}): SequenceTemplateRead => ({
+  id: 'template-1',
+  name: 'Letter + LinkedIn',
+  steps: [
+    { offset_days: 0, channel: 'letter', title: 'Send letter to {contact}', note: null, only_if_previous_done: false },
+    {
+      offset_days: 10,
+      channel: 'linkedin_request',
+      title: 'Send LinkedIn request to {contact}',
+      note: null,
+      only_if_previous_done: false,
+    },
+  ],
+  end_action: 'lost',
+  end_revisit_days: 180,
+  created_at: '2026-12-01T09:00:00Z',
+  updated_at: '2026-12-01T09:00:00Z',
+  version: 1,
+  ...overrides,
+})
+
+export const enrollment = (overrides: Partial<SequenceEnrollmentRead> = {}): SequenceEnrollmentRead => ({
+  id: 'enrollment-1',
+  deal_id: 'deal-1',
+  sequence_template_id: 'template-1',
+  template_name: 'Letter + LinkedIn',
+  end_action: 'lost',
+  end_revisit_days: 180,
+  status: 'active',
+  end_reason: null,
+  started_at: '2026-12-01T09:00:00Z',
+  ended_at: null,
+  created_at: '2026-12-01T09:00:00Z',
+  updated_at: '2026-12-01T09:00:00Z',
+  deal_title: 'Platform migration',
+  contact_name: 'Maria Huber',
+  organization_name: 'ACME GmbH',
+  step_count: 2,
+  current_position: 1,
+  current_task_id: 'task-1',
+  current_task_archived: false,
+  next_due: '2026-12-02T22:59:00Z',
+  steps: [
+    {
+      id: 'step-1',
+      position: 1,
+      offset_days: 0,
+      channel: 'letter',
+      title: 'Send letter to {contact}',
+      note: null,
+      only_if_previous_done: false,
+      status: 'open',
+      skip_reason: null,
+      task_id: 'task-1',
+      finished_at: null,
+    },
+    {
+      id: 'step-2',
+      position: 2,
+      offset_days: 10,
+      channel: 'linkedin_request',
+      title: 'Send LinkedIn request to {contact}',
+      note: null,
+      only_if_previous_done: false,
+      status: 'pending',
+      skip_reason: null,
+      task_id: null,
+      finished_at: null,
+    },
+  ],
+  ...overrides,
+})

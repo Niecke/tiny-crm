@@ -166,3 +166,22 @@ class AgentTasks(BaseModel):
     timezone: str
     overdue: list[AgentTask]
     today: list[AgentTask]
+
+
+class AgentSequenceStep(BaseModel):
+    offset_days: int
+    channel: str
+    title: str
+    note: str | None = None
+    only_if_previous_done: bool | None = None
+
+
+class AgentSequenceTemplate(BaseModel):
+    id: UUID
+    name: str
+    steps: list[AgentSequenceStep]
+    end_action: str
+
+
+class AgentSequenceTemplates(BaseModel):
+    templates: list[AgentSequenceTemplate]

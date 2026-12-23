@@ -59,30 +59,48 @@ from sqlalchemy.orm import aliased
 from app.archive import live
 from app.briefing import DayWindow, briefing_queries
 from app.db import count_rows
-from app.models import Capture, Contact, Deal, DealStageEvent, Interaction, Task
+from app.keep_in_touch import due_contacts, happened
+from app.models import Capture, Contact, Deal, DealStageEvent, Interaction, Project, Task
+from app.models.attention import (
+    QUIET_DAYS,
+    REPLY_DAYS,
+    UNTOUCHED_DAYS,
+    awaiting_reply,
+    quiet_project,
+    running_on,
+    untouched,
+    window_start,
+)
 from app.models.deal import DECIDED_STAGES, IN_PLAY_STAGES, OPEN_STAGES, WON_STAGES
 from app.models.interaction import (
     interaction_contacts,
     interaction_deals,
     interaction_organizations,
 )
-from app.schemas.interaction import InteractionKind
+from app.models.sequence import SequenceEnrollment, SequenceEnrollmentStep
+from app.schemas.interaction import InteractionDirection, InteractionKind
 from app.schemas.metrics import (
     ActivityMetrics,
     AttentionMetrics,
     AttentionRow,
+    DeliveryMetrics,
+    InteractionDirectionCount,
     InteractionKindCount,
     ListQuery,
+    LostReasonCount,
     MoneyByCurrency,
     OldestDeal,
     OutcomeMetrics,
     OutreachCounts,
     OutreachMetrics,
     OutreachRates,
+    PartnershipMetrics,
     PipelineMetrics,
+    ProjectMoney,
     Rate,
     SalesCycle,
     SourceCount,
+    SourceOutcome,
     StageConversion,
     StageEntered,
     StageMoney,
@@ -437,6 +455,13 @@ async def outcome_metrics(session: AsyncSession, user_id: UUID, period: Period) 
         period.contains(DealStageEvent.changed_at), or_(won, lost)
     )
     is_won = Deal.stage.in_(WON_STAGES)
+    # Shared by the three queries below, so they all cover the same deals.
+    in_period = (
+        Deal.user_id == user_id,
+        live(Deal),
+        Deal.stage.in_(DECIDED_STAGES),
+        Deal.id.in_(decided),
+    )
     rows = (
         await session.execute(
             select(
@@ -446,12 +471,7 @@ async def outcome_metrics(session: AsyncSession, user_id: UUID, period: Period) 
                 func.sum(Deal.expected_value),
                 func.count().filter(Deal.expected_value.is_(None)),
             )
-            .where(
-                Deal.user_id == user_id,
-                live(Deal),
-                Deal.stage.in_(DECIDED_STAGES),
-                Deal.id.in_(decided),
-            )
+            .where(*in_period)
             .group_by(is_won, Deal.currency)
             .order_by(Deal.currency)
         )
@@ -480,19 +500,76 @@ async def outcome_metrics(session: AsyncSession, user_id: UUID, period: Period) 
             )
             for currency in sorted(won_value.keys() | lost_value.keys())
         ],
+        lost_reasons=await _lost_reasons(session, *in_period),
+        by_source=await _by_source(session, *in_period),
     )
+
+
+async def _lost_reasons(
+    session: AsyncSession, *decided: ColumnElement[bool]
+) -> list[LostReasonCount]:
+    rows = await session.execute(
+        select(Deal.lost_category, func.count())
+        .where(*decided, Deal.stage == "lost")
+        .group_by(Deal.lost_category)
+        .order_by(Deal.lost_category.is_(None), func.count().desc(), Deal.lost_category)
+    )
+    return [LostReasonCount(category=category, count=n) for category, n in rows]
+
+
+async def _by_source(session: AsyncSession, *decided: ColumnElement[bool]) -> list[SourceOutcome]:
+    is_won = Deal.stage.in_(WON_STAGES)
+    rows = await session.execute(
+        select(
+            Deal.source,
+            is_won,
+            Deal.currency,
+            func.count(),
+            func.sum(Deal.expected_value),
+            func.count().filter(Deal.expected_value.is_(None)),
+        )
+        .where(*decided)
+        .group_by(Deal.source, is_won, Deal.currency)
+        .order_by(Deal.currency)
+    )
+    won: dict[str | None, int] = {}
+    lost: dict[str | None, int] = {}
+    value: dict[str | None, list[MoneyByCurrency]] = {}
+    for source, deal_won, currency, n, total, oe in rows:
+        side = won if deal_won else lost
+        side[source] = side.get(source, 0) + n
+        if deal_won:
+            value.setdefault(source, []).append(
+                MoneyByCurrency(currency=currency, count=n, value=_money(total), open_ended=oe)
+            )
+    # Most wins first, then by name; the deals with no source last.
+    sources = sorted(
+        won.keys() | lost.keys(),
+        key=lambda s: (s is None, -won.get(s, 0), s or ""),
+    )
+    return [
+        SourceOutcome(
+            source=source,
+            won=won.get(source, 0),
+            lost=lost.get(source, 0),
+            win_rate=_rate(won.get(source, 0), lost.get(source, 0)),
+            won_value=value.get(source, []),
+        )
+        for source in sources
+    ]
 
 
 # --- D · What is rotting -----------------------------------------------------
 
 
 async def attention_metrics(
-    session: AsyncSession, user_id: UUID, period: Period
+    session: AsyncSession, user_id: UUID, period: Period, now: datetime
 ) -> AttentionMetrics:
     """Counts of what needs attention today, each with the list behind it.
 
     The briefing's own queries (`briefing_queries`), counted: the dashboard and
-    the 07:00 message must never disagree about what is late.
+    the 07:00 message must never disagree about what is late. The two contact
+    counts use the expressions `?attention=` filters on (app/models/attention.py).
     """
     day = period.day
     briefing = briefing_queries(user_id, day)
@@ -500,6 +577,8 @@ async def attention_metrics(
     oldest_capture = await session.scalar(
         briefing.captures_waiting.with_only_columns(func.min(Capture.created_at)).order_by(None)
     )
+
+    contacts = select(Contact).where(Contact.user_id == user_id, live(Contact))
 
     return AttentionMetrics(
         stalled_deals=AttentionRow(
@@ -523,6 +602,22 @@ async def attention_metrics(
             list=ListQuery(path="/captures/", params={"status": "new"}),
             oldest_days=None if oldest_capture is None else day.days_late(oldest_capture),
         ),
+        revisit_deals=AttentionRow(
+            count=await count_rows(session, briefing.revisit_deals),
+            list=ListQuery(path="/deals/", params={"revisit": "true"}),
+        ),
+        awaiting_reply=AttentionRow(
+            count=await count_rows(
+                session, contacts.where(awaiting_reply(window_start(day, REPLY_DAYS), now))
+            ),
+            list=ListQuery(path="/contacts/", params={"attention": "awaiting_reply"}),
+        ),
+        untouched_contacts=AttentionRow(
+            count=await count_rows(
+                session, contacts.where(untouched(window_start(day, UNTOUCHED_DAYS), now))
+            ),
+            list=ListQuery(path="/contacts/", params={"attention": "untouched"}),
+        ),
     )
 
 
@@ -532,17 +627,15 @@ async def attention_metrics(
 async def activity_metrics(session: AsyncSession, user_id: UUID, period: Period) -> ActivityMetrics:
     # Logged means it happened: a planned call next week is not work done yet,
     # and one planned and never confirmed is the briefing's problem, not this.
+    logged = (*_done(user_id), period.contains(Interaction.occurred_at))
     kind_rows = await session.execute(
-        select(Interaction.kind, func.count())
-        .where(
-            Interaction.user_id == user_id,
-            Interaction.done.is_(True),
-            period.contains(Interaction.occurred_at),
-            live(Interaction),
-        )
-        .group_by(Interaction.kind)
+        select(Interaction.kind, func.count()).where(*logged).group_by(Interaction.kind)
     )
     kinds: dict[str, int] = {kind: n for kind, n in kind_rows}
+    direction_rows = await session.execute(
+        select(Interaction.direction, func.count()).where(*logged).group_by(Interaction.direction)
+    )
+    directions: dict[str, int] = {direction: n for direction, n in direction_rows}
     deals_opened = await session.scalar(
         select(func.count()).where(
             Deal.user_id == user_id, period.contains(Deal.created_at), live(Deal)
@@ -575,11 +668,85 @@ async def activity_metrics(session: AsyncSession, user_id: UUID, period: Period)
             InteractionKindCount(kind=kind, count=kinds.get(kind, 0))
             for kind in get_args(InteractionKind)
         ],
+        interactions_by_direction=[
+            InteractionDirectionCount(direction=direction, count=directions.get(direction, 0))
+            for direction in get_args(InteractionDirection)
+        ],
         deals_opened=deals_opened or 0,
         captures_converted=triaged.get("converted", 0),
         captures_dismissed=triaged.get("dismissed", 0),
         tasks_created=tasks_created or 0,
         tasks_completed=tasks_completed or 0,
+    )
+
+
+# --- F · How delivery is going -----------------------------------------------
+
+
+async def _project_money(
+    session: AsyncSession, user_id: UUID, *conditions: ColumnElement[bool]
+) -> ProjectMoney:
+    mine = (Project.user_id == user_id, live(Project), *conditions)
+    # An archived deal is in no number, so its project has none to show.
+    paid_by = and_(Deal.id == Project.deal_id, Deal.user_id == user_id, live(Deal))
+    projects, without_deal = (
+        await session.execute(
+            select(func.count(), func.count().filter(Deal.id.is_(None)))
+            .select_from(Project)
+            .outerjoin(Deal, paid_by)
+            .where(*mine)
+        )
+    ).one()
+    # From the deals' side, so two projects on one deal add its value once.
+    rows = await session.execute(
+        select(
+            Deal.currency,
+            func.count(),
+            func.sum(Deal.expected_value),
+            func.count().filter(Deal.expected_value.is_(None)),
+        )
+        .where(
+            Deal.user_id == user_id,
+            live(Deal),
+            Deal.id.in_(select(Project.deal_id).where(*mine)),
+        )
+        .group_by(Deal.currency)
+        .order_by(Deal.currency)
+    )
+    return ProjectMoney(
+        projects=projects,
+        without_deal=without_deal,
+        value=[
+            MoneyByCurrency(currency=currency, count=n, value=_money(total), open_ended=oe)
+            for currency, n, total, oe in rows
+        ],
+    )
+
+
+async def delivery_metrics(
+    session: AsyncSession, user_id: UUID, period: Period, now: datetime
+) -> DeliveryMetrics:
+    """Running and quiet projects as of today; completed ones in the period."""
+    day = period.day
+    quiet = select(Project).where(
+        Project.user_id == user_id,
+        live(Project),
+        quiet_project(day.today, window_start(day, QUIET_DAYS), now),
+    )
+    return DeliveryMetrics(
+        running=await _project_money(session, user_id, running_on(day.today)),
+        completed=await _project_money(
+            session,
+            user_id,
+            Project.end_date >= period.first,
+            Project.end_date < period.after,
+            # An end date still ahead, or today, is running, not completed.
+            Project.end_date < day.today,
+        ),
+        quiet_projects=AttentionRow(
+            count=await count_rows(session, quiet),
+            list=ListQuery(path="/projects/", params={"quiet": "true"}),
+        ),
     )
 
 
@@ -719,6 +886,18 @@ async def _outreach_counts(
         conversations=await interactions(_conversation()),
         deals_moved_forward=moved or 0,
         new_conversations_by_source=by_source,
+        sequences_replied=await session.scalar(
+            select(func.count())
+            .select_from(SequenceEnrollment)
+            .join(Deal, Deal.id == SequenceEnrollment.deal_id)
+            .where(
+                SequenceEnrollment.user_id == user_id,
+                SequenceEnrollment.status == "replied",
+                live(Deal),
+                _between(SequenceEnrollment.ended_at, start, end),
+            )
+        )
+        or 0,
     )
 
 
@@ -857,6 +1036,41 @@ async def _outreach_rates(
     )
 
 
+async def _partnerships(session: AsyncSession, user_id: UUID, day: DayWindow) -> PartnershipMetrics:
+    """How many partner parties there are and how many of them are alive.
+
+    A party is the organization of a partner contact, or the contact itself
+    when there is no organization. Active: someone from it was in touch (not an
+    internal note) in the last 90 days, by the same rule as the keep-in-touch
+    list's last contact.
+    """
+    partners = (
+        await session.execute(
+            select(Contact.id, Contact.organization_id).where(
+                Contact.user_id == user_id, live(Contact), Contact.relation_type == "partner"
+            )
+        )
+    ).all()
+    since = datetime.combine(day.today - timedelta(days=LONG_DAYS), time.min, tzinfo=day.tz)
+    recent = set(
+        await session.scalars(
+            select(interaction_contacts.c.contact_id)
+            .join(Interaction, Interaction.id == interaction_contacts.c.interaction_id)
+            .where(
+                *happened(user_id, day),
+                Interaction.occurred_at >= since,
+                interaction_contacts.c.contact_id.in_([p.id for p in partners]),
+            )
+            .distinct()
+        )
+    )
+    parties: dict[object, bool] = {}
+    for contact_id, organization_id in partners:
+        party = organization_id if organization_id is not None else contact_id
+        parties[party] = parties.get(party, False) or contact_id in recent
+    return PartnershipMetrics(active=sum(parties.values()), total=len(parties))
+
+
 async def outreach_metrics(
     session: AsyncSession, user_id: UUID, now: datetime, tz: ZoneInfo
 ) -> OutreachMetrics:
@@ -895,6 +1109,22 @@ async def outreach_metrics(
             for currency, n, total, oe in offers
         ],
         overdue_tasks=await count_rows(session, briefing_queries(user_id, day).overdue_tasks),
+        keep_in_touch_due=await count_rows(session, due_contacts(user_id, day)),
+        partnerships=await _partnerships(session, user_id, day),
+        sequence_steps_due=await session.scalar(
+            select(func.count())
+            .select_from(SequenceEnrollmentStep)
+            .join(Task, Task.id == SequenceEnrollmentStep.task_id)
+            .join(SequenceEnrollment, SequenceEnrollment.id == SequenceEnrollmentStep.enrollment_id)
+            .where(
+                SequenceEnrollment.user_id == user_id,
+                SequenceEnrollmentStep.status == "open",
+                Task.done.is_(False),
+                live(Task),
+                Task.due_date < _day(this_monday + timedelta(days=7), tz).start,
+            )
+        )
+        or 0,
         rates=await _outreach_rates(
             session, user_id, day.today - timedelta(days=RATE_DAYS), day.today, tz
         ),

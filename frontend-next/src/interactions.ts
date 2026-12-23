@@ -152,9 +152,13 @@ export const restoreInteraction = (api: Api, id: string) =>
 export const invalidateInteractions = (queryClient: QueryClient) =>
   Promise.all([
     queryClient.invalidateQueries({ queryKey: ['interactions'] }),
+    // A sent letter or mail moves a lead to contacted and is its last activity.
+    queryClient.invalidateQueries({ queryKey: ['leads'] }),
     queryClient.invalidateQueries({ queryKey: ['briefing'] }),
     queryClient.invalidateQueries({ queryKey: ['contacts', 'timeline'] }),
     queryClient.invalidateQueries({ queryKey: ['tags'] }),
+    // A conversation takes the contact off the keep-in-touch list (#551).
+    queryClient.invalidateQueries({ queryKey: ['keep-in-touch'] }),
   ])
 
 // Happened / not happened, from any list.

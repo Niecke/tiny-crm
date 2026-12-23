@@ -29,6 +29,31 @@ class WorkerPool(BaseModel):
     concurrency: int = Field(default=1, ge=1)
 
 
+class LetterSender(BaseModel):
+    """The sender of a letter (app/letter_pdf.py): the letterhead, the return
+    line, the footer and the signature. The names are the `absender` keys of
+    the letter template. Built from the company settings and the letter owner's
+    data (app/letter_sender.py), and the format of the deprecated LETTER_SENDER
+    seed. Real values never belong in this public repository."""
+
+    firma: str
+    # The company's owner, named in the footer; `inhaber` is who signs. A company
+    # setting: the seed takes it from `inhaber`.
+    firmeninhaber: str | None = None
+    inhaber: str
+    adresse_zeile1: str
+    adresse_zeile2: str
+    ort_kurz: str
+    email: str
+    web: str
+    gisa: str
+    fn: str
+    gericht: str
+    tagline: str
+    rolle: str
+    termin_url: str
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
@@ -129,12 +154,13 @@ class Settings(BaseSettings):
     worker_pools: list[WorkerPool] = [
         WorkerPool(name="mail", queues=["mail"], concurrency=2),
         WorkerPool(name="default", queues=["default"], concurrency=1),
+        WorkerPool(name="cards", queues=["cards"], concurrency=2),
     ]
     # On SIGTERM the worker takes no new jobs and gives the running ones this
     # long to finish before aborting them. Keep it below the pod's
     # terminationGracePeriodSeconds, or the kill comes first and the jobs are
     # left for the stalled-job sweep instead of being recorded as aborted.
-    worker_shutdown_grace_seconds: int = 50
+    worker_shutdown_grace_seconds: int = 80
     # A queued mail older than this is dropped instead of sent: a reset link
     # arriving an hour after the click answers a question nobody is asking any
     # more. Above the retry schedule's total (app/jobs/mail.py), so a mail is
@@ -146,6 +172,13 @@ class Settings(BaseSettings):
     # endpoint answers 503 and says which variable to set.
     anthropic_api_key: str | None = None
     business_card_model: str = "claude-opus-5-5"
+
+    # Deprecated (#591): the letter sender as one JSON object with the keys of
+    # `LetterSender`. Only fills the empty company_settings and
+    # user_letter_senders tables when the API starts (app/letter_sender.py);
+    # the data is edited in the app under Account. To be removed in a later
+    # release.
+    letter_sender: LetterSender | None = None
 
     # Two-way sync with Google Contacts (app/google_sync.py). The OAuth client
     # comes from a Google Cloud project with the People API enabled and its
@@ -166,6 +199,13 @@ class Settings(BaseSettings):
     # The Google contact group that marks what is synced. Every contact pushed
     # from the CRM gets it; only contacts carrying it are read back.
     google_sync_label: str = "tinyCRM"
+
+    # Filing sent mail by BCC (app/inbound_mail.py): Brevo's inbound parsing
+    # receives mail for this domain (an MX record, deploy/README.md) and posts
+    # it to /inbound-mail/brevo with this secret as its bearer token. Unset
+    # means no filing: the webhook and creating an address answer 503.
+    inbound_mail_domain: str | None = None
+    inbound_mail_secret: str | None = None
 
     @model_validator(mode="after")
     def _check_briefing_schedule(self) -> "Settings":
@@ -211,6 +251,14 @@ class Settings(BaseSettings):
             "GOOGLE_REDIRECT_URI": self.google_redirect_uri,
             "GOOGLE_TOKEN_ENCRYPTION_KEY": self.google_token_encryption_key,
             "APP_URL": self.app_url,
+        }
+        return [name for name, value in required.items() if not value]
+
+    def missing_inbound_mail_settings(self) -> list[str]:
+        """Env vars that must be set before sent mail can be filed by BCC."""
+        required = {
+            "INBOUND_MAIL_DOMAIN": self.inbound_mail_domain,
+            "INBOUND_MAIL_SECRET": self.inbound_mail_secret,
         }
         return [name for name, value in required.items() if not value]
 

@@ -18,7 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import export
 from app.auth.users import User
+from app.models.business_card import BusinessCardScanRow
 from app.models.lead import LeadBlock, LeadCandidate
+from app.models.letter_sender import CompanySettings, UserLetterSender
 from app.routers import documents
 from tests.conftest import Account, create_resource
 from tests.test_cross_user_isolation import RESOURCES
@@ -301,3 +303,91 @@ async def test_a_lead_candidate_proposal_is_exported(client: AsyncClient, alice:
     (row,) = _read(archive, "proposals.json")
     assert row["entity_type"] == "lead_candidate"
     assert row["proposed_payload"]["company_name"] == "Foo GmbH"
+
+
+async def test_letters_of_the_caller_only_are_exported(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    object_store: dict[str, bytes],
+) -> None:
+    mine_deal = await create_resource(client, alice, "/deals/", {"title": "Mine", "stage": "draft"})
+    their_deal = await create_resource(
+        client, bob, "/deals/", {"title": "Theirs", "stage": "draft"}
+    )
+    mine = await create_resource(client, alice, "/letters/", {"deal_id": mine_deal["id"]})
+    await create_resource(client, bob, "/letters/", {"deal_id": their_deal["id"]})
+
+    archive = await _download(client, alice)
+
+    assert _ids(archive, "letters.json") == {mine["id"]}
+    assert _read(archive, "letters.json")[0]["body"].startswith("Sehr geehrte")
+    assert _read(archive, "manifest.json")["counts"]["letters"] == 1
+
+
+async def test_open_card_scans_are_exported_without_their_photos(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory() as session:
+        scans = [
+            BusinessCardScanRow(
+                user_id=account.id,
+                status="ready",
+                front=b"photo",
+                reading={"name": "Ada Lovelace"},
+            )
+            for account in (alice, bob)
+        ]
+        session.add_all(scans)
+        await session.commit()
+        mine = str(scans[0].id)
+
+    archive = await _download(client, alice)
+    (row,) = _read(archive, "business_card_scans.json")
+    assert set(row) == {"id", "status", "created_at", "reading"}
+    assert (row["id"], row["reading"]) == (mine, {"name": "Ada Lovelace"})
+
+
+async def test_the_own_letter_sender_is_exported_and_nobody_elses(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    session_factory: async_sessionmaker[AsyncSession],
+    object_store: dict[str, bytes],
+) -> None:
+    assert _read(await _download(client, alice), "letter_sender.json") == []
+    own = {
+        "inhaber": "Alice Ahorn",
+        "rolle": "Inhaberin",
+        "email": "alice@beispiel.example",
+        "termin_url": "https://beispiel.example/alice",
+    }
+    async with session_factory() as session:
+        session.add(UserLetterSender(user_id=alice.id, **own))
+        session.add(UserLetterSender(user_id=bob.id, **{**own, "inhaber": "Bob Birke"}))
+        company = dict.fromkeys(
+            (
+                "firma",
+                "adresse_zeile1",
+                "adresse_zeile2",
+                "ort_kurz",
+                "web",
+                "gisa",
+                "fn",
+                "gericht",
+                "tagline",
+            ),
+            "Nur die Firma GmbH",
+        )
+        session.add(CompanySettings(id=1, **company))
+        await session.commit()
+
+    archive = await _download(client, alice)
+
+    assert _read(archive, "letter_sender.json") == [own]
+    everything = b"".join(archive.read(name) for name in archive.namelist())
+    assert b"Bob Birke" not in everything
+    assert b"Nur die Firma GmbH" not in everything

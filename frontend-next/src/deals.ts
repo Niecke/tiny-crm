@@ -72,6 +72,8 @@ type Scope = {
   // expected close date. What the Numbers page's counts link to.
   stalled?: true
   overdue?: true
+  // Lost deals whose revisit date has come.
+  revisit?: true
   columns: Stage[]
 }
 
@@ -102,6 +104,7 @@ export const scopeOptions: Scope[] = [
     overdue: true,
     columns: IN_PLAY,
   },
+  { value: 'revisit', label: 'Due for a revisit', revisit: true, columns: ['lost'] },
   {
     value: 'all',
     label: 'All deals',
@@ -259,6 +262,7 @@ const scopeQuery = (scope: string | undefined) => {
     stage: s.stage,
     stalled: s.stalled,
     overdue: s.overdue,
+    revisit: s.revisit,
   }
 }
 
@@ -404,9 +408,13 @@ export async function importDeals(api: Api, file: File, format = 'lead_generatio
 export const invalidateDeals = (queryClient: QueryClient) =>
   Promise.all([
     queryClient.invalidateQueries({ queryKey: ['deals'] }),
+    // A lead shows the open deal of its organization.
+    queryClient.invalidateQueries({ queryKey: ['leads'] }),
     queryClient.invalidateQueries({ queryKey: ['briefing'] }),
     queryClient.invalidateQueries({ queryKey: ['tasks'] }),
     queryClient.invalidateQueries({ queryKey: ['contacts', 'timeline'] }),
+    // A lost deal's revisit date is a reason on the keep-in-touch list (#551).
+    queryClient.invalidateQueries({ queryKey: ['keep-in-touch'] }),
   ])
 
 // The operator's default probability per stage in play (#120).

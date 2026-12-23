@@ -50,6 +50,22 @@ class LeadCandidateRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class LeadDeal(BaseModel):
+    """The deal a linked lead is being worked on in."""
+
+    id: UUID
+    title: str
+    stage: str
+
+
+class LeadRead(LeadCandidateRead):
+    """A lead as the lists and the lead page show it: with the current deal of
+    its organization and the day of the last activity there."""
+
+    open_deal: LeadDeal | None = None
+    last_activity_on: date | None = None
+
+
 class LeadBlockRead(BaseModel):
     id: UUID
     name_key: str
@@ -167,6 +183,12 @@ class LeadPromote(BaseModel):
     ) = None
     # Left out, a new organization is created from the candidate.
     organization_id: UUID | None = None
+    # Left out, no sequence starts on the new deal (#548).
+    sequence_template_id: UUID | None = None
+
+
+class LeadLink(BaseModel):
+    organization_id: UUID
 
 
 class LeadPromoteResult(BaseModel):
@@ -179,5 +201,6 @@ class LeadOrganizationMatch(BaseModel):
     name: str
     domain: str | None
     do_not_contact: bool
+    matched_by: list[Literal["firmenbuch", "name", "domain"]]
 
     model_config = ConfigDict(from_attributes=True)

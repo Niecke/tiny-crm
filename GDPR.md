@@ -18,6 +18,12 @@ The rest of the CRM (contacts, deals, interactions, documents) is processed for
 the performance of contracts and pre-contractual steps and is not assessed here.
 FEATURES.md, "Personal data (GDPR)", describes its export and erasure.
 
+Letters written on a deal (`letters`, FEATURES.md, "Letters on a deal") hold the
+recipient's company, contact line and address, and the text that was sent. A
+sent letter is the record of what went out: it stays with its deal, is part of
+the data export, and is erased with the deal (or on its own with `DELETE
+/letters/{id}`). It has no retention period of its own.
+
 ## 2. Legitimate-interest assessment: postal advertising to researched companies
 
 Basis: Art. 6(1)(f) GDPR. Postal advertising is direct marketing, which recital 47
@@ -55,9 +61,16 @@ Business data of companies is public in the Firmenbuch and in the WKO directory.
 - *Retention.* Fixed periods, deleted by a nightly job (section 3).
 - *Channel.* Postal letters only.
 - *Information duty.* The Art. 14 notice belongs on the letter and is part of the
-  letter template in the operator's niecke-it-consulting repository. It is not
-  part of this repository. **The first letter must not go out before that notice
-  is in the template.**
+  letter template. Since #536 the template is in this repository
+  (`backend/app/templates/letter/letter.typ`); the copy in the operator's
+  niecke-it-consulting repository no longer feeds the app. The notice is at the
+  bottom of page 1 of every letter PDF, in German or English (`privacy_notice`
+  in `backend/app/letter_pdf.py` holds the default text; the company settings,
+  Account → Company, can replace the link and each text, and the operator
+  answers for what a replacement says). Imported letters are the
+  exception: they were sent without it, so their PDF does not show it.
+  **The first letter must not go out before the privacy page the notice links to
+  is online and the operator has approved the wording.**
 
 **Result.** The interest of the operator prevails for companies and for sole
 traders who can be reached by business post, as long as the safeguards hold.
@@ -157,7 +170,16 @@ occasional. This record is kept on the assumption that the exemption does not ap
 ## 7. Open points for the operator
 
 - Approve sections 2 to 6 and date them.
-- Put the Art. 14 notice into the letter template before the first letter.
+- Before the first letter, publish the privacy page the Art. 14 notice links to
+  (by default `/datenschutz` on the company's `web` address). It should name the
+  recipients of the data, such as the hosting provider (Art. 14(1)(e)): the short
+  notice does not.
+- Before the first letter, approve the wording of the notice (`privacy_notice` in
+  `backend/app/letter_pdf.py`). It assumes the contact details come from public
+  sources.
+- The notice says the data is deleted 2 years after the last contact. The nightly
+  job deletes only lead candidates (section 3): delete organizations, contacts,
+  deals and letters by hand, or change the text.
 - Companies that came in from the lead database with "do not contact" have no
   reason: they are blocked as `other`. If one of them was an objection, record it
   on the Blocked companies page: that erases its lead data.

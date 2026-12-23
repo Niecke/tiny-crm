@@ -1,21 +1,25 @@
 """Business card scanning (#262): photos of a card in, a contact and its company out.
 
-Two steps, so nothing is filed that the operator has not seen:
+Nothing is filed that the operator has not seen:
 
-1. POST /business-cards/scan reads the photos and returns a draft, plus the
-   company already on file that the card most likely belongs to. Nothing is
-   written.
-2. POST /business-cards/import files the corrected draft — the company, if it
-   is new, and the contact under it — in one transaction, so a failure never
-   leaves a company with nobody at it.
+1. POST /business-cards/scan stores the photos on a scan and queues the read
+   (app/jobs/business_cards.py, #287).
+2. GET /business-cards/scans and /scans/{id} show the open scans and, once one
+   is read, its draft plus the company already on file that the card most likely
+   belongs to. DELETE /scans/{id} discards one.
+3. POST /business-cards/import files the corrected draft — the company, if it
+   is new, and the contact under it — and closes the scan, in one transaction,
+   so a failure never leaves a company with nobody at it.
 """
 
 import re
 from typing import Annotated
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from sqlalchemy import ColumnElement, func, select
+from procrastinate.exceptions import ProcrastinateException
+from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.archive import live
@@ -24,21 +28,28 @@ from app.auth.users import User
 from app.business_cards import (
     MAX_IMAGE_BYTES,
     CardImage,
-    CardReader,
-    CardReadError,
     CardReading,
-    get_card_reader,
+    CardReadUsage,
     sniff_image_type,
 )
+from app.config import settings
 from app.db import get_session
+from app.jobs.business_cards import read_business_card
+from app.models.business_card import BusinessCardScanRow
 from app.models.contact import Contact
 from app.models.organization import Organization
-from app.routers.contacts import _check_organization, _reject_orphan_rate
+from app.routers.contacts import (
+    _check_organization,
+    _reject_orphan_rate,
+    with_default_interval,
+)
 from app.schemas.business_card import (
     BusinessCardImport,
     BusinessCardScan,
     CardContactDraft,
     CardOrganizationDraft,
+    CardScanListItem,
+    CardScanRead,
     OrganizationMatch,
 )
 from app.schemas.contact import ContactRead
@@ -193,41 +204,123 @@ async def find_organization(
     return None
 
 
-@router.post("/scan", response_model=BusinessCardScan)
+@router.post("/scan", response_model=CardScanRead, status_code=202)
 async def scan_business_card(
     front: Annotated[UploadFile, File(description="Photo of the card's front")],
     back: Annotated[UploadFile | None, File(description="Photo of the card's back")] = None,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
-    reader: CardReader | None = Depends(get_card_reader),
-) -> BusinessCardScan:
-    """Read a card from photos of its front and, if it has one, its back.
+) -> CardScanRead:
+    """Take photos of a card's front and, if it has one, its back, to be read.
 
-    Returns a draft to correct, never a filed record. The photos are not kept.
+    Answers at once; the worker reads the card and GET /scans/{id} shows the
+    draft. The photos are kept only until then.
     """
-    if reader is None:
+    if not settings.anthropic_api_key:
         raise HTTPException(
             status_code=503,
             detail="Business card scanning is not set up: ANTHROPIC_API_KEY is not configured",
         )
-    images = [await _read_image(front, "front")]
-    if back is not None:
-        images.append(await _read_image(back, "back"))
-    try:
-        read = await reader.read(images)
-    except CardReadError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
-
-    contact, organization = to_drafts(read.reading)
-    if contact.name is None and organization is None:
-        raise HTTPException(
-            status_code=422,
-            detail="No name or company could be read from these photos — try a sharper photo",
-        )
-    match = await find_organization(session, user, organization) if organization else None
-    return BusinessCardScan(
-        contact=contact, organization=organization, match=match, usage=read.usage
+    front_image = await _read_image(front, "front")
+    back_image = await _read_image(back, "back") if back is not None else None
+    scan = BusinessCardScanRow(
+        user_id=user.id,
+        front=front_image.data,
+        back=back_image.data if back_image else None,
     )
+    session.add(scan)
+    # Committed before the job is deferred: the worker may take it at once.
+    await session.commit()
+    await session.refresh(scan)
+    try:
+        await read_business_card.defer_async(scan_id=str(scan.id))
+    except ProcrastinateException:
+        await session.delete(scan)
+        await session.commit()
+        raise HTTPException(status_code=503, detail="QUEUE_UNAVAILABLE") from None
+    return CardScanRead(id=scan.id, status="pending", created_at=scan.created_at)
+
+
+def _owned_scan(scan_id: UUID, user: User) -> tuple[ColumnElement[bool], ...]:
+    return (BusinessCardScanRow.id == scan_id, BusinessCardScanRow.user_id == user.id)
+
+
+@router.get("/scans", response_model=list[CardScanListItem])
+async def list_card_scans(
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> list[CardScanListItem]:
+    """The scans not yet imported or discarded, newest first."""
+    rows = await session.scalars(
+        select(BusinessCardScanRow)
+        .where(BusinessCardScanRow.user_id == user.id)
+        .order_by(BusinessCardScanRow.created_at.desc(), BusinessCardScanRow.id)
+    )
+    items = []
+    for row in rows:
+        reading = CardReading.model_validate(row.reading or {})
+        items.append(
+            CardScanListItem.model_validate(
+                {
+                    "id": row.id,
+                    "status": row.status,
+                    "error": row.error,
+                    "created_at": row.created_at,
+                    "contact_name": _clean(reading.name),
+                    "organization_name": _clean(reading.organization_name),
+                }
+            )
+        )
+    return items
+
+
+@router.get("/scans/{scan_id}", response_model=CardScanRead)
+async def get_card_scan(
+    scan_id: UUID,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> CardScanRead:
+    """One scan and, when it is ready, the draft with the company on file the
+    card most likely belongs to — matched now, not when the card was read."""
+    row = await session.scalar(select(BusinessCardScanRow).where(*_owned_scan(scan_id, user)))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Scan not found")
+    draft = None
+    if row.status == "ready":
+        contact, organization = to_drafts(CardReading.model_validate(row.reading))
+        match = await find_organization(session, user, organization) if organization else None
+        draft = BusinessCardScan(
+            contact=contact,
+            organization=organization,
+            match=match,
+            usage=CardReadUsage.model_validate(row.usage),
+        )
+    return CardScanRead.model_validate(
+        {
+            "id": row.id,
+            "status": row.status,
+            "error": row.error,
+            "created_at": row.created_at,
+            "scan": draft,
+        }
+    )
+
+
+@router.delete("/scans/{scan_id}", status_code=204)
+async def discard_card_scan(
+    scan_id: UUID,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> None:
+    """Throw a scan away, photos and draft, whatever state it is in."""
+    result = await session.execute(
+        delete(BusinessCardScanRow)
+        .where(*_owned_scan(scan_id, user))
+        .returning(BusinessCardScanRow.id)
+    )
+    if result.first() is None:
+        raise HTTPException(status_code=404, detail="Scan not found")
+    await session.commit()
 
 
 @router.post("/import", response_model=ContactRead, status_code=201)
@@ -251,8 +344,15 @@ async def import_business_card(
         session.add(organization)
         await session.flush()
         values["organization_id"] = organization.id
+    values = with_default_interval(
+        values, sent="keep_in_touch_days" in body.contact.model_fields_set
+    )
     contact = Contact(**values, user_id=user.id)
     session.add(contact)
+    if body.scan_id is not None:
+        # An id that matches nothing is ignored: the corrected card must not be
+        # lost because its draft expired meanwhile.
+        await session.execute(delete(BusinessCardScanRow).where(*_owned_scan(body.scan_id, user)))
     await session.commit()
     await session.refresh(contact)
     return contact

@@ -193,6 +193,17 @@ async def tinycrm_get_today_tasks() -> dict[str, Any]:
 
 
 @server.tool()
+async def tinycrm_list_sequence_templates() -> dict[str, Any]:
+    """The operator's outreach sequences: `{templates: [{id, name, steps, end_action}]}`.
+
+    A step has `offset_days` (days after the step before), `channel` and a task
+    `title`. Use an `id` as `sequence_template_id` in
+    tinycrm_propose_sequence_enrollment or tinycrm_propose_interaction_log.
+    """
+    return await _get("/sequence-templates")
+
+
+@server.tool()
 async def tinycrm_propose_contact_creation(
     name: str,
     reason: str,
@@ -297,6 +308,7 @@ async def tinycrm_propose_interaction_log(
     organization_ids: list[str] | None = None,
     deal_ids: list[str] | None = None,
     follow_up_days: int | None = None,
+    sequence_template_id: str | None = None,
 ) -> dict[str, Any]:
     """Propose logging an interaction (a call, meeting, email, note…). Nothing is
     logged until the operator approves it.
@@ -307,6 +319,9 @@ async def tinycrm_propose_interaction_log(
     `deal_ids` is required: an interaction linked to nothing is refused. Unknown
     fields are refused too. `follow_up_days` (1–365, letter or email only) also
     files a follow-up task due that many days after `occurred_at` once approved.
+    `sequence_template_id` (an id from tinycrm_list_sequence_templates; outbound
+    letter or email, with a deal in `deal_ids`, and not together with
+    `follow_up_days`) starts that outreach sequence on the first deal instead.
     The id lists may also hold the `entity_id` of a pending contact proposal:
     approving this interaction then approves that contact first. `reason` is why.
     Returns `{id, status, entity_id, hint}`.
@@ -320,8 +335,27 @@ async def tinycrm_propose_interaction_log(
         organization_ids=organization_ids,
         deal_ids=deal_ids,
         follow_up_days=follow_up_days,
+        sequence_template_id=sequence_template_id,
     )
     return await _propose("interaction", "create", payload, reason)
+
+
+@server.tool()
+async def tinycrm_propose_sequence_enrollment(
+    sequence_template_id: str, deal_id: str, reason: str
+) -> dict[str, Any]:
+    """Propose starting an outreach sequence on a deal. Nothing starts until the
+    operator approves it.
+
+    `sequence_template_id` is an id from tinycrm_list_sequence_templates and
+    `deal_id` one from tinycrm_search or tinycrm_get_pipeline (it may also be the
+    `entity_id` of a pending deal proposal). The deal must be in draft or lead and
+    not already in a sequence. Once approved, the first step becomes a task for the
+    operator; nothing is ever sent automatically. `reason` is why. Returns
+    `{id, status, entity_id, hint}`.
+    """
+    payload = _given(sequence_template_id=sequence_template_id, deal_id=deal_id)
+    return await _propose("sequence_enrollment", "create", payload, reason)
 
 
 @server.tool()

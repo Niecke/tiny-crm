@@ -252,3 +252,31 @@ async def test_an_unknown_contact_on_either_side_is_a_404(
 
     assert (await _merge(client, alice, contact["id"], missing)).status_code == 404
     assert (await _merge(client, alice, missing, contact["id"])).status_code == 404
+
+
+async def test_the_interval_fills_a_blank_but_not_a_stopped_survivor(
+    client: AsyncClient, alice: Account
+) -> None:
+    blank = await _contact(client, alice)
+    with_interval = await _contact(client, alice, keep_in_touch_days=60)
+    merged = await _merge(client, alice, blank["id"], with_interval["id"])
+    assert merged.json()["keep_in_touch_days"] == 60
+
+    stopped = await _contact(client, alice)
+    await client.post(f"/keep-in-touch/{stopped['id']}/stop", headers=alice.headers)
+    other = await _contact(client, alice, keep_in_touch_days=60)
+    kept = await _merge(client, alice, stopped["id"], other["id"])
+    assert kept.json()["keep_in_touch_days"] is None
+    assert kept.json()["keep_in_touch_stopped_on"] is not None
+
+
+async def test_the_snooze_and_stop_dates_are_not_copied(
+    client: AsyncClient, alice: Account
+) -> None:
+    survivor = await _contact(client, alice)
+    duplicate = await _contact(client, alice, keep_in_touch_days=60)
+    await client.post(f"/keep-in-touch/{duplicate['id']}/snooze", headers=alice.headers)
+    merged = await _merge(client, alice, survivor["id"], duplicate["id"])
+    assert merged.json()["keep_in_touch_days"] == 60
+    assert merged.json()["keep_in_touch_snoozed_until"] is None
+    assert merged.json()["keep_in_touch_stopped_on"] is None

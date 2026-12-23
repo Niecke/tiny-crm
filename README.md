@@ -248,7 +248,9 @@ Work happens on `feat/*` branches; `main` is what ships. The pipeline workflows:
    unless lint and both splits passed. **Frontend checks** lints and
    type-checks the React client in `frontend-next/` (#122) with `npm run lint` and
    `npm run build`, and fails when its generated API types no longer match the backend's
-   OpenAPI schema, and runs its Vitest unit tests.
+   OpenAPI schema, and runs its Vitest unit tests. A backend test also fails when the
+   committed CrowdSec allowlist (`charts/tinycrm/files/crowdsec-appsec-rules.yaml`) no longer
+   matches the app's routes, the React routes or `frontend-next/public/`.
 2. **Test report** — renders the backend suite into a table (passed/failed/skipped, line
    coverage, duration) via `ci/pr_report.py`, writes it to the job summary and keeps a single
    updated comment on the PR, so results are readable without opening the run. Runs even when

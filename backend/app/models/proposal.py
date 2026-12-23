@@ -12,7 +12,15 @@ from app.db import Base
 # What an agent may propose changes to, and what it may propose doing. Strings
 # in the column, enforced by the Literals in app/schemas/proposal.py — the same
 # trade as Capture.status and AuditEvent.action.
-ENTITY_TYPES = ("contact", "organization", "deal", "task", "interaction", "lead_candidate")
+ENTITY_TYPES = (
+    "contact",
+    "organization",
+    "deal",
+    "task",
+    "interaction",
+    "lead_candidate",
+    "sequence_enrollment",
+)
 ACTIONS = ("create", "update", "archive")
 # `pending` is the only state anything can still happen to; the other two are
 # endings, like a capture that is converted or dismissed.

@@ -16,7 +16,7 @@ export const Route = createFileRoute('/_authed/account/mfa')({
 })
 
 // Two-factor sign-in (backend/app/auth/mfa.py). Off: set it up — scan, confirm
-// with the first code, keep the recovery codes. On: new recovery codes, or
+// with the password and the first code, keep the recovery codes. On: new recovery codes, or
 // turn it off with the password and a code.
 function TwoFactorPage() {
   const { api } = Route.useRouteContext()
@@ -60,7 +60,8 @@ function describe(error: Error): string {
   return error.message
 }
 
-const codeSchema = z.object({ code: z.string().trim().min(1, 'Enter the code from the app.') })
+const passwordSchema = z.object({ password: z.string().min(1, 'Enter your password.') })
+const codeSchema = passwordSchema.extend({ code: z.string().trim().min(1, 'Enter the code from the app.') })
 
 function Setup({ onCodes }: { onCodes: (codes: string[]) => void }) {
   const { api } = Route.useRouteContext()
@@ -70,10 +71,10 @@ function Setup({ onCodes }: { onCodes: (codes: string[]) => void }) {
 
   const { control, handleSubmit } = useForm<z.infer<typeof codeSchema>>({
     resolver: zodResolver(codeSchema),
-    defaultValues: { code: '' },
+    defaultValues: { password: '', code: '' },
   })
   const confirm = useMutation({
-    mutationFn: ({ code }: { code: string }) => unwrap(api.POST('/users/me/mfa/confirm', { body: { code } })),
+    mutationFn: (body: z.infer<typeof codeSchema>) => unwrap(api.POST('/users/me/mfa/confirm', { body })),
     onSuccess: async ({ recovery_codes }) => {
       onCodes(recovery_codes)
       await queryClient.invalidateQueries({ queryKey: meQuery(api).queryKey })
@@ -105,7 +106,14 @@ function Setup({ onCodes }: { onCodes: (codes: string[]) => void }) {
       <p className="muted">
         Cannot scan it? Enter this key in the app instead: <code className="mfa-secret">{groupKey(start.data.secret)}</code>
       </p>
-      <p>2. Enter the 6-digit code the app shows now.</p>
+      <p>2. Enter your password and the 6-digit code the app shows now.</p>
+      <FormTextField
+        control={control}
+        name="password"
+        label="Password"
+        type="password"
+        autoComplete="current-password"
+      />
       <FormTextField
         control={control}
         name="code"
@@ -203,7 +211,6 @@ function RecoveryCodes({ codes, afterSetup }: { codes: string[]; afterSetup: boo
   )
 }
 
-const passwordSchema = z.object({ password: z.string().min(1, 'Enter your password.') })
 const disableSchema = passwordSchema.extend({
   code: z.string().trim().min(1, 'Enter a code from the app or a recovery code.'),
 })

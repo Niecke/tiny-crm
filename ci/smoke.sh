@@ -113,7 +113,7 @@ step "the worker takes jobs from every queue"
 # queue's tables (the migration), the worker process and a pool on each queue.
 pings=$($COMPOSE exec -T backend python -m app.cli ping-worker --timeout 60) \
   || fail "the worker did not answer: $pings"
-for queue in mail default; do
+for queue in mail default cards; do
   echo "$pings" | grep -q "^$queue: answered" || fail "no answer from the $queue queue: $pings"
 done
 # The chart's liveness probe, word for word: it needs `find` in the image and
@@ -195,6 +195,24 @@ deal=$(curl -fsS "$API/deals/$deal_id" "${auth[@]}")
   || fail "deal value came back as '$(echo "$deal" | json "['fixed_value']")'"
 [ "$(echo "$deal" | json "['expected_value']")" = "1234.56" ] \
   || fail "expected_value was not generated"
+
+step "a letter on the open deal renders as a PDF in the built image"
+# The compiler, its fonts and the letter template are in the image, and the
+# child process starts with an empty environment (#536).
+letter_id=$(curl -fsS -X POST "$API/letters/" "${auth[@]}" \
+  -H 'Content-Type: application/json' -d "{\"deal_id\":\"$deal_id\"}" | json "['id']")
+[ -n "$letter_id" ] || fail "letter was not created"
+# The company data was seeded from LETTER_SENDER at startup. The CI user was
+# created after that, so their own part is entered here (#591).
+curl -fsS -o /dev/null -X PUT "$API/users/me/letter-sender" "${auth[@]}" \
+  -H 'Content-Type: application/json' \
+  -d '{"inhaber":"Erika Mustermann","rolle":"CI","email":"office@ci.example","termin_url":"https://ci.example/termin"}' \
+  || fail "the letter sender was not saved"
+curl -fsS "$API/letters/$letter_id/pdf" "${auth[@]}" -o /tmp/ci-smoke-letter.pdf \
+  || fail "the letter PDF was not rendered"
+[ "$(head -c 5 /tmp/ci-smoke-letter.pdf)" = "%PDF-" ] || fail "the letter download is not a PDF"
+code=$(curl -s -o /dev/null -w '%{http_code}' "$API/letters/$letter_id/pdf")
+[ "$code" = "401" ] || fail "the letter PDF without a token should be 401, got $code"
 
 step "an open-ended engagement has no total rather than a zero"
 # The case a single value column could not express: a real deal at a known day

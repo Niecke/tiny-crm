@@ -53,6 +53,7 @@ spec:
         # has to roll the pods itself.
         checksum/config: {{ .Values.ingress.host | sha256sum }}
     spec:
+      {{- include "tinycrm.podServiceAccount" (include "tinycrm.fullname" .) | nindent 6 }}
       {{- with .Values.priorityClassName }}
       priorityClassName: {{ . | quote }}
       {{- end }}

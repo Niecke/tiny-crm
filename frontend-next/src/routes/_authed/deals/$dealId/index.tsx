@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
@@ -8,10 +8,12 @@ import type { DealRead } from '../../../../api/types'
 import { ArchiveButton, ArchivedNotice } from '../../../../components/Archive'
 import { useArchive } from '../../../../useArchive'
 import { DocumentRows } from '../../../../components/DocumentRows'
+import { DealSequencePanel } from '../../../../components/DealSequencePanel'
 import { InteractionList } from '../../../../components/InteractionList'
 import { LostReasonDialog } from '../../../../components/LostReasonDialog'
 import { Fact, Facts, Notes, ProfileMain } from '../../../../components/RecordPage'
 import { TaskList } from '../../../../components/TaskList'
+import { Button } from '../../../../components/ui/Button'
 import { Checkbox } from '../../../../components/ui/Checkbox'
 import { Select } from '../../../../components/ui/Select'
 import {
@@ -39,12 +41,14 @@ import { labelOf, sourceOptions } from '../../../../contacts'
 import { linkedDocumentsQuery } from '../../../../documents'
 import { formatDateTime, formatDay, localDay } from '../../../../format'
 import { linkedInteractionsQuery, useToggleHappened } from '../../../../interactions'
+import { createLetter, dealLettersQuery, invalidateLetters, isSent, letterTitle } from '../../../../letters'
 import { dealProjectsQuery } from '../../../../projects'
+import { sequenceNotice } from '../../../../sequences'
 import { linkedTasksQuery, useToggleDone } from '../../../../tasks'
 import { useMoveDeal } from '../../../../useMoveDeal'
 import { useSelectedTabInView } from '../../../../useSelectedTabInView'
 
-const tabs = ['tasks', 'interactions', 'documents', 'projects'] as const
+const tabs = ['tasks', 'interactions', 'documents', 'letters', 'projects'] as const
 type TabId = (typeof tabs)[number]
 
 const searchSchema = z.object({
@@ -67,6 +71,15 @@ function DealDetail() {
   const interactions = useQuery(linkedInteractionsQuery(api, { deal_id: dealId }))
   const documents = useQuery(linkedDocumentsQuery(api, { deal_id: dealId }))
   const projects = useQuery(dealProjectsQuery(api, dealId))
+  const letters = useQuery(dealLettersQuery(api, dealId))
+  const queryClient = useQueryClient()
+  const newLetter = useMutation({
+    mutationFn: () => createLetter(api, dealId),
+    onSuccess: async (created) => {
+      await invalidateLetters(queryClient)
+      await navigate({ to: '/deals/$dealId/letters/$letterId', params: { dealId, letterId: created.id } })
+    },
+  })
   const taskToggle = useToggleDone(api)
   const happened = useToggleHappened(api)
   const mover = useMoveDeal(api)
@@ -109,6 +122,7 @@ function DealDetail() {
     tasks: tasks.data?.total,
     interactions: interactions.data?.total,
     documents: documents.data?.total,
+    letters: letters.data?.total,
     projects: projects.data?.total,
   }
 
@@ -117,7 +131,7 @@ function DealDetail() {
       {back}
 
       <ArchivedNotice record={d} noun="deal" name={d.title} archiving={archiving}>
-        Its stage history goes with it; its tasks, interactions and documents are kept.
+        Its stage history and its letters go with it; its tasks, interactions and documents are kept.
       </ArchivedNotice>
 
       <header className="page-header page-header-row">
@@ -162,6 +176,7 @@ function DealDetail() {
       <div className="profile">
         <ProfileMain>
           <DealFacts deal={d} onMove={(stage) => mover.move(d, stage)} moving={mover.pendingId === d.id} />
+          <DealSequencePanel api={api} deal={d} now={now} />
           {d.deal_kind === 'tender' && <TenderFacts deal={d} now={now} />}
           {d.notes && <Notes>{d.notes}</Notes>}
         </ProfileMain>
@@ -199,6 +214,11 @@ function DealDetail() {
             {taskToggle.repeated && (
               <p className="notice" role="status">
                 Repeated: “{taskToggle.repeated.title}” is due again {formatDay(localDay(taskToggle.repeated.due))}.
+              </p>
+            )}
+            {taskToggle.sequence && (
+              <p className="notice" role="status">
+                {sequenceNotice(taskToggle.sequence)}
               </p>
             )}
             {tasks.isPending ? (
@@ -255,6 +275,55 @@ function DealDetail() {
               <p className="muted">Nothing filed here yet.</p>
             ) : (
               <DocumentRows items={documents.data.items} />
+            )}
+          </TabPanel>
+
+          <TabPanel id="letters" className="panel-body">
+            {/* A letter needs a deal that is still being worked on; the API
+                refuses the rest, so the button is not offered. */}
+            {!d.archived_at && d.is_open && (
+              <div className="tab-toolbar">
+                <Button variant="quiet" onPress={() => newLetter.mutate()} isDisabled={newLetter.isPending}>
+                  {newLetter.isPending ? 'Creating…' : 'New letter'}
+                </Button>
+              </div>
+            )}
+            {newLetter.error && (
+              <p className="form-error" role="alert">
+                {newLetter.error.message}
+              </p>
+            )}
+            {letters.isPending ? (
+              <p className="muted">Loading…</p>
+            ) : letters.error ? (
+              <p className="form-error">{letters.error.message}</p>
+            ) : letters.data.items.length === 0 ? (
+              <p className="muted">No letters on this deal yet.</p>
+            ) : (
+              <ul className="rows">
+                {letters.data.items.map((l) => (
+                  <li key={l.id}>
+                    <span className="row-main">
+                      <Link
+                        to="/deals/$dealId/letters/$letterId"
+                        params={{ dealId, letterId: l.id }}
+                        className="row-link cell-title"
+                      >
+                        {letterTitle(l)}
+                      </Link>
+                      <span className="row-meta">
+                        {l.sent_on
+                          ? `Sent ${formatDay(l.sent_on)}`
+                          : `Created ${formatDay(localDay(l.created_at))}`}
+                        {l.recipient_company && ` · ${l.recipient_company}`}
+                      </span>
+                    </span>
+                    <span className="badge" data-tone={isSent(l) ? 'success' : undefined}>
+                      {isSent(l) ? 'Sent' : 'Draft'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             )}
           </TabPanel>
 

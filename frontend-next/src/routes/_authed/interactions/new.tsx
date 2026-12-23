@@ -1,10 +1,11 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useLeave } from '../../../useLeave'
 import { z } from 'zod'
 import type { InteractionCreate } from '../../../api/types'
 import { InteractionForm } from '../../../components/InteractionForm'
 import { Button } from '../../../components/ui/Button'
+import { channelState, contactQuery } from '../../../contacts'
 import { invalidateDeals } from '../../../deals'
 import { createInteraction, interactionQuery, invalidateInteractions } from '../../../interactions'
 import { invalidateTasks } from '../../../tasks'
@@ -16,6 +17,9 @@ const searchSchema = z.object({
   organizationId: z.string().optional().catch(undefined),
   dealId: z.string().optional().catch(undefined),
   projectId: z.string().optional().catch(undefined),
+  // "Log this email" (#131). Not `kind`, which is the list's filter and is
+  // carried through this page.
+  log: z.enum(['email']).optional().catch(undefined),
 })
 
 export const Route = createFileRoute('/_authed/interactions/new')({
@@ -25,9 +29,15 @@ export const Route = createFileRoute('/_authed/interactions/new')({
 
 function NewInteraction() {
   const { api } = Route.useRouteContext()
-  const { contactId, organizationId, dealId, projectId, ...filters } = Route.useSearch()
+  const { contactId, organizationId, dealId, projectId, log, ...filters } = Route.useSearch()
   const queryClient = useQueryClient()
   const leave = useLeave({ to: '/interactions', search: filters })
+  // A mail logged to someone who may not be emailed must not suggest writing
+  // again. The form reads its defaults once, so it waits for the contact.
+  const logged = useQuery({
+    ...contactQuery(api, contactId ?? ''),
+    enabled: log !== undefined && contactId !== undefined,
+  })
 
   const mutation = useMutation({
     mutationFn: (body: InteractionCreate) => createInteraction(api, body),
@@ -50,20 +60,35 @@ function NewInteraction() {
         ← Interactions
       </Link>
       <header className="page-header">
-        <h1>Log interaction</h1>
+        <h1>{log ? 'Log this email' : 'Log interaction'}</h1>
       </header>
-      <InteractionForm
-        preset={{ contact_id: contactId, organization_id: organizationId, deal_id: dealId, project_id: projectId }}
-        onSubmit={(body) => mutation.mutate(body)}
-        submitLabel="Save"
-        pending={mutation.isPending}
-        error={mutation.error}
-        cancel={
-          <Button variant="quiet" onPress={() => void leave()}>
-            Cancel
-          </Button>
-        }
-      />
+      {logged.isLoading ? (
+        <p className="muted">Loading…</p>
+      ) : (
+        <InteractionForm
+          preset={{
+            kind: log,
+            // Unticked too if the contact could not be loaded.
+            follow_up:
+              log === undefined ||
+              contactId === undefined ||
+              (logged.data !== undefined && channelState(logged.data).emailAllowed),
+            contact_id: contactId,
+            organization_id: organizationId,
+            deal_id: dealId,
+            project_id: projectId,
+          }}
+          onSubmit={(body) => mutation.mutate(body)}
+          submitLabel="Save"
+          pending={mutation.isPending}
+          error={mutation.error}
+          cancel={
+            <Button variant="quiet" onPress={() => void leave()}>
+              Cancel
+            </Button>
+          }
+        />
+      )}
     </div>
   )
 }

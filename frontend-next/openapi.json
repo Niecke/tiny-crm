@@ -107,7 +107,9 @@
                     "customer",
                     "partner",
                     "subcontracting_target",
-                    "contracting_authority"
+                    "contracting_authority",
+                    "former_colleague",
+                    "network"
                   ],
                   "type": "string"
                 },
@@ -199,6 +201,26 @@
                 }
               ],
               "title": "Tag"
+            }
+          },
+          {
+            "name": "attention",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "awaiting_reply",
+                    "untouched"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Attention"
             }
           },
           {
@@ -1651,7 +1673,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_LeadCandidateRead_"
+                  "$ref": "#/components/schemas/Page_LeadRead_"
                 }
               }
             }
@@ -1847,7 +1869,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LeadCandidateRead"
+                  "$ref": "#/components/schemas/LeadRead"
                 }
               }
             }
@@ -1871,7 +1893,7 @@
           "leads"
         ],
         "summary": "Organization Matches",
-        "description": "Organizations that look like this company. Informs, never blocks.",
+        "description": "Organizations that look like this company, and why. Informs, never blocks.",
         "operationId": "organization_matches_leads__lead_id__organization_matches_get",
         "security": [
           {
@@ -1901,6 +1923,65 @@
                     "$ref": "#/components/schemas/LeadOrganizationMatch"
                   },
                   "title": "Response Organization Matches Leads  Lead Id  Organization Matches Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/leads/{lead_id}/link": {
+      "post": {
+        "tags": [
+          "leads"
+        ],
+        "summary": "Link Lead To Organization",
+        "description": "Link a candidate to an organization that already exists. Creates no\norganization and no deal.\n\nThe same lock and checks as promote. A `checked` candidate whose\norganization has been written to already becomes `contacted`.",
+        "operationId": "link_lead_to_organization_leads__lead_id__link_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "lead_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Lead Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeadLink"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadRead"
                 }
               }
             }
@@ -2020,7 +2101,8 @@
                     "deal",
                     "task",
                     "interaction",
-                    "lead_candidate"
+                    "lead_candidate",
+                    "sequence_enrollment"
                   ],
                   "type": "string"
                 },
@@ -2244,7 +2326,7 @@
           "business-cards"
         ],
         "summary": "Scan Business Card",
-        "description": "Read a card from photos of its front and, if it has one, its back.\n\nReturns a draft to correct, never a filed record. The photos are not kept.",
+        "description": "Take photos of a card's front and, if it has one, its back, to be read.\n\nAnswers at once; the worker reads the card and GET /scans/{id} shows the\ndraft. The photos are kept only until then.",
         "operationId": "scan_business_card_business_cards_scan_post",
         "requestBody": {
           "content": {
@@ -2257,12 +2339,12 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "202": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BusinessCardScan"
+                  "$ref": "#/components/schemas/CardScanRead"
                 }
               }
             }
@@ -2283,6 +2365,126 @@
             "OAuth2PasswordBearer": []
           }
         ]
+      }
+    },
+    "/business-cards/scans": {
+      "get": {
+        "tags": [
+          "business-cards"
+        ],
+        "summary": "List Card Scans",
+        "description": "The scans not yet imported or discarded, newest first.",
+        "operationId": "list_card_scans_business_cards_scans_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CardScanListItem"
+                  },
+                  "type": "array",
+                  "title": "Response List Card Scans Business Cards Scans Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/business-cards/scans/{scan_id}": {
+      "get": {
+        "tags": [
+          "business-cards"
+        ],
+        "summary": "Get Card Scan",
+        "description": "One scan and, when it is ready, the draft with the company on file the\ncard most likely belongs to — matched now, not when the card was read.",
+        "operationId": "get_card_scan_business_cards_scans__scan_id__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "scan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Scan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardScanRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "business-cards"
+        ],
+        "summary": "Discard Card Scan",
+        "description": "Throw a scan away, photos and draft, whatever state it is in.",
+        "operationId": "discard_card_scan_business_cards_scans__scan_id__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "scan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Scan Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/business-cards/import": {
@@ -3013,6 +3215,16 @@
             }
           },
           {
+            "name": "revisit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Revisit"
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -3558,6 +3770,1014 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DealRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/letters/": {
+      "get": {
+        "tags": [
+          "letters"
+        ],
+        "summary": "List Letters",
+        "description": "The letters, newest first; `deal_id` keeps those of one deal.",
+        "operationId": "list_letters_letters__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Skip"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "deal_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Deal Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_LetterRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "letters"
+        ],
+        "summary": "Create Letter",
+        "description": "A new draft on the deal, filled in from it: company, contact, address,\nlanguage, a salutation and a closing line.",
+        "operationId": "create_letter_letters__post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LetterCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LetterRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/letters/{letter_id}": {
+      "get": {
+        "tags": [
+          "letters"
+        ],
+        "summary": "Get Letter",
+        "operationId": "get_letter_letters__letter_id__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "letter_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Letter Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LetterRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "letters"
+        ],
+        "summary": "Update Letter",
+        "operationId": "update_letter_letters__letter_id__patch",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "letter_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Letter Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LetterUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LetterRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "letters"
+        ],
+        "summary": "Delete Letter",
+        "description": "Delete a draft or a sent letter, so a wrongly imported one can go. The\ninteraction that records the sending stays.",
+        "operationId": "delete_letter_letters__letter_id__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "letter_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Letter Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/letters/{letter_id}/markdown": {
+      "get": {
+        "tags": [
+          "letters"
+        ],
+        "summary": "Download Letter",
+        "description": "The letter as a file in the format `briefe/vorlage.md` has, which the\nletter generator reads.",
+        "operationId": "download_letter_letters__letter_id__markdown_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "letter_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Letter Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/letters/{letter_id}/pdf": {
+      "get": {
+        "tags": [
+          "letters"
+        ],
+        "summary": "Download Letter Pdf",
+        "description": "The finished DIN 5008 letter, drafts and sent letters alike. Not stored:\nit is made on each request, in a separate process (app/letter_pdf.py). A\nsent letter keeps its text, but the company and sender data printed are\nalways the current ones.",
+        "operationId": "download_letter_pdf_letters__letter_id__pdf_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "letter_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Letter Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The letter as a PDF",
+            "content": {
+              "application/pdf": {}
+            }
+          },
+          "404": {
+            "description": "No such letter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid ID, or the letter is too long or too deeply nested",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorModel"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The render failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No company or sender data, or the renderer is busy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The render took too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/letters/{letter_id}/send": {
+      "post": {
+        "tags": [
+          "letters"
+        ],
+        "summary": "Send Letter",
+        "description": "Mark the letter as sent: it is frozen, the sending is logged as a done\noutbound `letter` interaction, and a draft deal moves to `lead`.\n\nOne transaction. The row lock makes a double click wait for the first\nrequest, which then finds the letter sent and gets 409.",
+        "operationId": "send_letter_letters__letter_id__send_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "letter_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Letter Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LetterSend"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LetterRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/letters/{letter_id}/duplicate": {
+      "post": {
+        "tags": [
+          "letters"
+        ],
+        "summary": "Duplicate Letter",
+        "description": "A new editable draft with the content of this letter, on the same deal.\nThe sent date, the letter date, the interaction and the source file stay\nbehind.",
+        "operationId": "duplicate_letter_letters__letter_id__duplicate_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "letter_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Letter Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LetterRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sequences/templates": {
+      "get": {
+        "tags": [
+          "sequences"
+        ],
+        "summary": "List Templates",
+        "operationId": "list_templates_sequences_templates_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Skip"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_SequenceTemplateRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "sequences"
+        ],
+        "summary": "Create Template",
+        "operationId": "create_template_sequences_templates_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SequenceTemplateCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SequenceTemplateRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sequences/templates/{template_id}": {
+      "get": {
+        "tags": [
+          "sequences"
+        ],
+        "summary": "Get Template",
+        "operationId": "get_template_sequences_templates__template_id__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Template Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SequenceTemplateRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "sequences"
+        ],
+        "summary": "Update Template",
+        "operationId": "update_template_sequences_templates__template_id__patch",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Template Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SequenceTemplateUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SequenceTemplateRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "sequences"
+        ],
+        "summary": "Delete Template",
+        "description": "Delete the template. Sequences already running keep their own copy.",
+        "operationId": "delete_template_sequences_templates__template_id__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Template Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sequences/enrollments": {
+      "get": {
+        "tags": [
+          "sequences"
+        ],
+        "summary": "List Enrollments",
+        "description": "Running sequences by step, then by when the step is due.\n\nThose on archived deals are left out unless asked for by `deal_id`.",
+        "operationId": "list_enrollments_sequences_enrollments_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deal_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Deal Id"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "active",
+                    "completed",
+                    "replied",
+                    "advanced",
+                    "stopped"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Skip"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_SequenceEnrollmentRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "sequences"
+        ],
+        "summary": "Create Enrollment",
+        "operationId": "create_enrollment_sequences_enrollments_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SequenceEnrollmentCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SequenceEnrollmentRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sequences/enrollments/{enrollment_id}/skip": {
+      "post": {
+        "tags": [
+          "sequences"
+        ],
+        "summary": "Skip Step",
+        "description": "Complete the current step without doing it and open the next.",
+        "operationId": "skip_step_sequences_enrollments__enrollment_id__skip_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "enrollment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Enrollment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SequenceEnrollmentRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sequences/enrollments/{enrollment_id}/stop": {
+      "post": {
+        "tags": [
+          "sequences"
+        ],
+        "summary": "Stop Sequence",
+        "description": "End the sequence by hand. The open task is put away; the deal stays as it is.",
+        "operationId": "stop_sequence_sequences_enrollments__enrollment_id__stop_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "enrollment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Enrollment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SequenceEnrollmentRead"
                 }
               }
             }
@@ -4784,6 +6004,16 @@
                 }
               ],
               "title": "Deal Id"
+            }
+          },
+          {
+            "name": "quiet",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Quiet"
             }
           }
         ],
@@ -6928,13 +8158,237 @@
         ]
       }
     },
+    "/keep-in-touch/": {
+      "get": {
+        "tags": [
+          "keep-in-touch"
+        ],
+        "summary": "List Due",
+        "description": "Contacts due to hear from me, longest without contact first.",
+        "operationId": "list_due_keep_in_touch__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Skip"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_KeepInTouchRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/keep-in-touch/bulk": {
+      "post": {
+        "tags": [
+          "keep-in-touch"
+        ],
+        "summary": "Set Interval By Tag",
+        "description": "Set (or switch off) the interval on every live contact with all the tags.",
+        "operationId": "set_interval_by_tag_keep_in_touch_bulk_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeepInTouchBulk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeepInTouchBulkResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/keep-in-touch/{contact_id}/snooze": {
+      "post": {
+        "tags": [
+          "keep-in-touch"
+        ],
+        "summary": "Snooze",
+        "description": "Hide the contact from the list for 30 days (or `days`).",
+        "operationId": "snooze_keep_in_touch__contact_id__snooze_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "contact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contact Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/KeepInTouchSnooze"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/keep-in-touch/{contact_id}/stop": {
+      "post": {
+        "tags": [
+          "keep-in-touch"
+        ],
+        "summary": "Stop",
+        "description": "Switch the interval off and set the current reactivation reasons aside.\n\nOnly a lost deal or project that ends *after* today brings the contact back.",
+        "operationId": "stop_keep_in_touch__contact_id__stop_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "contact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contact Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/metrics/dashboard": {
       "get": {
         "tags": [
           "metrics"
         ],
         "summary": "Get Dashboard Metrics",
-        "description": "The dashboard's numbers for the calendar `period` containing today.\n\nPipeline, the per-stage ages and the attention counts are as of now; the\nrest covers the period, which is echoed back resolved. `trends` is always\nthe last ten weeks, and `outreach` has fixed windows of its own. Today is a\ncalendar day in BRIEFING_TIMEZONE, as in the morning briefing.",
+        "description": "The dashboard's numbers for the calendar `period` containing today.\n\nPipeline, the per-stage ages, the attention counts and the running and quiet\nprojects are as of now; the rest covers the period, which is echoed back\nresolved. `trends` is always the last ten weeks, and `outreach` has fixed\nwindows of its own. Today is a calendar day in BRIEFING_TIMEZONE, as in the\nmorning briefing.",
         "operationId": "get_dashboard_metrics_metrics_dashboard_get",
         "security": [
           {
@@ -7072,6 +8526,86 @@
             }
           }
         }
+      }
+    },
+    "/admin/company": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Read Company Settings",
+        "description": "The company data, or null when nothing is saved yet.",
+        "operationId": "read_company_settings_admin_company_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CompanySettingsRead"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Read Company Settings Admin Company Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Put Company Settings",
+        "description": "Replace the company data. The last save wins.",
+        "operationId": "put_company_settings_admin_company_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompanySettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanySettingsRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
       }
     },
     "/tags": {
@@ -7769,7 +9303,7 @@
           "users"
         ],
         "summary": "Confirm Mfa Setup",
-        "description": "Turn MFA on with the first code from the authenticator.",
+        "description": "Turn MFA on with the password and the first code from the authenticator.",
         "operationId": "confirm_mfa_setup_users_me_mfa_confirm_post",
         "requestBody": {
           "content": {
@@ -8092,6 +9626,201 @@
         ]
       }
     },
+    "/users/me/letter-sender": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Read Letter Sender",
+        "description": "The user's sender data, or null when nothing is saved yet.",
+        "operationId": "read_letter_sender_users_me_letter_sender_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UserLetterSenderRead"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Read Letter Sender Users Me Letter Sender Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Put Letter Sender",
+        "description": "Replace the user's sender data. The last save wins.",
+        "operationId": "put_letter_sender_users_me_letter_sender_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserLetterSenderUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserLetterSenderRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/users/me/mail-inbox": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Read Mail Inbox",
+        "description": "Whether the inbox is on, from which addresses it files, and when it was used.",
+        "operationId": "read_mail_inbox_users_me_mail_inbox_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailInboxStatus"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Create Mail Inbox",
+        "description": "Turn the inbox on, or replace its address. The old one files nothing from now on.\n\nThe address is in this response and nowhere else, ever.",
+        "operationId": "create_mail_inbox_users_me_mail_inbox_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailInboxCreated"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Delete Mail Inbox",
+        "description": "Turn the inbox off. Turning off an inbox that is off is not an error.",
+        "operationId": "delete_mail_inbox_users_me_mail_inbox_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Update Mail Inbox",
+        "description": "Replace the list of other addresses the user sends from.",
+        "operationId": "update_mail_inbox_users_me_mail_inbox_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailInboxUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailInboxStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/v1/agent/search": {
       "get": {
         "tags": [
@@ -8373,6 +10102,36 @@
         ]
       }
     },
+    "/v1/agent/sequence-templates": {
+      "get": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Sequence Templates",
+        "description": "The operator's outreach sequences: the ids a sequence_template_id refers to (#548).",
+        "operationId": "sequence_templates_v1_agent_sequence_templates_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSequenceTemplates"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
     "/v1/agent/proposals": {
       "post": {
         "tags": [
@@ -8503,6 +10262,13 @@
             "type": "array",
             "title": "Interactions By Kind"
           },
+          "interactions_by_direction": {
+            "items": {
+              "$ref": "#/components/schemas/InteractionDirectionCount"
+            },
+            "type": "array",
+            "title": "Interactions By Direction"
+          },
           "deals_opened": {
             "type": "integer",
             "title": "Deals Opened"
@@ -8527,6 +10293,7 @@
         "type": "object",
         "required": [
           "interactions_by_kind",
+          "interactions_by_direction",
           "deals_opened",
           "captures_converted",
           "captures_dismissed",
@@ -8534,7 +10301,7 @@
           "tasks_completed"
         ],
         "title": "ActivityMetrics",
-        "description": "In the period. Outbound vs inbound waits for #135."
+        "description": "In the period."
       },
       "AgentContact": {
         "properties": {
@@ -9487,6 +11254,99 @@
         ],
         "title": "AgentSearch"
       },
+      "AgentSequenceStep": {
+        "properties": {
+          "offset_days": {
+            "type": "integer",
+            "title": "Offset Days"
+          },
+          "channel": {
+            "type": "string",
+            "title": "Channel"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "only_if_previous_done": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Only If Previous Done"
+          }
+        },
+        "type": "object",
+        "required": [
+          "offset_days",
+          "channel",
+          "title"
+        ],
+        "title": "AgentSequenceStep"
+      },
+      "AgentSequenceTemplate": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/AgentSequenceStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "end_action": {
+            "type": "string",
+            "title": "End Action"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "steps",
+          "end_action"
+        ],
+        "title": "AgentSequenceTemplate"
+      },
+      "AgentSequenceTemplates": {
+        "properties": {
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/AgentSequenceTemplate"
+            },
+            "type": "array",
+            "title": "Templates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "templates"
+        ],
+        "title": "AgentSequenceTemplates"
+      },
       "AgentStageEvent": {
         "properties": {
           "from_stage": {
@@ -9878,6 +11738,15 @@
           },
           "captures_waiting": {
             "$ref": "#/components/schemas/AttentionRow"
+          },
+          "revisit_deals": {
+            "$ref": "#/components/schemas/AttentionRow"
+          },
+          "awaiting_reply": {
+            "$ref": "#/components/schemas/AttentionRow"
+          },
+          "untouched_contacts": {
+            "$ref": "#/components/schemas/AttentionRow"
           }
         },
         "type": "object",
@@ -9886,10 +11755,13 @@
           "overdue_deals",
           "overdue_tasks",
           "unconfirmed_interactions",
-          "captures_waiting"
+          "captures_waiting",
+          "revisit_deals",
+          "awaiting_reply",
+          "untouched_contacts"
         ],
         "title": "AttentionMetrics",
-        "description": "Now. Rows that need later work are not fields yet: lost deals due for\na revisit (#118) and contacts awaiting a reply (#135)."
+        "description": "Now."
       },
       "AttentionRow": {
         "properties": {
@@ -10424,6 +12296,79 @@
         ],
         "title": "BriefingInteraction"
       },
+      "BriefingKeepInTouch": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Name"
+          },
+          "days_quiet": {
+            "type": "integer",
+            "title": "Days Quiet"
+          },
+          "reasons": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "interval",
+                "revisit_deal",
+                "completed_project"
+              ]
+            },
+            "type": "array",
+            "title": "Reasons"
+          },
+          "last_subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Subject"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "organization_name",
+          "days_quiet",
+          "reasons",
+          "last_subject",
+          "project_name"
+        ],
+        "title": "BriefingKeepInTouch"
+      },
       "BriefingOverdueDeal": {
         "properties": {
           "id": {
@@ -10574,6 +12519,30 @@
             },
             "type": "array",
             "title": "Revisit Deals"
+          },
+          "keep_in_touch": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingKeepInTouch"
+            },
+            "type": "array",
+            "title": "Keep In Touch"
+          },
+          "keep_in_touch_total": {
+            "type": "integer",
+            "title": "Keep In Touch Total"
+          },
+          "sequences_replied": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingRepliedSequence"
+            },
+            "type": "array",
+            "title": "Sequences Replied",
+            "default": []
+          },
+          "sequence_steps_due": {
+            "type": "integer",
+            "title": "Sequence Steps Due",
+            "default": 0
           }
         },
         "type": "object",
@@ -10589,9 +12558,65 @@
           "stalled_deals",
           "overdue_deals",
           "tender_deadlines",
-          "revisit_deals"
+          "revisit_deals",
+          "keep_in_touch",
+          "keep_in_touch_total"
         ],
         "title": "BriefingRead"
+      },
+      "BriefingRepliedSequence": {
+        "properties": {
+          "deal_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Deal Id"
+          },
+          "deal_title": {
+            "type": "string",
+            "title": "Deal Title"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Name"
+          },
+          "template_name": {
+            "type": "string",
+            "title": "Template Name"
+          },
+          "ended_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ended At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "deal_id",
+          "deal_title",
+          "contact_name",
+          "organization_name",
+          "template_name",
+          "ended_at"
+        ],
+        "title": "BriefingRepliedSequence"
       },
       "BriefingRevisitDeal": {
         "properties": {
@@ -10723,6 +12748,28 @@
           "days_late": {
             "type": "integer",
             "title": "Days Late"
+          },
+          "sequence_step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence Step"
+          },
+          "sequence_step_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence Step Count"
           }
         },
         "type": "object",
@@ -10863,6 +12910,18 @@
                 "type": "null"
               }
             ]
+          },
+          "scan_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scan Id"
           }
         },
         "type": "object",
@@ -11061,7 +13120,9 @@
                   "customer",
                   "partner",
                   "subcontracting_target",
-                  "contracting_authority"
+                  "contracting_authority",
+                  "former_colleague",
+                  "network"
                 ]
               },
               {
@@ -11883,6 +13944,335 @@
         "title": "CardReadUsage",
         "description": "What one read cost: the model that answered and the tokens it billed.\n\nShown on the review screen so the cost of a scan can be checked against\nthe price list without opening the Anthropic console."
       },
+      "CardScanListItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "reading",
+              "ready",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "created_at"
+        ],
+        "title": "CardScanListItem",
+        "description": "One line of the list of open scans."
+      },
+      "CardScanRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "reading",
+              "ready",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "scan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BusinessCardScan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "created_at"
+        ],
+        "title": "CardScanRead",
+        "description": "One scan: where it stands and, once ready, the draft to correct."
+      },
+      "CompanySettingsRead": {
+        "properties": {
+          "firma": {
+            "type": "string",
+            "title": "Firma"
+          },
+          "firmeninhaber": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firmeninhaber"
+          },
+          "adresse_zeile1": {
+            "type": "string",
+            "title": "Adresse Zeile1"
+          },
+          "adresse_zeile2": {
+            "type": "string",
+            "title": "Adresse Zeile2"
+          },
+          "ort_kurz": {
+            "type": "string",
+            "title": "Ort Kurz"
+          },
+          "web": {
+            "type": "string",
+            "title": "Web"
+          },
+          "gisa": {
+            "type": "string",
+            "title": "Gisa"
+          },
+          "fn": {
+            "type": "string",
+            "title": "Fn"
+          },
+          "gericht": {
+            "type": "string",
+            "title": "Gericht"
+          },
+          "tagline": {
+            "type": "string",
+            "title": "Tagline"
+          },
+          "datenschutz_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datenschutz Url"
+          },
+          "datenschutz_hinweis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datenschutz Hinweis"
+          },
+          "datenschutz_hinweis_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datenschutz Hinweis En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "firma",
+          "firmeninhaber",
+          "adresse_zeile1",
+          "adresse_zeile2",
+          "ort_kurz",
+          "web",
+          "gisa",
+          "fn",
+          "gericht",
+          "tagline",
+          "datenschutz_url",
+          "datenschutz_hinweis",
+          "datenschutz_hinweis_en"
+        ],
+        "title": "CompanySettingsRead"
+      },
+      "CompanySettingsUpdate": {
+        "properties": {
+          "firma": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Firma"
+          },
+          "firmeninhaber": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firmeninhaber"
+          },
+          "adresse_zeile1": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Adresse Zeile1"
+          },
+          "adresse_zeile2": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Adresse Zeile2"
+          },
+          "ort_kurz": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Ort Kurz"
+          },
+          "web": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Web"
+          },
+          "gisa": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Gisa"
+          },
+          "fn": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Fn"
+          },
+          "gericht": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Gericht"
+          },
+          "tagline": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Tagline"
+          },
+          "datenschutz_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datenschutz Url"
+          },
+          "datenschutz_hinweis": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datenschutz Hinweis"
+          },
+          "datenschutz_hinweis_en": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datenschutz Hinweis En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "firma",
+          "adresse_zeile1",
+          "adresse_zeile2",
+          "ort_kurz",
+          "web",
+          "gisa",
+          "fn",
+          "gericht",
+          "tagline"
+        ],
+        "title": "CompanySettingsUpdate"
+      },
       "ContactCreate": {
         "properties": {
           "name": {
@@ -12037,7 +14427,9 @@
                   "customer",
                   "partner",
                   "subcontracting_target",
-                  "contracting_authority"
+                  "contracting_authority",
+                  "former_colleague",
+                  "network"
                 ]
               },
               {
@@ -12167,6 +14559,19 @@
             "type": "boolean",
             "title": "Do Not Contact",
             "default": false
+          },
+          "keep_in_touch_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 730.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep In Touch Days"
           },
           "tags": {
             "items": {
@@ -12363,7 +14768,9 @@
                   "customer",
                   "partner",
                   "subcontracting_target",
-                  "contracting_authority"
+                  "contracting_authority",
+                  "former_colleague",
+                  "network"
                 ]
               },
               {
@@ -12490,6 +14897,19 @@
             "title": "Do Not Contact",
             "default": false
           },
+          "keep_in_touch_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 730.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep In Touch Days"
+          },
           "tags": {
             "items": {
               "type": "string"
@@ -12524,6 +14944,30 @@
               }
             ],
             "title": "Organization Name"
+          },
+          "keep_in_touch_snoozed_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep In Touch Snoozed Until"
+          },
+          "keep_in_touch_stopped_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep In Touch Stopped On"
           },
           "created_at": {
             "type": "string",
@@ -12734,7 +15178,9 @@
                   "customer",
                   "partner",
                   "subcontracting_target",
-                  "contracting_authority"
+                  "contracting_authority",
+                  "former_colleague",
+                  "network"
                 ]
               },
               {
@@ -12877,6 +15323,19 @@
             ],
             "title": "Do Not Contact"
           },
+          "keep_in_touch_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 730.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep In Touch Days"
+          },
           "tags": {
             "anyOf": [
               {
@@ -12926,6 +15385,9 @@
           "activity": {
             "$ref": "#/components/schemas/ActivityMetrics"
           },
+          "delivery": {
+            "$ref": "#/components/schemas/DeliveryMetrics"
+          },
           "trends": {
             "$ref": "#/components/schemas/TrendMetrics"
           },
@@ -12941,6 +15403,7 @@
           "outcomes",
           "attention",
           "activity",
+          "delivery",
           "trends",
           "outreach"
         ],
@@ -14354,6 +16817,26 @@
         "type": "object",
         "title": "DealUpdate"
       },
+      "DeliveryMetrics": {
+        "properties": {
+          "running": {
+            "$ref": "#/components/schemas/ProjectMoney"
+          },
+          "completed": {
+            "$ref": "#/components/schemas/ProjectMoney"
+          },
+          "quiet_projects": {
+            "$ref": "#/components/schemas/AttentionRow"
+          }
+        },
+        "type": "object",
+        "required": [
+          "running",
+          "completed",
+          "quiet_projects"
+        ],
+        "title": "DeliveryMetrics"
+      },
       "DocumentRead": {
         "properties": {
           "contact_ids": {
@@ -14845,6 +17328,18 @@
               }
             ],
             "title": "Follow Up Days"
+          },
+          "sequence_template_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence Template Id"
           }
         },
         "type": "object",
@@ -14853,6 +17348,29 @@
           "occurred_at"
         ],
         "title": "InteractionCreate"
+      },
+      "InteractionDirectionCount": {
+        "properties": {
+          "direction": {
+            "type": "string",
+            "enum": [
+              "outbound",
+              "inbound",
+              "internal"
+            ],
+            "title": "Direction"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "direction",
+          "count"
+        ],
+        "title": "InteractionDirectionCount"
       },
       "InteractionKindCount": {
         "properties": {
@@ -15280,6 +17798,301 @@
         ],
         "title": "JobsSummary"
       },
+      "KeepInTouchBulk": {
+        "properties": {
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "keep_in_touch_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 730.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep In Touch Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tags",
+          "keep_in_touch_days"
+        ],
+        "title": "KeepInTouchBulk",
+        "description": "Set the interval on every live contact carrying all of `tags`."
+      },
+      "KeepInTouchBulkResult": {
+        "properties": {
+          "updated": {
+            "type": "integer",
+            "title": "Updated"
+          }
+        },
+        "type": "object",
+        "required": [
+          "updated"
+        ],
+        "title": "KeepInTouchBulkResult"
+      },
+      "KeepInTouchDeal": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "lead",
+              "qualified",
+              "proposal",
+              "negotiation",
+              "won",
+              "running",
+              "completed",
+              "lost"
+            ],
+            "title": "Stage"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "stage"
+        ],
+        "title": "KeepInTouchDeal"
+      },
+      "KeepInTouchInteraction": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "call",
+              "meeting",
+              "event",
+              "email",
+              "letter",
+              "note",
+              "other"
+            ],
+            "title": "Kind"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "outbound",
+              "inbound",
+              "internal"
+            ],
+            "title": "Direction"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "direction",
+          "subject",
+          "occurred_at"
+        ],
+        "title": "KeepInTouchInteraction"
+      },
+      "KeepInTouchLostDeal": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "lost_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lost Category"
+          },
+          "revisit_at": {
+            "type": "string",
+            "format": "date",
+            "title": "Revisit At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "lost_category",
+          "revisit_at"
+        ],
+        "title": "KeepInTouchLostDeal"
+      },
+      "KeepInTouchProject": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "end_date"
+        ],
+        "title": "KeepInTouchProject"
+      },
+      "KeepInTouchRead": {
+        "properties": {
+          "contact": {
+            "$ref": "#/components/schemas/ContactRead"
+          },
+          "reasons": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "interval",
+                "revisit_deal",
+                "completed_project"
+              ]
+            },
+            "type": "array",
+            "title": "Reasons"
+          },
+          "last_contact_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Contact At"
+          },
+          "days_quiet": {
+            "type": "integer",
+            "title": "Days Quiet"
+          },
+          "last_interaction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeepInTouchInteraction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "open_deals": {
+            "items": {
+              "$ref": "#/components/schemas/KeepInTouchDeal"
+            },
+            "type": "array",
+            "title": "Open Deals"
+          },
+          "lost_deal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeepInTouchLostDeal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeepInTouchProject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "contact",
+          "reasons",
+          "last_contact_at",
+          "days_quiet",
+          "last_interaction",
+          "open_deals",
+          "lost_deal",
+          "project"
+        ],
+        "title": "KeepInTouchRead"
+      },
+      "KeepInTouchSnooze": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "default": 30
+          }
+        },
+        "type": "object",
+        "title": "KeepInTouchSnooze"
+      },
       "LeadBlockCreate": {
         "properties": {
           "company_name": {
@@ -15646,6 +18459,45 @@
         ],
         "title": "LeadCandidateRead"
       },
+      "LeadDeal": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "stage"
+        ],
+        "title": "LeadDeal",
+        "description": "The deal a linked lead is being worked on in."
+      },
+      "LeadLink": {
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Organization Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "organization_id"
+        ],
+        "title": "LeadLink"
+      },
       "LeadOrganizationMatch": {
         "properties": {
           "id": {
@@ -15671,6 +18523,18 @@
           "do_not_contact": {
             "type": "boolean",
             "title": "Do Not Contact"
+          },
+          "matched_by": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "firmenbuch",
+                "name",
+                "domain"
+              ]
+            },
+            "type": "array",
+            "title": "Matched By"
           }
         },
         "type": "object",
@@ -15678,7 +18542,8 @@
           "id",
           "name",
           "domain",
-          "do_not_contact"
+          "do_not_contact",
+          "matched_by"
         ],
         "title": "LeadOrganizationMatch"
       },
@@ -15708,6 +18573,18 @@
               }
             ],
             "title": "Organization Id"
+          },
+          "sequence_template_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence Template Id"
           }
         },
         "type": "object",
@@ -15728,6 +18605,684 @@
           "deal"
         ],
         "title": "LeadPromoteResult"
+      },
+      "LeadRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "company_name": {
+            "type": "string",
+            "title": "Company Name"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "postal_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Postal Code"
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          },
+          "industry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Industry"
+          },
+          "firmenbuch_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firmenbuch Number"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "collected_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Collected On"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "hot",
+                  "warm",
+                  "watch",
+                  "not_a_fit"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "client",
+                  "partner"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "entry_angle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Angle"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "checked",
+              "contacted",
+              "dnc"
+            ],
+            "title": "Status"
+          },
+          "contacted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contacted At"
+          },
+          "dnc_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dnc At"
+          },
+          "dnc_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dnc Note"
+          },
+          "promoted_organization_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promoted Organization Id"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Name"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "open_deal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LeadDeal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_activity_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Activity On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "company_name",
+          "address",
+          "postal_code",
+          "city",
+          "industry",
+          "firmenbuch_number",
+          "domain",
+          "source",
+          "source_url",
+          "collected_on",
+          "score",
+          "verdict",
+          "category",
+          "entry_angle",
+          "status",
+          "contacted_at",
+          "dnc_at",
+          "dnc_note",
+          "promoted_organization_id",
+          "organization_name",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "LeadRead",
+        "description": "A lead as the lists and the lead page show it: with the current deal of\nits organization and the day of the last activity there."
+      },
+      "LetterCreate": {
+        "properties": {
+          "deal_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Deal Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "deal_id"
+        ],
+        "title": "LetterCreate"
+      },
+      "LetterRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "deal_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Deal Id"
+          },
+          "deal_title": {
+            "type": "string",
+            "title": "Deal Title"
+          },
+          "recipient_company": {
+            "type": "string",
+            "title": "Recipient Company"
+          },
+          "recipient_contact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Contact"
+          },
+          "recipient_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Address"
+          },
+          "recipient_city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient City"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "letter_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Letter Date"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "de",
+                  "en"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "qr_code": {
+            "type": "boolean",
+            "title": "Qr Code"
+          },
+          "qr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qr Url"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "sent_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent On"
+          },
+          "interaction_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interaction Id"
+          },
+          "source_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source File"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "deal_id",
+          "deal_title",
+          "recipient_company",
+          "recipient_contact",
+          "recipient_address",
+          "recipient_city",
+          "subject",
+          "letter_date",
+          "language",
+          "qr_code",
+          "qr_url",
+          "created_by",
+          "body",
+          "sent_on",
+          "interaction_id",
+          "source_file",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "LetterRead"
+      },
+      "LetterSend": {
+        "properties": {
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "sent_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent On"
+          },
+          "follow_up_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 365.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Follow Up Days"
+          }
+        },
+        "type": "object",
+        "title": "LetterSend"
+      },
+      "LetterUpdate": {
+        "properties": {
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "recipient_company": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Company"
+          },
+          "recipient_contact": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Contact"
+          },
+          "recipient_address": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Address"
+          },
+          "recipient_city": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient City"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
+          "letter_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Letter Date"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "de",
+                  "en"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "qr_code": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qr Code"
+          },
+          "qr_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qr Url"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          }
+        },
+        "type": "object",
+        "title": "LetterUpdate"
       },
       "ListQuery": {
         "properties": {
@@ -15762,6 +19317,131 @@
         "title": "ListQuery",
         "description": "The request that lists what a count counted, so a client links to it\nwithout re-deriving the filter.\n\n`field` names the list inside the response when the endpoint returns\nseveral, as /briefing/ does."
       },
+      "LostReasonCount": {
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "category",
+          "count"
+        ],
+        "title": "LostReasonCount"
+      },
+      "MailInboxCreated": {
+        "properties": {
+          "address": {
+            "type": "string",
+            "title": "Address",
+            "description": "The address to BCC. Shown once; only a hash is kept."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "address",
+          "created_at"
+        ],
+        "title": "MailInboxCreated",
+        "description": "The only response that ever carries the inbox address."
+      },
+      "MailInboxStatus": {
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "title": "Configured",
+            "description": "Whether this instance can receive mail at all."
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "senders": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Senders",
+            "description": "Other own addresses; the account email always counts.",
+            "default": []
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "configured",
+          "enabled"
+        ],
+        "title": "MailInboxStatus",
+        "description": "Whether the caller's inbox is on. Never carries the address."
+      },
+      "MailInboxUpdate": {
+        "properties": {
+          "senders": {
+            "items": {
+              "type": "string",
+              "format": "email"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Senders"
+          }
+        },
+        "type": "object",
+        "required": [
+          "senders"
+        ],
+        "title": "MailInboxUpdate"
+      },
       "MfaChallenge": {
         "properties": {
           "mfa_required": {
@@ -15789,6 +19469,11 @@
       },
       "MfaCode": {
         "properties": {
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Password"
+          },
           "code": {
             "type": "string",
             "maxLength": 64,
@@ -15798,9 +19483,11 @@
         },
         "type": "object",
         "required": [
+          "password",
           "code"
         ],
-        "title": "MfaCode"
+        "title": "MfaCode",
+        "description": "The body that turns MFA on."
       },
       "MfaDisable": {
         "properties": {
@@ -16432,6 +20119,20 @@
             },
             "type": "array",
             "title": "Win Rate By Value"
+          },
+          "lost_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/LostReasonCount"
+            },
+            "type": "array",
+            "title": "Lost Reasons"
+          },
+          "by_source": {
+            "items": {
+              "$ref": "#/components/schemas/SourceOutcome"
+            },
+            "type": "array",
+            "title": "By Source"
           }
         },
         "type": "object",
@@ -16439,10 +20140,12 @@
           "won",
           "lost",
           "win_rate_by_count",
-          "win_rate_by_value"
+          "win_rate_by_value",
+          "lost_reasons",
+          "by_source"
         ],
         "title": "OutcomeMetrics",
-        "description": "In the period: deals that were decided — moved into won or into lost —\nas they stand now, with the value they have now.\n\nA deal decided twice counts once, by where it ended up; one reopened since\nis undecided again and in neither list. A draft that was dropped was never\nsent, so it was not lost (#255). Lost reasons and the split by source wait\nfor #118."
+        "description": "In the period: deals that were decided — moved into won or into lost —\nas they stand now, with the value they have now.\n\nA deal decided twice counts once, by where it ended up; one reopened since\nis undecided again and in neither list. A draft that was dropped was never\nsent, so it was not lost (#255)."
       },
       "OutreachCounts": {
         "properties": {
@@ -16478,6 +20181,11 @@
             },
             "type": "array",
             "title": "New Conversations By Source"
+          },
+          "sequences_replied": {
+            "type": "integer",
+            "title": "Sequences Replied",
+            "default": 0
           }
         },
         "type": "object",
@@ -16512,6 +20220,18 @@
             "type": "integer",
             "title": "Overdue Tasks"
           },
+          "keep_in_touch_due": {
+            "type": "integer",
+            "title": "Keep In Touch Due"
+          },
+          "partnerships": {
+            "$ref": "#/components/schemas/PartnershipMetrics"
+          },
+          "sequence_steps_due": {
+            "type": "integer",
+            "title": "Sequence Steps Due",
+            "default": 0
+          },
           "rates": {
             "$ref": "#/components/schemas/OutreachRates"
           }
@@ -16522,10 +20242,12 @@
           "last_90_days",
           "open_offers",
           "overdue_tasks",
+          "keep_in_touch_due",
+          "partnerships",
           "rates"
         ],
         "title": "OutreachMetrics",
-        "description": "Is the outreach working. Always the same fixed windows, whatever\n`period` was asked for: a week is too small a sample for a rate.\n\nWhat cannot be computed yet (sequence steps, keep-in-touch, LinkedIn) is\nnot a field here, as with the other groups."
+        "description": "Is the outreach working. Always the same fixed windows, whatever\n`period` was asked for: a week is too small a sample for a rate.\n\nWhat cannot be computed yet (LinkedIn) is not a field here, as with the\nother groups."
       },
       "OutreachRates": {
         "properties": {
@@ -16750,6 +20472,37 @@
         ],
         "title": "Page[InteractionRead]"
       },
+      "Page_KeepInTouchRead_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/KeepInTouchRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "skip": {
+            "type": "integer",
+            "title": "Skip"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "skip",
+          "limit"
+        ],
+        "title": "Page[KeepInTouchRead]"
+      },
       "Page_LeadBlockRead_": {
         "properties": {
           "items": {
@@ -16781,11 +20534,11 @@
         ],
         "title": "Page[LeadBlockRead]"
       },
-      "Page_LeadCandidateRead_": {
+      "Page_LeadRead_": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/LeadCandidateRead"
+              "$ref": "#/components/schemas/LeadRead"
             },
             "type": "array",
             "title": "Items"
@@ -16810,7 +20563,38 @@
           "skip",
           "limit"
         ],
-        "title": "Page[LeadCandidateRead]"
+        "title": "Page[LeadRead]"
+      },
+      "Page_LetterRead_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LetterRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "skip": {
+            "type": "integer",
+            "title": "Skip"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "skip",
+          "limit"
+        ],
+        "title": "Page[LetterRead]"
       },
       "Page_OrganizationRead_": {
         "properties": {
@@ -16904,6 +20688,68 @@
           "limit"
         ],
         "title": "Page[ProjectRead]"
+      },
+      "Page_SequenceEnrollmentRead_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SequenceEnrollmentRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "skip": {
+            "type": "integer",
+            "title": "Skip"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "skip",
+          "limit"
+        ],
+        "title": "Page[SequenceEnrollmentRead]"
+      },
+      "Page_SequenceTemplateRead_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SequenceTemplateRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "skip": {
+            "type": "integer",
+            "title": "Skip"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "skip",
+          "limit"
+        ],
+        "title": "Page[SequenceTemplateRead]"
       },
       "Page_TaskRead_": {
         "properties": {
@@ -17028,6 +20874,25 @@
           "limit"
         ],
         "title": "Page[WatchRead]"
+      },
+      "PartnershipMetrics": {
+        "properties": {
+          "active": {
+            "type": "integer",
+            "title": "Active"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "active",
+          "total"
+        ],
+        "title": "PartnershipMetrics",
+        "description": "Partners as parties, not as people: the organizations of the contacts\nwhose type is `partner`, a partner with no organization counting as one."
       },
       "PasswordChange": {
         "properties": {
@@ -17830,6 +21695,33 @@
         ],
         "title": "ProjectCreate"
       },
+      "ProjectMoney": {
+        "properties": {
+          "projects": {
+            "type": "integer",
+            "title": "Projects"
+          },
+          "without_deal": {
+            "type": "integer",
+            "title": "Without Deal"
+          },
+          "value": {
+            "items": {
+              "$ref": "#/components/schemas/MoneyByCurrency"
+            },
+            "type": "array",
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "projects",
+          "without_deal",
+          "value"
+        ],
+        "title": "ProjectMoney",
+        "description": "Projects, and the value of the deals that paid for them."
+      },
       "ProjectRead": {
         "properties": {
           "id": {
@@ -18122,7 +22014,8 @@
               "deal",
               "task",
               "interaction",
-              "lead_candidate"
+              "lead_candidate",
+              "sequence_enrollment"
             ],
             "title": "Entity Type"
           },
@@ -18223,7 +22116,8 @@
               "deal",
               "task",
               "interaction",
-              "lead_candidate"
+              "lead_candidate",
+              "sequence_enrollment"
             ],
             "title": "Entity Type"
           },
@@ -18750,6 +22644,559 @@
         "title": "SendNowRead",
         "description": "What POST /users/me/briefing/send and /digest/send queued."
       },
+      "SequenceEnrollmentCreate": {
+        "properties": {
+          "sequence_template_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Sequence Template Id"
+          },
+          "deal_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Deal Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sequence_template_id",
+          "deal_id"
+        ],
+        "title": "SequenceEnrollmentCreate"
+      },
+      "SequenceEnrollmentRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "deal_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Deal Id"
+          },
+          "sequence_template_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence Template Id"
+          },
+          "template_name": {
+            "type": "string",
+            "title": "Template Name"
+          },
+          "end_action": {
+            "type": "string",
+            "enum": [
+              "none",
+              "lost"
+            ],
+            "title": "End Action"
+          },
+          "end_revisit_days": {
+            "type": "integer",
+            "title": "End Revisit Days"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "completed",
+              "replied",
+              "advanced",
+              "stopped"
+            ],
+            "title": "Status"
+          },
+          "end_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "manual",
+                  "lost",
+                  "deal_archived",
+                  "do_not_contact"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Reason"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "deal_title": {
+            "type": "string",
+            "title": "Deal Title"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Name"
+          },
+          "step_count": {
+            "type": "integer",
+            "title": "Step Count"
+          },
+          "current_position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Position"
+          },
+          "current_task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Task Id"
+          },
+          "current_task_archived": {
+            "type": "boolean",
+            "title": "Current Task Archived"
+          },
+          "next_due": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/SequenceEnrollmentStepRead"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "deal_id",
+          "sequence_template_id",
+          "template_name",
+          "end_action",
+          "end_revisit_days",
+          "status",
+          "end_reason",
+          "started_at",
+          "ended_at",
+          "created_at",
+          "updated_at",
+          "deal_title",
+          "contact_name",
+          "organization_name",
+          "step_count",
+          "current_position",
+          "current_task_id",
+          "current_task_archived",
+          "next_due",
+          "steps"
+        ],
+        "title": "SequenceEnrollmentRead"
+      },
+      "SequenceEnrollmentStepRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          },
+          "offset_days": {
+            "type": "integer",
+            "title": "Offset Days"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "letter",
+              "linkedin_request",
+              "linkedin_message",
+              "email",
+              "call",
+              "other"
+            ],
+            "title": "Channel"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "only_if_previous_done": {
+            "type": "boolean",
+            "title": "Only If Previous Done"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "open",
+              "done",
+              "skipped",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "skip_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "manual",
+                  "previous_skipped",
+                  "email_not_allowed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skip Reason"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "position",
+          "offset_days",
+          "channel",
+          "title",
+          "note",
+          "only_if_previous_done",
+          "status",
+          "skip_reason",
+          "task_id",
+          "finished_at"
+        ],
+        "title": "SequenceEnrollmentStepRead"
+      },
+      "SequenceStep": {
+        "properties": {
+          "offset_days": {
+            "type": "integer",
+            "maximum": 365.0,
+            "minimum": 0.0,
+            "title": "Offset Days"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "letter",
+              "linkedin_request",
+              "linkedin_message",
+              "email",
+              "call",
+              "other"
+            ],
+            "title": "Channel"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "only_if_previous_done": {
+            "type": "boolean",
+            "title": "Only If Previous Done",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "offset_days",
+          "channel",
+          "title"
+        ],
+        "title": "SequenceStep",
+        "description": "One step of a template: a task that falls due `offset_days` after the one before."
+      },
+      "SequenceTemplateCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/SequenceStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "end_action": {
+            "type": "string",
+            "enum": [
+              "none",
+              "lost"
+            ],
+            "title": "End Action",
+            "default": "none"
+          },
+          "end_revisit_days": {
+            "type": "integer",
+            "maximum": 3650.0,
+            "minimum": 1.0,
+            "title": "End Revisit Days",
+            "default": 180
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "steps"
+        ],
+        "title": "SequenceTemplateCreate"
+      },
+      "SequenceTemplateRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/SequenceStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "end_action": {
+            "type": "string",
+            "enum": [
+              "none",
+              "lost"
+            ],
+            "title": "End Action"
+          },
+          "end_revisit_days": {
+            "type": "integer",
+            "title": "End Revisit Days"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "steps",
+          "end_action",
+          "end_revisit_days",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "SequenceTemplateRead"
+      },
+      "SequenceTemplateUpdate": {
+        "properties": {
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "steps": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SequenceStep"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steps"
+          },
+          "end_action": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "lost"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Action"
+          },
+          "end_revisit_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 3650.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Revisit Days"
+          }
+        },
+        "type": "object",
+        "title": "SequenceTemplateUpdate"
+      },
       "SourceCount": {
         "properties": {
           "source": {
@@ -18774,6 +23221,66 @@
           "count"
         ],
         "title": "SourceCount"
+      },
+      "SourceOutcome": {
+        "properties": {
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "referral",
+                  "inbound",
+                  "outbound",
+                  "event",
+                  "job_board",
+                  "tender_portal",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "won": {
+            "type": "integer",
+            "title": "Won"
+          },
+          "lost": {
+            "type": "integer",
+            "title": "Lost"
+          },
+          "win_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate"
+          },
+          "won_value": {
+            "items": {
+              "$ref": "#/components/schemas/MoneyByCurrency"
+            },
+            "type": "array",
+            "title": "Won Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "won",
+          "lost",
+          "win_rate",
+          "won_value"
+        ],
+        "title": "SourceOutcome",
+        "description": "The decided deals of one source."
       },
       "StageConversion": {
         "properties": {
@@ -19406,6 +23913,16 @@
                 "type": "null"
               }
             ]
+          },
+          "sequence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskSequenceRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -19786,6 +24303,47 @@
         ],
         "title": "TaskRead"
       },
+      "TaskSequenceRead": {
+        "properties": {
+          "template_name": {
+            "type": "string",
+            "title": "Template Name"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "completed",
+              "replied",
+              "advanced",
+              "stopped"
+            ],
+            "title": "Status"
+          },
+          "next_task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deal_lost": {
+            "type": "boolean",
+            "title": "Deal Lost",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "template_name",
+          "status"
+        ],
+        "title": "TaskSequenceRead",
+        "description": "What ticking off a sequence task did, for the notice on the screen."
+      },
       "TaskUpdate": {
         "properties": {
           "contact_id": {
@@ -20051,6 +24609,66 @@
         ],
         "title": "TrendMetrics",
         "description": "A fixed window, independent of `period`: the last ten calendar weeks (WEEKS),\noldest first, ending with the current one. Weeks with nothing are zeros,\nso the series has no gaps a chart would have to guess about."
+      },
+      "UserLetterSenderRead": {
+        "properties": {
+          "inhaber": {
+            "type": "string",
+            "title": "Inhaber"
+          },
+          "rolle": {
+            "type": "string",
+            "title": "Rolle"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "termin_url": {
+            "type": "string",
+            "title": "Termin Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inhaber",
+          "rolle",
+          "email",
+          "termin_url"
+        ],
+        "title": "UserLetterSenderRead"
+      },
+      "UserLetterSenderUpdate": {
+        "properties": {
+          "inhaber": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Inhaber"
+          },
+          "rolle": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Rolle"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Email"
+          },
+          "termin_url": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Termin Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inhaber",
+          "rolle",
+          "email",
+          "termin_url"
+        ],
+        "title": "UserLetterSenderUpdate"
       },
       "UserPreferences": {
         "properties": {

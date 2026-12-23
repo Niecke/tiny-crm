@@ -64,6 +64,6 @@ export const dismissCapture = (api: Api, id: string) =>
 // dashboard's queue count, and — after a convert — the records it created.
 export async function invalidateAfterCapture(queryClient: QueryClient, converted = false) {
   const keys = [['captures'], ['briefing']]
-  if (converted) keys.push(['contacts'], ['organizations'], ['count'], ['interactions'])
+  if (converted) keys.push(['contacts'], ['organizations'], ['count'], ['interactions'], ['leads'])
   await Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
 }
