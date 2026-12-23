@@ -583,7 +583,8 @@ unset SOPS_AGE_KEY_FILE
 
 Edit the YAML under `stringData` → `values.yaml`. Merge a new key into the block
 that is already there: a second `backend:` or `briefing:` is a duplicate key.
-Commit, open a pull request, merge it, then:
+Keep every new or changed value in the password manager too. Commit, open a pull
+request, merge it, then:
 
 ```bash
 flux -n flux-system reconcile kustomization talos-secrets-tinycrm-staging --with-source
@@ -594,7 +595,13 @@ For production, the same with the other file, `talos-secrets-tinycrm` and
 `-n tinycrm`.
 
 The backend and worker pods restart by themselves: the chart puts a checksum of
-the credentials on them (`checksum/credentials`).
+the credentials on them (`checksum/credentials`). `s3.accessKey` is not part of
+it, so if that is the only credential you changed, restart both once the
+HelmRelease has reconciled (`-n tinycrm` for production):
+
+```bash
+kubectl -n tinycrm-staging rollout restart deploy/tinycrm-backend deploy/tinycrm-worker
+```
 
 Never change `postgres.password` on its own. CloudNativePG sets it only at
 `initdb`, and changing it afterwards leaves the chart handing the backend a URL
