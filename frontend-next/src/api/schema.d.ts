@@ -1571,6 +1571,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/paperless": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Document To Paperless
+         * @description Queue the document's file for Paperless-ngx. The worker does the upload.
+         *
+         *     Safe to repeat: a finished or running hand-over comes back as it is, and the
+         *     worker looks for the same bytes in Paperless before it uploads.
+         */
+        post: operations["send_document_to_paperless_documents__document_id__paperless_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{document_id}/archive": {
         parameters: {
             query?: never;
@@ -1608,6 +1631,23 @@ export interface paths {
          * @description Bring an archived document back, still filed where it was.
          */
         post: operations["restore_document_documents__document_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/paperless/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Paperless Status */
+        get: operations["paperless_status_paperless_status_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4863,6 +4903,7 @@ export interface components {
             archived_at?: string | null;
             /** Version */
             version: number;
+            paperless?: components["schemas"]["PaperlessHandoverRead"] | null;
             /** Has Preview */
             readonly has_preview: boolean;
         };
@@ -6191,6 +6232,36 @@ export interface components {
             skip: number;
             /** Limit */
             limit: number;
+        };
+        /**
+         * PaperlessHandoverRead
+         * @description A document's copy in Paperless, or how far getting it there is.
+         */
+        PaperlessHandoverRead: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "uploading" | "processing" | "done" | "failed";
+            /** Error */
+            error: string | null;
+            /** Outdated */
+            outdated: boolean;
+            /** Sent At */
+            sent_at: string | null;
+            /**
+             * Url
+             * @description The document in Paperless' web interface (VPN only).
+             */
+            readonly url: string | null;
+        };
+        /**
+         * PaperlessStatus
+         * @description Whether documents can be handed over to Paperless-ngx at all.
+         */
+        PaperlessStatus: {
+            /** Configured */
+            configured: boolean;
         };
         /**
          * PartnershipMetrics
@@ -11248,6 +11319,37 @@ export interface operations {
             };
         };
     };
+    send_document_to_paperless_documents__document_id__paperless_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     archive_document_documents__document_id__archive_post: {
         parameters: {
             query?: never;
@@ -11306,6 +11408,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    paperless_status_paperless_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperlessStatus"];
                 };
             };
         };

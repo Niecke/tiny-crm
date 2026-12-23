@@ -472,6 +472,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/paperless/status/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/profiles/?\z
       not: true
   - zones:
@@ -1790,6 +1796,12 @@ rules:
     match:
       type: regex
       value: \A/api/documents/[^/]+/archive/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/documents/[^/]+/paperless/?\z
       not: true
   - zones:
     - URI

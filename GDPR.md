@@ -17,6 +17,9 @@ A candidate is a company. It holds no field for a person. The research text
 The rest of the CRM (contacts, deals, interactions, documents) is processed for
 the performance of contracts and pre-contractual steps and is not assessed here.
 FEATURES.md, "Personal data (GDPR)", describes its export and erasure.
+A document the operator sends to Paperless-ngx (FEATURES.md, "Documents") is
+held there as well, may be processed by its AI service, and has to be erased
+there by hand.
 
 Letters written on a deal (`letters`, FEATURES.md, "Letters on a deal") hold the
 recipient's company, contact line and address, and the text that was sent. A

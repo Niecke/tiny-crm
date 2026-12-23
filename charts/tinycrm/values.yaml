@@ -131,6 +131,23 @@ backend:
     # without a new image. claude-haiku-5-5 costs a fraction of this.
     model: claude-opus-5-5
 
+  # "Send to Paperless" on a document (app/jobs/paperless.py): the worker hands
+  # a copy of the file to Paperless-ngx. Optional, and off until apiUrl,
+  # publicUrl and token are all set. Turning it on also gives the worker the
+  # object-store keys (deploy/README.md, "Turning on Paperless").
+  paperless:
+    # Where the worker reaches Paperless: the cluster-internal Service, e.g.
+    # http://paperless.paperless.svc:8000
+    apiUrl: ""
+    # Where a browser reaches it: builds the "In Paperless" link, and its host
+    # is what Paperless accepts on a request.
+    publicUrl: ""
+    # A dedicated non-admin Paperless user's API token. A bearer credential: it
+    # belongs in the cluster Secret, never in git.
+    token: ""
+    # The tag every handed-over document gets.
+    tag: tinycrm
+
   # AI research on contacts and organizations (app/research.py). Each user
   # enters their own LLM endpoint and keys on the account page. Optional —
   # without the encryption key, saving those settings answers 503.

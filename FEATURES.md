@@ -792,7 +792,8 @@ The deal page lists its projects, and a project's page links to its deal.
 
 `GET|POST /documents/` · `GET|PATCH|DELETE /documents/{id}` ·
 `GET /documents/{id}/content` · `PUT /documents/{id}/content` ·
-`GET /documents/{id}/preview`
+`GET /documents/{id}/preview` · `POST /documents/{id}/paperless` ·
+`GET /paperless/status`
 
 title, description, format (`pdf` / `markdown` / `txt`), size, storage_key,
 preview_key, tags. **25 MB cap**, enforced from the recorded content length
@@ -812,6 +813,36 @@ the person and their company without being uploaded twice.
 
 **Filters.** `?search` (title) · `?contact_id` · `?organization_id` ·
 `?deal_id` · `?project_id` · `?tag` (see Tags). Two at once narrow rather than widen.
+
+### Sending to Paperless-ngx (#481)
+
+**Send to Paperless** on a document's page hands a copy of the file to
+Paperless-ngx, which does the OCR and the long-term archive. tinyCRM keeps its
+own copy: it is a further place the document is held, not a move. Off until
+`PAPERLESS_API_URL`, `PAPERLESS_API_TOKEN` and `PAPERLESS_PUBLIC_URL` are set
+(deploy/README.md, "Turning on Paperless"): `GET /paperless/status` says
+`configured: false`, the button is not shown and the POST answers 503.
+
+`POST /documents/{id}/paperless` answers **202** and only queues; the worker
+uploads the title, the date the document was filed, the tag `tinycrm`
+(`PAPERLESS_TAG`) and, when exactly one organization is linked, that
+organization as correspondent, creating tag and correspondent as needed. A
+second job then waits, about ten minutes, until Paperless has consumed the
+file. The page shows "Sending to Paperless…", then "In Paperless" with a link
+(VPN only), or the error with "Try again".
+
+**One copy.** Paperless accepts the same file twice, so tinyCRM guards it: a
+running or finished hand-over is not sent again, the worker looks the file's
+checksum up first (and links the document if Paperless already holds the same
+bytes), and an upload whose outcome is unknown is never repeated by itself.
+The limit: a file Paperless is still consuming is not found by checksum, so
+"Try again" right after an interrupted upload can make a second copy.
+
+The state lives in `paperless_handovers`, not on the document, so a hand-over
+changes neither `version` nor `updated_at`. Replacing the file afterwards is
+not sent on; the page says Paperless has the older one. An archived document
+cannot be sent (409). Paperless may have an AI service (paperless-ai) process
+what it receives.
 
 ---
 
@@ -1342,7 +1373,9 @@ it also removes **every stored version of its file and of its preview image** �
 the versions `PUT /documents/{id}/content` keeps on purpose included — by
 listing them and deleting each by version id, delete markers too. If the
 object store refuses, the `DELETE` answers **502** and the row stays, so the
-erase can be run again; it is never half-reported as done.
+erase can be run again; it is never half-reported as done. A copy handed over
+to Paperless-ngx (Documents, above) is **not** erased: the confirmation warns
+that one may exist and must be deleted there.
 
 Erasing is per record. Deleting a contact does not delete the documents filed
 under them (the links are `SET NULL`); a person's documents have to be deleted
@@ -1984,6 +2017,8 @@ All via env or `backend/.env` (see `.env.example`).
 | `GOOGLE_SYNC_LABEL` | `tinyCRM` | the Google contact group that marks what is synced |
 | `RESEARCH_ENCRYPTION_KEY` | unset | Fernet key sealing the users' LLM and search keys; without it AI research answers 503 |
 | `RESEARCH_ALLOW_PRIVATE_HOSTS` | `false` | lets a user's LLM URL be http or point at a private address |
+| `PAPERLESS_API_URL` / `PAPERLESS_API_TOKEN` / `PAPERLESS_PUBLIC_URL` | unset | the Paperless-ngx hand-over, API and worker; without all three the button is hidden and the POST answers 503 |
+| `PAPERLESS_TAG` | `tinycrm` | the tag every handed-over document gets |
 | `GIT_COMMIT` | `unknown` | injected at image build, served by `/version` |
 
 `GET /health` returns 200 `{status: ok, db: ok}` or **503** when the database

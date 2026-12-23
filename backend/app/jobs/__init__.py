@@ -83,6 +83,7 @@ jobs_app = App(
         "app.jobs.leads",
         "app.jobs.business_cards",
         "app.jobs.research",
+        "app.jobs.paperless",
     ],
     worker_defaults={"stalled_worker_timeout": STALLED_WORKER_SECONDS},
 )

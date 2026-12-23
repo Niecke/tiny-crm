@@ -48,6 +48,7 @@ from app.jobs import business_cards as card_jobs
 from app.jobs import jobs_app
 from app.jobs import leads as lead_jobs
 from app.jobs import mail as mail_jobs
+from app.jobs import paperless as paperless_jobs
 from app.jobs import research as research_jobs
 from app.mail import Mail, PermanentMailError, TransientMailError, get_mail_sender
 from app.main import app
@@ -67,6 +68,11 @@ UserManager.verification_token_secret = settings.jwt_secret
 settings.brevo_api_key = None
 settings.mail_from_address = "crm@example.com"
 settings.app_url = "https://crm.example.com"
+# Nor does any test reach a real Paperless: test_paperless.py sets its own.
+settings.paperless_api_url = None
+settings.paperless_api_token = None
+settings.paperless_public_url = None
+settings.paperless_tag = "tinycrm"
 
 # Server to create the scratch database on. The database named here is only used
 # to issue CREATE DATABASE, so any existing one works.
@@ -271,6 +277,7 @@ def run_jobs(
     monkeypatch.setattr(mail_jobs, "_session_factory", session_factory)
     monkeypatch.setattr(briefing_jobs, "_session_factory", session_factory)
     monkeypatch.setattr(lead_jobs, "_session_factory", session_factory)
+    monkeypatch.setattr(paperless_jobs, "_session_factory", session_factory)
     monkeypatch.setattr(card_jobs, "_session_factory", session_factory)
     monkeypatch.setattr(research_jobs, "_session_factory", session_factory)
 

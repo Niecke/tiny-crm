@@ -255,6 +255,9 @@ async def test_document_content_and_preview_are_owner_only(
             headers=bob.headers,
         )
     ).status_code == 404
+    assert (
+        await client.post(f"/documents/{document['id']}/paperless", headers=bob.headers)
+    ).status_code == 404
 
 
 @pytest.mark.parametrize("resource", RESOURCES, ids=RESOURCE_IDS)

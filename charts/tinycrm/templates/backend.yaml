@@ -36,6 +36,11 @@ stringData:
   # Deprecated: only seeds the empty letter sender tables (#591).
   LETTER_SENDER: {{ toJson . | quote }}
   {{- end }}
+  {{- with .Values.backend.paperless.token }}
+  # The Paperless user's API token (app/paperless_client.py). Unset = no
+  # "Send to Paperless".
+  PAPERLESS_API_TOKEN: {{ . | quote }}
+  {{- end }}
   {{- with .Values.googleSync.clientSecret }}
   # The Google OAuth client's secret (app/google_client.py). Unset = no sync.
   GOOGLE_CLIENT_SECRET: {{ . | quote }}
@@ -87,7 +92,7 @@ spec:
       annotations:
         # Helm does not roll pods when only a referenced Secret changes, so a
         # rotated password would leave the running pods on the old one.
-        checksum/credentials: {{ printf "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" .Values.postgres.password $jwt $s3SecretKey .Values.backend.mail.brevoApiKey .Values.backend.businessCards.anthropicApiKey (toJson .Values.backend.letters.sender) .Values.googleSync.clientSecret .Values.googleSync.tokenEncryptionKey .Values.backend.inboundMail.secret .Values.backend.research.encryptionKey | sha256sum }}
+        checksum/credentials: {{ printf "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" .Values.postgres.password $jwt $s3SecretKey .Values.backend.mail.brevoApiKey .Values.backend.businessCards.anthropicApiKey (toJson .Values.backend.letters.sender) .Values.googleSync.clientSecret .Values.googleSync.tokenEncryptionKey .Values.backend.inboundMail.secret .Values.backend.research.encryptionKey .Values.backend.paperless.token | sha256sum }}
     spec:
       {{- include "tinycrm.podServiceAccount" (include "tinycrm.fullname" .) | nindent 6 }}
       {{- with .Values.priorityClassName }}
@@ -161,6 +166,18 @@ spec:
             - name: INBOUND_MAIL_DOMAIN
               value: {{ . | quote }}
             {{- end }}
+            # Handing documents to Paperless-ngx: the API reads these to offer
+            # it and to build the link, the worker to upload.
+            {{- with .Values.backend.paperless.apiUrl }}
+            - name: PAPERLESS_API_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.backend.paperless.publicUrl }}
+            - name: PAPERLESS_PUBLIC_URL
+              value: {{ . | quote }}
+            {{- end }}
+            - name: PAPERLESS_TAG
+              value: {{ .Values.backend.paperless.tag | quote }}
             # Google Contacts sync: "Connect Google" and "Sync now" run in the
             # API, so it needs the OAuth client even with the CronJob off.
             {{- with .Values.googleSync.clientId }}

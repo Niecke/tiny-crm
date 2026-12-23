@@ -877,6 +877,49 @@ shutdown grace period (50 s); it shows as failed and the user starts it again.
 Read GDPR.md, "AI research", before turning it on: record data leaves the CRM
 for the providers the user chose.
 
+### Turning on Paperless
+
+"Send to Paperless" on a document's page (`app/jobs/paperless.py`, FEATURES.md
+"Documents"): the worker uploads a copy to Paperless-ngx with the title, date,
+correspondent and the tag `tinycrm`. Until the settings exist the button is not
+shown and the POST answers 503.
+
+**Before you turn it on: privacy.** paperless-ai sends the text of every new
+Paperless document to the Hetzner Inference API, handed-over documents
+included. If that is not wanted, switch its tag allowlist on first; nothing is
+sent from tinyCRM until the token is set. Erasing a document in tinyCRM does
+**not** erase the copy in Paperless: the page warns, and it is deleted there by
+hand.
+
+**1. A dedicated Paperless user**, not an admin: the token is the only guard,
+since the cluster does not enforce NetworkPolicy. Give it exactly these
+permissions, and no delete permission:
+
+- Document: view, add
+- Tag: view, add
+- Correspondent: view, add
+- PaperlessTask: view
+
+Create its API token (the user's profile in Paperless).
+
+**2. The values.** The token is a credential, so it goes into `tinycrm-values`;
+the rest may sit beside it or in the HelmRelease's `values:`.
+
+```yaml
+backend:
+  paperless:
+    apiUrl: http://paperless.paperless.svc:8000
+    publicUrl: https://<the Paperless host>
+    token: <the user's API token>
+```
+
+`publicUrl` must be Paperless' own `PAPERLESS_URL`: its host is sent with every
+request, because Paperless refuses the Service's name. With a token set the
+worker also gets the object-store keys, to read the file it uploads.
+
+**3. Send one test document** and open the "In Paperless" link. A failure is
+shown on the document's page and as a failed job on the System page.
+
 ### Turning on mail
 
 Invites and password-reset links go out through Brevo's API (`app/mail.py`).

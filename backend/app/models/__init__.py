@@ -33,6 +33,7 @@ from app.models.lead import LeadBlock, LeadCandidate
 from app.models.letter import Letter
 from app.models.letter_sender import CompanySettings, UserLetterSender
 from app.models.organization import Organization
+from app.models.paperless import PaperlessHandover
 from app.models.profile import Profile
 from app.models.project import Project
 from app.models.proposal import AgentProposal
@@ -67,6 +68,7 @@ __all__ = [
     "Letter",
     "MailInbox",
     "Organization",
+    "PaperlessHandover",
     "Profile",
     "Project",
     "ResearchRun",

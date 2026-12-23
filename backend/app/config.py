@@ -216,6 +216,17 @@ class Settings(BaseSettings):
     # resolve to public addresses only; on, a local Ollama or vLLM (and plain
     # http) is allowed.
     research_allow_private_hosts: bool = False
+    # Handing documents over to Paperless-ngx (app/paperless_client.py, the
+    # worker job app/jobs/paperless.py). The API URL is where the worker reaches
+    # Paperless (the cluster-internal Service), the public URL is where a
+    # browser does (VPN only): it builds the "In Paperless" link and is sent as
+    # the Host header, the only host Paperless accepts. Any of the three unset
+    # means no handover: the POST answers 503 and names what is missing.
+    paperless_api_url: str | None = None
+    paperless_api_token: str | None = None
+    paperless_public_url: str | None = None
+    # The tag every handed-over document gets in Paperless.
+    paperless_tag: str = "tinycrm"
 
     @model_validator(mode="after")
     def _check_briefing_schedule(self) -> "Settings":
@@ -276,6 +287,15 @@ class Settings(BaseSettings):
         """Whether user keys for AI research can be sealed."""
         key = self.research_encryption_key
         return key is not None and _is_fernet_key(key)
+
+    def missing_paperless_settings(self) -> list[str]:
+        """Env vars that must be set before a document can go to Paperless."""
+        required = {
+            "PAPERLESS_API_URL": self.paperless_api_url,
+            "PAPERLESS_API_TOKEN": self.paperless_api_token,
+            "PAPERLESS_PUBLIC_URL": self.paperless_public_url,
+        }
+        return [name for name, value in required.items() if not value]
 
     def insecure_defaults(self) -> list[str]:
         """Env vars still sitting on a built-in default that is unsafe to deploy.
