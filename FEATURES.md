@@ -856,14 +856,16 @@ uploads the title, the date the document was filed, the tag `tinycrm`
 organization as correspondent, creating tag and correspondent as needed. A
 second job then waits, about ten minutes, until Paperless has consumed the
 file. The page shows "Sending to Paperless…", then "In Paperless" with a link
-(VPN only), or the error with "Try again".
+(VPN only), or the error with "Try again". A refused token and a missing
+permission of the Paperless user are named as such.
 
 **One copy.** Paperless accepts the same file twice, so tinyCRM guards it: a
 running or finished hand-over is not sent again, the worker looks the file's
-checksum up first (and links the document if Paperless already holds the same
+SHA-256 checksum up first (and links the document if Paperless already holds the same
 bytes), and an upload whose outcome is unknown is never repeated by itself.
 The limit: a file Paperless is still consuming is not found by checksum, so
-"Try again" right after an interrupted upload can make a second copy.
+"Try again" right after an interrupted upload can make a second copy. A copy the
+Paperless user may not see is not found either.
 
 The state lives in `paperless_handovers`, not on the document, so a hand-over
 changes neither `version` nor `updated_at`. Replacing the file afterwards is

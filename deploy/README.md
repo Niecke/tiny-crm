@@ -902,10 +902,15 @@ hand.
 since the cluster does not enforce NetworkPolicy. Give it exactly these
 permissions, and no delete permission:
 
-- Document: view, add
+- Document: view, add (view is for the duplicate check; add alone is not enough,
+  and the first send then fails with a 403)
 - Tag: view, add
 - Correspondent: view, add
 - PaperlessTask: view
+
+The duplicate check only finds documents this user may see: its own, those
+without an owner and those shared with it. A copy uploaded by another user is not
+found, so a second one is made.
 
 Create its API token (the user's profile in Paperless).
 
@@ -924,7 +929,48 @@ backend:
 request, because Paperless refuses the Service's name. With a token set the
 worker also gets the object-store keys, to read the file it uploads.
 
-**3. Send one test document** and open the "In Paperless" link. A failure is
+**3. Check the token and the permissions** from the worker pod, which already has
+the URL, the token and the public host (its image has no `curl`):
+
+```bash
+kubectl -n tinycrm exec -i deploy/tinycrm-worker -- python - <<'EOF'
+import os, urllib.error, urllib.request
+from urllib.parse import urlsplit
+
+headers = {
+    "Authorization": "Token " + os.environ["PAPERLESS_API_TOKEN"].strip(),
+    "Accept": "application/json; version=10",
+    "Content-Type": "application/json",
+    "Host": urlsplit(os.environ["PAPERLESS_PUBLIC_URL"]).netloc,
+}
+for method, path in [
+    ("GET", "/api/documents/"),
+    ("GET", "/api/tags/"),
+    ("GET", "/api/correspondents/"),
+    ("GET", "/api/tasks/"),
+    ("POST", "/api/documents/post_document/"),
+    ("POST", "/api/tags/"),
+    ("POST", "/api/correspondents/"),
+]:
+    url = os.environ["PAPERLESS_API_URL"].rstrip("/") + path
+    body = b"{}" if method == "POST" else None
+    request = urllib.request.Request(url, body, headers, method=method)
+    try:
+        status = urllib.request.urlopen(request, timeout=10).status
+    except urllib.error.HTTPError as error:
+        status = error.code
+    print(status, method, path)
+EOF
+```
+
+Each GET must print 200. Each POST must print 400 or 415: the empty body is
+refused after the permission check, so nothing is created. Otherwise:
+
+- 401: Paperless refused the token.
+- 403: the user lacks view (GET) or add (POST) on that type.
+- 400 on a GET: `publicUrl` is not Paperless' own `PAPERLESS_URL`.
+
+**4. Send one test document** and open the "In Paperless" link. A failure is
 shown on the document's page and as a failed job on the System page.
 
 ### Turning on mail
