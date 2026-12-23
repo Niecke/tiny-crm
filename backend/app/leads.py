@@ -10,12 +10,14 @@ company" that both use.
 
 `block_company` is the objection: it records the block and erases the lead
 data of that company in one transaction. `purge_expired` is the nightly
-retention (`app.jobs.leads`). GDPR.md states the same two periods.
+retention (`app.jobs.leads`). GDPR.md states the same two periods. It shares
+its clock with `app.retention`, which marks outreach data for the operator to
+delete; that module imports this one, never the other way round.
 """
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -41,6 +43,7 @@ from app.models.lead import LeadBlock, LeadCandidate
 from app.models.letter import Letter
 from app.models.organization import Organization
 from app.models.proposal import AgentProposal
+from app.models.retention import RetentionMark
 
 _OUTBOUND_KINDS = ("letter", "email")
 
@@ -213,20 +216,38 @@ class PurgeCounts:
     candidates: int = 0
     blocks: int = 0
     proposals: int = 0
+    # What was deleted, per user: for the dry-run report, which prints ids.
+    candidate_ids: dict[UUID, list[UUID]] = field(default_factory=dict)
+    block_ids: dict[UUID, list[UUID]] = field(default_factory=dict)
+    proposal_ids: dict[UUID, list[UUID]] = field(default_factory=dict)
 
 
-def _years_before(now: datetime, years: int) -> datetime:
+def years_before(now: datetime, years: int) -> datetime:
     return datetime.combine(add_years(now.date(), -years), now.timetz())
+
+
+def letter_moment(sent_on: date) -> datetime:
+    """When a letter dated `sent_on` counts as sent: noon, local time."""
+    zone = ZoneInfo(settings.briefing_timezone)
+    return datetime.combine(sent_on, time(12, 0), tzinfo=zone)
+
+
+def as_utc(moment: datetime) -> datetime:
+    """`created_at` of contacts and organizations has no time zone: it is UTC."""
+    return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
 
 
 async def purge_expired(session: AsyncSession, now: datetime) -> PurgeCounts:
     """Delete lead candidates two years after their last contact and blocks
     three years after `blocked_at`, for all users. The caller commits.
 
-    Never touches organizations, deals, contacts or interactions: they are read
-    only to see whether a promoted candidate is still in contact.
+    A candidate whose organization is marked for deletion waits for the
+    operator's approval and goes with it (`app.retention`).
+
+    Never touches organizations, deals, contacts, letters or interactions: they
+    are read only to see whether a promoted candidate is still in contact.
     """
-    cutoff = _years_before(now, CANDIDATE_RETENTION_YEARS)
+    cutoff = years_before(now, CANDIDATE_RETENTION_YEARS)
     collected_cutoff = cutoff.date()
     old = await session.scalars(
         select(LeadCandidate).where(
@@ -241,29 +262,46 @@ async def purge_expired(session: AsyncSession, now: datetime) -> PurgeCounts:
     )
     expired = list(old)
     org_ids = {c.promoted_organization_id for c in expired if c.promoted_organization_id}
-    recent = await _organizations_in_contact_since(session, org_ids, cutoff) if org_ids else set()
+    kept: set[UUID] = set()
+    if org_ids:
+        kept = await _organizations_in_contact_since(session, org_ids, cutoff)
+        marked = await session.scalars(
+            select(RetentionMark.organization_id).where(RetentionMark.organization_id.in_(org_ids))
+        )
+        kept.update(i for i in marked if i is not None)
 
     counts = PurgeCounts()
     for candidate in expired:
-        if candidate.promoted_organization_id in recent:
+        if candidate.promoted_organization_id in kept:
             continue
         await session.delete(candidate)
         counts.candidates += 1
+        counts.candidate_ids.setdefault(candidate.user_id, []).append(candidate.id)
 
     # Decided proposals keep a copy of the lead data; pending ones are still
     # in the inbox and stay until decided.
-    result = await session.execute(
-        delete(AgentProposal).where(
+    proposals = await session.execute(
+        delete(AgentProposal)
+        .where(
             AgentProposal.entity_type == "lead_candidate",
             AgentProposal.status != "pending",
             AgentProposal.created_at < cutoff,
         )
+        .returning(AgentProposal.user_id, AgentProposal.id)
     )
-    counts.proposals = result.rowcount  # type: ignore[attr-defined]
+    for user_id, proposal_id in proposals.tuples():
+        counts.proposals += 1
+        counts.proposal_ids.setdefault(user_id, []).append(proposal_id)
 
-    block_cutoff = _years_before(now, BLOCK_RETENTION_YEARS)
-    result = await session.execute(delete(LeadBlock).where(LeadBlock.blocked_at < block_cutoff))
-    counts.blocks = result.rowcount  # type: ignore[attr-defined]
+    block_cutoff = years_before(now, BLOCK_RETENTION_YEARS)
+    blocks = await session.execute(
+        delete(LeadBlock)
+        .where(LeadBlock.blocked_at < block_cutoff)
+        .returning(LeadBlock.user_id, LeadBlock.id)
+    )
+    for user_id, block_id in blocks.tuples():
+        counts.blocks += 1
+        counts.block_ids.setdefault(user_id, []).append(block_id)
     await session.flush()
     return counts
 
@@ -271,19 +309,32 @@ async def purge_expired(session: AsyncSession, now: datetime) -> PurgeCounts:
 async def _organizations_in_contact_since(
     session: AsyncSession, org_ids: set[UUID], cutoff: datetime
 ) -> set[UUID]:
-    """Those of `org_ids` with an interaction (archived ones too) at or after
-    `cutoff`, filed under the organization, one of its deals or one of its contacts."""
+    """Those of `org_ids` with a last contact at or after `cutoff`: an
+    interaction (archived ones too) filed under the organization, one of its
+    deals or one of its contacts, a letter or a stage change on such a deal, or
+    a contact added since. The sources of `app.retention`."""
     newer = Interaction.occurred_at >= cutoff
+    # A deal counts for its own organization and for its contact's.
+    deal_owners = (
+        select(Deal.id.label("deal_id"), Deal.organization_id.label("organization_id"))
+        .where(Deal.organization_id.in_(org_ids), Deal.anonymized_at.is_(None))
+        .union(
+            select(Deal.id, Contact.organization_id)
+            .join(Contact, Contact.id == Deal.contact_id)
+            .where(Contact.organization_id.in_(org_ids), Deal.anonymized_at.is_(None))
+        )
+        .subquery()
+    )
     via_org = (
         select(interaction_organizations.c.organization_id)
         .join(Interaction, Interaction.id == interaction_organizations.c.interaction_id)
         .where(interaction_organizations.c.organization_id.in_(org_ids), newer)
     )
     via_deal = (
-        select(Deal.organization_id)
-        .join(interaction_deals, interaction_deals.c.deal_id == Deal.id)
+        select(deal_owners.c.organization_id)
+        .join(interaction_deals, interaction_deals.c.deal_id == deal_owners.c.deal_id)
         .join(Interaction, Interaction.id == interaction_deals.c.interaction_id)
-        .where(Deal.organization_id.in_(org_ids), newer)
+        .where(newer)
     )
     via_contact = (
         select(Contact.organization_id)
@@ -291,9 +342,29 @@ async def _organizations_in_contact_since(
         .join(Interaction, Interaction.id == interaction_contacts.c.interaction_id)
         .where(Contact.organization_id.in_(org_ids), newer)
     )
+    via_stage = (
+        select(deal_owners.c.organization_id)
+        .join(Deal, Deal.id == deal_owners.c.deal_id)
+        .where(Deal.stage_changed_at >= cutoff)
+    )
+    via_new_contact = select(Contact.organization_id).where(
+        Contact.organization_id.in_(org_ids),
+        Contact.created_at >= cutoff.astimezone(UTC).replace(tzinfo=None),
+    )
     found: set[UUID] = set()
-    for query in (via_org, via_deal, via_contact):
+    for query in (via_org, via_deal, via_contact, via_stage, via_new_contact):
         found.update(i for i in await session.scalars(query) if i is not None)
+
+    letters = await session.execute(
+        select(deal_owners.c.organization_id, Letter.sent_on)
+        .join(Letter, Letter.deal_id == deal_owners.c.deal_id)
+        .where(Letter.sent_on.is_not(None))
+    )
+    found.update(
+        org_id
+        for org_id, sent_on in letters.tuples()
+        if sent_on and letter_moment(sent_on) >= cutoff
+    )
     return found
 
 
@@ -397,8 +468,7 @@ async def first_outreach_at(session: AsyncSession, user_id: UUID, org_id: UUID) 
         candidates.append(interaction_at)
     letter_on = await session.scalar(via_letter)
     if letter_on is not None:
-        zone = ZoneInfo(settings.briefing_timezone)
-        candidates.append(datetime.combine(letter_on, time(12, 0), tzinfo=zone))
+        candidates.append(letter_moment(letter_on))
     return min(candidates) if candidates else None
 
 

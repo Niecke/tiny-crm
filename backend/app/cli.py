@@ -13,6 +13,8 @@
     python -m app.cli redact-lead-reports you@example.com          # dry run
     python -m app.cli link-leads you@example.com                   # dry run
     python -m app.cli link-leads you@example.com --apply
+    python -m app.cli retention-report                             # dry run
+    python -m app.cli retention-report --as-of 2029-01-01
     python -m app.cli import-letters you@example.com briefe/*.md   # dry run
     tar -C briefe -c . | python -m app.cli import-letters you@example.com - --apply
 
@@ -34,6 +36,8 @@ import tempfile
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from datetime import time as daytime
 from pathlib import Path
 from typing import Annotated
 
@@ -42,6 +46,7 @@ from fastapi_users.db import SQLAlchemyUserDatabase
 from fastapi_users.exceptions import InvalidPasswordException, UserAlreadyExists
 from procrastinate.jobs import Status
 from pydantic import ValidationError
+from sqlalchemy import select
 
 # The whole model registry, not just User: SQLAlchemy configures mappers against
 # all of it on first query, and a relationship naming an unimported model fails.
@@ -64,8 +69,10 @@ from app.importers.letters import (
 from app.jobs import jobs_app, ping
 from app.lead_linking import link_existing
 from app.lead_privacy import redact_lead_reports
+from app.leads import purge_expired
 from app.logging_config import configure_logging
 from app.mail import MailDeliveryError, get_mail_sender
+from app.retention import Party, plan_erasure, refresh_marks
 from app.schemas.user import UserCreate
 
 cli = typer.Typer(no_args_is_help=True, add_completion=False, help="tinyCRM operator commands.")
@@ -197,6 +204,54 @@ async def _link_leads(email: str, apply: bool) -> None:
             raise _fail(f"no user with the address {email}")
         report = await link_existing(manager.db, user.id, apply=apply)
     for line in report.lines(apply=apply):
+        typer.echo(line)
+
+
+def _listed(label: str, parties: list[Party]) -> str:
+    ids = ", ".join(f"{kind} {party_id}" for kind, party_id in parties)
+    return f"  {label}: {len(parties)}" + (f" ({ids})" if ids else "")
+
+
+async def _retention_report(now: datetime) -> list[str]:
+    """What the nightly run at `now` would do. Run against the database in one
+    transaction that is rolled back: nothing is written, no file is touched."""
+    lines: list[str] = []
+    async with _session_factory() as session:
+        user_ids = sorted(user.id for user in await session.scalars(select(User)))
+        changes = {u: await refresh_marks(session, u, now) for u in user_ids}
+        plans = {
+            u: await plan_erasure(session, u, c.added + c.marked + c.approved)
+            for u, c in changes.items()
+        }
+        purged = await purge_expired(session, now)
+        await session.rollback()
+    for user_id in user_ids:
+        change = changes[user_id]
+        lines.append(f"User {user_id}")
+        lines.append(_listed("would mark", change.added))
+        lines.append(_listed("would unmark", change.removed))
+        lines.append(_listed("already marked", change.marked))
+        lines.append(_listed("approved", change.approved))
+        for (kind, party_id), plan in plans[user_id].items():
+            lines.append(f"  approving {kind} {party_id} would delete or mask:")
+            for record, ids in plan.ids().items():
+                if ids:
+                    verb = "mask" if record == "deals" else "delete"
+                    listed = ", ".join(str(i) for i in ids)
+                    lines.append(f"    {verb} {len(ids)} {record}: {listed}")
+        for record, per_user in (
+            ("lead candidate(s)", purged.candidate_ids),
+            ("decided lead proposal(s)", purged.proposal_ids),
+            ("expired block(s)", purged.block_ids),
+        ):
+            ids = per_user.get(user_id, [])
+            listed = f" ({', '.join(str(i) for i in ids)})" if ids else ""
+            lines.append(f"  nightly job would delete {len(ids)} {record}{listed}")
+    return lines
+
+
+async def _print_retention_report(now: datetime) -> None:
+    for line in await _retention_report(now):
         typer.echo(line)
 
 
@@ -391,6 +446,23 @@ def link_leads_command(
     There is no unlink.
     """
     asyncio.run(_link_leads(email, apply))
+
+
+@cli.command("retention-report")
+def retention_report_command(
+    as_of: Annotated[
+        datetime | None,
+        typer.Option(formats=["%Y-%m-%d"], help="Report for this day instead of now."),
+    ] = None,
+) -> None:
+    """List what the next nightly run would mark for deletion, what approving
+    would remove, and what the run would delete itself. Ids and counts only.
+
+    A dry run: it writes nothing. Deletions are approved in the app.
+    """
+    # The time of day the nightly job runs.
+    now = datetime.combine(as_of.date(), daytime(3, 37), UTC) if as_of else datetime.now(UTC)
+    asyncio.run(_print_retention_report(now))
 
 
 @cli.command("ping-worker")

@@ -1,0 +1,610 @@
+"""Outreach retention (#596): the review list, what an approval erases and masks,
+and who may approve."""
+
+import logging
+from collections.abc import Awaitable, Callable
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+import pytest
+from httpx2 import AsyncClient, Response
+from procrastinate.exceptions import ProcrastinateException
+from procrastinate.testing import InMemoryConnector
+from sqlalchemy import select
+
+from app import retention
+from app.auth.users import User
+from app.briefing import Briefing, DayWindow, briefing_mail, gather_briefing, render_slack
+from app.jobs import jobs_app
+from app.models import (
+    AgentProposal,
+    AuditEvent,
+    Capture,
+    Contact,
+    Deal,
+    DealStageEvent,
+    Document,
+    GoogleContactLink,
+    GooglePendingDelete,
+    Interaction,
+    LeadCandidate,
+    Letter,
+    Organization,
+    Project,
+    ResearchRun,
+    RetentionMark,
+    Task,
+)
+from app.routers import retention as retention_router
+from app.storage import StorageEraseError
+from tests.conftest import Account
+from tests.retention_data import (
+    OLD,
+    Sessions,
+    add,
+    contact,
+    count,
+    deal,
+    document,
+    interaction,
+    organization,
+    seed_acme,
+)
+
+RunJobs = Callable[[], Awaitable[None]]
+
+
+class Store:
+    """The object store's erase: records the keys, and refuses those in `broken`."""
+
+    def __init__(self) -> None:
+        self.erased: list[str] = []
+        self.broken: set[str] = set()
+
+    async def delete(self, key: str) -> None:
+        if key in self.broken:
+            raise StorageEraseError(f"Could not erase '{key}'")
+        self.erased.append(key)
+
+
+@pytest.fixture(autouse=True)
+def store(monkeypatch: pytest.MonkeyPatch) -> Store:
+    fake = Store()
+    monkeypatch.setattr(retention, "delete_object_all_versions", fake.delete)
+    return fake
+
+
+async def _nightly(run_jobs: RunJobs, slot: int = 0) -> None:
+    await jobs_app.configure_task("purge_lead_data").defer_async(timestamp=slot)
+    await run_jobs()
+
+
+async def _entries(client: AsyncClient, account: Account) -> list[dict[str, Any]]:
+    response = await client.get("/retention/", headers=account.headers)
+    assert response.status_code == 200, response.text
+    items: list[dict[str, Any]] = response.json()["items"]
+    return items
+
+
+async def _pending(client: AsyncClient, account: Account) -> int:
+    response = await client.get("/retention/count", headers=account.headers)
+    pending: int = response.json()["pending"]
+    return pending
+
+
+async def _approve(client: AsyncClient, account: Account, mark_id: str) -> Response:
+    return await client.post(f"/retention/{mark_id}/approve", headers=account.headers)
+
+
+async def _due_contact(sessions: Sessions, account: Account, name: str = "Maria Muster") -> UUID:
+    async with sessions() as session:
+        person = await contact(session, account, name, source="outbound")
+        await session.commit()
+        return person.id
+
+
+def _failed_jobs(queue: InMemoryConnector) -> list[str]:
+    return [j["task_name"] for j in queue.jobs.values() if j["status"] == "failed"]
+
+
+async def test_the_list_says_what_an_approval_removes(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    acme = await seed_acme(session_factory, alice)
+    await _nightly(run_jobs)
+
+    [entry] = await _entries(client, alice)
+
+    assert entry["kind"] == "organization"
+    assert entry["record_id"] == str(acme.ids["organization"])
+    assert entry["name"] == "Acme GmbH"
+    assert entry["approved_at"] is None
+    assert entry["counts"] == {
+        "contacts": 1,
+        "interactions": 1,
+        "letters": 1,
+        "documents": 1,
+        "tasks": 1,
+        "captures": 1,
+        "lead_candidates": 1,
+        "deals": 1,
+    }
+    assert await _pending(client, alice) == 1
+
+
+async def test_approving_erases_the_party_and_masks_its_deal(
+    client: AsyncClient,
+    session_factory: Sessions,
+    alice: Account,
+    run_jobs: RunJobs,
+    store: Store,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    acme = await seed_acme(session_factory, alice)
+    org_id, contact_id = acme.ids["organization"], acme.ids["contact"]
+    async with session_factory() as session:
+        for entity, key in (("contact", "contact"), ("deal", "deal"), ("document", "document")):
+            await add(
+                session,
+                AuditEvent(
+                    user_id=alice.id,
+                    entity_type=entity,
+                    entity_id=acme.ids[key],
+                    action="update",
+                    changes={"name": {"old": "Maria", "new": "Maria M."}},
+                ),
+            )
+        await add(
+            session,
+            AgentProposal(
+                user_id=alice.id,
+                entity_type="contact",
+                action="update",
+                target_id=contact_id,
+                proposed_payload={"name": "Maria"},
+                reason="from a card",
+            ),
+        )
+        await add(
+            session,
+            ResearchRun(
+                user_id=alice.id, target_type="organization", target_id=org_id, focus="Acme"
+            ),
+        )
+        before = await session.get_one(Deal, acme.ids["deal"])
+        version = before.version
+        await session.commit()
+    await _nightly(run_jobs)
+    [entry] = await _entries(client, alice)
+
+    with caplog.at_level(logging.INFO):
+        response = await _approve(client, alice, entry["id"])
+        assert response.status_code == 202, response.text
+        # Safe to repeat.
+        assert (await _approve(client, alice, entry["id"])).status_code == 202
+        await run_jobs()
+
+    for model in (
+        Organization,
+        Contact,
+        Interaction,
+        Letter,
+        Document,
+        Task,
+        Capture,
+        LeadCandidate,
+        AuditEvent,
+        AgentProposal,
+        ResearchRun,
+        RetentionMark,
+    ):
+        assert await count(session_factory, model) == 0, model.__name__
+    assert store.erased == ["docs/offer", "docs/offer_preview"]
+    async with session_factory() as session:
+        masked = await session.get_one(Deal, acme.ids["deal"])
+        assert masked.anonymized_at is not None
+        assert masked.title == "Anonymized deal"
+        assert (masked.notes, masked.contact_id, masked.organization_id) == (None, None, None)
+        assert (masked.lost_reason, masked.revisit_at) == (None, None)
+        assert (masked.fixed_value, masked.currency, masked.source) == (
+            Decimal(1000),
+            "EUR",
+            "outbound",
+        )
+        assert (masked.stage, masked.probability) == ("lost", 0)
+        assert masked.closed_at == masked.stage_changed_at == OLD
+        assert masked.version == version + 1
+        # No new event: the deal was not lost this quarter.
+        [event] = await session.scalars(select(DealStageEvent))
+        assert (event.to_stage, event.lost_reason) == ("lead", None)
+    assert await _entries(client, alice) == []
+    assert "Maria" not in caplog.text and "Acme" not in caplog.text
+
+    deal_url = f"/deals/{acme.ids['deal']}"
+    read = await client.get(deal_url, headers=alice.headers)
+    assert read.json()["anonymized_at"] is not None
+    patched = await client.patch(deal_url, json={"title": "back"}, headers=alice.headers)
+    moved = await client.post(f"{deal_url}/stage", json={"stage": "lead"}, headers=alice.headers)
+    assert (patched.status_code, moved.status_code) == (409, 409)
+    assert patched.json()["detail"] == "Deal is anonymized"
+
+
+async def test_approve_all_needs_the_number_the_operator_saw(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    await _due_contact(session_factory, alice, "one")
+    await _due_contact(session_factory, alice, "two")
+    await _nightly(run_jobs)
+
+    wrong = await client.post("/retention/approve-all", json={"expected": 1}, headers=alice.headers)
+    assert wrong.status_code == 409
+    assert await _pending(client, alice) == 2
+
+    right = await client.post("/retention/approve-all", json={"expected": 2}, headers=alice.headers)
+    assert (right.status_code, right.json()) == (202, {"approved": 2})
+    assert await _pending(client, alice) == 0
+    await run_jobs()
+    assert await count(session_factory, Contact) == 0
+
+
+async def test_approving_one_leaves_the_others(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    await _due_contact(session_factory, alice, "one")
+    other = await _due_contact(session_factory, alice, "two")
+    await _nightly(run_jobs)
+    entries = {e["name"]: e for e in await _entries(client, alice)}
+
+    await _approve(client, alice, entries["one"]["id"])
+    await run_jobs()
+
+    async with session_factory() as session:
+        assert list(await session.scalars(select(Contact.id))) == [other]
+
+
+async def test_a_contact_logged_after_the_approval_stops_the_erase(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    contact_id = await _due_contact(session_factory, alice)
+    await _nightly(run_jobs)
+    [entry] = await _entries(client, alice)
+    await _approve(client, alice, entry["id"])
+
+    async with session_factory() as session:
+        person = await session.get_one(Contact, contact_id)
+        await interaction(session, alice, contacts=[person], occurred_at=datetime.now(UTC))
+        await session.commit()
+
+    # Gone from list and count at once, and a second approval is refused.
+    assert await _entries(client, alice) == []
+    assert await _pending(client, alice) == 0
+    assert (await _approve(client, alice, entry["id"])).status_code == 409
+
+    await run_jobs()
+    assert await count(session_factory, Contact) == 1
+    assert await count(session_factory, RetentionMark) == 0
+
+
+async def test_shared_and_project_records_stay_without_the_erased_link(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs, store: Store
+) -> None:
+    async with session_factory() as session:
+        gone = await contact(session, alice, "gone", source="outbound")
+        other = await contact(session, alice, "other")
+        call = await interaction(session, alice, contacts=[gone, other])
+        paper = await document(session, alice, contacts=[gone, other])
+        sale = await deal(session, alice, contact_id=gone.id)
+        shared_deal = await deal(session, alice, "shared", contact_id=other.id, source=None)
+        in_project = await document(session, alice, "docs/project", contacts=[gone])
+        await add(
+            session,
+            Project(
+                user_id=alice.id, name="p", start_date=date(2020, 1, 1), documents=[in_project]
+            ),
+        )
+        await session.commit()
+    await _nightly(run_jobs)
+    [entry] = await _entries(client, alice)
+    assert entry["counts"]["interactions"] == entry["counts"]["documents"] == 0
+
+    await _approve(client, alice, entry["id"])
+    await run_jobs()
+
+    assert store.erased == []
+    async with session_factory() as session:
+        kept = await session.get_one(Interaction, call.id)
+        assert [c.id for c in kept.contacts] == [other.id]
+        assert [c.id for c in (await session.get_one(Document, paper.id)).contacts] == [other.id]
+        assert (await session.get_one(Document, in_project.id)).contacts == []
+        assert (await session.get_one(Deal, sale.id)).anonymized_at is not None
+        assert (await session.get_one(Deal, shared_deal.id)).anonymized_at is None
+
+
+async def test_a_deal_of_two_parties_is_not_masked_with_the_first(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    async with session_factory() as session:
+        org = await organization(session, alice)
+        other = await organization(session, alice, "Other", retention_keep=True)
+        person = await contact(session, alice, organization_id=other.id)
+        sale = await deal(session, alice, organization_id=org.id, contact_id=person.id)
+        await session.commit()
+    await _nightly(run_jobs)
+    [entry] = await _entries(client, alice)
+
+    await _approve(client, alice, entry["id"])
+    await run_jobs()
+
+    async with session_factory() as session:
+        kept = await session.get_one(Deal, sale.id)
+        assert (kept.anonymized_at, kept.organization_id, kept.contact_id) == (
+            None,
+            None,
+            person.id,
+        )
+
+
+async def test_a_google_contact_is_queued_for_deletion(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    contact_id = await _due_contact(session_factory, alice)
+    async with session_factory() as session:
+        await add(
+            session,
+            GoogleContactLink(
+                user_id=alice.id,
+                contact_id=contact_id,
+                account_email="alice@example.com",
+                resource_name="people/c1",
+                snapshot={},
+            ),
+        )
+        await session.commit()
+    await _nightly(run_jobs)
+    [entry] = await _entries(client, alice)
+
+    await _approve(client, alice, entry["id"])
+    await run_jobs()
+
+    async with session_factory() as session:
+        [pending] = await session.scalars(select(GooglePendingDelete))
+        assert pending.resource_name == "people/c1"
+
+
+async def test_a_deal_without_a_party_is_masked_and_cannot_be_kept(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    async with session_factory() as session:
+        sale = await deal(session, alice, stage="draft")
+        await session.commit()
+    await _nightly(run_jobs)
+    [entry] = await _entries(client, alice)
+    assert entry["kind"] == "deal"
+
+    kept = await client.post(f"/retention/{entry['id']}/keep", headers=alice.headers)
+    assert kept.status_code == 409
+    await _approve(client, alice, entry["id"])
+    await run_jobs()
+
+    async with session_factory() as session:
+        assert (await session.get_one(Deal, sale.id)).anonymized_at is not None
+    assert await count(session_factory, RetentionMark) == 0
+
+
+async def test_a_refused_file_erase_keeps_the_rows_and_is_retried_at_night(
+    client: AsyncClient,
+    session_factory: Sessions,
+    alice: Account,
+    run_jobs: RunJobs,
+    job_queue: InMemoryConnector,
+    store: Store,
+) -> None:
+    await seed_acme(session_factory, alice)
+    await _due_contact(session_factory, alice, "other")
+    store.broken = {"docs/offer"}
+    await _nightly(run_jobs)
+
+    await client.post("/retention/approve-all", json={"expected": 2}, headers=alice.headers)
+    await run_jobs()
+
+    [entry] = await _entries(client, alice)
+    assert entry["name"] == "Acme GmbH"
+    assert entry["error"] is not None
+    assert await _pending(client, alice) == 1
+    for model in (Organization, Contact, Document, Letter, Interaction):
+        assert await count(session_factory, model) == 1, model.__name__
+    assert _failed_jobs(job_queue) == ["erase_approved"]
+    kept = await client.post(f"/retention/{entry['id']}/keep", headers=alice.headers)
+    assert kept.status_code == 409
+
+    store.broken = set()
+    await _nightly(run_jobs, slot=1)
+    assert await _entries(client, alice) == []
+    assert await count(session_factory, Organization) == 0
+
+
+async def test_a_queue_failure_approves_nothing(
+    client: AsyncClient,
+    session_factory: Sessions,
+    alice: Account,
+    run_jobs: RunJobs,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _due_contact(session_factory, alice)
+    await _nightly(run_jobs)
+    [entry] = await _entries(client, alice)
+
+    async def refuse(user_id: UUID) -> None:
+        raise ProcrastinateException("down")
+
+    monkeypatch.setattr(retention_router, "defer_erase", refuse)
+
+    assert (await _approve(client, alice, entry["id"])).status_code == 503
+    assert await _pending(client, alice) == 1
+
+
+async def test_keep_sets_the_flag_even_on_an_archived_record(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    async with session_factory() as session:
+        org = await organization(session, alice, archived_at=datetime.now(UTC))
+        await deal(session, alice, organization_id=org.id)
+        await session.commit()
+    await _nightly(run_jobs)
+    [entry] = await _entries(client, alice)
+    assert entry["archived"] is True
+
+    response = await client.post(f"/retention/{entry['id']}/keep", headers=alice.headers)
+
+    assert response.status_code == 204, response.text
+    assert await _entries(client, alice) == []
+    async with session_factory() as session:
+        assert (await session.get_one(Organization, org.id)).retention_keep
+        [change] = await session.scalars(select(AuditEvent))
+        assert change.changes == {"retention_keep": {"old": False, "new": True}}
+    record = await client.get(f"/organizations/{org.id}/retention", headers=alice.headers)
+    assert (record.json()["status"], record.json()["reasons"]) == ("kept", ["keep_flag"])
+
+
+async def test_the_record_page_says_where_it_stands(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    async with session_factory() as session:
+        org = await organization(session, alice)
+        person = await contact(session, alice, organization_id=org.id, source="outbound")
+        plain = await contact(session, alice, "plain")
+        await session.commit()
+
+    async def status(path: str) -> str:
+        response = await client.get(f"{path}/retention", headers=alice.headers)
+        assert response.status_code == 200, response.text
+        found: str = response.json()["status"]
+        return found
+
+    assert await status(f"/organizations/{org.id}") == "scheduled"
+    assert await status(f"/contacts/{plain.id}") == "not_outreach"
+    await _nightly(run_jobs)
+    assert await status(f"/organizations/{org.id}") == "due"
+    assert await status(f"/contacts/{person.id}") == "due"
+    [entry] = await _entries(client, alice)
+    await _approve(client, alice, entry["id"])
+    assert await status(f"/contacts/{person.id}") == "approved"
+
+
+async def test_another_users_entry_is_not_found(
+    client: AsyncClient,
+    session_factory: Sessions,
+    alice: Account,
+    bob: Account,
+    run_jobs: RunJobs,
+) -> None:
+    contact_id = await _due_contact(session_factory, alice)
+    await _nightly(run_jobs)
+    [entry] = await _entries(client, alice)
+
+    assert await _entries(client, bob) == []
+    assert await _pending(client, bob) == 0
+    for action in ("approve", "keep"):
+        response = await client.post(f"/retention/{entry['id']}/{action}", headers=bob.headers)
+        assert response.status_code == 404
+    everything = await client.post(
+        "/retention/approve-all", json={"expected": 0}, headers=bob.headers
+    )
+    assert everything.json() == {"approved": 0}
+    record = await client.get(f"/contacts/{contact_id}/retention", headers=bob.headers)
+    assert record.status_code == 404
+    assert await _pending(client, alice) == 1
+
+
+async def test_an_api_token_cannot_approve(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    await _due_contact(session_factory, alice)
+    await _nightly(run_jobs)
+    [entry] = await _entries(client, alice)
+    created = await client.post(
+        "/users/me/api-tokens/",
+        json={"name": "agent", "scopes": ["read", "propose"]},
+        headers=alice.headers,
+    )
+    headers = {"Authorization": f"Bearer {created.json()['token']}"}
+
+    assert (await client.get("/retention/", headers=headers)).status_code == 401
+    for path, body in (
+        (f"/retention/{entry['id']}/approve", None),
+        (f"/retention/{entry['id']}/keep", None),
+        ("/retention/approve-all", {"expected": 1}),
+    ):
+        response = await client.post(path, json=body, headers=headers)
+        assert response.status_code == 401, path
+    assert await _pending(client, alice) == 1
+
+
+async def test_the_dashboard_numbers_do_not_change(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    async with session_factory() as session:
+        org = await organization(session, alice)
+        sale = await deal(session, alice, organization_id=org.id, stage="proposal")
+        for moved_from, moved_to in ((None, "lead"), ("lead", "proposal")):
+            await add(
+                session,
+                DealStageEvent(
+                    deal_id=sale.id,
+                    from_stage=moved_from,
+                    to_stage=moved_to,
+                    changed_at=OLD.replace(hour=1 if moved_from is None else 2),
+                ),
+            )
+        await session.commit()
+
+    async def numbers() -> tuple[Any, Any]:
+        response = await client.get(
+            "/metrics/dashboard", params={"period": "year"}, headers=alice.headers
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["velocity"]["conversion"], response.json()["outcomes"]
+
+    before = await numbers()
+    await _nightly(run_jobs)
+    [entry] = await _entries(client, alice)
+    await _approve(client, alice, entry["id"])
+    await run_jobs()
+
+    assert await count(session_factory, Organization) == 0
+    assert before[0] != []
+    assert await numbers() == before
+
+
+async def test_the_morning_briefing_reminds_of_waiting_entries(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    async def briefing() -> Briefing:
+        async with session_factory() as session:
+            user = await session.get_one(User, alice.id)
+            window = DayWindow.containing(datetime.now(UTC), ZoneInfo("Europe/Vienna"))
+            return await gather_briefing(session, user, window)
+
+    quiet = await briefing()
+    assert (quiet.retention_pending, quiet.is_empty) == (0, True)
+    assert "Data retention" not in str(render_slack(quiet, app_url="https://crm.example.com"))
+
+    await _due_contact(session_factory, alice, "one")
+    await _due_contact(session_factory, alice, "two")
+    await _nightly(run_jobs)
+    due = await briefing()
+
+    slack = str(render_slack(due, app_url="https://crm.example.com"))
+    assert "*Data retention* (2)" in slack
+    assert "2 entries marked for deletion" in slack
+    assert "<https://crm.example.com/retention|" in slack
+    mail = briefing_mail(due, "https://crm.example.com/")
+    for body in (mail.html, mail.text):
+        assert "https://crm.example.com/retention" in body
+        assert "more" not in body
+    assert "2 marked for deletion" in mail.subject
+    response = await client.get("/briefing/", headers=alice.headers)
+    assert response.json()["retention_pending"] == 2

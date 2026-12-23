@@ -54,6 +54,7 @@ from app.models import Capture, Deal, Interaction, Task, Watch
 from app.models.deal import IN_PLAY_STAGES, OPEN_STAGES, overdue_on, revisit_due_on
 from app.models.next_step import next_step_exists
 from app.models.sequence import SequenceEnrollment, SequenceEnrollmentStep
+from app.retention import pending_count
 
 logger = logging.getLogger(__name__)
 
@@ -213,6 +214,9 @@ class Briefing:
     # Sequences that ended as `replied` since the previous weekday, newest
     # first: the answer has to be read and answered by a person (#548).
     sequences_replied: list[RepliedSequence] = field(default_factory=list)
+    # Entries on the Data retention page waiting to be approved (#596). Nothing
+    # is deleted until somebody looks, so this is the reminder to look.
+    retention_pending: int = 0
     # Task id → (step, of how many) for the overdue and due-today tasks that are
     # a sequence's current step.
     sequence_steps: dict[UUID, tuple[int, int]] = field(default_factory=dict)
@@ -243,6 +247,7 @@ class Briefing:
             or self.revisit_deals
             or self.keep_in_touch
             or self.sequences_replied
+            or self.retention_pending
         )
 
 
@@ -402,6 +407,9 @@ async def gather_briefing(session: AsyncSession, user: User, window: DayWindow) 
         tasks_today=tasks_today,
         sequence_steps=await _sequence_steps(session, [*overdue_tasks, *tasks_today]),
         sequences_replied=await _sequences_replied(session, user, window),
+        # "Due" is judged at the start of the day: two years leave no hurry
+        # measured in hours.
+        retention_pending=await pending_count(session, user.id, window.start),
         interactions_today=list(await session.scalars(queries.interactions_today)),
         unconfirmed_interactions=list(await session.scalars(queries.unconfirmed_interactions)),
         watches_due=list(await session.scalars(queries.watches_due)),
@@ -450,10 +458,18 @@ class Section:
     # the app's page that lists the rest.
     total: int | None = None
     rest_path: str = ""
+    # The lines sum up `total` rather than listing the first of them, so there
+    # is no "…and n more".
+    summed_up: bool = False
 
     @property
     def count(self) -> int:
         return max(self.total or 0, len(self.lines))
+
+    @property
+    def listed(self) -> int:
+        """How many of `count` the lines account for."""
+        return self.count if self.summed_up else len(self.lines)
 
 
 def _plain(text: str) -> list[Span]:
@@ -767,7 +783,15 @@ CLEAR_DAY = (
 )
 
 
-def briefing_sections(briefing: Briefing) -> list[Section]:
+def _retention_line(pending: int, app_url: str | None) -> Line:
+    entries = "1 entry" if pending == 1 else f"{pending} entries"
+    parts = [_plain(f"{entries} marked for deletion, waiting for your approval")]
+    if app_url:
+        parts.append(_anchor(f"{app_url.rstrip('/')}/retention", "Review on Data retention"))
+    return _join(parts)
+
+
+def briefing_sections(briefing: Briefing, app_url: str | None = None) -> list[Section]:
     """The sections that have something in them, in the order they are worked.
 
     The one list both channels render from. Every line is here; the cap is
@@ -826,6 +850,16 @@ def briefing_sections(briefing: Briefing) -> list[Section]:
             total=briefing.keep_in_touch_count,
             rest_path="/keep-in-touch",
         ),
+        # Last: it has no deadline of its own, only a promise that runs on.
+        Section(
+            "Data retention",
+            [_retention_line(briefing.retention_pending, app_url)]
+            if briefing.retention_pending
+            else [],
+            total=briefing.retention_pending,
+            rest_path="/retention",
+            summed_up=True,
+        ),
     ]
     return [section for section in sections if section.lines]
 
@@ -855,13 +889,19 @@ def briefing_summary(briefing: Briefing) -> str:
             (len(briefing.overdue_deals), "past expected close"),
             (len(briefing.revisit_deals), "to revisit"),
             (briefing.keep_in_touch_count, "to keep in touch"),
+            (briefing.retention_pending, "marked for deletion"),
         ]
         summary = " · ".join(f"{n} {label}" for n, label in counts if n)
     return f"{window.today:%a} {window.today.day} {window.today:%b}: {summary}"
 
 
 def _section_block(section: Section) -> dict[str, Any]:
-    body = "\n".join(_capped(["• " + _mrkdwn(line) for line in section.lines], section.count))
+    body = "\n".join(
+        _capped(
+            ["• " + _mrkdwn(line) for line in section.lines],
+            len(section.lines) if section.summed_up else section.count,
+        )
+    )
     return {
         "type": "section",
         "text": {"type": "mrkdwn", "text": f"*{section.title}* ({section.count})\n{body}"},
@@ -880,7 +920,7 @@ def render_slack(briefing: Briefing, *, app_url: str | None = None) -> dict[str,
     if briefing.is_empty:
         blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": CLEAR_DAY}})
     else:
-        blocks.extend(_section_block(s) for s in briefing_sections(briefing))
+        blocks.extend(_section_block(s) for s in briefing_sections(briefing, app_url))
 
     footer = [f"for {escape(briefing.recipient)}"]
     if app_url:
@@ -908,10 +948,10 @@ def briefing_mail(briefing: Briefing, app_url: str) -> Mail:
             "title": s.title,
             "count": s.count,
             "lines": [{"text": _plain_text(line), "html": _html(line)} for line in s.lines],
-            "more": s.count - len(s.lines),
+            "more": s.count - s.listed,
             "rest_url": app_url.rstrip("/") + s.rest_path,
         }
-        for s in briefing_sections(briefing)
+        for s in briefing_sections(briefing, app_url)
     ]
     return render_mail(
         "briefing",

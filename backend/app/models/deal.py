@@ -180,6 +180,9 @@ class Deal(Record, Base):
     # through apply_stage fails on insert instead of quietly starting the clock.
     stage_changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     notes: Mapped[str | None]
+    # When retention removed the personal data (app/retention.py). The row stays
+    # for the statistics and is read-only from then on, apart from archiving.
+    anonymized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # --- If it is a public tender -----------------------------------------
     # Constrained to DEAL_KINDS by the schema, like `stage`. Every tender field

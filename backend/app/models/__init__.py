@@ -38,6 +38,7 @@ from app.models.profile import Profile
 from app.models.project import Project
 from app.models.proposal import AgentProposal
 from app.models.research import ResearchRun, ResearchSettings
+from app.models.retention import RetentionMark
 
 # Registers the search indexes on the tables above; see the module.
 from app.models.search import SEARCHABLES
@@ -73,6 +74,7 @@ __all__ = [
     "Project",
     "ResearchRun",
     "ResearchSettings",
+    "RetentionMark",
     "SEARCHABLES",
     "SequenceEnrollment",
     "SequenceEnrollmentStep",

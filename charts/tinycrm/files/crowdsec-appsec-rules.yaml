@@ -292,6 +292,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/contacts/[^/]+/retention/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/contacts/[^/]+/timeline/?\z
       not: true
   - zones:
@@ -472,6 +478,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/organizations/[^/]+/retention/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/paperless/status/?\z
       not: true
   - zones:
@@ -521,6 +533,18 @@ rules:
     match:
       type: regex
       value: \A/api/research/settings/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/retention/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/retention/count/?\z
       not: true
   - zones:
     - URI
@@ -1976,6 +2000,24 @@ rules:
     match:
       type: regex
       value: \A/api/research/settings/test/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/retention/[^/]+/approve/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/retention/[^/]+/keep/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/retention/approve\-all/?\z
       not: true
   - zones:
     - URI

@@ -37,5 +37,7 @@ class Organization(Record, Base):
     consent_since: Mapped[date | None] = mapped_column(Date)
     consent_source: Mapped[str | None]
     do_not_contact: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # "Never list this for deletion" (app/retention.py).
+    retention_keep: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
