@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.15.0](https://github.com/Niecke/tiny-crm/compare/v0.14.0...v0.15.0) (2026-12-23)
+
+
+### Features
+
+* **chart:** spread replicas across nodes and add PodDisruptionBudgets ([#600](https://github.com/Niecke/tiny-crm/issues/600)) ([cc5715f](https://github.com/Niecke/tiny-crm/commit/cc5715fb06b01bc2b6c9a864c3b025a730b72365))
+* crop business card photos and keep them as a document on the contact ([#589](https://github.com/Niecke/tiny-crm/issues/589)) ([8254636](https://github.com/Niecke/tiny-crm/commit/8254636caa49a6d9bdad8a0bb9e797dd693461d2))
+* **documents:** hand over documents to Paperless-ngx ([#587](https://github.com/Niecke/tiny-crm/issues/587)) ([b51eab2](https://github.com/Niecke/tiny-crm/commit/b51eab269ef2f44d05c62e6f035feb87ee4fd5aa))
+* read business card scans in the background worker ([#588](https://github.com/Niecke/tiny-crm/issues/588)) ([d1ccc8b](https://github.com/Niecke/tiny-crm/commit/d1ccc8bcea47662b7677a06d8b393c5d195835b4))
+* research contacts and organizations with your own LLM ([#590](https://github.com/Niecke/tiny-crm/issues/590)) ([d0bfc75](https://github.com/Niecke/tiny-crm/commit/d0bfc75eb0c583e9cff3fb41655a54bffac63040))
+
 ## [0.14.0](https://github.com/Niecke/tiny-crm/compare/v0.13.0...v0.14.0) (2026-12-22)
 
 
