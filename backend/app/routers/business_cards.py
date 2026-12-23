@@ -15,15 +15,18 @@ Nothing is filed that the operator has not seen:
 
 import logging
 import re
-from typing import Annotated
+from collections.abc import Callable, Coroutine
+from typing import Annotated, Any
 from urllib.parse import urlsplit
 from uuid import UUID
 
 from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi.routing import APIRoute
 from procrastinate.exceptions import ProcrastinateException
 from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.types import Message
 
 from app.archive import live
 from app.auth import current_active_user
@@ -91,6 +94,36 @@ _FREEMAIL = frozenset(
         "mail.com",
     }
 )
+
+
+# Two photos of MAX_IMAGE_BYTES as base64, and 2 MiB for the typed fields.
+MAX_IMPORT_BODY_BYTES = 2 * 4 * ((MAX_IMAGE_BYTES + 2) // 3) + 2 * 1024 * 1024
+
+
+class _BoundedImportRoute(APIRoute):
+    """Stops reading a request body at MAX_IMPORT_BODY_BYTES.
+
+    A size check on `photos` comes too late: the whole body is in memory and
+    parsed before any field is validated, or the caller even authenticated.
+    """
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def bounded(request: Request) -> Response:
+            received = 0
+
+            async def receive() -> Message:
+                nonlocal received
+                message = await request.receive()
+                received += len(message.get("body", b""))
+                if received > MAX_IMPORT_BODY_BYTES:
+                    raise HTTPException(status_code=413, detail="The card's photos are too large")
+                return message
+
+            return await handler(Request(request.scope, receive))
+
+        return bounded
 
 
 async def _read_image(file: UploadFile, side: str) -> CardImage:
@@ -367,7 +400,6 @@ async def discard_card_scan(
     await session.commit()
 
 
-@router.post("/import", response_model=ContactRead, status_code=201)
 async def import_business_card(
     body: BusinessCardImport,
     session: AsyncSession = Depends(get_session),
@@ -416,3 +448,14 @@ async def import_business_card(
     await session.commit()
     await session.refresh(contact)
     return contact
+
+
+# Not @router.post, which cannot set the route class of a single route.
+router.add_api_route(
+    "/import",
+    import_business_card,
+    methods=["POST"],
+    response_model=ContactRead,
+    status_code=201,
+    route_class_override=_BoundedImportRoute,
+)

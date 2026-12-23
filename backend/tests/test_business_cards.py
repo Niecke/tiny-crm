@@ -39,7 +39,12 @@ from app.business_cards import (
 from app.config import settings
 from app.jobs import business_cards as card_jobs
 from app.routers import documents
-from app.routers.business_cards import company_domain, normalise_domain, to_drafts
+from app.routers.business_cards import (
+    MAX_IMPORT_BODY_BYTES,
+    company_domain,
+    normalise_domain,
+    to_drafts,
+)
 from tests import test_documents
 from tests.conftest import Account, create_resource
 
@@ -742,6 +747,26 @@ async def test_a_bad_photo_files_and_stores_nothing(
     assert response.status_code == status, response.text
     await _assert_nothing_filed(client, alice)
     assert object_store.versions == {}
+
+
+@pytest.mark.parametrize("chunked", [False, True], ids=["declared", "chunked"])
+async def test_an_oversized_import_body_is_refused_before_it_is_parsed(
+    client: AsyncClient, alice: Account, object_store: FakeStore, chunked: bool
+) -> None:
+    # Not JSON: parsing it would answer 422.
+    body = b"x" * (MAX_IMPORT_BODY_BYTES + 1)
+
+    async def chunks() -> AsyncIterator[bytes]:
+        for start in range(0, len(body), 1024 * 1024):
+            yield body[start : start + 1024 * 1024]
+
+    response = await client.post(
+        "/business-cards/import",
+        content=chunks() if chunked else body,
+        headers={**alice.headers, "Content-Type": "application/json"},
+    )
+    assert response.status_code == 413, response.text
+    await _assert_nothing_filed(client, alice)
 
 
 @pytest.mark.parametrize(
