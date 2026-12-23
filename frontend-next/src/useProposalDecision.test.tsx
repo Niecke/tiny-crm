@@ -21,6 +21,7 @@ const proposal: ProposalRead = {
   rejection_reason: null,
   created_at: '2026-11-16T10:00:00Z',
   reviewed_at: null,
+  source: 'agent',
   token_name: 'claude-code',
   current: null,
   target_label: null,

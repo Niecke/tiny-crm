@@ -8,9 +8,18 @@ from app.schemas.page import Page
 
 # Mirror ENTITY_TYPES, ACTIONS and STATUSES in app/models/proposal.py: one
 # definition of each set that the API can enforce.
-EntityType = Literal["contact", "organization", "deal", "task", "interaction", "lead_candidate"]
+EntityType = Literal[
+    "contact",
+    "organization",
+    "deal",
+    "task",
+    "interaction",
+    "lead_candidate",
+    "sequence_enrollment",
+]
 ProposalAction = Literal["create", "update", "archive"]
 ProposalStatus = Literal["pending", "approved", "rejected", "invalid"]
+ProposalSource = Literal["agent", "research"]
 
 REASON_MAX_LENGTH = 2000
 
@@ -69,7 +78,9 @@ class ProposalRead(BaseModel):
     rejection_reason: str | None = None
     created_at: datetime
     reviewed_at: datetime | None = None
-    # Provenance: the name of the token that submitted it, None once gone.
+    # Provenance. A research proposal (#322) has no token; an agent's token name
+    # is None once the token is gone.
+    source: ProposalSource = "agent"
     token_name: str | None = None
     # For an update, the target's present values for the proposed fields plus
     # its `version`; for an archive, its `archived_at`. None for a create.

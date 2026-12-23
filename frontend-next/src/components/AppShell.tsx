@@ -3,6 +3,7 @@ import { Link, type LinkProps, useLocation, useRouteContext, useRouter } from '@
 import { type ReactNode, useState } from 'react'
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components'
 import { logout, meQuery } from '../auth'
+import { releaseSession } from '../session'
 import { captureCountQuery } from '../captures'
 import { proposalCountQuery } from '../proposals'
 import { dueCountQuery as dueTasksQuery } from '../tasks'
@@ -25,8 +26,10 @@ const nav: { label: string; to: LinkProps['to'] }[] = [
   { label: 'Leads', to: '/leads' },
   { label: 'Organizations', to: '/organizations' },
   { label: 'Contacts', to: '/contacts' },
+  { label: 'Keep in touch', to: '/keep-in-touch' },
   { label: 'Tasks', to: '/tasks' },
   { label: 'Deals', to: '/deals' },
+  { label: 'Sequences', to: '/sequences' },
   { label: 'Projects', to: '/projects' },
   { label: 'Interactions', to: '/interactions' },
   { label: 'Documents', to: '/documents' },
@@ -48,7 +51,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const waiting = inbox?.new ?? 0
   // Changes an agent proposed, waiting for a yes or a no. Nothing else would
   // tell the operator they are there.
-  const { data: proposals } = useQuery(proposalCountQuery(api))
+  // Asked again every minute: AI research adds to it from the background (#322).
+  const { data: proposals } = useQuery({ ...proposalCountQuery(api), refetchInterval: 60_000 })
   const approvals = proposals?.pending ?? 0
   // Sources due for a sweep, on the Watches entry, for the same reason: a
   // watch list nobody looks at is the failure it exists to prevent.
@@ -195,7 +199,7 @@ function Account() {
   async function signOut() {
     await logout(api)
     await router.navigate({ to: '/login' })
-    queryClient.clear()
+    releaseSession(queryClient)
   }
 
   return (

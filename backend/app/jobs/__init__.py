@@ -23,8 +23,10 @@ Three rules for every task in this package:
 
 Enqueueing is not transactional with the SQLAlchemy session: a job is deferred
 on procrastinate's connection and is visible to the worker at once, whatever
-the request's own transaction does afterwards. Fine while no job depends on a
-row written in the same request; one that does needs an outbox first.
+the request's own transaction does afterwards. So a job that depends on a row
+written in the same request is deferred after that row is committed, and
+something has to clean up if the process dies in between (the card scan sweep);
+where that is not enough, it needs an outbox first.
 """
 
 from __future__ import annotations
@@ -45,6 +47,10 @@ logger = logging.getLogger(__name__)
 # (app/config.py); a queue no pool lists is never worked.
 MAIL_QUEUE = "mail"
 DEFAULT_QUEUE = "default"
+CARDS_QUEUE = "cards"
+# AI research (app/jobs/research.py): one slow LLM call must hold neither mail
+# nor the housekeeping on the default queue.
+RESEARCH_QUEUE = "research"
 
 # A worker that has not reported in for this long is taken for dead, and what
 # it was running is handed out again. Three missed beats of the default 10 s.
@@ -75,6 +81,8 @@ jobs_app = App(
         "app.jobs.mail",
         "app.jobs.briefing",
         "app.jobs.leads",
+        "app.jobs.business_cards",
+        "app.jobs.research",
         "app.jobs.paperless",
     ],
     worker_defaults={"stalled_worker_timeout": STALLED_WORKER_SECONDS},
@@ -89,11 +97,11 @@ async def ping() -> None:
 
 # --- Housekeeping ------------------------------------------------------------
 #
-# The queue's own upkeep, scheduled from inside the worker (with the lead-data
-# deletion in app/jobs/leads.py, the only other scheduled task): it is
-# only needed while a worker runs, and procrastinate defers each slot once
-# however many replicas there are. On the default queue, so every deployment
-# has to serve that one.
+# The queue's own upkeep, scheduled from inside the worker (like the lead-data
+# deletion in app/jobs/leads.py and the card scan sweep in
+# app/jobs/business_cards.py): it is only needed while a worker runs, and
+# procrastinate defers each slot once however many replicas there are. On the
+# default queue, so every deployment has to serve that one.
 
 
 @jobs_app.periodic(cron="*/5 * * * *")

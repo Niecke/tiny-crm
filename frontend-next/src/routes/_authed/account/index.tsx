@@ -6,6 +6,7 @@ import { meQuery } from '../../../auth'
 import { CalendarFeedCard } from '../../../components/CalendarFeedCard'
 import { DataExportCard } from '../../../components/DataExportCard'
 import { GoogleSyncCard } from '../../../components/GoogleSyncCard'
+import { MailInboxCard } from '../../../components/MailInboxCard'
 import { NotificationsCard } from '../../../components/NotificationsCard'
 import { Segmented } from '../../../components/ui/Segmented'
 import { formatDateTime, formatTimeAgo } from '../../../format'
@@ -102,11 +103,25 @@ function AccountPage() {
         <Link to="/system" className="button button-quiet">
           System status
         </Link>
+        <Link to="/account/letter-sender" className="button button-quiet">
+          Letter sender
+        </Link>
+        {me?.is_superuser && (
+          <Link to="/account/company" className="button button-quiet">
+            Company
+          </Link>
+        )}
         <Link to="/account/stage-probabilities" className="button button-quiet">
           Stage probabilities
         </Link>
+        <Link to="/account/sequences" className="button button-quiet">
+          Sequences
+        </Link>
         <Link to="/account/api-tokens" className="button button-quiet">
           API tokens
+        </Link>
+        <Link to="/account/ai-research" className="button button-quiet">
+          AI research
         </Link>
         <Link to="/account/blocked-companies" className="button button-quiet">
           Blocked companies
@@ -126,6 +141,7 @@ function AccountPage() {
       )}
       <GoogleSyncCard />
       <CalendarFeedCard />
+      <MailInboxCard />
       <DataExportCard api={api} />
     </div>
   )

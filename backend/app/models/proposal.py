@@ -12,7 +12,15 @@ from app.db import Base
 # What an agent may propose changes to, and what it may propose doing. Strings
 # in the column, enforced by the Literals in app/schemas/proposal.py — the same
 # trade as Capture.status and AuditEvent.action.
-ENTITY_TYPES = ("contact", "organization", "deal", "task", "interaction", "lead_candidate")
+ENTITY_TYPES = (
+    "contact",
+    "organization",
+    "deal",
+    "task",
+    "interaction",
+    "lead_candidate",
+    "sequence_enrollment",
+)
 ACTIONS = ("create", "update", "archive")
 # `pending` is the only state anything can still happen to; the other two are
 # endings, like a capture that is converted or dismissed.
@@ -56,6 +64,13 @@ class AgentProposal(Base):
     api_token_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("api_tokens.id", ondelete="SET NULL")
     )
+
+    # Who proposed it: "agent" through the agent API, or "research" (#322), which
+    # has no token.
+    source: Mapped[str] = mapped_column(String, default="agent", server_default="agent")
+    # The research run that staged it, so the record page can count what is
+    # still waiting. No foreign key; NULL for an agent's proposal.
+    research_run_id: Mapped[UUID | None]
 
     entity_type: Mapped[str] = mapped_column(String)
     action: Mapped[str] = mapped_column(String)

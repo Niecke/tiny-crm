@@ -20,7 +20,9 @@ instead, and gets the whole registry from one import.
 from app.audit import AuditEvent
 from app.auth.api_tokens import ApiToken
 from app.auth.calendar_feed import CalendarFeed
+from app.auth.mail_inbox import InboundMail, MailInbox
 from app.models import next_step  # noqa: F401
+from app.models.business_card import BusinessCardScanRow
 from app.models.capture import Capture
 from app.models.contact import Contact
 from app.models.deal import Deal, DealStageEvent
@@ -29,14 +31,17 @@ from app.models.google import GoogleAccount, GoogleContactLink, GooglePendingDel
 from app.models.interaction import Interaction
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.letter import Letter
+from app.models.letter_sender import CompanySettings, UserLetterSender
 from app.models.organization import Organization
 from app.models.paperless import PaperlessHandover
 from app.models.profile import Profile
 from app.models.project import Project
 from app.models.proposal import AgentProposal
+from app.models.research import ResearchRun, ResearchSettings
 
 # Registers the search indexes on the tables above; see the module.
 from app.models.search import SEARCHABLES
+from app.models.sequence import SequenceEnrollment, SequenceEnrollmentStep, SequenceTemplate
 from app.models.stage_probability import StageProbability
 from app.models.task import Task
 from app.models.watch import Watch, WatchCheck
@@ -45,8 +50,10 @@ __all__ = [
     "AgentProposal",
     "ApiToken",
     "AuditEvent",
+    "BusinessCardScanRow",
     "CalendarFeed",
     "Capture",
+    "CompanySettings",
     "Contact",
     "Deal",
     "DealStageEvent",
@@ -54,17 +61,25 @@ __all__ = [
     "GoogleAccount",
     "GoogleContactLink",
     "GooglePendingDelete",
+    "InboundMail",
     "Interaction",
     "LeadBlock",
     "LeadCandidate",
     "Letter",
+    "MailInbox",
     "Organization",
     "PaperlessHandover",
     "Profile",
     "Project",
+    "ResearchRun",
+    "ResearchSettings",
     "SEARCHABLES",
+    "SequenceEnrollment",
+    "SequenceEnrollmentStep",
+    "SequenceTemplate",
     "StageProbability",
     "Task",
+    "UserLetterSender",
     "Watch",
     "WatchCheck",
 ]

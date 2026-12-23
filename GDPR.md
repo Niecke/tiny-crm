@@ -66,8 +66,14 @@ Business data of companies is public in the Firmenbuch and in the WKO directory.
 - *Information duty.* The Art. 14 notice belongs on the letter and is part of the
   letter template. Since #536 the template is in this repository
   (`backend/app/templates/letter/letter.typ`); the copy in the operator's
-  niecke-it-consulting repository no longer feeds the app. It has no notice yet.
-  **The first letter must not go out before that notice is in the template.**
+  niecke-it-consulting repository no longer feeds the app. The notice is at the
+  bottom of page 1 of every letter PDF, in German or English (`privacy_notice`
+  in `backend/app/letter_pdf.py` holds the default text; the company settings,
+  Account → Company, can replace the link and each text, and the operator
+  answers for what a replacement says). Imported letters are the
+  exception: they were sent without it, so their PDF does not show it.
+  **The first letter must not go out before the privacy page the notice links to
+  is online and the operator has approved the wording.**
 
 **Result.** The interest of the operator prevails for companies and for sole
 traders who can be reached by business post, as long as the safeguards hold.
@@ -167,10 +173,49 @@ occasional. This record is kept on the assumption that the exemption does not ap
 ## 7. Open points for the operator
 
 - Approve sections 2 to 6 and date them.
-- Put the Art. 14 notice into the letter template (`backend/app/templates/letter/letter.typ`)
-  before the first letter.
+- Before the first letter, publish the privacy page the Art. 14 notice links to
+  (by default `/datenschutz` on the company's `web` address). It should name the
+  recipients of the data, such as the hosting provider (Art. 14(1)(e)): the short
+  notice does not.
+- Before the first letter, approve the wording of the notice (`privacy_notice` in
+  `backend/app/letter_pdf.py`). It assumes the contact details come from public
+  sources.
+- The notice says the data is deleted 2 years after the last contact. The nightly
+  job deletes only lead candidates (section 3): delete organizations, contacts,
+  deals and letters by hand, or change the text.
 - Companies that came in from the lead database with "do not contact" have no
   reason: they are blocked as `other`. If one of them was an objection, record it
   on the Blocked companies page: that erases its lead data.
 - Matching is by name. Two companies with the same key are blocked together and a
   renamed company is not recognised.
+
+## 8. AI research on contacts and organizations
+
+A user can start research on a contact or an organization (FEATURES.md, "AI
+research"). It is off until the operator sets the encryption key and the user
+enters a provider.
+
+**What leaves the CRM, and to whom**
+
+- To the LLM endpoint the user entered: the record's name and its business
+  contact fields (job title, e-mail, phone, website, address; for an
+  organization domain and industry), for a contact the organization's name and
+  domain, and any search results. No notes, deals, interactions or documents.
+- To Tavily, if chosen: search queries made of the name, for a contact the
+  organization's name and domain.
+
+The user chooses both providers. For personal data, the operator needs a
+processing agreement with each (Art. 28) and a transfer basis where the
+provider is outside the EEA: *operator to fill in*. A model on the operator's
+own server with search off sends nothing out.
+
+**What comes back.** Proposals that wait for approval. Nothing is stored on a
+record without it.
+
+**People found (Art. 14).** The key-executives focus proposes contacts for
+people who have not given the CRM their data. Approving one starts processing
+personal data collected from a third source: the person has to be informed
+within a month, at the latest with the first contact (Art. 14(3)), including
+where the data came from (the proposal's reason names the source). A rejected
+proposal is kept with the name in it. *Operator to review* this section, and to
+record the purpose and legal basis, before using the focus.

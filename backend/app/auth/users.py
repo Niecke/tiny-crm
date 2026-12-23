@@ -24,6 +24,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.auth.api_tokens import revoke_all
 from app.auth.calendar_feed import delete_feed
+from app.auth.mail_inbox import delete_inbox
 from app.auth.sessions import close_sessions, read_access_token, session_is_open
 from app.auth.throttle import claim_reset_mail, clear_login
 from app.config import settings
@@ -124,6 +125,17 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, UUID]):
                 reason=f"Password should be at least {MIN_PASSWORD_LENGTH} characters"
             )
 
+    async def on_after_register(self, user: User, request: Request | None = None) -> None:
+        """Give the new account the default outreach sequence (#548).
+
+        `create` has already committed the user, so this commits its own row.
+        """
+        # Imported here: app.sequences imports this module for `User`.
+        from app.sequences import seed_default_template
+
+        seed_default_template(self.db, user.id)
+        await self.db.commit()
+
     # The token hooks log that something happened, never the token itself: it is
     # a credential, and logs end up in places a mailbox does not.
     async def on_after_forgot_password(
@@ -191,6 +203,8 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, UUID]):
         await revoke_all(self.db, user.id)
         # And the calendar feed link: whoever had the account may have copied it.
         await delete_feed(self.db, user.id)
+        # And the address that files mail: the same reason.
+        await delete_inbox(self.db, user.id)
         # Whoever could redeem the link controls the mailbox; any backoff the
         # forgotten password ran up is theirs to drop.
         await clear_login(self.db, user.email)

@@ -3,11 +3,15 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
 from httpx2 import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.main import app
+from app.models import Contact
 from app.routers.briefing import current_time
 from tests.conftest import Account, create_resource, erase
+from tests.test_metrics import _seed, pinned_clock  # noqa: F401
 
 
 async def test_a_contact_survives_a_full_round_trip(client: AsyncClient, alice: Account) -> None:
@@ -217,4 +221,42 @@ async def test_sorting_by_last_contact_puts_the_most_recently_spoken_to_first(
 async def test_an_unknown_contact_sort_is_refused(client: AsyncClient, alice: Account) -> None:
     response = await client.get("/contacts/?sort=priority", headers=alice.headers)
 
+    assert response.status_code == 422
+
+
+@pytest.mark.usefixtures("pinned_clock")
+async def test_the_attention_filter_pages_and_combines(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+) -> None:
+    def customer(account: Account, name: str, **fields: Any) -> Contact:
+        fields.setdefault("lifecycle_status", "customer")
+        return Contact(user_id=account.id, name=name, created_at=datetime(2025, 1, 1), **fields)
+
+    await _seed(
+        session_factory,
+        customer(alice, "Ada"),
+        customer(alice, "Ben", country="AT"),
+        customer(alice, "Cleo", lifecycle_status="prospect"),
+        customer(bob, "Bob's"),
+    )
+
+    async def listed(**params: str) -> tuple[list[str], int]:
+        response = await client.get(
+            "/contacts/", params={"attention": "untouched", **params}, headers=alice.headers
+        )
+        assert response.status_code == 200, response.text
+        page = response.json()
+        return [c["name"] for c in page["items"]], page["total"]
+
+    assert await listed() == (["Ada", "Ben", "Cleo"], 3)
+    assert await listed(limit="1", skip="1") == (["Ben"], 3)
+    assert await listed(country="AT") == (["Ben"], 1)
+    assert await listed(lifecycle_status="prospect", search="cl") == (["Cleo"], 1)
+
+
+async def test_an_unknown_attention_value_is_refused(client: AsyncClient, alice: Account) -> None:
+    response = await client.get("/contacts/", params={"attention": "bored"}, headers=alice.headers)
     assert response.status_code == 422
