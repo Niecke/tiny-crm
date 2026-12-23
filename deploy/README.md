@@ -587,6 +587,14 @@ clears it, then reconcile.
 `flux resume` and `flux reconcile` block while watching. Ctrl-C only stops the
 watching — pass `--wait=false` to skip it.
 
+### Request body limits
+
+The app enforces them itself (`backend/app/body_limit.py`; the figures are in
+`FEATURES.md`, "Auth and hardening"). The chart sets none at Traefik: its
+`buffering` middleware reads the whole request before forwarding it, and one
+limit there would have to be the largest one. A limit added in front of the app
+must allow at least 27 MiB on `/api`, or document uploads stop working.
+
 ### The background worker
 
 `tinycrm-worker` is the backend image started as `python -m app.worker`. It runs

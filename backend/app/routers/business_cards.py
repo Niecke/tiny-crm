@@ -15,22 +15,20 @@ Nothing is filed that the operator has not seen:
 
 import logging
 import re
-from collections.abc import Callable, Coroutine
-from typing import Annotated, Any
+from typing import Annotated
 from urllib.parse import urlsplit
 from uuid import UUID
 
 from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
-from fastapi.routing import APIRoute
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from procrastinate.exceptions import ProcrastinateException
 from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.types import Message
 
 from app.archive import live
 from app.auth import current_active_user
 from app.auth.users import User
+from app.body_limit import DEFAULT_MAX_BODY_BYTES, max_body
 from app.business_cards import (
     MAX_IMAGE_BYTES,
     MAX_PHOTO_SCANS,
@@ -98,32 +96,7 @@ _FREEMAIL = frozenset(
 
 # Two photos of MAX_IMAGE_BYTES as base64, and 2 MiB for the typed fields.
 MAX_IMPORT_BODY_BYTES = 2 * 4 * ((MAX_IMAGE_BYTES + 2) // 3) + 2 * 1024 * 1024
-
-
-class _BoundedImportRoute(APIRoute):
-    """Stops reading a request body at MAX_IMPORT_BODY_BYTES.
-
-    A size check on `photos` comes too late: the whole body is in memory and
-    parsed before any field is validated, or the caller even authenticated.
-    """
-
-    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
-        handler = super().get_route_handler()
-
-        async def bounded(request: Request) -> Response:
-            received = 0
-
-            async def receive() -> Message:
-                nonlocal received
-                message = await request.receive()
-                received += len(message.get("body", b""))
-                if received > MAX_IMPORT_BODY_BYTES:
-                    raise HTTPException(status_code=413, detail="The card's photos are too large")
-                return message
-
-            return await handler(Request(request.scope, receive))
-
-        return bounded
+_PHOTOS_TOO_LARGE = "The card's photos are too large"
 
 
 async def _read_image(file: UploadFile, side: str) -> CardImage:
@@ -278,6 +251,7 @@ async def find_organization(
 
 
 @router.post("/scan", response_model=CardScanRead, status_code=202)
+@max_body(2 * MAX_IMAGE_BYTES + DEFAULT_MAX_BODY_BYTES, _PHOTOS_TOO_LARGE)
 async def scan_business_card(
     front: Annotated[UploadFile, File(description="Photo of the card's front")],
     back: Annotated[UploadFile | None, File(description="Photo of the card's back")] = None,
@@ -400,6 +374,8 @@ async def discard_card_scan(
     await session.commit()
 
 
+@router.post("/import", response_model=ContactRead, status_code=201)
+@max_body(MAX_IMPORT_BODY_BYTES, _PHOTOS_TOO_LARGE)
 async def import_business_card(
     body: BusinessCardImport,
     session: AsyncSession = Depends(get_session),
@@ -448,14 +424,3 @@ async def import_business_card(
     await session.commit()
     await session.refresh(contact)
     return contact
-
-
-# Not @router.post, which cannot set the route class of a single route.
-router.add_api_route(
-    "/import",
-    import_business_card,
-    methods=["POST"],
-    response_model=ContactRead,
-    status_code=201,
-    route_class_override=_BoundedImportRoute,
-)

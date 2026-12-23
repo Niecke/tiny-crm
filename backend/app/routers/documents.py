@@ -18,6 +18,7 @@ from app.archive import archived_is, require_archived, require_live, set_archive
 from app.audit import check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
 from app.auth.users import User
+from app.body_limit import DEFAULT_MAX_BODY_BYTES, max_body
 from app.config import settings
 from app.db import contains, count_rows, get_session
 from app.jobs.paperless import defer_check, defer_send
@@ -80,6 +81,8 @@ async def _apply_links(
 
 
 _MAX_BYTES = 25 * 1024 * 1024  # 25 MB
+# The file plus the form's other fields and the multipart framing.
+_upload_body = max_body(_MAX_BYTES + DEFAULT_MAX_BODY_BYTES, "File exceeds 25 MB limit")
 
 _ALLOWED_FORMATS = {
     "application/pdf": "pdf",
@@ -201,6 +204,7 @@ async def list_documents(
 
 
 @router.post("/", response_model=DocumentRead, status_code=201)
+@_upload_body
 async def upload_document(
     file: UploadFile,
     title: str = Form(...),
@@ -325,6 +329,7 @@ async def get_document_preview(
 
 
 @router.put("/{document_id}/content", response_model=DocumentRead)
+@_upload_body
 async def replace_document_content(
     document_id: UUID,
     file: UploadFile,
