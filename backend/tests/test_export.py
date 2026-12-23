@@ -21,9 +21,13 @@ from app.auth.users import User
 from app.models.business_card import BusinessCardScanRow
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.letter_sender import CompanySettings, UserLetterSender
+from app.models.research import ResearchSettings
 from app.routers import documents
 from tests.conftest import Account, create_resource
+from tests.fake_research import SETTINGS, research_key, set_up
 from tests.test_cross_user_isolation import RESOURCES
+
+__all__ = ["research_key"]
 
 EXPORT = "/users/me/export"
 
@@ -246,6 +250,26 @@ async def test_the_export_holds_no_secrets(
         assert secret not in everything
     for field in ("hashed_password", "mfa_secret", "token_hash", "refresh", "recovery"):
         assert field not in everything
+
+
+async def test_the_export_holds_neither_research_key(
+    client: AsyncClient,
+    alice: Account,
+    object_store: dict[str, bytes],
+    research_key: str,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await set_up(client, alice)
+    async with session_factory() as session:
+        row = await session.get(ResearchSettings, alice.id)
+        assert row is not None
+        sealed = (str(row.api_key_sealed), str(row.search_api_key_sealed))
+
+    archive = await _download(client, alice)
+
+    everything = b"".join(archive.read(name) for name in archive.namelist()).decode()
+    for secret in (SETTINGS["api_key"], SETTINGS["search_api_key"], *sealed, research_key):
+        assert secret not in everything
 
 
 async def test_the_export_needs_a_signed_in_user(client: AsyncClient) -> None:

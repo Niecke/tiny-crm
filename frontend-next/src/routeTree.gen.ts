@@ -32,6 +32,7 @@ import { Route as AuthedSystemRouteImport } from './routes/_authed/system'
 import { Route as AuthedTasksRouteRouteImport } from './routes/_authed/tasks/route'
 import { Route as AuthedWatchesRouteRouteImport } from './routes/_authed/watches/route'
 import { Route as AuthedAccountIndexRouteImport } from './routes/_authed/account/index'
+import { Route as AuthedAccountAiResearchRouteImport } from './routes/_authed/account/ai-research'
 import { Route as AuthedAccountApiTokensRouteImport } from './routes/_authed/account/api-tokens'
 import { Route as AuthedAccountBlockedCompaniesRouteImport } from './routes/_authed/account/blocked-companies'
 import { Route as AuthedAccountCompanyRouteImport } from './routes/_authed/account/company'
@@ -194,6 +195,11 @@ const AuthedWatchesRouteRoute = AuthedWatchesRouteRouteImport.update({
 const AuthedAccountIndexRoute = AuthedAccountIndexRouteImport.update({
   id: '/account/',
   path: '/account/',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedAccountAiResearchRoute = AuthedAccountAiResearchRouteImport.update({
+  id: '/account/ai-research',
+  path: '/account/ai-research',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedAccountApiTokensRoute = AuthedAccountApiTokensRouteImport.update({
@@ -476,6 +482,7 @@ export interface FileRoutesByFullPath {
   '/search': typeof AuthedSearchRoute
   '/sequences': typeof AuthedSequencesRoute
   '/system': typeof AuthedSystemRoute
+  '/account/ai-research': typeof AuthedAccountAiResearchRoute
   '/account/api-tokens': typeof AuthedAccountApiTokensRoute
   '/account/blocked-companies': typeof AuthedAccountBlockedCompaniesRoute
   '/account/company': typeof AuthedAccountCompanyRoute
@@ -537,6 +544,7 @@ export interface FileRoutesByTo {
   '/sequences': typeof AuthedSequencesRoute
   '/system': typeof AuthedSystemRoute
   '/': typeof AuthedIndexRoute
+  '/account/ai-research': typeof AuthedAccountAiResearchRoute
   '/account/api-tokens': typeof AuthedAccountApiTokensRoute
   '/account/blocked-companies': typeof AuthedAccountBlockedCompaniesRoute
   '/account/company': typeof AuthedAccountCompanyRoute
@@ -611,6 +619,7 @@ export interface FileRoutesById {
   '/_authed/sequences': typeof AuthedSequencesRoute
   '/_authed/system': typeof AuthedSystemRoute
   '/_authed/': typeof AuthedIndexRoute
+  '/_authed/account/ai-research': typeof AuthedAccountAiResearchRoute
   '/_authed/account/api-tokens': typeof AuthedAccountApiTokensRoute
   '/_authed/account/blocked-companies': typeof AuthedAccountBlockedCompaniesRoute
   '/_authed/account/company': typeof AuthedAccountCompanyRoute
@@ -685,6 +694,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/sequences'
     | '/system'
+    | '/account/ai-research'
     | '/account/api-tokens'
     | '/account/blocked-companies'
     | '/account/company'
@@ -746,6 +756,7 @@ export interface FileRouteTypes {
     | '/sequences'
     | '/system'
     | '/'
+    | '/account/ai-research'
     | '/account/api-tokens'
     | '/account/blocked-companies'
     | '/account/company'
@@ -819,6 +830,7 @@ export interface FileRouteTypes {
     | '/_authed/sequences'
     | '/_authed/system'
     | '/_authed/'
+    | '/_authed/account/ai-research'
     | '/_authed/account/api-tokens'
     | '/_authed/account/blocked-companies'
     | '/_authed/account/company'
@@ -1038,6 +1050,13 @@ declare module '@tanstack/react-router' {
       path: '/account'
       fullPath: '/account/'
       preLoaderRoute: typeof AuthedAccountIndexRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/account/ai-research': {
+      id: '/_authed/account/ai-research'
+      path: '/account/ai-research'
+      fullPath: '/account/ai-research'
+      preLoaderRoute: typeof AuthedAccountAiResearchRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/account/api-tokens': {
@@ -1583,6 +1602,7 @@ interface AuthedRouteChildren {
   AuthedSequencesRoute: typeof AuthedSequencesRoute
   AuthedSystemRoute: typeof AuthedSystemRoute
   AuthedIndexRoute: typeof AuthedIndexRoute
+  AuthedAccountAiResearchRoute: typeof AuthedAccountAiResearchRoute
   AuthedAccountApiTokensRoute: typeof AuthedAccountApiTokensRoute
   AuthedAccountBlockedCompaniesRoute: typeof AuthedAccountBlockedCompaniesRoute
   AuthedAccountCompanyRoute: typeof AuthedAccountCompanyRoute
@@ -1614,6 +1634,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedSequencesRoute: AuthedSequencesRoute,
   AuthedSystemRoute: AuthedSystemRoute,
   AuthedIndexRoute: AuthedIndexRoute,
+  AuthedAccountAiResearchRoute: AuthedAccountAiResearchRoute,
   AuthedAccountApiTokensRoute: AuthedAccountApiTokensRoute,
   AuthedAccountBlockedCompaniesRoute: AuthedAccountBlockedCompaniesRoute,
   AuthedAccountCompanyRoute: AuthedAccountCompanyRoute,

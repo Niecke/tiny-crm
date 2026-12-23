@@ -630,6 +630,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/research/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Settings */
+        get: operations["get_settings_research_settings_get"];
+        /**
+         * Save Settings
+         * @description Save the provider. A key that is left out is kept; "" removes it.
+         */
+        put: operations["save_settings_research_settings_put"];
+        post?: never;
+        /**
+         * Delete Settings
+         * @description Forget the provider and both keys.
+         */
+        delete: operations["delete_settings_research_settings_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/research/settings/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Settings
+         * @description Try the saved settings: one tiny request to the LLM, one search. At most
+         *     one test a minute.
+         */
+        post: operations["test_settings_research_settings_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/research/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Run
+         * @description Queue research on a contact or organization. One run per record at a time.
+         */
+        post: operations["start_run_research_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/research/runs/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Latest Run
+         * @description The newest run for this record, or null.
+         */
+        get: operations["latest_run_research_runs_latest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/business-cards/scan": {
         parameters: {
             query?: never;
@@ -6542,6 +6628,12 @@ export interface components {
             created_at: string;
             /** Reviewed At */
             reviewed_at?: string | null;
+            /**
+             * Source
+             * @default agent
+             * @enum {string}
+             */
+            source: "agent" | "research";
             /** Token Name */
             token_name?: string | null;
             /** Current */
@@ -6573,6 +6665,13 @@ export interface components {
             status: "pending" | "approved" | "rejected" | "invalid";
             /** Entity Id */
             entity_id?: string | null;
+        };
+        /** ProviderCheck */
+        ProviderCheck: {
+            /** Ok */
+            ok: boolean;
+            /** Error */
+            error?: string | null;
         };
         /** QueueSummary */
         QueueSummary: {
@@ -6607,6 +6706,119 @@ export interface components {
         RefreshTokenBody: {
             /** Refresh Token */
             refresh_token: string;
+        };
+        /** ResearchRunCreate */
+        ResearchRunCreate: {
+            /**
+             * Target Type
+             * @enum {string}
+             */
+            target_type: "contact" | "organization";
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
+            /**
+             * Focus
+             * @default full
+             * @enum {string}
+             */
+            focus: "full" | "contact_details" | "executives";
+        };
+        /** ResearchRunRead */
+        ResearchRunRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Target Type
+             * @enum {string}
+             */
+            target_type: "contact" | "organization";
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
+            /**
+             * Focus
+             * @enum {string}
+             */
+            focus: "full" | "contact_details" | "executives";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed";
+            /** Proposal Count */
+            proposal_count: number;
+            /**
+             * Pending Count
+             * @default 0
+             */
+            pending_count: number;
+            /** Error */
+            error?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at?: string | null;
+        };
+        /**
+         * ResearchSettingsRead
+         * @description Never a key, only whether there is one.
+         */
+        ResearchSettingsRead: {
+            /** Configured */
+            configured: boolean;
+            /** Api Base Url */
+            api_base_url?: string | null;
+            /** Model Name */
+            model_name?: string | null;
+            /**
+             * Has Api Key
+             * @default false
+             */
+            has_api_key: boolean;
+            /**
+             * Search Provider
+             * @default none
+             * @enum {string}
+             */
+            search_provider: "none" | "tavily";
+            /**
+             * Has Search Api Key
+             * @default false
+             */
+            has_search_api_key: boolean;
+        };
+        /** ResearchSettingsTest */
+        ResearchSettingsTest: {
+            llm: components["schemas"]["ProviderCheck"];
+            search?: components["schemas"]["ProviderCheck"] | null;
+        };
+        /** ResearchSettingsUpdate */
+        ResearchSettingsUpdate: {
+            /** Api Base Url */
+            api_base_url: string;
+            /** Model Name */
+            model_name: string;
+            /** Api Key */
+            api_key?: string | null;
+            /**
+             * Search Provider
+             * @default none
+             * @enum {string}
+             */
+            search_provider: "none" | "tavily";
+            /** Search Api Key */
+            search_api_key?: string | null;
         };
         /**
          * SalesCycle
@@ -8920,6 +9132,162 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProposalRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_settings_research_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchSettingsRead"];
+                };
+            };
+        };
+    };
+    save_settings_research_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchSettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchSettingsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_settings_research_settings_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    test_settings_research_settings_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchSettingsTest"];
+                };
+            };
+        };
+    };
+    start_run_research_runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchRunCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchRunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    latest_run_research_runs_latest_get: {
+        parameters: {
+            query: {
+                target_type: "contact" | "organization";
+                target_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchRunRead"] | null;
                 };
             };
             /** @description Validation Error */

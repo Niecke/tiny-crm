@@ -837,6 +837,37 @@ kubectl -n tinycrm logs job/google-sync-now
 A failed Job means at least one account's sync failed; the reason is in the
 log and on that account's page.
 
+### Turning on AI research
+
+"Research with AI" on contacts and organizations (`app/research.py`,
+FEATURES.md "AI research"). Each user brings their own LLM endpoint and, if
+they want web search, a Tavily key; the server only needs a key to seal those
+with. Until it is set, saving the settings answers 503 and names the variable.
+
+Generate it once per environment and put it into `tinycrm-values`; changing it
+means every user enters their keys again.
+
+```bash
+python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+```yaml
+backend:
+  research:
+    encryptionKey: <the Fernet key>
+    # Only for an LLM on a private address (Ollama, vLLM). It lets any
+    # signed-in user make the server call addresses inside the cluster.
+    # allowPrivateHosts: true
+```
+
+Runs are jobs on the `research` queue. The chart's `worker.pools` serves it; a
+`worker.pools` override in `tinycrm-values` must list that pool too, or runs
+stay queued. A deploy interrupts a run that needs more than the worker's
+shutdown grace period (50 s); it shows as failed and the user starts it again.
+
+Read GDPR.md, "AI research", before turning it on: record data leaves the CRM
+for the providers the user chose.
+
 ### Turning on mail
 
 Invites and password-reset links go out through Brevo's API (`app/mail.py`).

@@ -44,6 +44,10 @@ stringData:
   # Seals the Google refresh tokens at rest (app/google_sync.py).
   GOOGLE_TOKEN_ENCRYPTION_KEY: {{ . | quote }}
   {{- end }}
+  {{- with .Values.backend.research.encryptionKey }}
+  # Seals the users' LLM and search keys (app/research.py). Unset = no research.
+  RESEARCH_ENCRYPTION_KEY: {{ . | quote }}
+  {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -83,7 +87,7 @@ spec:
       annotations:
         # Helm does not roll pods when only a referenced Secret changes, so a
         # rotated password would leave the running pods on the old one.
-        checksum/credentials: {{ printf "%s|%s|%s|%s|%s|%s|%s|%s|%s" .Values.postgres.password $jwt $s3SecretKey .Values.backend.mail.brevoApiKey .Values.backend.businessCards.anthropicApiKey (toJson .Values.backend.letters.sender) .Values.googleSync.clientSecret .Values.googleSync.tokenEncryptionKey .Values.backend.inboundMail.secret | sha256sum }}
+        checksum/credentials: {{ printf "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" .Values.postgres.password $jwt $s3SecretKey .Values.backend.mail.brevoApiKey .Values.backend.businessCards.anthropicApiKey (toJson .Values.backend.letters.sender) .Values.googleSync.clientSecret .Values.googleSync.tokenEncryptionKey .Values.backend.inboundMail.secret .Values.backend.research.encryptionKey | sha256sum }}
     spec:
       {{- include "tinycrm.podServiceAccount" (include "tinycrm.fullname" .) | nindent 6 }}
       {{- with .Values.priorityClassName }}
@@ -146,6 +150,9 @@ spec:
             {{- end }}
             - name: MAIL_FROM_NAME
               value: {{ .Values.backend.mail.fromName | quote }}
+            # Which LLM URLs a user's research settings may point at.
+            - name: RESEARCH_ALLOW_PRIVATE_HOSTS
+              value: {{ .Values.backend.research.allowPrivateHosts | quote }}
             # Filing sent mail by BCC: the domain of the users' inbox addresses.
             {{- with .Values.backend.inboundMail.domain }}
             - name: INBOUND_MAIL_DOMAIN

@@ -185,3 +185,34 @@ occasional. This record is kept on the assumption that the exemption does not ap
   on the Blocked companies page: that erases its lead data.
 - Matching is by name. Two companies with the same key are blocked together and a
   renamed company is not recognised.
+
+## 8. AI research on contacts and organizations
+
+A user can start research on a contact or an organization (FEATURES.md, "AI
+research"). It is off until the operator sets the encryption key and the user
+enters a provider.
+
+**What leaves the CRM, and to whom**
+
+- To the LLM endpoint the user entered: the record's name and its business
+  contact fields (job title, e-mail, phone, website, address; for an
+  organization domain and industry), for a contact the organization's name and
+  domain, and any search results. No notes, deals, interactions or documents.
+- To Tavily, if chosen: search queries made of the name, for a contact the
+  organization's name and domain.
+
+The user chooses both providers. For personal data, the operator needs a
+processing agreement with each (Art. 28) and a transfer basis where the
+provider is outside the EEA: *operator to fill in*. A model on the operator's
+own server with search off sends nothing out.
+
+**What comes back.** Proposals that wait for approval. Nothing is stored on a
+record without it.
+
+**People found (Art. 14).** The key-executives focus proposes contacts for
+people who have not given the CRM their data. Approving one starts processing
+personal data collected from a third source: the person has to be informed
+within a month, at the latest with the first contact (Art. 14(3)), including
+where the data came from (the proposal's reason names the source). A rejected
+proposal is kept with the name in it. *Operator to review* this section, and to
+record the purpose and legal basis, before using the focus.

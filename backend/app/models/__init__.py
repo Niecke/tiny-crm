@@ -36,6 +36,7 @@ from app.models.organization import Organization
 from app.models.profile import Profile
 from app.models.project import Project
 from app.models.proposal import AgentProposal
+from app.models.research import ResearchRun, ResearchSettings
 
 # Registers the search indexes on the tables above; see the module.
 from app.models.search import SEARCHABLES
@@ -68,6 +69,8 @@ __all__ = [
     "Organization",
     "Profile",
     "Project",
+    "ResearchRun",
+    "ResearchSettings",
     "SEARCHABLES",
     "SequenceEnrollment",
     "SequenceEnrollmentStep",

@@ -18,6 +18,9 @@ from app.config import settings
 from app.routers import documents
 from tests.conftest import Account, create_resource
 from tests.fake_google import FakeGoogle, connect_and_confirm
+from tests.fake_research import FakeResearch, fake_research, research_key, set_up
+
+__all__ = ["fake_research", "research_key"]
 
 OCCURRED_AT = (datetime.now(UTC) - timedelta(days=1)).isoformat()
 
@@ -303,6 +306,75 @@ async def test_widened_search_does_not_leak_cross_tenant_records(
         theirs = await client.get(path, params={"search": term}, headers=bob.headers)
         assert theirs.json()["total"] == 0, (path, term)
         assert theirs.json()["items"] == []
+
+
+# --- AI research --------------------------------------------------------------------
+# Settings are "mine", like the Google connection; runs name a record by id.
+
+RESEARCH_ROUTES = [
+    ("GET", "/research/settings"),
+    ("PUT", "/research/settings"),
+    ("DELETE", "/research/settings"),
+    ("POST", "/research/settings/test"),
+    ("POST", "/research/runs"),
+    (
+        "GET",
+        "/research/runs/latest?target_type=contact&target_id=00000000-0000-0000-0000-000000000000",
+    ),
+]
+
+
+@pytest.mark.parametrize(("method", "path"), RESEARCH_ROUTES)
+async def test_every_research_route_requires_a_session(
+    client: AsyncClient, alice: Account, method: str, path: str
+) -> None:
+    token = await client.post(
+        "/users/me/api-tokens/",
+        json={"name": "t", "scopes": ["read", "propose"]},
+        headers=alice.headers,
+    )
+    assert (await client.request(method, path)).status_code == 401
+    refused = await client.request(
+        method, path, headers={"Authorization": f"Bearer {token.json()['token']}"}
+    )
+    assert refused.status_code == 401
+
+
+async def test_research_settings_are_per_user(
+    client: AsyncClient, alice: Account, bob: Account, fake_research: FakeResearch
+) -> None:
+    await set_up(client, alice)
+
+    bobs = await client.get("/research/settings", headers=bob.headers)
+    assert bobs.json()["api_base_url"] is None
+    assert bobs.json()["has_api_key"] is False
+    assert (await client.post("/research/settings/test", headers=bob.headers)).status_code == 409
+    assert (await client.delete("/research/settings", headers=bob.headers)).status_code == 204
+    alices = await client.get("/research/settings", headers=alice.headers)
+    assert alices.json()["has_api_key"] is True
+    assert fake_research.built == []
+
+
+@pytest.mark.parametrize("target_type", ["contact", "organization"])
+async def test_another_users_record_cannot_be_researched(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    fake_research: FakeResearch,
+    target_type: str,
+) -> None:
+    await set_up(client, alice)
+    await set_up(client, bob)
+    record = await create_resource(client, alice, f"/{target_type}s/", {"name": "Alice's"})
+    target = {"target_type": target_type, "target_id": record["id"]}
+    started = await client.post("/research/runs", json=target, headers=alice.headers)
+    assert started.status_code == 202
+
+    by_bob = await client.post("/research/runs", json=target, headers=bob.headers)
+    read = await client.get("/research/runs/latest", params=target, headers=bob.headers)
+
+    assert by_bob.status_code == 404
+    assert read.status_code == 404
 
 
 # --- Google Contacts sync -----------------------------------------------------------

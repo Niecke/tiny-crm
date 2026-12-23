@@ -7,11 +7,13 @@ amount stays a string and a date stays ISO 8601.
 
 What is left out, on purpose: credentials and sessions (password hash, MFA
 secret and recovery codes, API-token hashes, refresh sessions, Google OAuth
-tokens and the Google sync bookkeeping). None of it is data *about* anyone, and
-a copy of it in a downloaded file is a copy that can leak. So are the mail
-inbox (`mail_inboxes`: its token hash and sender addresses) and the record of
-filed mails (`inbound_mails`: hashes only). The mails themselves are
-interactions and are exported as such.
+tokens and the Google sync bookkeeping, the AI research settings with their
+keys). None of it is data *about* anyone, and a copy of it in a downloaded file
+is a copy that can leak. The log of AI research runs is left out too; what a run
+proposed is among the proposals. So are the mail inbox (`mail_inboxes`: its
+token hash and sender addresses) and the record of filed mails
+(`inbound_mails`: hashes only). The mails themselves are interactions and are
+exported as such.
 
 The archive is written to a spooled temporary file: in memory while small, on
 disk past SPOOL_BYTES, so a large document store does not have to fit in RAM.

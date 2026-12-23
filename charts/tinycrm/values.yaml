@@ -109,6 +109,20 @@ backend:
     # without a new image. claude-haiku-5-5 costs a fraction of this.
     model: claude-opus-5-5
 
+  # AI research on contacts and organizations (app/research.py). Each user
+  # enters their own LLM endpoint and keys on the account page. Optional —
+  # without the encryption key, saving those settings answers 503.
+  research:
+    # Seals the users' keys in the database. A Fernet key:
+    #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    # A credential: it belongs in the cluster Secret, never in git. Changing it
+    # means every user enters their keys again.
+    encryptionKey: ""
+    # The server calls the LLM URL a user enters. Off: https to public addresses
+    # only. On: private addresses and plain http too, for a local Ollama or
+    # vLLM — which also lets a signed-in user reach anything the pods can.
+    allowPrivateHosts: false
+
   # Filing sent mail by BCC: Brevo's inbound parsing receives mail for `domain`
   # and posts it to https://<ingress.host>/api/inbound-mail/brevo with `secret`
   # as its bearer token (deploy/README.md, "Turning on filing by BCC").
@@ -168,6 +182,10 @@ worker:
     - name: cards
       queues: [cards]
       concurrency: 2
+    # AI research: an LLM call can take minutes.
+    - name: research
+      queues: [research]
+      concurrency: 1
 
   # How long a stopping pod may finish what it is running. Above the longest
   # task (a card read, up to 60 s); the worker aborts what is left ten seconds

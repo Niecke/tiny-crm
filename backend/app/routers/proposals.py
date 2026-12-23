@@ -36,6 +36,7 @@ from app.schemas.proposal import (
     ProposalPage,
     ProposalRead,
     ProposalReject,
+    ProposalSource,
     ProposalStatus,
 )
 
@@ -71,6 +72,7 @@ def _read(
         rejection_reason=proposal.rejection_reason,
         created_at=proposal.created_at,
         reviewed_at=proposal.reviewed_at,
+        source=cast(ProposalSource, proposal.source),
         token_name=token_name,
         current=values,
         target_label=label,

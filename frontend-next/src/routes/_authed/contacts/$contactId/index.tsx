@@ -7,6 +7,7 @@ import { ApiError } from '../../../../api/client'
 import type { ContactRead, InteractionRead, TaskRead, TimelineItemType } from '../../../../api/types'
 import { ArchiveButton, ArchivedNotice } from '../../../../components/Archive'
 import { LinkedProfiles } from '../../../../components/LinkedProfiles'
+import { ResearchButton, ResearchStatus } from '../../../../components/ResearchButton'
 import { MergeContactButton } from '../../../../components/MergeContact'
 import { useArchive } from '../../../../useArchive'
 import { EmailLink } from '../../../../components/EmailLink'
@@ -160,6 +161,7 @@ function ContactDetail() {
             >
               Export vCard
             </Button>
+            <ResearchButton targetType="contact" targetId={contactId} />
             <MergeContactButton survivor={c} />
             <ArchiveButton archiving={archiving} />
             <Link
@@ -173,6 +175,8 @@ function ContactDetail() {
           </div>
         )}
       </header>
+
+      {!c.archived_at && <ResearchStatus targetType="contact" targetId={contactId} />}
 
       {exportError && <p className="form-error">{exportError}</p>}
 

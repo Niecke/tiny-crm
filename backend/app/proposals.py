@@ -15,17 +15,18 @@ so the caller can mark the proposal approved in the same transaction.
 
 import json
 from typing import Any, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.archive import mark_archived
+from app.archive import mark_archived, require_live
 from app.audit import check_version
 from app.auth.users import User
 from app.db import one_at_a_time
+from app.lead_privacy import redact_person_names
 from app.leads import domain_key, lead_lock_key, same_company
 from app.models import Contact, Deal, Interaction, Organization, Project, Task
 from app.models.lead import LeadCandidate
@@ -37,7 +38,7 @@ from app.schemas.deal import DealCreate, DealRead, DealUpdate
 from app.schemas.interaction import InteractionCreate, InteractionRead, InteractionUpdate
 from app.schemas.lead import LeadCandidateCreate, LeadCandidateRead
 from app.schemas.organization import OrganizationCreate, OrganizationRead, OrganizationUpdate
-from app.schemas.proposal import EntityType, ProposalAction
+from app.schemas.proposal import EntityType, ProposalAction, ProposalSource
 from app.schemas.sequence import SequenceEnrollmentCreate, SequenceEnrollmentRead
 from app.schemas.task import TaskCreate, TaskRead, TaskUpdate
 
@@ -513,6 +514,56 @@ async def apply(
         case "lead_candidate" | "sequence_enrollment":
             raise HTTPException(status_code=409, detail="This kind of record cannot be updated")
     return target_id
+
+
+async def stage(
+    session: AsyncSession,
+    user: User,
+    *,
+    entity_type: EntityType,
+    action: ProposalAction,
+    target_id: UUID | None,
+    payload: dict[str, Any],
+    reason: str,
+    source: ProposalSource,
+    api_token_id: UUID | None = None,
+) -> AgentProposal:
+    """Check a proposed change and add it to the queue, without committing.
+
+    Checked now against the entity's own schema and the routers' rules, so a
+    proposal that could never be applied is refused at once instead of waiting
+    in the inbox. Nothing in the CRM changes.
+
+    The check rolls back a savepoint, which leaves a changed target expired:
+    read what you need of it before calling.
+    """
+    payload = validate_payload(entity_type, action, payload)
+    if target_id is not None:
+        target = await load_target(session, entity_type, target_id, user)
+        require_live(target, entity_label(entity_type))
+    parents = await check_references(session, payload, user)
+    if entity_type == "lead_candidate":
+        # Before check_applies, so its lock outlives that savepoint's rollback.
+        await check_not_already_proposed(session, payload, user)
+    await check_applies(session, entity_type, action, target_id, payload, user, parents)
+    if entity_type == "lead_candidate":
+        # Like the report: no names of people until a letter has gone out (GDPR.md).
+        reason = redact_person_names(reason)[0]
+    proposal = AgentProposal(
+        user_id=user.id,
+        api_token_id=api_token_id,
+        source=source,
+        entity_type=entity_type,
+        action=action,
+        target_id=target_id,
+        proposed_payload=payload,
+        reason=reason,
+        # The id the record will get on approval; other proposals may use it.
+        entity_id=uuid4() if action == "create" else None,
+        depends_on=parents,
+    )
+    session.add(proposal)
+    return proposal
 
 
 def _read_values(entity_type: EntityType, read_schema: type[BaseModel], row: Any) -> dict[str, Any]:

@@ -73,7 +73,8 @@ export function ProposalCard({
 
         <blockquote className="proposal-reason">{proposal.reason}</blockquote>
         <p className="muted small">
-          via <strong>{proposal.token_name ?? 'a deleted token'}</strong>
+          via{' '}
+          <strong>{proposal.source === 'research' ? 'AI research' : (proposal.token_name ?? 'a deleted token')}</strong>
         </p>
 
         {proposal.depends_on.length > 0 && <Dependencies proposal={proposal} labels={labels} pendingIds={pendingIds} />}

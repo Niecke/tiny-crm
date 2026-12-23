@@ -44,6 +44,10 @@ stringData:
   # Reads scanned business cards (app/jobs/business_cards.py).
   ANTHROPIC_API_KEY: {{ . | quote }}
   {{- end }}
+  {{- with .Values.backend.research.encryptionKey }}
+  # Seals the users' LLM and search keys (app/research.py). Unset = no research.
+  RESEARCH_ENCRYPTION_KEY: {{ . | quote }}
+  {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -68,7 +72,7 @@ spec:
       annotations:
         # Helm does not roll pods when only a referenced Secret changes, so a
         # rotated password would leave the running pods on the old one.
-        checksum/credentials: {{ printf "%s|%s|%s|%s|%s" .Values.postgres.password $jwt .Values.backend.mail.brevoApiKey .Values.briefing.slackWebhookUrl .Values.backend.businessCards.anthropicApiKey | sha256sum }}
+        checksum/credentials: {{ printf "%s|%s|%s|%s|%s|%s" .Values.postgres.password $jwt .Values.backend.mail.brevoApiKey .Values.briefing.slackWebhookUrl .Values.backend.businessCards.anthropicApiKey .Values.backend.research.encryptionKey | sha256sum }}
     spec:
       {{- include "tinycrm.podServiceAccount" (include "tinycrm.fullname" .) | nindent 6 }}
       {{- with .Values.priorityClassName }}
@@ -127,6 +131,9 @@ spec:
             # change, not a release, to trade cost against accuracy.
             - name: BUSINESS_CARD_MODEL
               value: {{ .Values.backend.businessCards.model | quote }}
+            # The worker calls the LLM, so it checks the URL too.
+            - name: RESEARCH_ALLOW_PRIVATE_HOSTS
+              value: {{ .Values.backend.research.allowPrivateHosts | quote }}
             # The briefing and the Monday digest (app/jobs/briefing.py). The
             # tasks are always registered; this decides whether the schedule
             # sends anything, so a worker with `briefing.enabled: false`

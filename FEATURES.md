@@ -1250,6 +1250,60 @@ never recorded.
 
 ---
 
+## AI research
+
+A contact or organization page has **Research with AI**: the worker looks the
+record up and stages what it finds as ordinary proposals under Approvals
+(#321). Nothing reaches a record until it is approved there.
+
+**Settings** (Account → AI research), per user: the base URL of an
+OpenAI-compatible endpoint (`POST {base_url}/chat/completions` with a strict
+`json_schema` response format — OpenAI, Gemini, Anthropic, Ollama, vLLM), the
+model, an API key if the endpoint wants one, and web search: none or **Tavily**
+with its own key. Keys are Fernet-sealed with `RESEARCH_ENCRYPTION_KEY` and
+never returned; the saved LLM key can be removed on its own. A base URL on another scheme, host or port needs the API key
+entered again. **Test connection** tries the saved settings, LLM and search
+separately, at most once a minute.
+
+The base URL must be https and resolve to public addresses only, unless
+`RESEARCH_ALLOW_PRIVATE_HOSTS` is set; redirects are not followed. An answer
+over 4 MB is given up on.
+
+**A run** has a focus: the full profile, phone and address (plus e-mail), or —
+organizations only — key executives. Sent out: the record's name, the fields
+below and, for a contact, the organization's name and domain. No notes, deals
+or interactions. With Tavily, at most 3 searches (basic depth, 5 results each);
+the results go to the model marked as untrusted.
+
+- Fields that can be proposed — organization: `domain`, `email`, `phone`,
+  `address`, `industry`; contact: `job_title`, `email`, `phone`, `website`,
+  `street`, `postal_code`, `city`, `country`. Never a name, notes, tags or
+  anything about consent or do-not-contact.
+- At most one `update` proposal, with only values that differ from the record
+  and from pending proposals, and that pass the record's own validation. Phones
+  are compared by their digits, and a contact's secondary e-mail and phone
+  count as known. With search on, a value must cite one of the search results,
+  a `website` must be a link the search showed (or the front page of a host it
+  named) and a `domain` a host it named. A domain is proposed as a bare host
+  (`acme.at`, not `https://www.acme.at/`).
+- Key executives become up to 5 `create` contact proposals linked to the
+  organization; names already on it, or pending, are skipped. With search on, a
+  person's profile link is kept only if a search result's URL or text holds it.
+- The reason lists each field's source URL. Without search it says that the
+  values come from the model's own knowledge.
+- Approvals shows these as **via AI research**.
+
+One run per record at a time; a run still active after 15 minutes is given up
+on when the next one starts. No automatic retry. The record page shows queued
+or running, then how many of the run's proposals are still to review,
+"nothing new", or the error.
+
+API, session login only: `GET`/`PUT`/`DELETE /research/settings`,
+`POST /research/settings/test`, `POST /research/runs` (202; 409 while one is
+active), `GET /research/runs/latest?target_type=&target_id=`.
+
+---
+
 ## Personal data (GDPR)
 
 The CRM holds data on named people, so the operator has to be able to hand all
@@ -1272,7 +1326,7 @@ the bucket is still in `documents.json` and is named in the manifest's
 
 Left out on purpose: the password hash, the MFA secret and recovery codes, API
 token hashes, refresh sessions, and the Google connection (OAuth tokens and the
-sync's bookkeeping). They are credentials, not data about anyone, and a copy in
+sync's bookkeeping), and the AI research settings with their keys. They are credentials, not data about anyone, and a copy in
 a downloaded file is a copy that can leak. Earlier versions of a replaced
 document file are not exported either: the export is the current state plus
 the change history. Nor are the mail inbox (token hash and sender addresses)
@@ -1760,6 +1814,10 @@ Business cards are read by `read_business_card` on the `cards` queue, which has
 a pool of its own so a slow model call never holds up housekeeping. A failed read
 shows here too. `sweep_card_scans` runs every 10 minutes on `default`.
 
+AI research runs (`run_research`) are on the `research` queue, in a pool of
+their own with one slot, so a slow LLM holds neither mail nor the queue's
+housekeeping.
+
 It is **read-only** (no retry, no cancel) and never shows job arguments or
 locks. Why a job failed is only in the worker's log: the queue does not store
 it. Finished jobs are kept 7 days (succeeded) and 30 days (the rest), so the
@@ -1922,6 +1980,8 @@ All via env or `backend/.env` (see `.env.example`).
 | `GOOGLE_REDIRECT_URI` | unset | `https://<host>/api/google/callback`, as registered on the OAuth client |
 | `GOOGLE_TOKEN_ENCRYPTION_KEY` | unset | Fernet key sealing the refresh tokens; a malformed one is reported at startup |
 | `GOOGLE_SYNC_LABEL` | `tinyCRM` | the Google contact group that marks what is synced |
+| `RESEARCH_ENCRYPTION_KEY` | unset | Fernet key sealing the users' LLM and search keys; without it AI research answers 503 |
+| `RESEARCH_ALLOW_PRIVATE_HOSTS` | `false` | lets a user's LLM URL be http or point at a private address |
 | `GIT_COMMIT` | `unknown` | injected at image build, served by `/version` |
 
 `GET /health` returns 200 `{status: ok, db: ok}` or **503** when the database
