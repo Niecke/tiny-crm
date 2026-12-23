@@ -3418,6 +3418,9 @@ textarea.input {
 
 .card-side-preview {
   display: grid;
+  /* A definite track: against an auto one the image's height: 100% does not
+     resolve, and a tall photo is cut off instead of contained. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   aspect-ratio: 85 / 55;
   overflow: hidden;

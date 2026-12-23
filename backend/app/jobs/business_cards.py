@@ -103,6 +103,9 @@ async def _read(photos: list[bytes]) -> CardRead:
         read = await reader.read(images)
     if not read.reading.names_someone:
         raise CardReadError(NOTHING_READ)
+    if len(images) == 1:
+        # The draft must not place a card in a photo that was never sent.
+        read.reading.back_box = []
     return read
 
 

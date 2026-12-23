@@ -5,13 +5,15 @@ alone would hand back a column of text and leave the hard part — which line is
 the person, which the company, which number the switchboard — to a pile of
 heuristics; the model answers that directly, into a fixed schema.
 
-Nothing here writes to the database. A reading is a draft the operator checks
+Nothing here writes to the database or the object store. A reading is a draft the operator checks
 and corrects before anything is filed (app/routers/business_cards.py), because
 a misread digit in a phone number is not something to find out about later.
 
-The photos go to Anthropic and nowhere else. They wait in the scan row only
-until the worker has read them (app/jobs/business_cards.py), and are cleared on
-success and on final failure. Neither they nor the reading appear in a log line.
+A scan sends the photos to Anthropic. They wait in the scan row only until the
+worker has read them (app/jobs/business_cards.py), and are cleared on success and
+on final failure. Only filing the checked card keeps them: the client sends them
+again, and they become one PDF on the contact (card_pdf). Neither the photos nor
+the reading ever appear in a log line.
 """
 
 from __future__ import annotations
@@ -36,6 +38,16 @@ ImageType = Literal["image/jpeg", "image/png", "image/gif", "image/webp"]
 # The API's own ceiling for one image. The client scales photos down before
 # sending them, so a real card never comes near it.
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
+# The longest side, in pixels, of a photo that is kept. A small file can hold a
+# huge picture, and decoding it costs memory by the pixel. The client sends at
+# most 1600.
+MAX_PHOTO_SIDE = 3000
+
+# Every scan of a progressive JPEG is another pass over the whole picture, and a
+# scan takes only a few bytes, so a small file can keep a decode busy for
+# minutes. An ordinary one has about 10.
+MAX_PHOTO_SCANS = 100
 
 # Long enough for a slow vision request, short enough that the scan screen
 # gives up rather than spins.
@@ -66,6 +78,33 @@ def sniff_image_type(data: bytes) -> ImageType | None:
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
     return None
+
+
+def jpeg_scans(data: bytes) -> int:
+    """How many scans a JPEG has, at most.
+
+    Counts the start-of-scan marker, which compressed picture data cannot
+    contain. A thumbnail in the metadata adds its own, so the count can be too
+    high, never too low.
+    """
+    return data.count(b"\xff\xda")
+
+
+def jpeg_size(data: bytes) -> tuple[int, int] | None:
+    """(width, height) from a JPEG's header, without decoding the picture.
+    None if MuPDF cannot read one.
+
+    MuPDF reads it with the libjpeg that decodes the photo later, so the two
+    cannot disagree. A marker parser of our own could be led to another size.
+    """
+    from pymupdf import mupdf
+
+    try:
+        image = mupdf.fz_new_image_from_buffer(mupdf.fz_new_buffer_from_copied_data(data))
+    except Exception:
+        # pymupdf's errors derive from Exception only.
+        return None
+    return image.w(), image.h()
 
 
 def _every_field_required(schema: dict[str, Any]) -> None:
@@ -127,11 +166,68 @@ class CardReading(BaseModel):
         "numbers, social profiles, a second office. Not slogans, and not the company's "
         "name — that is organization_name.",
     )
+    # Plain lists, empty for "none": the fields above already use all 16
+    # union-typed parameters the API allows, so these must not be nullable. It
+    # takes no length or range constraints either; usable_box() checks.
+    front_box: list[int] = Field(
+        default_factory=list,
+        description="The card's outer edges in the front photo as [x1, y1, x2, y2] "
+        "(top-left and bottom-right corners) in pixel coordinates; an empty list if "
+        "the edges cannot be told.",
+    )
+    back_box: list[int] = Field(
+        default_factory=list,
+        description="The same for the back photo; an empty list if there is no back "
+        "photo or the edges cannot be told.",
+    )
 
     @property
     def names_someone(self) -> bool:
         """Whether there is a person or a company to file at all."""
         return any((value or "").strip() for value in (self.name, self.organization_name))
+
+
+def usable_box(box: list[int]) -> list[int] | None:
+    """[left, top, right, bottom] if it describes an area, otherwise None."""
+    if len(box) != 4:
+        return None
+    left, top, right, bottom = box
+    left, top = max(left, 0), max(top, 0)
+    if right <= left or bottom <= top:
+        return None
+    return [left, top, right, bottom]
+
+
+# The card's long edge on paper, in points (85.6 mm).
+_PAGE_SIDE = 243
+
+
+def card_pdf(photos: list[bytes]) -> bytes:
+    """One page per JPEG, in the order given, each in its photo's proportions.
+    The longer side of a page is fixed, so rendering one stays cheap however
+    narrow the photo is.
+
+    The JPEGs are embedded as they are. JPEG only: pymupdf stores other formats
+    uncompressed. Raises ValueError for bytes it cannot decode.
+    """
+    import pymupdf
+
+    with pymupdf.open() as doc:
+        for data in photos:
+            try:
+                pix = pymupdf.Pixmap(data)
+                scale = _PAGE_SIDE / max(pix.width, pix.height)
+                # MuPDF takes a side under 1 pt for no page size at all.
+                page = doc.new_page(
+                    width=max(1, pix.width * scale), height=max(1, pix.height * scale)
+                )
+                page.insert_image(page.rect, stream=data)
+            except Exception as exc:
+                # pymupdf's errors derive from Exception only.
+                raise ValueError("Not a readable image") from exc
+        # pymupdf is unannotated, so this would otherwise be an implicit Any.
+        pdf: bytes = doc.tobytes(garbage=3, deflate=True)
+    return pdf
 
 
 SYSTEM_PROMPT = """\
@@ -145,7 +241,10 @@ shared ones (office@, info@, a switchboard). The company is often printed only \
 as a logo or brand name, without GmbH, e.U. or a similar legal form; it is still \
 the company. Leave a field empty when the card does not show it; never invent \
 or complete a value. If the photos do not show a business card, leave every \
-field empty."""
+field empty.
+
+Also give the outer edges of the card in each photo as front_box and back_box, \
+in absolute pixel coordinates of that photo, not normalized or relative ones."""
 
 
 class CardReadError(RuntimeError):
@@ -204,6 +303,10 @@ class ClaudeCardReader:
         await self._client.close()
 
     async def read(self, images: list[CardImage]) -> CardRead:
+        # The boxes are in the pixels the model sees. They match the uploaded
+        # photo (1600 px at most) on a high-resolution model such as the
+        # default; a standard-tier BUSINESS_CARD_MODEL downscales past 1568 px,
+        # and the crops would be off.
         content: list[anthropic.types.beta.BetaContentBlockParam] = []
         for side, image in zip(("Front", "Back"), images, strict=False):
             content.append({"type": "text", "text": f"{side} of the card:"})

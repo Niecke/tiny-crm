@@ -2559,7 +2559,7 @@
           "business-cards"
         ],
         "summary": "Scan Business Card",
-        "description": "Take photos of a card's front and, if it has one, its back, to be read.\n\nAnswers at once; the worker reads the card and GET /scans/{id} shows the\ndraft. The photos are kept only until then.",
+        "description": "Take photos of a card's front and, if it has one, its back, to be read.\n\nAnswers at once; the worker reads the card and GET /scans/{id} shows the\ndraft. The scan keeps the photos only until then: `import` is sent them\nagain to file them.",
         "operationId": "scan_business_card_business_cards_scan_post",
         "requestBody": {
           "content": {
@@ -2726,7 +2726,7 @@
           "business-cards"
         ],
         "summary": "Import Business Card",
-        "description": "File a checked card: a new company if one is given, and the contact under it.",
+        "description": "File a checked card: a new company if one is given, the contact under it,\nand the photos, if sent, as a PDF document on the contact.\n\nIf the object store refuses the file, the answer is 502 and nothing is filed.",
         "operationId": "import_business_card_business_cards_import_post",
         "requestBody": {
           "content": {
@@ -13219,6 +13219,17 @@
               }
             ]
           },
+          "photos": {
+            "items": {
+              "type": "string",
+              "format": "base64",
+              "contentMediaType": "application/octet-stream"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "title": "Photos",
+            "default": []
+          },
           "scan_id": {
             "anyOf": [
               {
@@ -13266,6 +13277,34 @@
           },
           "usage": {
             "$ref": "#/components/schemas/CardReadUsage"
+          },
+          "front_box": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Front Box"
+          },
+          "back_box": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Back Box"
           }
         },
         "type": "object",

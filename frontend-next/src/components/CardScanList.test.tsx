@@ -135,6 +135,6 @@ describe('CardScanList', () => {
     await screen.findByText('Reading…')
     await waitFor(() => expect(screen.queryByText('Busy.')).toBeNull())
     expect(requests).toEqual(['upload', 'delete d'])
-    expect(onRetried).toHaveBeenCalledWith('d', 'e')
+    expect(onRetried).toHaveBeenCalledWith('d', 'e', { front: expect.any(Blob), back: null })
   })
 })

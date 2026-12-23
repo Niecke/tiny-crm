@@ -17,12 +17,13 @@ afterEach(() => {
 })
 
 const files = () => ({ front: new File(['f'], 'front.jpg'), back: new File(['b'], 'back.jpg') })
+const sent = { front: new Blob(['f']), back: new Blob(['b']) }
 
 test('keeps the other photos after the page is left and one scan is closed', () => {
   const first = renderHook(() => useCardUploads())
   act(() => {
-    keepUpload('a', files())
-    keepUpload('b', files())
+    keepUpload('a', files(), sent)
+    keepUpload('b', files(), sent)
   })
   act(() => dropUpload('a'))
   first.unmount()
@@ -35,17 +36,19 @@ test('keeps the other photos after the page is left and one scan is closed', () 
 
 test('a retried scan takes the photos along', () => {
   const { result } = renderHook(() => useCardUploads())
-  act(() => keepUpload('a', files()))
-  act(() => moveUpload('a', 'b'))
+  act(() => keepUpload('a', files(), sent))
+  const resent = { front: new Blob(['f2']), back: null }
+  act(() => moveUpload('a', 'b', resent))
 
   expect(result.current.get('a')).toBeUndefined()
   expect(result.current.get('b')?.back?.url).toBe('blob:2')
+  expect(result.current.get('b')?.sent).toBe(resent)
   expect(revoked).not.toHaveBeenCalled()
 })
 
 test('sign-out releases everything', () => {
   const { result } = renderHook(() => useCardUploads())
-  act(() => keepUpload('a', files()))
+  act(() => keepUpload('a', files(), sent))
   act(() => clearCardUploads())
 
   expect(result.current.get('a')).toBeUndefined()

@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import Base64Bytes, BaseModel, Field
 
 from app.business_cards import CardReadUsage
 from app.schemas.contact import ContactCreate
@@ -55,6 +55,12 @@ class BusinessCardScan(BaseModel):
     organization: CardOrganizationDraft | None = None
     match: OrganizationMatch | None = None
     usage: CardReadUsage
+    # Where the card sits in each photo, as [left, top, right, bottom] in the
+    # pixels of the photo as the model saw it. Those are the upload's own
+    # unless the model downscaled it (ClaudeCardReader.read). None when no
+    # usable box was found.
+    front_box: list[int] | None = None
+    back_box: list[int] | None = None
 
 
 CardScanStatus = Literal["pending", "reading", "ready", "failed"]
@@ -93,5 +99,8 @@ class BusinessCardImport(BaseModel):
 
     contact: ContactCreate
     organization: OrganizationCreate | None = None
+    # The card's sides as base64 JPEGs, front first, kept as one PDF on the
+    # contact. Without any, no document is made.
+    photos: list[Base64Bytes] = Field(default=[], max_length=2)
     # The scan this card came from, closed by the import.
     scan_id: UUID | None = None

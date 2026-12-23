@@ -718,9 +718,12 @@ backend:
 ```
 
 The worker reads the cards, so scanning needs `worker.enabled: true` (rendering
-fails with a key and no worker). The photos are kept in the database only until
-they are read — normally seconds, at most about an hour while a worker runs —
-then sent nowhere but Anthropic and deleted. The nightly backup leaves them out.
+fails with a key and no worker). Until they are read the photos wait in the
+database — normally seconds, at most about an hour while a worker runs — and are
+then deleted from the scan. The nightly backup leaves those rows out. Saving the
+checked card keeps the photos the browser still holds as a PDF document on the
+contact, which is included in data exports and backups. Deleting the contact does
+not delete that document.
 
 The model that reads them is `backend.businessCards.model` (default
 `claude-opus-5-5`). It is not secret, so set it under `values:` in
@@ -728,6 +731,10 @@ The model that reads them is `backend.businessCards.model` (default
 rather not commit it. Either change rolls the worker pods with the new
 `BUSINESS_CARD_MODEL`; no new image or release is needed. Each scan shows the
 model and tokens it used on the review screen, to compare the cost.
+
+Pick a high-resolution model, like the default. A standard-resolution one
+downscales a photo past 1568 pixels before reading it, while the screen sends up
+to 1600, so the card is then cropped in the wrong place.
 
 ### Turning on letter PDFs
 

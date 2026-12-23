@@ -5,18 +5,23 @@ it: the upload guards, turning a reading into drafts, finding the company that
 is already on file, and filing the card without leaving half of it behind.
 """
 
+import base64
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx2
+import pymupdf
 import pytest
+from botocore.exceptions import ClientError, EndpointConnectionError
 from httpx2 import AsyncClient
 from procrastinate.exceptions import ConnectorException
 from procrastinate.testing import InMemoryConnector
 
 from app.business_cards import (
+    MAX_PHOTO_SCANS,
+    MAX_PHOTO_SIDE,
     CardImage,
     CardRead,
     CardReadError,
@@ -24,13 +29,28 @@ from app.business_cards import (
     CardReadUsage,
     ClaudeCardReader,
     TransientCardReadError,
+    card_pdf,
     get_card_reader,
+    jpeg_scans,
+    jpeg_size,
     sniff_image_type,
+    usable_box,
 )
 from app.config import settings
 from app.jobs import business_cards as card_jobs
-from app.routers.business_cards import company_domain, normalise_domain, to_drafts
+from app.routers import documents
+from app.routers.business_cards import (
+    MAX_IMPORT_BODY_BYTES,
+    company_domain,
+    normalise_domain,
+    to_drafts,
+)
+from tests import test_documents
 from tests.conftest import Account, create_resource
+
+# The in-memory bucket the document tests use: import files through documents.
+FakeStore = test_documents.FakeStore
+object_store = test_documents.object_store
 
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
@@ -495,6 +515,317 @@ async def test_import_needs_a_login(client: AsyncClient) -> None:
     assert response.status_code == 401
 
 
+# --- The card's photos -------------------------------------------------------
+
+
+def _jpeg(width: int, height: int) -> bytes:
+    """A real JPEG: JPEG above is only a header and cannot be decoded."""
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, width, height))
+    pix.clear_with(200)
+    data: bytes = pix.tobytes("jpeg")
+    return data
+
+
+FRONT = _jpeg(170, 110)
+BACK = _jpeg(110, 170)
+
+
+@pytest.mark.parametrize(
+    ("box", "expected"),
+    [
+        ([10, 20, 300, 200], [10, 20, 300, 200]),
+        ([-5, -1, 300, 200], [0, 0, 300, 200]),
+        ([], None),
+        ([10, 20, 300], None),
+        ([10, 20, 300, 200, 1], None),
+        ([300, 20, 10, 200], None),
+        ([10, 200, 300, 20], None),
+        ([10, 20, 10, 200], None),
+    ],
+)
+def test_only_a_box_with_an_area_is_usable(box: list[int], expected: list[int] | None) -> None:
+    assert usable_box(box) == expected
+
+
+def test_a_jpegs_size_is_read_from_its_header() -> None:
+    assert jpeg_size(FRONT) == (170, 110)
+    assert jpeg_size(JPEG) is None
+    assert jpeg_size(FRONT[:20]) is None
+
+
+def _disguised_jpeg(marker: int) -> bytes:
+    """A JPEG over the pixel bound that shows a 16x16 frame header to a parser
+    which reads a length after `marker`. libjpeg knows it has none, reads on and
+    finds the real one.
+    """
+    real = _jpeg(MAX_PHOTO_SIDE + 1, 8)
+    app0 = real[2:20]
+    start = b"\xff\xd8\xff" + bytes([marker]) + app0
+    # Such a parser takes APP0's marker, FF E0, for the length.
+    fake_at = 4 + int.from_bytes(app0[:2])
+    fake = b"\xff\xc0\x00\x11\x08\x00\x10\x00\x10\x03" + b"\x01\x11\x00" * 3
+    comment = bytes(fake_at - len(start) - 4) + fake
+    return start + b"\xff\xfe" + (len(comment) + 2).to_bytes(2) + comment + real[20:]
+
+
+DISGUISED = {"ff01": _disguised_jpeg(0x01), "ff00": _disguised_jpeg(0x00)}
+DISGUISED["ffd0"] = _disguised_jpeg(0xD0)
+
+
+@pytest.mark.parametrize("data", DISGUISED.values(), ids=DISGUISED.keys())
+def test_a_fake_frame_header_does_not_hide_the_real_size(data: bytes) -> None:
+    assert jpeg_size(data) == (MAX_PHOTO_SIDE + 1, 8)
+
+
+# A real 16x16 progressive JPEG, which PyMuPDF cannot write.
+PROGRESSIVE = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERX"
+    "RTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/2wBDARESEhgVGC8aGi9jQjhCY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2Nj"
+    "Y2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2P/wgARCAAQABADASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAA"
+    "AAX/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAGkD//EABQQAQAAAAAAAAAAAAAAAAAAACD/2gAI"
+    "AQEAAQUCH//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQMBAT8Bf//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAI"
+    "AQIBAT8Bf//EABQQAQAAAAAAAAAAAAAAAAAAACD/2gAIAQEABj8CH//EABQQAQAAAAAAAAAAAAAAAAAAACD/2gAI"
+    "AQEAAT8hH//aAAwDAQACAAMAAAAQA//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQMBAT8Qf//EABQRAQAAAAAA"
+    "AAAAAAAAAAAAAAD/2gAIAQIBAT8Qf//EABQQAQAAAAAAAAAAAAAAAAAAACD/2gAIAQEAAT8QH//Z"
+)
+# The same with its last scan repeated, past the bound on scans.
+_LAST_SCAN = PROGRESSIVE[PROGRESSIVE.rindex(b"\xff\xda") : -2]
+TOO_MANY_SCANS = PROGRESSIVE[:-2] + _LAST_SCAN * MAX_PHOTO_SCANS + PROGRESSIVE[-2:]
+
+
+async def test_an_ordinary_progressive_jpeg_is_kept(
+    client: AsyncClient, alice: Account, object_store: FakeStore
+) -> None:
+    assert 1 < jpeg_scans(PROGRESSIVE) <= MAX_PHOTO_SCANS
+    response = await _import(client, alice, PROGRESSIVE)
+    assert response.status_code == 201, response.text
+    assert await _total(client, alice, "/documents/") == 1
+
+
+def test_a_very_narrow_photo_makes_no_huge_page() -> None:
+    with pymupdf.open(stream=card_pdf([_jpeg(8, MAX_PHOTO_SIDE)]), filetype="pdf") as pdf:
+        assert pdf[0].rect.height == pytest.approx(243)
+        assert pdf[0].rect.width == pytest.approx(1)
+
+
+def test_the_card_pdf_refuses_bytes_it_cannot_decode() -> None:
+    with pytest.raises(ValueError, match="readable"):
+        card_pdf([JPEG])
+
+
+async def test_a_draft_says_where_the_card_is_in_each_photo(
+    alice: Account, reader: FakeReader, scan_card: ScanCard
+) -> None:
+    reader.reading = READING.model_copy(
+        update={"front_box": [10, 20, 300, 200], "back_box": [-3, 0, 280, 190]}
+    )
+    body = (await scan_card(alice, front=JPEG, back=PNG))["scan"]
+    assert body["front_box"] == [10, 20, 300, 200]
+    assert body["back_box"] == [0, 0, 280, 190]
+
+
+@pytest.mark.parametrize("box", [[], [1, 2, 3], [300, 20, 10, 200]])
+async def test_a_box_that_makes_no_sense_is_dropped_not_refused(
+    alice: Account, reader: FakeReader, scan_card: ScanCard, box: list[int]
+) -> None:
+    reader.reading = READING.model_copy(update={"front_box": box, "back_box": box})
+    result = await scan_card(alice, front=JPEG, back=PNG)
+    assert result["status"] == "ready", result
+    assert result["scan"]["front_box"] is None
+    assert result["scan"]["back_box"] is None
+
+
+async def test_without_a_back_there_is_no_back_box(
+    alice: Account, reader: FakeReader, scan_card: ScanCard
+) -> None:
+    reader.reading = READING.model_copy(update={"back_box": [1, 2, 30, 40]})
+    body = (await scan_card(alice, front=JPEG))["scan"]
+    assert body["back_box"] is None
+
+
+async def _import(client: AsyncClient, account: Account, *photos: bytes) -> Any:
+    return await client.post(
+        "/business-cards/import",
+        json={
+            "contact": {"name": "Ada Lovelace"},
+            "organization": {"name": "ACME GmbH"},
+            "photos": [base64.b64encode(p).decode("ascii") for p in photos],
+        },
+        headers=account.headers,
+    )
+
+
+async def _total(client: AsyncClient, account: Account, path: str) -> int:
+    total: int = (await client.get(path, headers=account.headers)).json()["total"]
+    return total
+
+
+async def _assert_nothing_filed(client: AsyncClient, account: Account) -> None:
+    for path in ("/contacts/", "/organizations/", "/documents/"):
+        assert await _total(client, account, path) == 0, path
+
+
+@pytest.mark.parametrize("photos", [[FRONT], [FRONT, BACK]], ids=["front", "front-and-back"])
+async def test_import_keeps_the_photos_as_one_pdf_on_the_contact(
+    client: AsyncClient, alice: Account, object_store: FakeStore, photos: list[bytes]
+) -> None:
+    response = await _import(client, alice, *photos)
+    assert response.status_code == 201, response.text
+    contact = response.json()
+
+    listed = await client.get(f"/documents/?contact_id={contact['id']}", headers=alice.headers)
+    assert listed.json()["total"] == 1
+    document = listed.json()["items"][0]
+    assert document["title"] == "Business card – Ada Lovelace"
+    assert document["format"] == "pdf"
+    assert document["has_preview"] is True
+
+    content = await client.get(f"/documents/{document['id']}/content", headers=alice.headers)
+    assert document["size"] == len(content.content)
+    with pymupdf.open(stream=content.content, filetype="pdf") as pdf:
+        # One page per side, front first: the front is landscape, the back not.
+        assert [page.rect.width > page.rect.height for page in pdf] == [True, False][: len(photos)]
+        embedded = [pdf.extract_image(page.get_images()[0][0])["image"] for page in pdf]
+    assert embedded == photos
+    assert len(object_store) == 2
+
+
+async def test_import_without_photos_makes_no_document(
+    client: AsyncClient, alice: Account, object_store: FakeStore
+) -> None:
+    response = await _import(client, alice)
+    assert response.status_code == 201, response.text
+    assert await _total(client, alice, "/documents/") == 0
+    assert object_store == {}
+
+
+async def test_another_user_cannot_see_the_cards_document(
+    client: AsyncClient, alice: Account, bob: Account, object_store: FakeStore
+) -> None:
+    await _import(client, alice, FRONT)
+    document = (await client.get("/documents/", headers=alice.headers)).json()["items"][0]
+    assert await _total(client, bob, "/documents/") == 0
+    response = await client.get(f"/documents/{document['id']}/content", headers=bob.headers)
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("photos", "status"),
+    [
+        ([PNG], 415),
+        ([FRONT, b"%PDF-1.7"], 415),
+        ([FRONT + b"\x00" * (5 * 1024 * 1024)], 413),
+        ([_jpeg(MAX_PHOTO_SIDE + 1, 8)], 413),
+        ([FRONT, _jpeg(8, MAX_PHOTO_SIDE + 1)], 413),
+        ([JPEG], 422),
+        ([FRONT, BACK, FRONT], 422),
+        ([TOO_MANY_SCANS], 422),
+        ([FRONT, TOO_MANY_SCANS], 422),
+        *(([data], 413) for data in DISGUISED.values()),
+    ],
+    ids=[
+        "png",
+        "pdf-as-back",
+        "too-large",
+        "too-wide",
+        "too-tall",
+        "undecodable",
+        "three",
+        "too-many-scans",
+        "too-many-scans-at-the-back",
+        *DISGUISED,
+    ],
+)
+async def test_a_bad_photo_files_and_stores_nothing(
+    client: AsyncClient,
+    alice: Account,
+    object_store: FakeStore,
+    photos: list[bytes],
+    status: int,
+) -> None:
+    response = await _import(client, alice, *photos)
+    assert response.status_code == status, response.text
+    await _assert_nothing_filed(client, alice)
+    assert object_store.versions == {}
+
+
+@pytest.mark.parametrize("chunked", [False, True], ids=["declared", "chunked"])
+async def test_an_oversized_import_body_is_refused_before_it_is_parsed(
+    client: AsyncClient, alice: Account, object_store: FakeStore, chunked: bool
+) -> None:
+    # Not JSON: parsing it would answer 422.
+    body = b"x" * (MAX_IMPORT_BODY_BYTES + 1)
+
+    async def chunks() -> AsyncIterator[bytes]:
+        for start in range(0, len(body), 1024 * 1024):
+            yield body[start : start + 1024 * 1024]
+
+    response = await client.post(
+        "/business-cards/import",
+        content=chunks() if chunked else body,
+        headers={**alice.headers, "Content-Type": "application/json"},
+    )
+    assert response.status_code == 413, response.text
+    await _assert_nothing_filed(client, alice)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ClientError({"Error": {"Code": "AccessDenied"}}, "PutObject"),
+        EndpointConnectionError(endpoint_url="http://s3.invalid"),
+    ],
+    ids=["refused", "unreachable"],
+)
+@pytest.mark.parametrize("failing", ["file", "preview"])
+async def test_a_store_that_refuses_the_photos_files_nothing(
+    client: AsyncClient,
+    alice: Account,
+    object_store: FakeStore,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    failing: str,
+) -> None:
+    async def put_object(key: str, data: bytes, content_type: str) -> None:
+        if key.endswith("_preview") == (failing == "preview"):
+            raise error
+        object_store.put(key, data)
+
+    monkeypatch.setattr(documents, "put_object", put_object)
+    response = await _import(client, alice, FRONT)
+    assert response.status_code == 502, response.text
+    assert "nothing was saved" in response.json()["detail"]
+    await _assert_nothing_filed(client, alice)
+    # What did arrive before the failure is removed again.
+    assert object_store.versions == {}
+
+
+async def test_a_store_failure_keeps_the_scan_for_another_try(
+    client: AsyncClient,
+    alice: Account,
+    reader: FakeReader,
+    scan_card: ScanCard,
+    object_store: FakeStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def put_object(key: str, data: bytes, content_type: str) -> None:
+        raise EndpointConnectionError(endpoint_url="http://s3.invalid")
+
+    monkeypatch.setattr(documents, "put_object", put_object)
+    scan_id = (await scan_card(alice))["id"]
+    response = await client.post(
+        "/business-cards/import",
+        json={
+            "contact": {"name": "Ada Lovelace"},
+            "photos": [base64.b64encode(FRONT).decode("ascii")],
+            "scan_id": scan_id,
+        },
+        headers=alice.headers,
+    )
+    assert response.status_code == 502, response.text
+    assert [item["id"] for item in await _listed(client, alice)] == [scan_id]
+
+
 async def test_import_closes_the_scan_it_came_from(
     client: AsyncClient, alice: Account, reader: FakeReader, scan_card: ScanCard
 ) -> None:
@@ -625,6 +956,11 @@ async def test_the_claude_reader_sends_both_sides_and_parses_the_answer() -> Non
     schema = sent[0]["output_config"]["format"]["schema"]
     assert sorted(schema["required"]) == sorted(CardReading.model_fields)
     assert {"type": "null"} in schema["properties"]["street"]["anyOf"]
+    # The boxes are plain arrays: the API allows 16 union-typed parameters, and
+    # the other fields use them all.
+    for field in ("front_box", "back_box"):
+        assert schema["properties"][field]["type"] == "array"
+    assert sum("anyOf" in prop for prop in schema["properties"].values()) <= 16
 
 
 @pytest.mark.parametrize(

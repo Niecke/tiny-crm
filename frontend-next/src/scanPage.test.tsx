@@ -3,9 +3,10 @@ import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/rea
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { clearCardUploads, keepUpload } from './cardUploads'
 import { routeTree } from './routeTree.gen'
-import { me } from './test/fixtures'
+import { contact, me } from './test/fixtures'
 import { withQueryClient } from './test/query'
 import { http, server, testApi } from './test/server'
 
@@ -32,12 +33,23 @@ const scan = {
   error: null,
 }
 
-function open(url: string) {
+const pending = { id: scan.id, status: 'pending' as const, created_at: scan.created_at, scan: null, error: null }
+
+const ready = {
+  ...pending,
+  status: 'ready' as const,
+  scan: {
+    contact: { name: 'Ada Lovelace' },
+    usage: { model: 'claude-opus-5-5', input_tokens: 1, output_tokens: 1 },
+  },
+}
+
+function open(url: string, draft: typeof pending | typeof ready = pending) {
   server.use(
     http.get('/users/me', ({ response }) => response(200).json(me())),
     http.get('/business-cards/scans', ({ response }) => response(200).json([scan])),
     http.get('/business-cards/scans/{scan_id}', ({ response }) =>
-      response(200).json({ id: scan.id, status: 'pending', created_at: scan.created_at, scan: null, error: null }),
+      response(200).json(draft),
     ),
   )
   const { queryClient } = withQueryClient()
@@ -57,6 +69,8 @@ function open(url: string) {
 }
 
 describe('card scan page', () => {
+  afterEach(clearCardUploads)
+
   test('"Back to the list" goes back instead of adding a second list', async () => {
     const { history } = open('/contacts/scan')
     await userEvent.click(await screen.findByRole('button', { name: 'Review' }, { timeout: 5000 }))
@@ -71,6 +85,30 @@ describe('card scan page', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Back to the list' }, { timeout: 5000 }))
     expect(await screen.findByRole('button', { name: 'Review' })).toBeInTheDocument()
     expect(history.length).toBe(1)
+  }, 20000)
+
+  test('saving sends the photos the tab still holds, with the scan', async () => {
+    URL.createObjectURL = () => 'blob:card'
+    URL.revokeObjectURL = () => undefined
+    // jsdom cannot decode an image, so there is nothing to crop.
+    HTMLImageElement.prototype.decode = () => Promise.reject(new Error('no canvas'))
+    const sent = new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: 'image/jpeg' })
+    keepUpload(scan.id, { front: new File(['original'], 'front.heic'), back: null }, { front: sent, back: null })
+    let body: unknown
+    server.use(
+      http.post('/business-cards/import', async ({ request, response }) => {
+        body = await request.json()
+        return response(201).json(contact())
+      }),
+    )
+    open(`/contacts/scan?scan=${scan.id}`, ready)
+    await userEvent.click(await screen.findByRole('button', { name: 'Save contact' }, { timeout: 5000 }))
+    await vi.waitFor(() => expect(body).toMatchObject({ scan_id: scan.id, photos: ['/9j/'] }))
+  }, 20000)
+
+  test('a review without the photos says they will not be kept', async () => {
+    open(`/contacts/scan?scan=${scan.id}`, ready)
+    expect(await screen.findByText(/no longer in this tab/, {}, { timeout: 5000 })).toBeInTheDocument()
   }, 20000)
 
   test('signing in drops what was cached before', async () => {

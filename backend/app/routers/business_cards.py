@@ -8,29 +8,41 @@ Nothing is filed that the operator has not seen:
    is read, its draft plus the company already on file that the card most likely
    belongs to. DELETE /scans/{id} discards one.
 3. POST /business-cards/import files the corrected draft — the company, if it
-   is new, and the contact under it — and closes the scan, in one transaction,
-   so a failure never leaves a company with nobody at it.
+   is new, the contact under it, and the card's photos as one PDF document on
+   that contact — and closes the scan, in one transaction, so a failure never
+   leaves a company with nobody at it.
 """
 
+import logging
 import re
-from typing import Annotated
+from collections.abc import Callable, Coroutine
+from typing import Annotated, Any
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from botocore.exceptions import BotoCoreError, ClientError
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi.routing import APIRoute
 from procrastinate.exceptions import ProcrastinateException
 from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.types import Message
 
 from app.archive import live
 from app.auth import current_active_user
 from app.auth.users import User
 from app.business_cards import (
     MAX_IMAGE_BYTES,
+    MAX_PHOTO_SCANS,
+    MAX_PHOTO_SIDE,
     CardImage,
     CardReading,
     CardReadUsage,
+    card_pdf,
+    jpeg_scans,
+    jpeg_size,
     sniff_image_type,
+    usable_box,
 )
 from app.config import settings
 from app.db import get_session
@@ -43,6 +55,7 @@ from app.routers.contacts import (
     _reject_orphan_rate,
     with_default_interval,
 )
+from app.routers.documents import store_pdf
 from app.schemas.business_card import (
     BusinessCardImport,
     BusinessCardScan,
@@ -53,6 +66,8 @@ from app.schemas.business_card import (
     OrganizationMatch,
 )
 from app.schemas.contact import ContactRead
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/business-cards", tags=["business-cards"])
 
@@ -81,6 +96,36 @@ _FREEMAIL = frozenset(
 )
 
 
+# Two photos of MAX_IMAGE_BYTES as base64, and 2 MiB for the typed fields.
+MAX_IMPORT_BODY_BYTES = 2 * 4 * ((MAX_IMAGE_BYTES + 2) // 3) + 2 * 1024 * 1024
+
+
+class _BoundedImportRoute(APIRoute):
+    """Stops reading a request body at MAX_IMPORT_BODY_BYTES.
+
+    A size check on `photos` comes too late: the whole body is in memory and
+    parsed before any field is validated, or the caller even authenticated.
+    """
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def bounded(request: Request) -> Response:
+            received = 0
+
+            async def receive() -> Message:
+                nonlocal received
+                message = await request.receive()
+                received += len(message.get("body", b""))
+                if received > MAX_IMPORT_BODY_BYTES:
+                    raise HTTPException(status_code=413, detail="The card's photos are too large")
+                return message
+
+            return await handler(Request(request.scope, receive))
+
+        return bounded
+
+
 async def _read_image(file: UploadFile, side: str) -> CardImage:
     size = file.size
     if size is not None and size > MAX_IMAGE_BYTES:
@@ -94,6 +139,34 @@ async def _read_image(file: UploadFile, side: str) -> CardImage:
             status_code=415, detail=f"The {side} photo must be a JPEG, PNG, GIF or WebP image"
         )
     return CardImage(data, media_type)
+
+
+def _card_document(photos: list[bytes]) -> bytes | None:
+    """The photos of an import as one PDF, or None when none were sent.
+
+    Refuses a bad photo before anything is written.
+    """
+    if not photos:
+        return None
+    for side, data in zip(("front", "back"), photos, strict=False):
+        if len(data) > MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail=f"The {side} photo is larger than 5 MB")
+        if sniff_image_type(data) != "image/jpeg":
+            raise HTTPException(status_code=415, detail=f"The {side} photo must be a JPEG image")
+        if jpeg_scans(data) > MAX_PHOTO_SCANS:
+            raise HTTPException(status_code=422, detail=f"The {side} photo has too many scans")
+        size = jpeg_size(data)
+        if size is None:
+            raise HTTPException(status_code=422, detail="A card photo could not be read")
+        if max(size) > MAX_PHOTO_SIDE:
+            raise HTTPException(
+                status_code=413,
+                detail=f"The {side} photo is larger than {MAX_PHOTO_SIDE} pixels a side",
+            )
+    try:
+        return card_pdf(photos)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="A card photo could not be read") from None
 
 
 def _clean(value: str | None) -> str | None:
@@ -214,7 +287,8 @@ async def scan_business_card(
     """Take photos of a card's front and, if it has one, its back, to be read.
 
     Answers at once; the worker reads the card and GET /scans/{id} shows the
-    draft. The photos are kept only until then.
+    draft. The scan keeps the photos only until then: `import` is sent them
+    again to file them.
     """
     if not settings.anthropic_api_key:
         raise HTTPException(
@@ -287,13 +361,16 @@ async def get_card_scan(
         raise HTTPException(status_code=404, detail="Scan not found")
     draft = None
     if row.status == "ready":
-        contact, organization = to_drafts(CardReading.model_validate(row.reading))
+        reading = CardReading.model_validate(row.reading)
+        contact, organization = to_drafts(reading)
         match = await find_organization(session, user, organization) if organization else None
         draft = BusinessCardScan(
             contact=contact,
             organization=organization,
             match=match,
             usage=CardReadUsage.model_validate(row.usage),
+            front_box=usable_box(reading.front_box),
+            back_box=usable_box(reading.back_box),
         )
     return CardScanRead.model_validate(
         {
@@ -323,13 +400,16 @@ async def discard_card_scan(
     await session.commit()
 
 
-@router.post("/import", response_model=ContactRead, status_code=201)
 async def import_business_card(
     body: BusinessCardImport,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
 ) -> Contact:
-    """File a checked card: a new company if one is given, and the contact under it."""
+    """File a checked card: a new company if one is given, the contact under it,
+    and the photos, if sent, as a PDF document on the contact.
+
+    If the object store refuses the file, the answer is 502 and nothing is filed.
+    """
     if body.organization is not None and body.contact.organization_id is not None:
         raise HTTPException(
             status_code=422,
@@ -337,6 +417,7 @@ async def import_business_card(
         )
     await _check_organization(session, body.contact.organization_id, user)
     _reject_orphan_rate(body.contact.known_day_rate, body.contact.rate_currency)
+    pdf = _card_document(body.photos)
 
     values = body.contact.model_dump()
     if body.organization is not None:
@@ -349,6 +430,17 @@ async def import_business_card(
     )
     contact = Contact(**values, user_id=user.id)
     session.add(contact)
+    if pdf is not None:
+        await session.flush()
+        try:
+            document = await store_pdf(user.id, f"Business card – {contact.name}", pdf, [contact])
+        except (BotoCoreError, ClientError):
+            logger.exception("Could not store a business card's photos")
+            raise HTTPException(
+                status_code=502,
+                detail="The card's photos could not be stored, so nothing was saved — try again",
+            ) from None
+        session.add(document)
     if body.scan_id is not None:
         # An id that matches nothing is ignored: the corrected card must not be
         # lost because its draft expired meanwhile.
@@ -356,3 +448,14 @@ async def import_business_card(
     await session.commit()
     await session.refresh(contact)
     return contact
+
+
+# Not @router.post, which cannot set the route class of a single route.
+router.add_api_route(
+    "/import",
+    import_business_card,
+    methods=["POST"],
+    response_model=ContactRead,
+    status_code=201,
+    route_class_override=_BoundedImportRoute,
+)

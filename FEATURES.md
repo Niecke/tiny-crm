@@ -166,9 +166,13 @@ screen: Contacts → **Scan card** (#262, #287)
 card's front and, optionally, its back (multipart `front` / `back`; JPEG, PNG,
 GIF or WebP by their bytes, 5 MB a side) and answers **202** with a scan id at
 once; the worker reads the card. A scan is `pending`, `reading`, `ready` or
-`failed`. A ready one holds a *draft*: the person, the company, and the company
+`failed`. A ready one holds a *draft*: the person, the company, the company
 already on file it most likely is — matched when the scan is fetched, so it
-reflects the companies on file at review time. Nothing is filed until `import`
+reflects the companies on file at review time — and where the card sits in each
+photo (`front_box` / `back_box`: `[left, top, right, bottom]` in pixels of the
+photo as the model saw it, or `null`). Those are the upload's own pixels unless
+the model downscaled a large photo first; the screen sends at most 1600 pixels a
+side, which the default model does not downscale. Nothing is filed until `import`
 files the corrected draft: either a new `organization` or
 `contact.organization_id` for one on file (both is a 422), created in one
 transaction so a refused contact never leaves a company behind. With `scan_id`
@@ -179,10 +183,30 @@ first, so drafts survive a closed tab. `DELETE` discards one in any state. The
 worker sweeps every 10 minutes: a scan still unread after an hour fails, and any
 scan is deleted 7 days after it was created.
 
-**The photos are stored only until read.** They wait in the scan's row in
+**The scan stores the photos only until read.** They wait in the scan's row in
 Postgres, never in the job's arguments, and are cleared in the same statement
 that records the result or the final failure. The nightly dump holds no rows of
 this table; a Hetzner server snapshot taken while a photo waits does.
+
+**The card is kept.** `import` also takes `photos`: up to two base64 JPEGs, front
+first, 5 MB each. They become one PDF, a page per side, filed on the new contact
+as the document `Business card – <name>`. A photo that is too large (413), not a
+JPEG (415), over 3000 pixels a side (413), with more than 100 scans (422),
+undecodable (422) or a third one (422) is refused before anything is written; if the object store refuses the file, the answer is **502** and no
+contact, company or document is filed. Without `photos` no document is made.
+
+The server has deleted its copy by the time of the review, so the screen sends
+the photos it still holds in the tab. After a reload, on another device or after
+signing out it has none: the review says so, and the contact is saved without a
+document.
+
+**Cropping.** The model returns the card's edges along with the fields. The
+screen cuts each photo to them, with a 2% margin, and shows what will be stored;
+each cropped side can be switched back to the whole photo. A missing or
+nonsensical box, or one under a tenth of the photo's width or height, never
+blocks anything — the whole photo is used. The crop is an
+upright rectangle: a tilted card keeps some background. A side the browser
+cannot turn into a JPEG is not stored, and the review says so.
 
 **The reading is Claude's.** `app/business_cards.py` sends the photos to the
 Anthropic API (`ANTHROPIC_API_KEY`, model `BUSINESS_CARD_MODEL`) and gets back a
@@ -811,6 +835,9 @@ Attaches many-to-many to **contacts, organizations, deals and projects** — one
 framework agreement covers two deals, and the same NDA is filed against both
 the person and their company without being uploaded twice.
 
+A business card scan creates one too: the card's photos, filed on the new
+contact (Business card scanning).
+
 **Filters.** `?search` (title) · `?contact_id` · `?organization_id` ·
 `?deal_id` · `?project_id` · `?tag` (see Tags). Two at once narrow rather than widen.
 
@@ -1378,8 +1405,8 @@ to Paperless-ngx (Documents, above) is **not** erased: the confirmation warns
 that one may exist and must be deleted there.
 
 Erasing is per record. Deleting a contact does not delete the documents filed
-under them (the links are `SET NULL`); a person's documents have to be deleted
-one by one, and so do the interactions and tasks that name them in free text.
+under them (the links are `SET NULL`); a person's documents — the photos of
+their business card among them — have to be deleted one by one, and so do the interactions and tasks that name them in free text.
 
 **Retention.** Apart from lead candidates and blocks, which a nightly job
 deletes after fixed periods (Lead candidates, above), and business card scans,

@@ -730,7 +730,8 @@ export interface paths {
          * @description Take photos of a card's front and, if it has one, its back, to be read.
          *
          *     Answers at once; the worker reads the card and GET /scans/{id} shows the
-         *     draft. The photos are kept only until then.
+         *     draft. The scan keeps the photos only until then: `import` is sent them
+         *     again to file them.
          */
         post: operations["scan_business_card_business_cards_scan_post"];
         delete?: never;
@@ -795,7 +796,10 @@ export interface paths {
         put?: never;
         /**
          * Import Business Card
-         * @description File a checked card: a new company if one is given, and the contact under it.
+         * @description File a checked card: a new company if one is given, the contact under it,
+         *     and the photos, if sent, as a PDF document on the contact.
+         *
+         *     If the object store refuses the file, the answer is 502 and nothing is filed.
          */
         post: operations["import_business_card_business_cards_import_post"];
         delete?: never;
@@ -3890,6 +3894,11 @@ export interface components {
         BusinessCardImport: {
             contact: components["schemas"]["ContactCreate"];
             organization?: components["schemas"]["OrganizationCreate"] | null;
+            /**
+             * Photos
+             * @default []
+             */
+            photos: string[];
             /** Scan Id */
             scan_id?: string | null;
         };
@@ -3899,6 +3908,10 @@ export interface components {
             organization?: components["schemas"]["CardOrganizationDraft"] | null;
             match?: components["schemas"]["OrganizationMatch"] | null;
             usage: components["schemas"]["CardReadUsage"];
+            /** Front Box */
+            front_box?: number[] | null;
+            /** Back Box */
+            back_box?: number[] | null;
         };
         /**
          * CalendarFeedCreated
