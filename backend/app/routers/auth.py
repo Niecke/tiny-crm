@@ -44,7 +44,7 @@ async def login(
     # past the lock; a successful login takes it back below.
     retry_after = await claim_login_attempt(credentials.username)
     if retry_after is not None:
-        raise await locked_out(request, retry_after)
+        raise locked_out(request, retry_after)
 
     user = await user_manager.authenticate(credentials)
     # One answer for a wrong password and a deactivated account, as in
@@ -99,7 +99,7 @@ async def verify_mfa(
 
     retry_after = await claim_login_attempt(user.email)
     if retry_after is not None:
-        raise await locked_out(request, retry_after)
+        raise locked_out(request, retry_after)
     if not await mfa.claim_code(db, user, body.code):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_MFA_CODE_REJECTED)
 

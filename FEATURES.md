@@ -1973,9 +1973,10 @@ directly (`app/job_status.py`) — check them when upgrading it.
   leaves it. Addresses, tokens, subjects and bodies are never logged.
 - **Login throttle** (`app/ratelimit.py`): sliding window of *failed* logins per
   client address, `LOGIN_MAX_FAILURES` (10) per `LOGIN_FAILURE_WINDOW_SECONDS`
-  (300). Over budget → 429 with `Retry-After`. Counted in middleware, because a
-  dependency runs before the handler and cannot see whether the credentials were
-  accepted. Every failure logs at WARNING with the source address. Wrong
+  (300). Over budget → 429 with `Retry-After`. An attempt takes its place in
+  the window before the password or code is checked, so requests arriving
+  together get no more than the budget; middleware gives the place back unless
+  the answer is a failure. Every failure logs at WARNING with the source address. Wrong
   passwords on the password change, and wrong passwords or codes on the MFA
   account endpoints, count too. The budget is shared by all backend pods and
   survives a redeploy (Redis, see "Rate-limit counters" below).
@@ -2003,7 +2004,8 @@ directly (`app/job_status.py`) — check them when upgrading it.
   (`RATE_LIMIT_USER_PER_MINUTE`) or 120 per address without a valid token
   (`RATE_LIMIT_IP_PER_MINUTE`). `/health`, `/version` and `/auth/jwt/refresh`
   are never limited. The agent API falls under the same ceiling, charged once
-  its token is verified.
+  its token is verified; a request there that never reaches the token check
+  (unknown path, wrong method, unreadable body) counts against the address.
 - **Rate-limit counters** (`app/ratelimit_store.py`): in Redis (`REDIS_URL`),
   one ephemeral pod shared by the backend's pods. Without it, or while it is
   unreachable, each pod counts in its own memory: every limit still applies, per

@@ -31,14 +31,17 @@ from app.config import Environment, settings
 
 logger = logging.getLogger(__name__)
 
-# A Redis that does not answer must not hold requests up.
-_TIMEOUT_SECONDS = 0.25
+# A Redis that does not answer must not hold requests up. The read timeout is the
+# generous one: it also runs while something else keeps the event loop busy, and
+# one stalled read must not pass for an outage, which would forget every count.
+_CONNECT_TIMEOUT_SECONDS = 1.0
+_TIMEOUT_SECONDS = 2.0
 # After a failed call Redis is left alone this long, so an outage does not add a
 # timeout to every request.
 _SKIP_AFTER_FAILURE_SECONDS = 5.0
 # Connections per process, and how long a request waits for a free one.
 _MAX_CONNECTIONS = 50
-_POOL_WAIT_SECONDS = 1.0
+_POOL_WAIT_SECONDS = 2.0
 
 _PREFIX = "rl:"
 
@@ -71,8 +74,16 @@ class Store(Protocol):
         """
         ...
 
-    async def record_failure(self, key: str, limit: int, window: int) -> tuple[int, int | None]:
-        """Add a failure to a sliding window; then as `failure_state`."""
+    async def claim_failure(self, key: str, limit: int, window: int) -> tuple[float, int | None]:
+        """Take one of the `limit` places in a sliding window of failures.
+
+        The wait is None if there was one: it stays taken unless the returned
+        stamp is given back to `release_failure`. Otherwise nothing was added.
+        """
+        ...
+
+    async def release_failure(self, key: str, stamp: float) -> None:
+        """Give a claimed place back: the attempt was no failure."""
         ...
 
     async def failure_state(self, key: str, limit: int, window: int) -> tuple[int, int | None]:
@@ -149,8 +160,11 @@ class MemoryStore:
             return None
         return max(1, math.ceil(entry.expires_at - now))
 
-    async def record_failure(self, key: str, limit: int, window: int) -> tuple[int, int | None]:
+    async def claim_failure(self, key: str, limit: int, window: int) -> tuple[float, int | None]:
+        _, wait = await self.failure_state(key, limit, window)
         now = _now()
+        if wait is not None:
+            return now, wait
         self._sweep(now)
         entry = self._get(key, now)
         if entry is None:
@@ -158,7 +172,12 @@ class MemoryStore:
         entry.failures.append(now)
         del entry.failures[:-limit]
         entry.expires_at = now + window
-        return await self.failure_state(key, limit, window)
+        return now, None
+
+    async def release_failure(self, key: str, stamp: float) -> None:
+        entry = self._entries.get(key)
+        if entry is not None and stamp in entry.failures:
+            entry.failures.remove(stamp)
 
     async def failure_state(self, key: str, limit: int, window: int) -> tuple[int, int | None]:
         now = _now()
@@ -183,11 +202,14 @@ class MemoryStore:
         entry.count += 1
         entry.last_event_at = now
         seconds = lock_seconds(entry.count)
-        entry.locked_until = now + seconds
+        # 0, not `now`: a request a moment behind would read `now` as a lock.
+        entry.locked_until = now + seconds if seconds else 0.0
         entry.expires_at = now + max(decay, seconds)
         return None
 
     async def claim_cooldown(self, key: str, seconds: int) -> int | None:
+        if seconds <= 0:
+            return None
         now = _now()
         self._sweep(now)
         entry = self._get(key, now)
@@ -212,22 +234,24 @@ if count <= tonumber(ARGV[1]) then return 0 end
 return math.max(1, math.ceil(redis.call('PTTL', KEYS[1]) / 1000))
 """
 
-# ARGV: now, window, limit, 1 to add a failure
+# ARGV: now, window, limit, 1 to claim a place
 _FAILURES = """
 local now, window, limit = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3])
-if ARGV[4] == '1' then
-  redis.call('RPUSH', KEYS[1], ARGV[1])
-  redis.call('LTRIM', KEYS[1], -limit, -1)
-  redis.call('PEXPIRE', KEYS[1], window * 1000)
-end
 local stamps = redis.call('LRANGE', KEYS[1], 0, -1)
 local count = 0
 for _, stamp in ipairs(stamps) do
   if tonumber(stamp) > now - window then count = count + 1 end
 end
-if count < limit or count == 0 then return {count, 0} end
-local oldest = tonumber(stamps[#stamps - limit + 1])
-return {count, math.max(1, math.floor(window - (now - oldest)) + 1)}
+if count >= limit and count > 0 then
+  local oldest = tonumber(stamps[#stamps - limit + 1])
+  return {count, math.max(1, math.floor(window - (now - oldest)) + 1)}
+end
+if ARGV[4] == '1' then
+  redis.call('RPUSH', KEYS[1], ARGV[1])
+  redis.call('LTRIM', KEYS[1], -limit, -1)
+  redis.call('PEXPIRE', KEYS[1], window * 1000)
+end
+return {count, 0}
 """
 
 # ARGV: now, free failures, cap, decay. The schedule is lock_seconds().
@@ -242,8 +266,9 @@ if (tonumber(stored[3]) or 0) <= now - decay then count = 0 end
 count = count + 1
 local seconds = 0
 if count > free then seconds = math.min(2 ^ (count - free), cap) end
-redis.call('HSET', KEYS[1], 'count', count,
-  'locked_until', string.format('%.6f', now + seconds), 'last_event_at', ARGV[1])
+local until_ = 0
+if seconds > 0 then until_ = string.format('%.6f', now + seconds) end
+redis.call('HSET', KEYS[1], 'count', count, 'locked_until', until_, 'last_event_at', ARGV[1])
 redis.call('EXPIRE', KEYS[1], math.max(decay, seconds))
 return 0
 """
@@ -270,18 +295,24 @@ class RedisStore:
         return int(wait) or None
 
     async def _failure_window(
-        self, key: str, limit: int, window: int, *, add: bool
+        self, key: str, limit: int, window: int, now: float, *, claim: bool
     ) -> tuple[int, int | None]:
         count, wait = await self._failures(
-            keys=[_PREFIX + key], args=[f"{_now():.6f}", window, limit, int(add)]
+            keys=[_PREFIX + key], args=[f"{now:.6f}", window, limit, int(claim)]
         )
         return int(count), int(wait) or None
 
-    async def record_failure(self, key: str, limit: int, window: int) -> tuple[int, int | None]:
-        return await self._failure_window(key, limit, window, add=True)
+    async def claim_failure(self, key: str, limit: int, window: int) -> tuple[float, int | None]:
+        # Rounded as it is stored, so release_failure finds it again.
+        now = round(_now(), 6)
+        _, wait = await self._failure_window(key, limit, window, now, claim=True)
+        return now, wait
+
+    async def release_failure(self, key: str, stamp: float) -> None:
+        await self.client.lrem(_PREFIX + key, -1, f"{stamp:.6f}")
 
     async def failure_state(self, key: str, limit: int, window: int) -> tuple[int, int | None]:
-        return await self._failure_window(key, limit, window, add=False)
+        return await self._failure_window(key, limit, window, _now(), claim=False)
 
     async def claim_backoff(self, key: str) -> int | None:
         wait = await self._backoff(
@@ -296,6 +327,8 @@ class RedisStore:
         return int(wait) or None
 
     async def claim_cooldown(self, key: str, seconds: int) -> int | None:
+        if seconds <= 0:
+            return None
         wait = await self._cooldown(keys=[_PREFIX + key], args=[seconds])
         return int(wait) or None
 
@@ -334,8 +367,11 @@ class FallbackStore:
     async def hit(self, key: str, limit: int, window: int) -> int | None:
         return await self._run(lambda store: store.hit(key, limit, window))
 
-    async def record_failure(self, key: str, limit: int, window: int) -> tuple[int, int | None]:
-        return await self._run(lambda store: store.record_failure(key, limit, window))
+    async def claim_failure(self, key: str, limit: int, window: int) -> tuple[float, int | None]:
+        return await self._run(lambda store: store.claim_failure(key, limit, window))
+
+    async def release_failure(self, key: str, stamp: float) -> None:
+        await self._run(lambda store: store.release_failure(key, stamp))
 
     async def failure_state(self, key: str, limit: int, window: int) -> tuple[int, int | None]:
         return await self._run(lambda store: store.failure_state(key, limit, window))
@@ -369,7 +405,7 @@ def _create_client(url: str) -> Redis:
         url,
         max_connections=_MAX_CONNECTIONS,
         timeout=_POOL_WAIT_SECONDS,
-        socket_connect_timeout=_TIMEOUT_SECONDS,
+        socket_connect_timeout=_CONNECT_TIMEOUT_SECONDS,
         socket_timeout=_TIMEOUT_SECONDS,
         retry=Retry(NoBackoff(), 0),
         decode_responses=True,

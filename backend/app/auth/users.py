@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import OAuth2PasswordRequestForm
 from fastapi_users import (
     BaseUserManager,
     FastAPIUsers,
@@ -24,6 +25,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.auth.api_tokens import revoke_all
 from app.auth.calendar_feed import delete_feed
+from app.auth.hashing import hash_password, verify_password
 from app.auth.mail_inbox import delete_inbox
 from app.auth.sessions import close_sessions, read_access_token, session_is_open
 from app.auth.throttle import claim_reset_mail, clear_login
@@ -83,6 +85,31 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, UUID]):
         # The request's own session, for the sessions table (app/auth/sessions.py).
         self.db = user_db.session
         self.mail_sender = mail_sender
+
+    # fastapi-users hashes on the event loop. These two are what a stranger can
+    # make the API do, so they are redone here without that (app/auth/hashing.py).
+    async def authenticate(self, credentials: OAuth2PasswordRequestForm) -> User | None:
+        try:
+            user = await self.get_by_email(credentials.username)
+        except exceptions.UserNotExists:
+            # Hash anyway, so an unknown address takes as long as a known one.
+            await hash_password(self.password_helper, credentials.password)
+            return None
+        verified, new_hash = await verify_password(
+            self.password_helper, credentials.password, user.hashed_password
+        )
+        if not verified:
+            return None
+        if new_hash is not None:
+            await self.user_db.update(user, {"hashed_password": new_hash})
+        return user
+
+    async def forgot_password(self, user: User, request: Request | None = None) -> None:
+        """As in fastapi-users, minus the token: the worker mints the one it mails
+        (see on_after_forgot_password), so hashing one here bought nothing."""
+        if not user.is_active:
+            raise UserInactive()
+        await self.on_after_forgot_password(user, "", request)
 
     def password_token(self, user: User) -> str:
         """A token for POST /auth/reset-password — the same one forgot_password()

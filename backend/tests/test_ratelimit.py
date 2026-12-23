@@ -12,7 +12,7 @@ pytestmark = pytest.mark.usefixtures("throttle_store")
 
 async def _fail(ip: str, times: int) -> None:
     for _ in range(times):
-        await ratelimit.record_failed_login(ip)
+        await ratelimit.claim_login_slot(ip)
 
 
 async def test_an_address_is_allowed_until_its_budget_is_spent() -> None:

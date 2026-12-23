@@ -3,10 +3,12 @@ Redis keeps, and what happens while Redis is away."""
 
 import asyncio
 import logging
+import threading
+import time
 from collections.abc import Callable
 
 import pytest
-from fakeredis import FakeServer
+from fakeredis import FakeServer, TcpFakeServer
 from redis.asyncio import BlockingConnectionPool
 
 from app import ratelimit_store
@@ -42,12 +44,57 @@ async def test_a_window_ends(later: Callable[[float], None]) -> None:
     assert await store.hit("k", 1, 60) is None
 
 
-async def test_failures_are_counted_up_to_the_limit(throttle_store: Store) -> None:
-    states = [await throttle_store.record_failure("f", 3, 60) for _ in range(5)]
+async def test_failures_are_claimed_up_to_the_limit(throttle_store: Store) -> None:
+    claims = await asyncio.gather(*(throttle_store.claim_failure("f", 3, 60) for _ in range(10)))
 
-    assert [count for count, _ in states] == [1, 2, 3, 3, 3]
-    assert [wait is None for _, wait in states] == [True, True, False, False, False]
+    assert [wait is None for _, wait in claims].count(True) == 3
     assert (await throttle_store.failure_state("f", 3, 60))[0] == 3
+
+
+async def test_a_released_claim_is_free_again(throttle_store: Store) -> None:
+    await throttle_store.claim_failure("f", 2, 60)
+    stamp, _ = await throttle_store.claim_failure("f", 2, 60)
+
+    await throttle_store.release_failure("f", stamp)
+
+    assert await throttle_store.failure_state("f", 2, 60) == (1, None)
+
+
+async def test_a_free_failure_is_no_lock_for_a_clock_behind(
+    throttle_store: Store, later: Callable[[float], None]
+) -> None:
+    later(5)
+    assert await throttle_store.claim_backoff("b") is None
+    later(-1)
+
+    assert await throttle_store.claim_backoff("b") is None
+
+
+async def test_a_cooldown_of_zero_never_runs(throttle_store: Store) -> None:
+    assert await throttle_store.claim_cooldown("c", 0) is None
+    assert await throttle_store.claim_cooldown("c", 0) is None
+
+
+async def test_a_busy_event_loop_is_not_an_outage() -> None:
+    server = TcpFakeServer(("127.0.0.1", 0))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    client = ratelimit_store._create_client(f"redis://127.0.0.1:{server.server_address[1]}/0")
+    store = FallbackStore(RedisStore(client), MemoryStore())
+    try:
+        await store.hit("k", 5, 60)  # connect first
+        pending = asyncio.create_task(store.hit("k", 5, 60))
+        await asyncio.sleep(0)
+        assert not pending.done()
+
+        time.sleep(0.6)  # the loop is blocked while the reply is due
+        await pending
+
+        assert len(store.memory) == 0
+        assert await client.get("rl:k") == "2"
+    finally:
+        await client.aclose()
+        server.shutdown()
+        server.server_close()
 
 
 async def test_backoff_follows_the_python_schedule(
@@ -83,7 +130,7 @@ async def test_clear_says_whether_there_was_anything(throttle_store: Store) -> N
 async def test_every_redis_key_expires() -> None:
     store = fake_redis_store()
     await store.hit("hit", 5, 600)
-    await store.record_failure("fail", 5, 300)
+    await store.claim_failure("fail", 5, 300)
     await store.claim_backoff("login")
     await store.claim_cooldown("cooldown", 30)
 
@@ -105,8 +152,8 @@ async def test_two_clients_on_one_redis_share_a_budget() -> None:
     await second.hit("k", 2, 60)
     assert await first.hit("k", 2, 60) is not None
 
-    await first.record_failure("f", 2, 60)
-    await second.record_failure("f", 2, 60)
+    await first.claim_failure("f", 2, 60)
+    await second.claim_failure("f", 2, 60)
     assert (await first.failure_state("f", 2, 60))[1] is not None
 
     for _ in range(FREE + 1):
@@ -177,7 +224,7 @@ async def test_memory_is_swept_and_capped(
     monkeypatch.setattr(ratelimit_store, "_MAX_TRACKED_KEYS", 3)
     store = MemoryStore()
     await store.claim_backoff("login")
-    await store.record_failure("failures", 5, 300)
+    await store.claim_failure("failures", 5, 300)
     await store.claim_cooldown("expired", 1)
     for n in range(5):
         await store.hit(f"ip:{n}", 5, 120)

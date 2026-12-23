@@ -153,3 +153,26 @@ async def test_a_bad_agent_token_counts_against_the_address(client: AsyncClient)
         assert (await client.get("/v1/agent/tasks/today", headers=bad)).status_code == 401
 
     _assert_limited(await client.get("/v1/agent/tasks/today", headers=bad), 60)
+
+
+@pytest.mark.usefixtures("small_ceiling")
+@pytest.mark.parametrize(
+    ("method", "path", "content", "expected"),
+    [
+        ("GET", "/v1/agent/nope", None, 404),
+        ("POST", "/v1/agent/search", None, 405),
+        ("POST", "/v1/agent/proposals", "{", 422),
+    ],
+)
+async def test_agent_requests_that_skip_the_token_check_count_against_the_address(
+    client: AsyncClient, method: str, path: str, content: str | None, expected: int
+) -> None:
+    async def send() -> Response:
+        return await client.request(
+            method, path, content=content, headers={"Content-Type": "application/json"}
+        )
+
+    for _ in range(2):
+        assert (await send()).status_code == expected
+
+    _assert_limited(await send(), 60)

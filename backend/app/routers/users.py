@@ -7,6 +7,7 @@ from procrastinate.exceptions import ProcrastinateException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import current_active_user, mfa
+from app.auth.hashing import hash_password, verify_password
 from app.auth.sessions import close_sessions
 from app.auth.throttle import claim_login_attempt, claim_send_now, clear_login, release_send_now
 from app.auth.users import User, UserManager, current_session_id, get_user_manager
@@ -161,15 +162,15 @@ async def change_password(
     point when the reason for the change is a lost laptop.
     """
     await _claim_guess(request, user_manager, user)
-    verified, _ = user_manager.password_helper.verify_and_update(
-        body.old_password, user.hashed_password
+    verified, _ = await verify_password(
+        user_manager.password_helper, body.old_password, user.hashed_password
     )
     if not verified:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="INVALID_OLD_PASSWORD")
     await clear_login(user.email)
 
     await user_manager.validate_password(body.new_password, user)
-    new_hash = user_manager.password_helper.hash(body.new_password)
+    new_hash = await hash_password(user_manager.password_helper, body.new_password)
     await user_manager.user_db.update(
         user,
         {"hashed_password": new_hash, "password_changed_at": datetime.now(UTC)},
@@ -177,8 +178,10 @@ async def change_password(
     await close_sessions(user_manager.db, user.id, keep=session_id)
 
 
-def _check_password(user_manager: UserManager, user: User, password: str) -> None:
-    verified, _ = user_manager.password_helper.verify_and_update(password, user.hashed_password)
+async def _check_password(user_manager: UserManager, user: User, password: str) -> None:
+    verified, _ = await verify_password(
+        user_manager.password_helper, password, user.hashed_password
+    )
     if not verified:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="PASSWORD_INCORRECT")
 
@@ -191,7 +194,7 @@ async def _claim_guess(request: Request, user_manager: UserManager, user: User) 
     """
     retry_after = await claim_login_attempt(user.email)
     if retry_after is not None:
-        raise await locked_out(request, retry_after)
+        raise locked_out(request, retry_after)
 
 
 def _conflict(detail: str) -> HTTPException:
@@ -237,7 +240,7 @@ async def confirm_mfa_setup(
     if secret is None:
         raise _conflict("MFA_SETUP_NOT_STARTED")
     await _claim_guess(request, user_manager, user)
-    _check_password(user_manager, user, body.password)
+    await _check_password(user_manager, user, body.password)
     step = mfa.matching_step(secret, body.code)
     if step is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="MFA_CODE_INVALID")
@@ -265,7 +268,7 @@ async def replace_recovery_codes(
     if not mfa.is_enabled(user):
         raise _conflict("MFA_NOT_ENABLED")
     await _claim_guess(request, user_manager, user)
-    _check_password(user_manager, user, body.password)
+    await _check_password(user_manager, user, body.password)
     await clear_login(user.email)
     codes = await mfa.replace_recovery_codes(user_manager.db, user.id)
     return MfaRecoveryCodes(recovery_codes=codes)
@@ -287,7 +290,7 @@ async def disable_mfa(
     if not mfa.is_enabled(user):
         raise _conflict("MFA_NOT_ENABLED")
     await _claim_guess(request, user_manager, user)
-    _check_password(user_manager, user, body.password)
+    await _check_password(user_manager, user, body.password)
     if not await mfa.claim_code(user_manager.db, user, body.code):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="MFA_CODE_INVALID")
     await clear_login(user.email)

@@ -56,7 +56,7 @@ async def current_token_user(
         await charge_bad_token(request)
         raise _unauthorized()
     # The general ceiling: the middleware leaves /v1/agent/ to this dependency.
-    await charge_token_user(user.id)
+    await charge_token_user(request, user.id)
 
     now = datetime.now(UTC)
     if token.last_used_at is None or now - token.last_used_at > LAST_USED_RESOLUTION:
