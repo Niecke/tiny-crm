@@ -1261,7 +1261,7 @@ OpenAI-compatible endpoint (`POST {base_url}/chat/completions` with a strict
 `json_schema` response format — OpenAI, Gemini, Anthropic, Ollama, vLLM), the
 model, an API key if the endpoint wants one, and web search: none or **Tavily**
 with its own key. Keys are Fernet-sealed with `RESEARCH_ENCRYPTION_KEY` and
-never returned. A base URL on another scheme, host or port needs the API key
+never returned; the saved LLM key can be removed on its own. A base URL on another scheme, host or port needs the API key
 entered again. **Test connection** tries the saved settings, LLM and search
 separately, at most once a minute.
 
@@ -1280,9 +1280,12 @@ the results go to the model marked as untrusted.
   `street`, `postal_code`, `city`, `country`. Never a name, notes, tags or
   anything about consent or do-not-contact.
 - At most one `update` proposal, with only values that differ from the record
-  and from pending proposals, and that pass the record's own validation. With
-  search on, a value must cite one of the search results. A domain is proposed
-  as a bare host (`acme.at`, not `https://www.acme.at/`).
+  and from pending proposals, and that pass the record's own validation. Phones
+  are compared by their digits, and a contact's secondary e-mail and phone
+  count as known. With search on, a value must cite one of the search results,
+  a `website` must be a link the search showed (or the front page of a host it
+  named) and a `domain` a host it named. A domain is proposed as a bare host
+  (`acme.at`, not `https://www.acme.at/`).
 - Key executives become up to 5 `create` contact proposals linked to the
   organization; names already on it, or pending, are skipped. With search on, a
   person's profile link is kept only if a search result's URL or text holds it.
@@ -1323,7 +1326,7 @@ the bucket is still in `documents.json` and is named in the manifest's
 
 Left out on purpose: the password hash, the MFA secret and recovery codes, API
 token hashes, refresh sessions, and the Google connection (OAuth tokens and the
-sync's bookkeeping). They are credentials, not data about anyone, and a copy in
+sync's bookkeeping), and the AI research settings with their keys. They are credentials, not data about anyone, and a copy in
 a downloaded file is a copy that can leak. Earlier versions of a replaced
 document file are not exported either: the export is the current state plus
 the change history. Nor are the mail inbox (token hash and sender addresses)

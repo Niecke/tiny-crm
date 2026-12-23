@@ -61,6 +61,8 @@ MAX_VALUE_LENGTH = 500
 MAX_RESULT_CONTENT = 2000
 MAX_QUERY_LENGTH = 400
 _LINK = re.compile(r"""https?://[^\s<>"'`()\[\]{}|]+""", re.IGNORECASE)
+# A host name as a page writes it, also without a scheme or in an e-mail address.
+_HOST = re.compile(r"[\w-]+(?:\.[\w-]+)+")
 
 REASON = "Automated AI Web Research"
 REASON_NO_SEARCH = (
@@ -263,6 +265,8 @@ class Findings:
     sources: frozenset[str] | None
     # Those, and every URL the results' text holds.
     links: frozenset[str] = frozenset()
+    # The hosts of those, and every host name the results' text holds.
+    hosts: frozenset[str] = frozenset()
 
 
 def _links(results: list[SearchResult]) -> frozenset[str]:
@@ -271,6 +275,14 @@ def _links(results: list[SearchResult]) -> frozenset[str]:
     for result in results:
         links.update(link.rstrip(".,;:!?") for link in _LINK.findall(result.content))
     return frozenset(links)
+
+
+def _hosts(results: list[SearchResult], links: frozenset[str]) -> frozenset[str]:
+    """Whole host names, so that a part of one does not pass."""
+    hosts = {_bare_host(link) for link in links}
+    for result in results:
+        hosts.update(h.lower().removeprefix("www.") for h in _HOST.findall(result.content))
+    return frozenset(hosts - {""})
 
 
 async def research(provider: Provider, subject: Subject, focus: ResearchFocus) -> Findings:
@@ -292,7 +304,8 @@ async def research(provider: Provider, subject: Subject, focus: ResearchFocus) -
         raise ResearchError("The LLM provider sent an unusable answer")
     if results is None:
         return Findings(answer, None)
-    return Findings(answer, frozenset(r.url for r in results), _links(results))
+    links = _links(results)
+    return Findings(answer, frozenset(r.url for r in results), links, _hosts(results, links))
 
 
 # --- What is taken back -------------------------------------------------------
@@ -322,6 +335,9 @@ def _is_web_url(url: str) -> bool:
 def _bare_host(value: str) -> str:
     """ "https://www.Foo.at/about" -> "foo.at", or "" if there is no host.
 
+    A host has a dot and a top level of two characters or more, so that "N/A",
+    "n.a." or "unknown" are not taken for one.
+
     Not `domain_key`: that is for comparing, and casefolds "ß" into "ss".
     """
     try:
@@ -329,7 +345,33 @@ def _bare_host(value: str) -> str:
     except ValueError:
         return ""
     host = host.removeprefix("www.").strip(".")
+    labels = host.split(".")
+    if len(labels) < 2 or len(labels[-1]) < 2 or not all(labels):
+        return ""
     return "" if any(c.isspace() for c in host) else host
+
+
+def _was_shown(field: str, value: str, findings: Findings) -> bool:
+    """A link is clickable once approved: with search on, its host must be one
+    the search showed, not one the model was talked into."""
+    if findings.sources is None:
+        return True
+    if field == "domain":
+        return value in findings.hosts
+    if field != "website":
+        return True
+    if value in findings.links:
+        return True
+    # The front page of a shown host, which pages often name without a scheme.
+    host = _bare_host(value)
+    front = {
+        f"{s}://{w}{host}{p}" for s in ("https", "http") for w in ("", "www.") for p in ("", "/")
+    }
+    return host in findings.hosts and value.lower() in front
+
+
+def _digits(value: str) -> str:
+    return "".join(c for c in value if c.isdecimal()).removeprefix("00")
 
 
 def _same(field: str, a: str, b: str) -> bool:
@@ -337,7 +379,9 @@ def _same(field: str, a: str, b: str) -> bool:
         return domain_key(a) == domain_key(b)
     if field in ("email", "website"):
         return a.strip().casefold() == b.strip().casefold()
-    return a.strip() == b.strip()
+    if field == "phone" and (_digits(a) or _digits(b)):
+        return _digits(a) == _digits(b)
+    return " ".join(a.split()) == " ".join(b.split())
 
 
 def _reason(searched: bool, lines: list[str]) -> str:
@@ -376,6 +420,8 @@ async def _stage_update(
     # Read before stage(): its dry run leaves `row` expired.
     target_id: UUID = row.id
     current = {f: str(getattr(row, f) or "") for f in allowed}
+    # A contact's second e-mail and phone: known already, so not the new first.
+    secondary = {f: str(getattr(row, f"{f}_secondary", None) or "") for f in ("email", "phone")}
     pending = [
         p.proposed_payload
         for p in await _pending(session, user, target_type, "update")
@@ -396,7 +442,11 @@ async def _stage_update(
             continue
         if field == "domain" and not (value := _bare_host(value)):
             continue
+        if not _was_shown(field, value, findings):
+            continue
         if _same(field, value, current[field]):
+            continue
+        if secondary.get(field) and _same(field, value, secondary[field]):
             continue
         if any(isinstance(p.get(field), str) and _same(field, value, p[field]) for p in pending):
             continue

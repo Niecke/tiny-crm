@@ -242,6 +242,7 @@ async def test_a_domain_is_proposed_as_a_bare_host(
     payload: dict[str, str] | None,
 ) -> None:
     organization_id = await organization(client, alice, domain="acme.at")
+    fake.results = [SearchResult(SOURCE, "Imprint", "Also www.other.at and faß.at.")]
     fake.answer = {"fields": [found("domain", proposed)]}
 
     await run_one(client, alice, run_jobs, "organization", organization_id)
@@ -249,6 +250,88 @@ async def test_a_domain_is_proposed_as_a_bare_host(
     assert [p["proposed_payload"] for p in await inbox(client, alice)] == (
         [payload] if payload else []
     )
+
+
+@pytest.mark.parametrize("proposed", ["N/A", "n.a.", "unknown", "-"])
+async def test_a_placeholder_is_no_domain(
+    client: AsyncClient, alice: Account, fake: FakeResearch, run_jobs: Any, proposed: str
+) -> None:
+    organization_id = await organization(client, alice)
+    fake.results = [SearchResult(SOURCE, "Imprint", f"Domain: {proposed}")]
+    fake.answer = {"fields": [found("domain", proposed)]}
+
+    await run_one(client, alice, run_jobs, "organization", organization_id)
+
+    assert await inbox(client, alice) == []
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "kept"),
+    [
+        ("website", "https://acme.example/imprint", True),
+        ("website", "https://www.shown.at", True),
+        ("website", "https://shown.at/login", False),
+        ("website", "https://acme-login.evil.example", False),
+        ("website", "https://own.at", False),
+        ("domain", "shown.at", True),
+        ("domain", "own.at", False),
+        ("domain", "evil.example", False),
+    ],
+)
+async def test_a_link_must_be_one_the_search_showed(
+    client: AsyncClient,
+    alice: Account,
+    fake: FakeResearch,
+    run_jobs: Any,
+    field: str,
+    value: str,
+    kept: bool,
+) -> None:
+    # "own.at" is only a part of a shown host.
+    fake.results = [SearchResult(SOURCE, "Imprint", "Web: www.shown.at, mail: a@my-own.at")]
+    fake.answer = {"fields": [found(field, value)]}
+    target_type = "contact" if field == "website" else "organization"
+    create = contact if field == "website" else organization
+    target_id = await create(client, alice)
+
+    await run_one(client, alice, run_jobs, target_type, target_id)
+
+    proposals = await inbox(client, alice)
+    assert [p["proposed_payload"] for p in proposals] == ([{field: value}] if kept else [])
+
+
+async def test_known_phones_and_addresses_are_not_proposed_again(
+    client: AsyncClient, alice: Account, fake: FakeResearch, run_jobs: Any
+) -> None:
+    contact_id = await contact(
+        client,
+        alice,
+        phone="+43 1 2345678",
+        email_secondary="maria@private.example",
+        street="Ring 1",
+    )
+    fake.answer = {
+        "fields": [
+            found("phone", "0043 (1) 234-5678"),
+            found("email", "Maria@private.example"),
+            found("street", "Ring  1"),
+        ]
+    }
+
+    run = await run_one(client, alice, run_jobs, "contact", contact_id)
+
+    assert run["proposal_count"] == 0
+
+
+async def test_the_secondary_phone_is_not_proposed_as_the_first(
+    client: AsyncClient, alice: Account, fake: FakeResearch, run_jobs: Any
+) -> None:
+    contact_id = await contact(client, alice, phone_secondary="+43 660 111")
+    fake.answer = {"fields": [found("phone", "+43660111")]}
+
+    run = await run_one(client, alice, run_jobs, "contact", contact_id)
+
+    assert run["proposal_count"] == 0
 
 
 async def test_a_profile_link_must_come_from_the_search(

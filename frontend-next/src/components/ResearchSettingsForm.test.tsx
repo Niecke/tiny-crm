@@ -55,6 +55,24 @@ describe('ResearchSettingsForm', () => {
     ])
   })
 
+  test('removes only the saved API key on request', async () => {
+    const bodies: unknown[] = []
+    server.use(
+      http.put('/research/settings', async ({ request, response }) => {
+        bodies.push(await request.json())
+        return response(200).json({ ...saved, has_api_key: false })
+      }),
+    )
+    show(saved)
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Remove the saved API key' }))
+    expect(screen.queryByLabelText('API key')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Saved.')).toBeInTheDocument()
+    expect(bodies).toEqual([expect.objectContaining({ api_key: '', search_api_key: null })])
+  })
+
   test('asks for the search key only with Tavily', async () => {
     show(saved)
     expect(screen.queryByLabelText('Tavily API key')).not.toBeInTheDocument()

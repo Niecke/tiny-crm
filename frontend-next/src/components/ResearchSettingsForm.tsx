@@ -12,6 +12,7 @@ import {
   testResearchSettings,
 } from '../research'
 import { Button } from './ui/Button'
+import { Checkbox } from './ui/Checkbox'
 import { ConfirmDialog } from './ui/ConfirmDialog'
 import { FormTextField } from './ui/FormTextField'
 import { Segmented } from './ui/Segmented'
@@ -20,6 +21,7 @@ const formSchema = z.object({
   api_base_url: z.string().trim().min(1, 'The base URL of your provider.'),
   model_name: z.string().trim().min(1, 'The model to ask.'),
   api_key: z.string().trim(),
+  remove_api_key: z.boolean(),
   search_provider: z.enum(['none', 'tavily']),
   search_api_key: z.string().trim(),
 })
@@ -31,6 +33,7 @@ const values = (settings: ResearchSettingsRead): FormValues => ({
   api_base_url: settings.api_base_url ?? '',
   model_name: settings.model_name ?? '',
   api_key: '',
+  remove_api_key: false,
   search_provider: settings.search_provider ?? 'none',
   search_api_key: '',
 })
@@ -51,6 +54,7 @@ export function ResearchSettingsForm({
     defaultValues: values(settings),
   })
   const provider = useWatch({ control, name: 'search_provider' })
+  const removeKey = useWatch({ control, name: 'remove_api_key' })
   const saved = Boolean(settings.api_base_url)
   const [removing, setRemoving] = useState(false)
   const queryKey = researchSettingsQuery(api).queryKey
@@ -58,11 +62,11 @@ export function ResearchSettingsForm({
   const test = useMutation({ mutationFn: () => testResearchSettings(api) })
 
   const save = useMutation({
-    mutationFn: ({ api_key, search_api_key, ...rest }: FormValues) =>
-      // A key left empty is left alone.
+    mutationFn: ({ api_key, remove_api_key, search_api_key, ...rest }: FormValues) =>
+      // A key left empty is left alone; "" removes it.
       saveResearchSettings(api, {
         ...rest,
-        api_key: api_key || null,
+        api_key: remove_api_key ? '' : api_key || null,
         search_api_key: search_api_key || null,
       }),
     onSuccess: (next) => {
@@ -107,15 +111,28 @@ export function ResearchSettingsForm({
         description="An OpenAI-compatible endpoint: the part before /chat/completions."
       />
       <FormTextField control={control} name="model_name" label="Model" placeholder="Your provider’s model name" />
-      <FormTextField
-        control={control}
-        name="api_key"
-        label="API key"
-        type="password"
-        autoComplete="off"
-        placeholder={settings.has_api_key ? 'Saved' : ''}
-        description={settings.has_api_key ? 'Leave empty to keep the saved key.' : 'Leave empty if your endpoint needs none.'}
-      />
+      {!removeKey && (
+        <FormTextField
+          control={control}
+          name="api_key"
+          label="API key"
+          type="password"
+          autoComplete="off"
+          placeholder={settings.has_api_key ? 'Saved' : ''}
+          description={settings.has_api_key ? 'Leave empty to keep the saved key.' : 'Leave empty if your endpoint needs none.'}
+        />
+      )}
+      {settings.has_api_key && (
+        <Controller
+          control={control}
+          name="remove_api_key"
+          render={({ field }) => (
+            <Checkbox isSelected={field.value} onChange={field.onChange}>
+              Remove the saved API key
+            </Checkbox>
+          )}
+        />
+      )}
       <div className="field">
         <span className="field-label">Web search</span>
         <Controller
