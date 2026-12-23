@@ -41,13 +41,14 @@ const revoke = ({ front, back }: HeldUpload) => {
 export const keepUpload = (id: string, files: CardFiles, sent: SentPhotos) =>
   set(new Map(uploads).set(id, { files, sent, front: photo(files.front), back: files.back && photo(files.back) }))
 
-// The same photos, now under a new scan.
-export const moveUpload = (from: string, to: string) => {
+// The same photos, now under a new scan: `sent` is what that scan was given,
+// and so what its boxes are pixels of.
+export const moveUpload = (from: string, to: string, sent: SentPhotos) => {
   const upload = uploads.get(from)
   if (!upload) return
   const next = new Map(uploads)
   next.delete(from)
-  set(next.set(to, upload))
+  set(next.set(to, { ...upload, sent }))
 }
 
 export const dropUpload = (id: string) => {

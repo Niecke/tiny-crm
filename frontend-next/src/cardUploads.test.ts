@@ -37,10 +37,12 @@ test('keeps the other photos after the page is left and one scan is closed', () 
 test('a retried scan takes the photos along', () => {
   const { result } = renderHook(() => useCardUploads())
   act(() => keepUpload('a', files(), sent))
-  act(() => moveUpload('a', 'b'))
+  const resent = { front: new Blob(['f2']), back: null }
+  act(() => moveUpload('a', 'b', resent))
 
   expect(result.current.get('a')).toBeUndefined()
   expect(result.current.get('b')?.back?.url).toBe('blob:2')
+  expect(result.current.get('b')?.sent).toBe(resent)
   expect(revoked).not.toHaveBeenCalled()
 })
 

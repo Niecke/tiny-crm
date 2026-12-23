@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Api } from '../api/client'
 import type { CardScanListItem } from '../api/types'
 import { cardScansQuery, discardScan, scanCard } from '../businessCards'
-import type { CardFiles } from '../cardUploads'
+import type { CardFiles, SentPhotos } from '../cardUploads'
 import { formatTimeAgo } from '../format'
 import { Button } from './ui/Button'
 
@@ -13,8 +13,8 @@ type Props = {
   photos: (id: string) => CardFiles | null
   onReview: (id: string) => void
   onDiscarded: (id: string) => void
-  // The same photos, now under a new scan.
-  onRetried: (from: string, to: string) => void
+  // The same photos, sent again, now under a new scan.
+  onRetried: (from: string, to: string, sent: SentPhotos) => void
 }
 
 // The scans not yet imported or discarded (#287), hidden when there are none.
@@ -57,8 +57,8 @@ function Scan({ api, scan, photos, onReview, onDiscarded, onRetried }: Props & {
   // again and then clears the failed scan away.
   const retry = useMutation({
     mutationFn: async ({ front, back }: CardFiles) => {
-      const { scan: created } = await scanCard(api, front, back)
-      onRetried(scan.id, created.id)
+      const { scan: created, sent } = await scanCard(api, front, back)
+      onRetried(scan.id, created.id, sent)
       await discardScan(api, scan.id)
     },
     onSettled: refresh,
