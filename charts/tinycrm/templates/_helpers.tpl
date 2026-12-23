@@ -60,3 +60,58 @@ tag happens to point at. Call with (list "backend" .Values.backend.image).
 {{- $tag := required (printf "%s.image.tag is required — set it to a promoted tag such as sha-<short>" $name) $image.tag -}}
 {{- printf "%s:%s" $image.repository $tag -}}
 {{- end -}}
+
+{{/*
+Pod spec field topologySpreadConstraints for a Deployment with more than one
+replica (empty otherwise or when highAvailability.topologySpread.enabled is
+false). Arguments: dict "root" <root context> "component" <component label>
+"replicas" <replica count>.
+*/}}
+{{- define "tinycrm.topologySpread" -}}
+{{- $root := .root -}}
+{{- $ts := $root.Values.highAvailability.topologySpread -}}
+{{- if and $ts.enabled (gt (int .replicas) 1) }}
+topologySpreadConstraints:
+  - topologyKey: {{ $ts.topologyKey }}
+    maxSkew: {{ $ts.maxSkew }}
+    whenUnsatisfiable: {{ $ts.whenUnsatisfiable }}
+    labelSelector:
+      matchLabels:
+        {{- include "tinycrm.selectorLabels" $root | nindent 8 }}
+        app.kubernetes.io/component: {{ .component }}
+    {{- with $ts.matchLabelKeys }}
+    matchLabelKeys:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+{{- end }}
+{{- end -}}
+
+{{/*
+PodDisruptionBudget document for a Deployment with more than one replica
+(empty otherwise or when highAvailability.podDisruptionBudget.enabled is
+false). A single replica gets none: maxUnavailable 1 would protect nothing.
+Arguments: as tinycrm.topologySpread.
+*/}}
+{{- define "tinycrm.pdb" -}}
+{{- $root := .root -}}
+{{- $pdb := $root.Values.highAvailability.podDisruptionBudget -}}
+{{- if and $pdb.enabled (gt (int .replicas) 1) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "tinycrm.fullname" $root }}-{{ .component }}
+  labels:
+    {{- include "tinycrm.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ .component }}
+spec:
+  maxUnavailable: {{ $pdb.maxUnavailable }}
+  {{- with $pdb.unhealthyPodEvictionPolicy }}
+  unhealthyPodEvictionPolicy: {{ . }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "tinycrm.selectorLabels" $root | nindent 6 }}
+      app.kubernetes.io/component: {{ .component }}
+{{- end }}
+{{- end -}}

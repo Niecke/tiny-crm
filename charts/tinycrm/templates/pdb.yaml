@@ -1,0 +1,10 @@
+{{- /*
+PodDisruptionBudgets (maxUnavailable from highAvailability.podDisruptionBudget)
+for the Deployments that run more than one replica, so a node drain or upgrade
+keeps at least one pod of each up. Postgres is CloudNativePG's to protect.
+*/ -}}
+{{- include "tinycrm.pdb" (dict "root" $ "component" "backend" "replicas" .Values.backend.replicas) }}
+{{- include "tinycrm.pdb" (dict "root" $ "component" "frontend" "replicas" .Values.frontend.replicas) }}
+{{- if .Values.worker.enabled }}
+{{- include "tinycrm.pdb" (dict "root" $ "component" "worker" "replicas" .Values.worker.replicas) }}
+{{- end }}
