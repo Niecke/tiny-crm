@@ -1,7 +1,7 @@
-"""A password reset while a request is still checking the old password (#245).
+"""The account changes while a request is still checking the password (#245).
 
-Verifying waits for the hash pool, so the reset can commit in between. Nothing
-the waiting request then does may outlive it.
+Verifying waits for the hash pool, so a password reset, or MFA being turned on,
+can commit in between. Nothing the waiting request then does may outlive it.
 """
 
 import asyncio
@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 
 import pyotp
 import pytest
+from fastapi.security import OAuth2PasswordRequestForm
 from fastapi_users.db import SQLAlchemyUserDatabase
 from fastapi_users.password import PasswordHelper
 from httpx2 import AsyncClient, Response
@@ -96,6 +97,54 @@ async def test_a_login_overtaken_by_a_reset_opens_nothing(
     assert response.json() == {"detail": "LOGIN_BAD_CREDENTIALS"}
     assert (await _login(client, alice.email, alice.password)).status_code == 400
     assert (await _login(client, alice.email, NEW_PASSWORD)).status_code == 200
+
+
+async def test_a_login_overtaken_by_mfa_being_turned_on_asks_for_a_code(
+    client: AsyncClient,
+    alice: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    setup = await client.post("/users/me/mfa/setup", headers=alice.headers)
+    code = pyotp.TOTP(setup.json()["secret"]).now()
+    loaded, release = asyncio.Event(), asyncio.Event()
+    real = UserManager.authenticate
+
+    # Held after the account is read, not in the hash pool: its one thread is
+    # what the confirmation needs for its own password check.
+    async def slow_authenticate(
+        self: UserManager, credentials: OAuth2PasswordRequestForm
+    ) -> User | None:
+        user = await real(self, credentials)
+        loaded.set()
+        await release.wait()
+        return user
+
+    monkeypatch.setattr(UserManager, "authenticate", slow_authenticate)
+
+    login = asyncio.create_task(_login(client, alice.email, alice.password))
+    try:
+        await asyncio.wait_for(loaded.wait(), 10)
+        confirmed = await client.post(
+            "/users/me/mfa/confirm",
+            json={"password": alice.password, "code": code},
+            headers=alice.headers,
+        )
+    finally:
+        release.set()
+    response = await login
+
+    assert confirmed.status_code == 200, confirmed.text
+    assert response.status_code == 200, response.text
+    assert "refresh_token" not in response.json()
+    # The challenge is for the setup just confirmed, so it can be completed.
+    second = await client.post(
+        "/auth/jwt/mfa",
+        json={
+            "mfa_token": response.json()["mfa_token"],
+            "code": confirmed.json()["recovery_codes"][0],
+        },
+    )
+    assert second.status_code == 200, second.text
 
 
 async def test_a_reset_waits_for_a_session_being_opened_and_ends_it(

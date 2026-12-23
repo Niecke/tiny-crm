@@ -55,6 +55,10 @@ async def login(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=ErrorCode.LOGIN_BAD_CREDENTIALS
         )
+    # MFA may have been turned on while the password was being verified, and the
+    # clean-up that ends the other sessions then ran before this one existed.
+    # Read it again under the lock.
+    await db.refresh(user, ["mfa_enabled_at", "mfa_secret", "password_changed_at"])
     # With MFA on, the password is only half of it: no session yet, and the
     # attempt stays counted until the code is right too, so a known password
     # does not reset the backoff on code guesses.
