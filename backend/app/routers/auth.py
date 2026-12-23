@@ -42,9 +42,9 @@ async def login(
     # one gets no answer about itself. Otherwise the attempt is counted as a
     # failure here, up front, so requests arriving together cannot all slip
     # past the lock; a successful login takes it back below.
-    retry_after = await claim_login_attempt(db, credentials.username)
+    retry_after = await claim_login_attempt(credentials.username)
     if retry_after is not None:
-        raise locked_out(request, retry_after)
+        raise await locked_out(request, retry_after)
 
     user = await user_manager.authenticate(credentials)
     # One answer for a wrong password and a deactivated account, as in
@@ -61,7 +61,7 @@ async def login(
             mfa_token=mfa.issue_mfa_token(user),
             expires_in=int(mfa.MFA_TOKEN_LIFETIME.total_seconds()),
         )
-    await clear_login(db, credentials.username)
+    await clear_login(credentials.username)
     tokens = await open_session(db, user.id)
     await user_manager.on_after_login(user, request)
     return tokens
@@ -97,13 +97,13 @@ async def verify_mfa(
     ):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_MFA_TOKEN_REJECTED)
 
-    retry_after = await claim_login_attempt(db, user.email)
+    retry_after = await claim_login_attempt(user.email)
     if retry_after is not None:
-        raise locked_out(request, retry_after)
+        raise await locked_out(request, retry_after)
     if not await mfa.claim_code(db, user, body.code):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_MFA_CODE_REJECTED)
 
-    await clear_login(db, user.email)
+    await clear_login(user.email)
     tokens = await open_session(db, user.id)
     await user_manager.on_after_login(user, request)
     return tokens

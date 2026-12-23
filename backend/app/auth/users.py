@@ -164,7 +164,7 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, UUID]):
         # Imported here: the job module needs this one for UserManager.
         from app.jobs.mail import reset_lock, send_password_reset
 
-        if not await claim_reset_mail(self.db, user.email):
+        if not await claim_reset_mail(user.email):
             logger.info("Password reset for user %s skipped: mail cooldown running", user.id)
             return
         if self.mail_sender is None:
@@ -207,7 +207,7 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, UUID]):
         await delete_inbox(self.db, user.id)
         # Whoever could redeem the link controls the mailbox; any backoff the
         # forgotten password ran up is theirs to drop.
-        await clear_login(self.db, user.email)
+        await clear_login(user.email)
         logger.info("Password reset completed for user %s", user.id)
 
     async def on_after_request_verify(

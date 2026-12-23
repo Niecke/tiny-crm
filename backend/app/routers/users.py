@@ -70,7 +70,7 @@ async def _send_now(
     # Slack's webhook lives in the worker's environment, not the API's: the
     # worker job reports a missing one, and it shows on the System page.
     # Charged before queueing, so a double click cannot reach Brevo or Slack twice.
-    wait = await claim_send_now(user_manager.db, kind, user.id)
+    wait = await claim_send_now(kind, user.id)
     if wait is not None:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -81,7 +81,7 @@ async def _send_now(
         return SendNowRead(queued=await enqueue_now(user, digest=digest))
     except ProcrastinateException:
         # Nothing was queued, so the click does not count.
-        await release_send_now(user_manager.db, kind, user.id)
+        await release_send_now(kind, user.id)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="QUEUE_UNAVAILABLE"
         ) from None
@@ -166,7 +166,7 @@ async def change_password(
     )
     if not verified:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="INVALID_OLD_PASSWORD")
-    await clear_login(user_manager.db, user.email)
+    await clear_login(user.email)
 
     await user_manager.validate_password(body.new_password, user)
     new_hash = user_manager.password_helper.hash(body.new_password)
@@ -189,9 +189,9 @@ async def _claim_guess(request: Request, user_manager: UserManager, user: User) 
     The same budget as signing in (app/auth/throttle.py): a stolen session
     cannot guess here faster than at the login form. A success clears it.
     """
-    retry_after = await claim_login_attempt(user_manager.db, user.email)
+    retry_after = await claim_login_attempt(user.email)
     if retry_after is not None:
-        raise locked_out(request, retry_after)
+        raise await locked_out(request, retry_after)
 
 
 def _conflict(detail: str) -> HTTPException:
@@ -241,7 +241,7 @@ async def confirm_mfa_setup(
     step = mfa.matching_step(secret, body.code)
     if step is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="MFA_CODE_INVALID")
-    await clear_login(user_manager.db, user.email)
+    await clear_login(user.email)
     codes = await mfa.enable(user_manager.db, user, step)
     if codes is None:
         # Another setup replaced the secret this code was checked against.
@@ -266,7 +266,7 @@ async def replace_recovery_codes(
         raise _conflict("MFA_NOT_ENABLED")
     await _claim_guess(request, user_manager, user)
     _check_password(user_manager, user, body.password)
-    await clear_login(user_manager.db, user.email)
+    await clear_login(user.email)
     codes = await mfa.replace_recovery_codes(user_manager.db, user.id)
     return MfaRecoveryCodes(recovery_codes=codes)
 
@@ -290,6 +290,6 @@ async def disable_mfa(
     _check_password(user_manager, user, body.password)
     if not await mfa.claim_code(user_manager.db, user, body.code):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="MFA_CODE_INVALID")
-    await clear_login(user_manager.db, user.email)
+    await clear_login(user.email)
     await mfa.disable(user_manager.db, user.id)
     await close_sessions(user_manager.db, user.id, keep=session_id)
