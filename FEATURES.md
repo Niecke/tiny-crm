@@ -2063,7 +2063,7 @@ the frontend polls it to prompt a reload after a deploy.
 
 ## Tests
 
-- **Backend: 1,413 tests** (`cd backend && uv run pytest`). A scratch Postgres
+- **Backend: 2,409 tests** (`cd backend && uv run pytest`). A scratch Postgres
   database per session with its schema built once from the models; every table emptied
   before each test, and the session fails if the tests changed the schema; two
   accounts (Alice and Bob) with sessions opened directly, skipping the password hash.
