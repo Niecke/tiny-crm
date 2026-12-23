@@ -171,6 +171,9 @@ async def change_password(
 
     await user_manager.validate_password(body.new_password, user)
     new_hash = await hash_password(user_manager.password_helper, body.new_password)
+    # A reset while this waited must not be overwritten.
+    if not await user_manager.lock_verified_password(user):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="INVALID_OLD_PASSWORD")
     await user_manager.user_db.update(
         user,
         {"hashed_password": new_hash, "password_changed_at": datetime.now(UTC)},
@@ -182,7 +185,8 @@ async def _check_password(user_manager: UserManager, user: User, password: str) 
     verified, _ = await verify_password(
         user_manager.password_helper, password, user.hashed_password
     )
-    if not verified:
+    # The lock holds for the caller's write: a reset cannot slip in before it.
+    if not verified or not await user_manager.lock_verified_password(user):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="PASSWORD_INCORRECT")
 
 

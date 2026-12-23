@@ -49,7 +49,9 @@ async def login(
     user = await user_manager.authenticate(credentials)
     # One answer for a wrong password and a deactivated account, as in
     # fastapi-users: the difference would tell a guesser the password was right.
-    if user is None or not user.is_active:
+    # The same for a password replaced while this one was being verified; the
+    # lock this takes lasts until `open_session` commits.
+    if user is None or not await user_manager.lock_verified_password(user):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=ErrorCode.LOGIN_BAD_CREDENTIALS
         )
@@ -61,8 +63,8 @@ async def login(
             mfa_token=mfa.issue_mfa_token(user),
             expires_in=int(mfa.MFA_TOKEN_LIFETIME.total_seconds()),
         )
-    await clear_login(credentials.username)
     tokens = await open_session(db, user.id)
+    await clear_login(credentials.username)
     await user_manager.on_after_login(user, request)
     return tokens
 

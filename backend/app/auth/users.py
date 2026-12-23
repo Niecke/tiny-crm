@@ -19,7 +19,7 @@ from fastapi_users.db import SQLAlchemyBaseUserTableUUID, SQLAlchemyUserDatabase
 from fastapi_users.exceptions import UserInactive
 from fastapi_users.jwt import generate_jwt
 from procrastinate.exceptions import AlreadyEnqueued, ProcrastinateException
-from sqlalchemy import BigInteger, Boolean, DateTime, String, true
+from sqlalchemy import BigInteger, Boolean, DateTime, String, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -101,8 +101,44 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, UUID]):
         if not verified:
             return None
         if new_hash is not None:
-            await self.user_db.update(user, {"hashed_password": new_hash})
+            # Only over the hash just verified: a password set meanwhile stays.
+            rehashed = await self.db.scalar(
+                update(User)
+                .where(
+                    User.id == user.id,  # type: ignore[arg-type]
+                    User.hashed_password == user.hashed_password,  # type: ignore[arg-type]
+                )
+                .values(hashed_password=new_hash)
+                .returning(User.id)  # type: ignore[call-overload]
+            )
+            await self.db.commit()
+            if rehashed is None:
+                return None
         return user
+
+    async def lock_verified_password(self, user: User) -> bool:
+        """Whether the password just verified against `user` is still the
+        account's, and the account still active; the row stays locked until the
+        commit.
+
+        Verifying waits for the hash pool, and a password reset or change can
+        commit meanwhile. Call this in the transaction that acts on the result:
+        with the lock, either that write comes first, and a reset's clean-up
+        follows it, or the new password is seen here.
+        """
+        # Columns, not the object: `user` keeps what the request checked.
+        current = (
+            await self.db.execute(
+                select(User.hashed_password, User.is_active)  # type: ignore[call-overload]
+                .where(User.id == user.id)
+                .with_for_update()
+            )
+        ).one_or_none()
+        return (
+            current is not None
+            and current.is_active
+            and (current.hashed_password == user.hashed_password)
+        )
 
     async def forgot_password(self, user: User, request: Request | None = None) -> None:
         """As in fastapi-users, minus the token: the worker mints the one it mails
