@@ -411,7 +411,11 @@ async def _evaluate(
             "personal_network": any(
                 c.relation_type in ("former_colleague", "network") for c in contacts
             ),
-            "inbound": any(i.done and i.direction == "inbound" for i in interactions)
+            # One that happened. API and agent logs leave `done` false, as
+            # `app.sequences.stop_for_reply` knows.
+            "inbound": any(
+                i.direction == "inbound" and (i.done or i.occurred_at <= now) for i in interactions
+            )
             or any(c.source == "inbound" for c in contacts)
             or any(d.source == "inbound" for d in deals),
         }
@@ -628,6 +632,8 @@ async def plan_erasure(
         )
     }
     for plan in plans.values():
+        # The worker may have erased some since the links were read.
+        plan.documents = [i for i in plan.documents if i in files]
         plan.letters = [row.id for row in letters if row.deal_id in plan.deals]
         plan.enrollments = [row.id for row in enrollments if row.deal_id in plan.deals]
         plan.lead_candidates = [
@@ -738,12 +744,7 @@ async def _erase_rows(
             )
         )
     every_id = [i for ids in plan.ids().values() for i in ids]
-    await session.execute(
-        delete(AgentProposal).where(
-            AgentProposal.user_id == user_id,
-            or_(AgentProposal.target_id.in_(every_id), AgentProposal.entity_id.in_(every_id)),
-        )
-    )
+    await _delete_proposals(session, user_id, every_id)
     await session.execute(
         delete(ResearchRun).where(
             ResearchRun.user_id == user_id,
@@ -774,6 +775,42 @@ async def _erase_rows(
     # Gone by cascade already, except for a deal: its row survives.
     await session.execute(
         delete(RetentionMark).where(RetentionMark.id == mark_id, RetentionMark.user_id == user_id)
+    )
+
+
+async def _delete_proposals(session: AsyncSession, user_id: UUID, record_ids: list[UUID]) -> None:
+    """Delete the user's proposals, in any status, that are about one of the
+    records or name one in a payload, such as a contact that research proposed
+    for an organization. A deleted create takes the proposals that refer to the
+    record it would have made with it."""
+    rows = (
+        await session.execute(
+            select(
+                AgentProposal.id,
+                AgentProposal.target_id,
+                AgentProposal.entity_id,
+                AgentProposal.proposed_payload,
+                AgentProposal.applied_payload,
+            ).where(AgentProposal.user_id == user_id)
+        )
+    ).all()
+    named: dict[UUID, set[str]] = {}
+    for row in rows:
+        values: list[Any] = [row.target_id, row.entity_id]
+        for payload in (row.proposed_payload, row.applied_payload or {}):
+            for value in payload.values():
+                values.extend(value if isinstance(value, list) else [value])
+        named[row.id] = {str(v) for v in values if isinstance(v, str | UUID)}
+
+    gone = {str(i) for i in record_ids}
+    doomed: set[UUID] = set()
+    while found := [row for row in rows if row.id not in doomed and named[row.id] & gone]:
+        for row in found:
+            doomed.add(row.id)
+            if row.entity_id is not None:
+                gone.add(str(row.entity_id))
+    await session.execute(
+        delete(AgentProposal).where(AgentProposal.user_id == user_id, AgentProposal.id.in_(doomed))
     )
 
 

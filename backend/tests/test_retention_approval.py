@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -424,6 +424,97 @@ async def test_a_refused_file_erase_keeps_the_rows_and_is_retried_at_night(
     await _nightly(run_jobs, slot=1)
     assert await _entries(client, alice) == []
     assert await count(session_factory, Organization) == 0
+
+
+async def test_proposals_that_only_name_an_erased_record_go_too(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    acme = await seed_acme(session_factory, alice)
+    person_id = uuid4()
+
+    def proposal(entity_type: str, payload: dict[str, Any], **fields: Any) -> AgentProposal:
+        return AgentProposal(
+            user_id=alice.id,
+            entity_type=entity_type,
+            action="create",
+            proposed_payload=payload,
+            reason="research",
+            **fields,
+        )
+
+    async with session_factory() as session:
+        session.add_all(
+            [
+                # As research stages a person: only the payload names the company.
+                proposal(
+                    "contact",
+                    {"name": "Max", "organization_id": str(acme.ids["organization"])},
+                    entity_id=person_id,
+                ),
+                # Builds on that one, so names no erased record itself.
+                proposal("task", {"title": "Ring Max", "contact_id": str(person_id)}),
+                proposal("interaction", {"contact_ids": [str(acme.ids["contact"])]}),
+                proposal(
+                    "deal",
+                    {"title": "x"},
+                    applied_payload={"organization_id": str(acme.ids["organization"])},
+                ),
+                proposal("contact", {"name": "Unrelated"}),
+            ]
+        )
+        await session.commit()
+    await _nightly(run_jobs)
+    [entry] = await _entries(client, alice)
+
+    await _approve(client, alice, entry["id"])
+    await run_jobs()
+
+    async with session_factory() as session:
+        left = list(await session.scalars(select(AgentProposal.proposed_payload)))
+    assert left == [{"name": "Unrelated"}]
+
+
+async def test_any_failure_is_shown_and_the_other_entries_are_still_erased(
+    client: AsyncClient,
+    session_factory: Sessions,
+    alice: Account,
+    run_jobs: RunJobs,
+    job_queue: InMemoryConnector,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await seed_acme(session_factory, alice)
+    await _due_contact(session_factory, alice, "other")
+    await _nightly(run_jobs)
+
+    async def broken(key: str) -> None:
+        raise RuntimeError("Maria Muster")
+
+    monkeypatch.setattr(retention, "delete_object_all_versions", broken)
+    await client.post("/retention/approve-all", json={"expected": 2}, headers=alice.headers)
+    await run_jobs()
+
+    [entry] = await _entries(client, alice)
+    assert entry["name"] == "Acme GmbH"
+    assert entry["error"] == "The deletion failed."
+    assert await count(session_factory, Contact) == 1
+    assert _failed_jobs(job_queue) == ["erase_approved"]
+
+
+async def test_the_list_skips_what_is_erased_while_it_is_read(
+    client: AsyncClient,
+    session_factory: Sessions,
+    alice: Account,
+    run_jobs: RunJobs,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await seed_acme(session_factory, alice)
+    await _nightly(run_jobs)
+
+    async def none_left(*args: Any) -> dict[Any, Any]:
+        return {}
+
+    monkeypatch.setattr(retention_router, "_records", none_left)
+    assert await _entries(client, alice) == []
 
 
 async def test_a_queue_failure_approves_nothing(

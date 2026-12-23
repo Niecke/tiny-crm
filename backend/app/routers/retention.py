@@ -137,6 +137,9 @@ async def list_entries(
     items = []
     for mark, status in shown:
         party = party_of(mark)
+        # Erased by the worker since the marks were read.
+        if party not in records:
+            continue
         plan = plans[party]
         name, archived = records[party]
         items.append(

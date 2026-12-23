@@ -92,7 +92,8 @@ async def test_an_old_collection_date_does_not_beat_a_recent_contact(
 async def _promoted(
     session: AsyncSession, account: Account, name: str
 ) -> tuple[LeadCandidate, Organization]:
-    org = Organization(user_id=account.id, name=name)
+    # Added long ago: a new one with nothing else would count as a last contact.
+    org = Organization(user_id=account.id, name=name, created_at=JUST_OVER.replace(tzinfo=None))
     session.add(org)
     await session.flush()
     lead = await _candidate(
@@ -206,6 +207,21 @@ async def test_a_candidate_of_a_marked_organization_waits_for_the_approval(
 
     assert await _purge(session_factory) == (0, 0)
     assert await _names(session_factory) == {"marked"}
+
+
+@pytest.mark.parametrize(("created_at", "kept"), [(JUST_INSIDE, True), (JUST_OVER, False)])
+async def test_an_organization_with_nothing_else_keeps_its_candidate_while_it_is_new(
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+    created_at: datetime,
+    kept: bool,
+) -> None:
+    async with session_factory() as session:
+        _, org = await _promoted(session, alice, "lead")
+        org.created_at = created_at.replace(tzinfo=None)
+        await session.commit()
+
+    assert await _purge(session_factory) == (0 if kept else 1, 0)
 
 
 @pytest.mark.parametrize("reason", ["objection", "deleted", "other"])

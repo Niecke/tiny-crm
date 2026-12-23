@@ -209,6 +209,29 @@ async def test_each_keep_reason_alone_prevents_a_mark(
     assert not status.due
 
 
+@pytest.mark.parametrize(
+    ("occurred_at", "kept"), [(JUST_OVER, True), (NOW.replace(year=2027), False)]
+)
+async def test_an_inbound_log_without_done_keeps_once_it_has_happened(
+    session_factory: Sessions, alice: Account, occurred_at: datetime, kept: bool
+) -> None:
+    async with session_factory() as session:
+        person = await contact(session, alice, source="outbound")
+        await interaction(
+            session,
+            alice,
+            direction="inbound",
+            done=False,
+            occurred_at=occurred_at,
+            contacts=[person],
+        )
+        await session.commit()
+
+    status = (await _status(session_factory, alice))[("contact", person.id)]
+
+    assert status.reasons == (["inbound"] if kept else [])
+
+
 @pytest.mark.parametrize("source", ["interaction", "letter", "stage change", "new contact"])
 async def test_each_last_contact_source_alone_prevents_a_mark(
     session_factory: Sessions, alice: Account, source: str

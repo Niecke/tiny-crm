@@ -31,7 +31,8 @@ from app.storage import StorageEraseError
 
 logger = logging.getLogger(__name__)
 
-ERASE_FAILED = "The stored files could not be erased. Nothing else was deleted."
+ERASE_FILES_FAILED = "The stored files could not be erased. Nothing else was deleted."
+ERASE_FAILED = "The deletion failed."
 
 
 @jobs_app.periodic(cron="37 3 * * *")
@@ -110,12 +111,14 @@ async def erase_approved(*, user_id: str) -> None:
             try:
                 plan = await erase_party(session, owner, mark_id, datetime.now(UTC))
                 await session.commit()
-            except (StorageEraseError, ClientError, BotoCoreError) as exc:
+            except Exception as exc:
+                # Whatever it was, this entry says so and the others still go.
+                storage = isinstance(exc, StorageEraseError | ClientError | BotoCoreError)
                 await session.rollback()
                 await session.execute(
                     update(RetentionMark)
                     .where(RetentionMark.id == mark_id, RetentionMark.user_id == owner)
-                    .values(error=ERASE_FAILED)
+                    .values(error=ERASE_FILES_FAILED if storage else ERASE_FAILED)
                 )
                 await session.commit()
                 logger.error(

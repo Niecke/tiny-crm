@@ -265,6 +265,7 @@ async def purge_expired(session: AsyncSession, now: datetime) -> PurgeCounts:
     kept: set[UUID] = set()
     if org_ids:
         kept = await _organizations_in_contact_since(session, org_ids, cutoff)
+        kept |= await _organizations_new_since(session, org_ids, cutoff)
         marked = await session.scalars(
             select(RetentionMark.organization_id).where(RetentionMark.organization_id.in_(org_ids))
         )
@@ -366,6 +367,27 @@ async def _organizations_in_contact_since(
         if sent_on and letter_moment(sent_on) >= cutoff
     )
     return found
+
+
+async def _organizations_new_since(
+    session: AsyncSession, org_ids: set[UUID], cutoff: datetime
+) -> set[UUID]:
+    """Those of `org_ids` added at or after `cutoff` with no contact, deal or
+    interaction: the day they were added is then their last contact, as in
+    `app.retention`."""
+    return set(
+        await session.scalars(
+            select(Organization.id).where(
+                Organization.id.in_(org_ids),
+                Organization.created_at >= cutoff.astimezone(UTC).replace(tzinfo=None),
+                ~exists().where(Contact.organization_id == Organization.id),
+                ~exists().where(
+                    Deal.organization_id == Organization.id, Deal.anonymized_at.is_(None)
+                ),
+                ~exists().where(interaction_organizations.c.organization_id == Organization.id),
+            )
+        )
+    )
 
 
 def domain_key(raw: str | None) -> str | None:

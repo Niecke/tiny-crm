@@ -146,7 +146,9 @@ restarts the clock although nobody was contacted.
 **What approving does.** The rule is checked again; a contact logged meanwhile
 stops the deletion. Then organization, contacts, interactions, letters, documents
 (every stored version), tasks, captures and linked lead candidates are deleted,
-with their change history, agent proposals, research runs and sequences. A
+with their change history, agent proposals (also those that only name one of
+them, such as a person that research proposed for the organization), research
+runs and sequences. A
 contact synced with Google is deleted there at the next sync. **Deals are
 anonymized, not deleted:** title "Anonymized deal", no notes, reasons, contact or
 organization; value, source and stage history stay for the statistics, and an
