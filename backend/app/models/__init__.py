@@ -22,6 +22,7 @@ from app.auth.api_tokens import ApiToken
 from app.auth.calendar_feed import CalendarFeed
 from app.auth.mail_inbox import InboundMail, MailInbox
 from app.models import next_step  # noqa: F401
+from app.models.business_card import BusinessCardScanRow
 from app.models.capture import Capture
 from app.models.contact import Contact
 from app.models.deal import Deal, DealStageEvent
@@ -47,6 +48,7 @@ __all__ = [
     "AgentProposal",
     "ApiToken",
     "AuditEvent",
+    "BusinessCardScanRow",
     "CalendarFeed",
     "Capture",
     "CompanySettings",

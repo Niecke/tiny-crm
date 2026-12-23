@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import export
 from app.auth.users import User
+from app.models.business_card import BusinessCardScanRow
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.letter_sender import CompanySettings, UserLetterSender
 from app.routers import documents
@@ -322,6 +323,32 @@ async def test_letters_of_the_caller_only_are_exported(
     assert _ids(archive, "letters.json") == {mine["id"]}
     assert _read(archive, "letters.json")[0]["body"].startswith("Sehr geehrte")
     assert _read(archive, "manifest.json")["counts"]["letters"] == 1
+
+
+async def test_open_card_scans_are_exported_without_their_photos(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory() as session:
+        scans = [
+            BusinessCardScanRow(
+                user_id=account.id,
+                status="ready",
+                front=b"photo",
+                reading={"name": "Ada Lovelace"},
+            )
+            for account in (alice, bob)
+        ]
+        session.add_all(scans)
+        await session.commit()
+        mine = str(scans[0].id)
+
+    archive = await _download(client, alice)
+    (row,) = _read(archive, "business_card_scans.json")
+    assert set(row) == {"id", "status", "created_at", "reading"}
+    assert (row["id"], row["reading"]) == (mine, {"name": "Ada Lovelace"})
 
 
 async def test_the_own_letter_sender_is_exported_and_nobody_elses(

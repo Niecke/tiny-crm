@@ -3436,6 +3436,15 @@ textarea.input {
   font-size: 0.875em;
 }
 
+/* The open scans, under the photo form. */
+.card-scans {
+  margin-top: var(--space-4);
+}
+
+.card-scans .rows>li {
+  align-items: center;
+}
+
 /* On the review the photos are a reference, not the subject: keep them small. */
 .card-sides-review {
   grid-template-columns: repeat(auto-fit, minmax(10rem, 16rem));

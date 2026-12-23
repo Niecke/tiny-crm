@@ -113,7 +113,7 @@ step "the worker takes jobs from every queue"
 # queue's tables (the migration), the worker process and a pool on each queue.
 pings=$($COMPOSE exec -T backend python -m app.cli ping-worker --timeout 60) \
   || fail "the worker did not answer: $pings"
-for queue in mail default; do
+for queue in mail default cards; do
   echo "$pings" | grep -q "^$queue: answered" || fail "no answer from the $queue queue: $pings"
 done
 # The chart's liveness probe, word for word: it needs `find` in the image and

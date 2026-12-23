@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.audit import AuditEvent
 from app.auth.api_tokens import ApiToken
 from app.auth.users import User
+from app.models.business_card import BusinessCardScanRow
 from app.models.capture import Capture
 from app.models.contact import Contact
 from app.models.deal import Deal, DealStageEvent
@@ -160,6 +161,17 @@ async def _records(session: AsyncSession, user: User) -> dict[str, list[Row]]:
         ),
         "watch_checks": _dump([WatchCheckRead.model_validate(r) for r in await rows(WatchCheck)]),
         "captures": _dump([CaptureRead.model_validate(r) for r in await rows(Capture)]),
+        # Drafts not yet reviewed. Without the photos, which are only kept until
+        # read and which rows() does not load (they are deferred).
+        "business_card_scans": [
+            {
+                "id": str(s.id),
+                "status": s.status,
+                "created_at": s.created_at.isoformat(),
+                "reading": s.reading,
+            }
+            for s in await rows(BusinessCardScanRow)
+        ],
         "lead_candidates": _dump(
             [LeadCandidateRead.model_validate(r) for r in await rows(LeadCandidate)]
         ),

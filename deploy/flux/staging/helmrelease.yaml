@@ -67,7 +67,8 @@ spec:
         limits:
           memory: 256Mi
     # About 115 Mi resident once it has imported the models, with nothing
-    # running. Mail is the only work it has, so the limit stays close to that.
+    # running. Its work is small — mail, and a few card photos at a time — so the
+    # limit stays close to that.
     worker:
       resources:
         requests:

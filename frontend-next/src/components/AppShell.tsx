@@ -3,6 +3,7 @@ import { Link, type LinkProps, useLocation, useRouteContext, useRouter } from '@
 import { type ReactNode, useState } from 'react'
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components'
 import { logout, meQuery } from '../auth'
+import { releaseSession } from '../session'
 import { captureCountQuery } from '../captures'
 import { proposalCountQuery } from '../proposals'
 import { dueCountQuery as dueTasksQuery } from '../tasks'
@@ -197,7 +198,7 @@ function Account() {
   async function signOut() {
     await logout(api)
     await router.navigate({ to: '/login' })
-    queryClient.clear()
+    releaseSession(queryClient)
   }
 
   return (

@@ -105,7 +105,7 @@ backend:
     # A bearer credential: it belongs in the cluster Secret, never in git.
     anthropicApiKey: ""
     # The model that reads the cards. Not secret — set it under `values:` in the
-    # HelmRelease (or in tinycrm-values); either way it rolls the backend pods
+    # HelmRelease (or in tinycrm-values); either way it rolls the worker pods
     # without a new image. claude-haiku-5-5 costs a fraction of this.
     model: claude-opus-5-5
 
@@ -139,15 +139,16 @@ backend:
 
 # ---------------------------------------------------------------------------
 # The background worker: the backend image started as `python -m app.worker`.
-# It runs the jobs the API defers — mail first (password-reset links), later
-# anything too slow for a request. The queue lives in Postgres, so there is no
-# broker to deploy.
+# It runs the jobs the API defers — mail first (password-reset links), and
+# whatever is too slow for a request, such as reading business cards. The queue
+# lives in Postgres, so there is no broker to deploy.
 #
 # Mail is configured once, under backend.mail, and read by both.
 # ---------------------------------------------------------------------------
 worker:
   # Off means queued mail is never sent: a forgot-password still answers 202
-  # and the job waits in the database for a worker.
+  # and the job waits in the database for a worker. Rendering fails when it is
+  # off and business card scanning has a key.
   enabled: true
   # Set by hand. Any number is safe — jobs are claimed with SKIP LOCKED.
   replicas: 1
@@ -163,10 +164,15 @@ worker:
     - name: default
       queues: [default]
       concurrency: 1
+    # Business card reads: each waits up to a minute on the model.
+    - name: cards
+      queues: [cards]
+      concurrency: 2
 
   # How long a stopping pod may finish what it is running. Above the longest
-  # task; the worker aborts what is left ten seconds before this runs out.
-  terminationGracePeriodSeconds: 60
+  # task (a card read, up to 60 s); the worker aborts what is left ten seconds
+  # before this runs out.
+  terminationGracePeriodSeconds: 90
 
   resources:
     requests:

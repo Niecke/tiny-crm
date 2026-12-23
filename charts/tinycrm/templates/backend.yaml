@@ -24,7 +24,8 @@ stringData:
   BREVO_API_KEY: {{ . | quote }}
   {{- end }}
   {{- with .Values.backend.businessCards.anthropicApiKey }}
-  # Reads scanned business cards (app/business_cards.py). Unset = no scanning.
+  # Unset = no scanning. The worker reads the cards; the API only needs to
+  # know whether it can, to answer 503 when not.
   ANTHROPIC_API_KEY: {{ . | quote }}
   {{- end }}
   {{- with .Values.backend.inboundMail.secret }}
@@ -145,10 +146,6 @@ spec:
             {{- end }}
             - name: MAIL_FROM_NAME
               value: {{ .Values.backend.mail.fromName | quote }}
-            # The Claude model that reads scanned business cards. A values
-            # change, not a release, to trade cost against accuracy.
-            - name: BUSINESS_CARD_MODEL
-              value: {{ .Values.backend.businessCards.model | quote }}
             # Filing sent mail by BCC: the domain of the users' inbox addresses.
             {{- with .Values.backend.inboundMail.domain }}
             - name: INBOUND_MAIL_DOMAIN
