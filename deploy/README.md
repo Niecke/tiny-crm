@@ -352,12 +352,20 @@ commit.
 | Entry point | Flux Kustomization | Adds | Patches on the HelmRelease |
 |---|---|---|---|
 | `deploy/flux/staging-talos/` | `tinycrm-staging-talos` | namespace `tinycrm`, GitRepository `tinycrm`, then `../staging`, `../policy/staging` | `className: traefik` (private LB), no Basic Auth |
-| `deploy/flux/prod-talos/` | `tinycrm-prod-talos` | `../prod`, `../policy/prod` | `className: traefik-public` |
+| `deploy/flux/prod-talos/` | `tinycrm-prod-talos` | `../prod`, `../policy/prod` | `className: traefik-public`, two backend and two frontend replicas |
 
 Both also set `clusterIssuer: letsencrypt-dns01` (certificates are issued
 before DNS points here), `storageClass: hcloud-volumes` with `size: 10Gi`,
 and `backend.forwardedAllowIps: 10.244.0.0/16`, the Talos pod CIDR. The
 patches are JSON merge patches with maps only, and never carry an image tag.
+
+**High availability.** A Deployment with more than one replica gets a topology
+spread constraint over the nodes and a PodDisruptionBudget, so a node drain
+evicts its pods one at a time (`highAvailability` in the chart's `values.yaml`).
+Only `prod-talos` runs two backend and two frontend pods; the worker, staging
+and the VM stay at one. The spread is a preference (`ScheduleAnyway`): if both
+pods end up on one node, `kubectl rollout restart` of that Deployment places
+them again. Postgres is a single instance, so losing its node is still downtime.
 
 Neither is listed in `deploy/flux/kustomization.yaml`, and neither uses
 `../base`: that brings `tinycrm-flux`, which applies all of `deploy/flux/`,
@@ -515,7 +523,8 @@ What to expect from it:
   memory limit — if a heavy task ever gets the pod OOM-killed, mail waits until
   it is back. The fix then is a Deployment per pool, which is the same command
   with a one-entry `WORKER_POOLS`.
-- **Scaling** is `worker.replicas`, by hand. Any number is safe.
+- **Scaling** is `worker.replicas`, by hand. Any number is safe. Above one
+  replica the worker also gets the topology spread and a PodDisruptionBudget.
 - **Stopping.** A pod being replaced finishes its running jobs first, for up to
   `worker.terminationGracePeriodSeconds`. A worker that dies without that — OOM,
   node loss — leaves its jobs marked as running; another worker hands them out
