@@ -268,6 +268,9 @@ Work happens on `feat/*` branches; `main` is what ships. The pipeline workflows:
    queue, which covers the job queue's migration and the worker process without a mail provider.
    The backend runs with `ENVIRONMENT=production` and generated secrets, so the run also
    proves the production startup guard passes on a properly configured instance.
+   The application containers run with the chart's hardening (uid 10001, read-only root
+   filesystem, no capabilities, no new privileges), so an image that cannot run that way
+   fails here.
 
 Only `pull_request` triggers it. While a PR is open, every push to `dev` fires
 `synchronize` on the same commit, so adding a `push: dev` trigger would just run the whole

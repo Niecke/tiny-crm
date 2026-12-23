@@ -2076,7 +2076,8 @@ the frontend polls it to prompt a reload after a deploy.
 
 - **CI** (`.github/workflows/ci.yml`, on PR into `main`): backend tests +
   frontend tests → build and push `ci-<short-head-sha>` → integration test with
-  `compose.ci.yml` and `ci/smoke.sh`. A PR comment carries pass/fail counts,
+  `compose.ci.yml` and `ci/smoke.sh`, the application containers running with
+  the chart's hardening. A PR comment carries pass/fail counts,
   failing test names and coverage.
 - **Promote** (`.github/workflows/promote.yml`, on merge to `main`): re-tags
   the *same digest* that passed the integration test to `sha-<short-main-sha>`.
