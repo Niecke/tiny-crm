@@ -1008,6 +1008,18 @@ Once per environment:
 6. Turn the inbox on under Account and send one real mail with the address in
    BCC. Do this on staging first: that Brevo lists a BCC'd address among the
    envelope recipients is what the filing depends on.
+7. Incoming mail (#602): on staging, set up a real Gmail forward as the *Email
+   inbox* panel describes, and check what neither Google nor Brevo documents
+   fully:
+   - the confirmation comes from `forwarding-noreply@google.com`, and the panel
+     shows its code or link;
+   - a forwarded mail from a contact is filed as inbound, so the copy keeps the
+     original `From`, and Brevo lists the inbox address in `Recipients`;
+   - a mail sent with the inbox in BCC and then received back is filed once, so
+     the Message-ID is unchanged;
+   - an out-of-office reply from a contact is not filed.
+
+   Google Workspace admins can turn automatic forwarding off for users.
 
 Brevo does not sign its payloads; the bearer token is the webhook's only
 credential. To rotate it, change the value and update the webhook's `auth`.

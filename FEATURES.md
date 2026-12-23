@@ -760,7 +760,7 @@ account page; see "Auth and hardening" for the token.
 
 ---
 
-**Filing by BCC** (#463). A user turns on a private inbox address
+**Filing by BCC, and incoming mail** (#463, #602). A user turns on a private inbox address
 (`<32 hex characters>@<INBOUND_MAIL_DOMAIN>`) in the *Email inbox* panel on the
 account page and puts it in BCC when writing from their mail client. Brevo's
 inbound parsing posts the message to `POST /inbound-mail/brevo`, which files it
@@ -770,9 +770,10 @@ the HTML; cut at 50,000 characters with `[truncated]`), `occurred_at` from the
 Date header (now when missing, unreadable or in the future). It goes through the
 same path as `POST /interactions/`, without follow-up task or deal links.
 
-- **Sender.** Only mail from the account email or one of the listed *Other
-  addresses I send from* (at most 10) is filed; anything else is dropped.
-- **Matching.** Every live contact of the user whose `email` or
+- **Sender.** Mail from the account email or one of the listed *Other
+  addresses I send from* (at most 10) is sent mail, filed as above. Mail from
+  anyone else is incoming mail (below).
+- **Matching** of sent mail. Every live contact of the user whose `email` or
   `email_secondary` equals a To or Cc address is linked, ignoring case and
   surrounding spaces; the user's own addresses are skipped. No contact is
   created. With no match the entry is filed unlinked, found under
@@ -780,6 +781,33 @@ same path as `POST /interactions/`, without follow-up task or deal links.
 - **Once.** A second delivery of the same message (by Message-ID, else sender,
   date, subject and recipients) files nothing, also after the entry was deleted.
 - **Attachments** are ignored.
+
+**Incoming mail** (#602) reaches the same address by Gmail forwarding. It is
+filed with the same fields and limits as one done, **inbound** `email`
+interaction when `From` is the `email` or `email_secondary` of a live contact of
+the user, ignoring case and surrounding spaces. Every such contact is linked;
+other people in To or Cc are not. A user's own address counts as sent, also when
+a contact holds it. Like any inbound entry it ends a running sequence as
+replied.
+
+- **Dropped.** Mail from anyone else (unknown, an archived contact, another
+  user's contact) stores nothing, leaves *Last used* alone and is logged with
+  the user id only. So is a contact's automatic mail: `Auto-Submitted` other
+  than `no`, `X-Autoreply`, `X-Autorespond`, `Precedence` `auto_reply`, `bulk`
+  or `list`, or `List-Id`, so that out-of-office replies and newsletters never
+  end a sequence. This includes mail a contact sends through a mailing list.
+- **Once.** The same Message-ID is filed once, so a BCC'd mail that comes back
+  (reply-all, mailing list) is not filed again.
+- **Gmail's confirmation.** A mail from `forwarding-noreply@google.com` is not
+  filed. Its code and its confirm link (only
+  `https://mail.google.com/mail/vf-…` or
+  `https://mail-settings.google.com/mail/vf-…`, never the cancel link) are kept,
+  the latest one only, and shown in the panel for 24 hours.
+- **Gmail setup**, listed in the panel: Settings → See all settings →
+  Forwarding and POP/IMAP → Add a forwarding address; confirm with the code or
+  link; then a filter on the contacts' addresses or domains with *Forward it
+  to*. A filter is better than forwarding everything, since all forwarded mail
+  passes through Brevo.
 
 The webhook answers 503 unless configured, 401 without the right bearer token,
 204 when handled (skipped mails included) and 429 on an unexpected error, which
@@ -1387,12 +1415,14 @@ token hashes, refresh sessions, and the Google connection (OAuth tokens and the
 sync's bookkeeping), and the AI research settings with their keys. They are credentials, not data about anyone, and a copy in
 a downloaded file is a copy that can leak. Earlier versions of a replaced
 document file are not exported either: the export is the current state plus
-the change history. Nor are the mail inbox (token hash and sender addresses)
-and the record of filed mails (hashes only).
+the change history. Nor are the mail inbox (token hash, sender addresses and
+Gmail's latest forwarding confirmation) and the record of filed mails (hashes
+only).
 
-**Mail filed by BCC** (#463) passes through Brevo, which receives and parses
-it, before it reaches the CRM. The filed text is an ordinary interaction:
-exported, archived and erased like any other.
+**Mail filed by BCC or forwarded** (#463, #602) passes through Brevo, which
+receives and parses it, before it reaches the CRM. The filed text is an ordinary
+interaction: exported, archived and erased like any other. Forwarded mail from
+people who are not contacts also reaches Brevo, but is not stored.
 
 **Erase.** Archive the record, then **Delete permanently** (`DELETE`). That
 removes the row and its change history (Change history, above). For a document
@@ -1966,7 +1996,8 @@ directly (`app/job_status.py`) — check them when upgrading it.
 - **Mail inbox token** (#463, `app/auth/mail_inbox.py`, table `mail_inboxes`):
   one per user, `secrets.token_hex(16)` as the local part of the inbox address,
   matched case-insensitively, stored as its SHA-256 only and shown once. It only
-  files mail, and only through the webhook, which has its own bearer token
+  files mail and stores Gmail's forwarding confirmation (#602; codes and links
+  are never logged), and only through the webhook, which has its own bearer token
   (`INBOUND_MAIL_SECRET`, compared in constant time; Brevo signs nothing).
   A sender address can be forged, so the random address is the real
   credential. A password *reset* turns the inbox off; a password *change*
@@ -2035,7 +2066,7 @@ All via env or `backend/.env` (see `.env.example`).
 | `SEND_NOW_COOLDOWN_SECONDS` | 60 | between two "Send now" per user and kind |
 | `BRIEFING_TIMEZONE` | `Europe/Berlin` | the zone of the schedules and of "today" |
 | `APP_URL` | unset | the links in the briefing and the mails |
-| `INBOUND_MAIL_DOMAIN` / `INBOUND_MAIL_SECRET` | unset | filing sent mail by BCC: the domain of the inbox addresses and the webhook's bearer token; without both the webhook and `POST /users/me/mail-inbox` answer 503 |
+| `INBOUND_MAIL_DOMAIN` / `INBOUND_MAIL_SECRET` | unset | filing sent mail by BCC and forwarded incoming mail: the domain of the inbox addresses and the webhook's bearer token; without both the webhook and `POST /users/me/mail-inbox` answer 503 |
 | `ANTHROPIC_API_KEY` | unset | reads scanned business cards; the API and the worker both need it, and without it scanning answers 503 |
 | `BUSINESS_CARD_MODEL` | `claude-opus-5-5` | the Claude model that reads the cards |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | unset | the Google OAuth client; without them (and the two below, and `APP_URL`) Google sync answers 503 |
