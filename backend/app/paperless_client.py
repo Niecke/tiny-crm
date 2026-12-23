@@ -87,6 +87,17 @@ def _unreadable(call: str) -> PermanentPaperlessError:
     return PermanentPaperlessError(f"Paperless gave an unreadable answer to {call}")
 
 
+def _refused(status: int, call: str) -> PermanentPaperlessError:
+    if status == 401:
+        return PermanentPaperlessError("Paperless refused the token (401)")
+    if status == 403:
+        return PermanentPaperlessError(
+            f"The Paperless user lacks a permission for {call} (403): "
+            "see deploy/README.md, Turning on Paperless"
+        )
+    return PermanentPaperlessError(f"Paperless answered HTTP {status} to {call}")
+
+
 class HttpPaperlessClient:
     def __init__(
         self,
@@ -119,9 +130,10 @@ class HttpPaperlessClient:
                 f"Could not reach Paperless ({call}): {type(exc).__name__}"
             ) from None
         if not response.is_success:
-            transient = response.status_code == 429 or response.status_code >= 500
-            error = TransientPaperlessError if transient else PermanentPaperlessError
-            raise error(f"Paperless answered HTTP {response.status_code} to {call}")
+            status = response.status_code
+            if status == 429 or status >= 500:
+                raise TransientPaperlessError(f"Paperless answered HTTP {status} to {call}")
+            raise _refused(status, call)
         try:
             return response.json()
         except ValueError:
@@ -135,6 +147,8 @@ class HttpPaperlessClient:
         return results
 
     async def find_by_checksum(self, sha256: str) -> int | None:
+        # Paperless 3.0 and later stores the SHA-256 of the original (2.x: MD5),
+        # checked against 3.5.1.
         results = await self._results(
             "the duplicate check", "/api/documents/", {"checksum__iexact": sha256}
         )
@@ -202,7 +216,7 @@ class HttpPaperlessClient:
         if status == 400:
             raise PermanentPaperlessError("Paperless does not accept this file (HTTP 400)")
         if not response.is_success:
-            raise PermanentPaperlessError(f"Paperless answered HTTP {status} to the upload")
+            raise _refused(status, "the upload")
         try:
             task_id = response.json()
         except ValueError:
