@@ -42,7 +42,15 @@ deploy it is in
 phone_secondary, website · street, postal_code, city, country · birthday,
 preferred_language · lifecycle_status, relation_type, source ·
 known_day_rate + rate_currency, works_with_freelancers · first_contact_basis,
-consent_since, consent_source, do_not_contact · keep_in_touch_days · tags, notes.
+consent_since, consent_source, do_not_contact · retention_keep ·
+keep_in_touch_days · tags, notes.
+
+**Data retention.** `retention_keep` (**Keep**) takes a contact and its
+organization off the list of data due for deletion; a merge keeps it if either
+had it. `GET /contacts/{id}/retention` says where the record stands: `scheduled`,
+`due`, `approved`, `kept` (with the reasons) or `not_outreach`, with the last
+contact and the date. A contact of an organization gets its organization's answer.
+The contact page shows it (Personal data, below).
 
 **Two axes, not one.** `relation_type` (`customer` / `partner` /
 `subcontracting_target` / `contracting_authority` / `former_colleague` /
@@ -145,7 +153,8 @@ name, domain, email, phone, address, industry, notes, and the same
 first_contact_basis, consent_since, consent_source, do_not_contact as a contact,
 with the same default and rule: the organization's own email is gated by the
 organization's fields, each listed contact's email by that contact's — there is
-no inheritance between the two. `?search` matches name
+no inheritance between the two. Also `retention_keep` and
+`GET /organizations/{id}/retention`, as on a contact. `?search` matches name
 **or** domain — an email signature often gives the domain and nothing else.
 Reads carry `contact_count`, computed as one correlated subquery on the list
 query rather than a request per row.
@@ -329,6 +338,12 @@ the `GOOGLE_*` settings every route but `/status` is a **503** naming them.
 running → completed`, plus `lost`. Won ≠ finished: a long engagement stays on
 the board the day the work starts.
 
+**Anonymized deals.** Once data retention has removed the personal data
+(`anonymized_at`), the deal is titled "Anonymized deal", keeps value, source and
+stage history, and is read-only: `PATCH` and the stage endpoint are a 409, the
+page shows when it happened and offers no edit, stage, letter or sequence
+control. Archive still works.
+
 **A draft is open, but not in play** (#255). `draft` is the research and the
 letter before anything is sent; moving it to `lead` says it went out, and
 starts the clock a lead is chased by. A draft is on the board and in
@@ -457,7 +472,8 @@ A deal has letters of its own: written in the browser as Markdown with a
 preview, frozen when they are marked as sent. `GET|POST /letters/` · `GET|PATCH|DELETE /letters/{id}` · `POST /letters/{id}/send` ·
 `POST /letters/{id}/duplicate` · `GET /letters/{id}/markdown` · `GET /letters/{id}/pdf`. A letter is `Versioned` (a stale
 save is a 409 and shows the usual notice) but not a `Record`: no archive, search
-or change history, and it is erased with its deal.
+or change history, and it is erased with its deal, or by data retention when the
+deal is anonymized.
 
 **Fields.** The keys of `briefe/vorlage.md` in niecke-it-consulting, as columns:
 `recipient_company` (`empfaenger_firma`), `recipient_contact`
@@ -1124,10 +1140,12 @@ a new one after a confirmation and removes one.
 **Retention.** The worker job `purge_lead_data` (daily 03:37, default queue)
 deletes candidates two calendar years after the last contact — `contacted_at`,
 else `collected_on`; for a promoted candidate also the newest interaction
-(archived ones too) of its organization, its deals or its contacts — and blocks
-three years after `blocked_at`. It never deletes organizations, deals, contacts
-or interactions, adds no block, logs counts only and finds nothing on a second
-run. The periods are `CANDIDATE_RETENTION_YEARS` and `BLOCK_RETENTION_YEARS`.
+(archived ones too) of its organization, its deals or its contacts, a letter or
+stage change on such a deal, or a contact added since — and blocks three years
+after `blocked_at`. A candidate whose organization is marked for deletion waits
+for the approval. The job also marks outreach data that is due (Personal data,
+below) but never deletes organizations, deals, contacts or interactions itself,
+adds no block and logs counts only. The periods are `CANDIDATE_RETENTION_YEARS` and `BLOCK_RETENTION_YEARS`.
 
 **No names of people in reports.** The import strips names of natural persons
 (next to a title or role), personal profile links and personal e-mail addresses
@@ -1260,7 +1278,8 @@ deal can show up as stalled.
 as before — links become `SET NULL` or lose their join row — and it is the
 erase path (Personal data, below). It answers **409 unless the record was
 archived first**: two steps, because it is the one that cannot be undone. The
-exception is a capture nobody has worked yet (Captures, above). There is no
+exception is a capture nobody has worked yet (Captures, above), and an approved
+data-retention deletion (Personal data, below). There is no
 automatic purge of the archive; how long data is kept is written down under
 Personal data (GDPR).
 
@@ -1408,12 +1427,26 @@ Erasing is per record. Deleting a contact does not delete the documents filed
 under them (the links are `SET NULL`); a person's documents — the photos of
 their business card among them — have to be deleted one by one, and so do the interactions and tasks that name them in free text.
 
-**Retention.** Apart from lead candidates and blocks, which a nightly job
-deletes after fixed periods (Lead candidates, above), and business card scans,
-gone after 7 days at the latest (Business card scanning, above), nothing is
-purged automatically. A record stays until it is
-deleted by hand, archived or not: archiving takes it out of the lists, it does
-not start a clock. Once erased or purged, it is gone from the database and the bucket at
+**Retention.** Lead candidates and blocks are deleted by a nightly job after
+fixed periods (Lead candidates, above), and business card scans are gone after 7
+days at the latest (Business card scanning, above).
+
+**Outreach data** that never became a relationship is *marked* two years after
+the last contact, and deleted only once approved (#596; the rule is in GDPR.md,
+section 3, and `app/retention.py`). The page **Data retention** (`/retention`,
+after Approvals, with a count) lists each entry — an organization with its
+contacts, a lone contact, or a lone deal — with its last contact and what would
+go. **Delete** (one) and **Delete all** ask first; **Keep** sets the keep flag.
+The worker (`erase_approved`) deletes organizations, contacts, interactions,
+letters, documents with all file versions, tasks and captures, and anonymizes
+deals. The morning briefing reminds of waiting entries. API:
+`GET /retention/`, `GET /retention/count`, `POST /retention/{id}/approve`,
+`POST /retention/approve-all` (`{expected}`, a 409 if the number differs),
+`POST /retention/{id}/keep`; session only, never an API token.
+`python -m app.cli retention-report [--as-of]` is the dry run.
+
+Apart from that, nothing is purged: a record stays until it is deleted by hand,
+archived or not, and archiving does not start a clock. Once erased or purged, it is gone from the database and the bucket at
 once, but copies remain in backups until those expire:
 
 - **Off-site backup** (`backup` in `charts/tinycrm/values.yaml`): a daily
@@ -1493,6 +1526,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | Route | What it does |
 |---|---|
 | `/` | Dashboard: four headline numbers from `GET /metrics/dashboard` (open pipeline and committed work per currency with their open-ended counts, deals won this quarter, stalled and overdue deals), each linking to the page that explains it, above today's tasks and plans from `GET /briefing` and the waiting queues, with a month calendar under the queues (Monday first, previous / next / Today; a solid dot on days with logged interactions, a ring on days with planned ones, the neighbouring months' days in the grid shown muted with their dots, and a day opens a popover listing its interactions with time (in the briefing's timezone, like today's list), kind, subject and links to the contacts and organizations); new deals per week for the last ten weeks run across the full width between the two. Task titles and interaction subjects link to their pages. The numbers fail on their own: today's list never waits for them. |
+| `/retention` | Data retention: outreach data marked for deletion, oldest last contact first, with Delete, Keep and Delete all (Personal data, above). Nav entry after Approvals with a count. |
 | `/numbers` | The dashboard's aggregates from `GET /metrics/dashboard`, with a Week / Month / Quarter / Year switch (`?period=`). One panel per question in DASHBOARD.md, each marked "Now" or the period. Attention counts link to the list behind them (`/deals` scoped "No next step", "Past expected close" or "Due for a revisit", `/contacts` awaiting a reply or untouched, the inbox, today's briefing). "Did it come off" lists why deals were lost and the results by source; "Am I doing the work" shows interactions by direction; **Delivery** shows running and completed projects with their value and links the quiet ones to `/projects?quiet=true`. The **Outreach** panel (`#outreach`, so `/numbers#outreach` scrolls to it) follows "Am I doing the work": last week and last 90 days side by side, open offers per currency, overdue tasks, new conversations by source and the four rates as "25% · 3 of 12" (a dash when there is nothing to divide by). It also shows sequences stopped by a reply and the sequence steps due by Sunday. It ignores the period switch and says so; keep-in-touch contacts due (linking to `/keep-in-touch`) and active partnerships ("1 of 3 · goal 1–2") are figures, and the LinkedIn figures are a `Pending` placeholder naming #550. Anything not measurable yet is a dashed skeleton naming the issue it waits on, never a zero. |
 | `/search` | Every type's hits for `?q=`, ten each, with "Show all" paging through one type. |
 | `/inbox` | The inbox: captures oldest-first beside a triage panel. **Open link** opens the profile in a new tab; one form files the person, opens a deal at stage Lead and logs that you wrote to them, then advances to the next capture. Filing a new person warns about contacts with the same email or a similar name, with **Use this contact** to file under one of them instead. Nav badge counts what is waiting. |
@@ -1545,8 +1579,9 @@ Weekday mornings, 07:00 in `BRIEFING_TIMEZONE`, one briefing per user: overdue
 tasks, what is due today, today's planned interactions, planned interactions
 never confirmed, the sources due to be swept, the people still waiting to be
 written to, the deals with no next step, the deals past their expected close
-date, the tender deadlines coming up, the lost deals due to be revisited and the
-contacts to keep in touch with.
+date, the tender deadlines coming up, the lost deals due to be revisited, the
+contacts to keep in touch with and, when data is waiting to be deleted, how many
+entries with a link to **Data retention**.
 
 **Where it goes is each user's choice** (#550), under **Notifications** on
 `/account`: `email` (the default), `slack` or `both`, and an on/off switch for
@@ -1869,6 +1904,10 @@ The briefing, the Monday digest and their "Send now" are jobs on the `mail`
 queue (`send_briefing_mail`, `send_briefing_slack`, `send_weekly_digest`, queued
 by `dispatch_briefings` and `dispatch_weekly_digests`), so a delivery that failed
 shows here.
+
+`purge_lead_data` (nightly) marks and purges retention data; `erase_approved`
+erases what was approved on **Data retention**, and ends as failed if any entry
+could not be erased.
 
 Business cards are read by `read_business_card` on the `cards` queue, which has
 a pool of its own so a slow model call never holds up housekeeping. A failed read
