@@ -25,7 +25,9 @@ spec:
       retries: 3
       remediateLastFailure: true
   # Its own credentials Secret in tinycrm-staging — its own postgres password,
-  # JWT secret and object-storage key. See deploy/README.md.
+  # JWT secret and object-storage key. SOPS-encrypted in Niecke/infrastructure
+  # and applied by that repository's Flux — see deploy/README.md, "Changing a
+  # value in tinycrm-values".
   valuesFrom:
     - kind: Secret
       name: tinycrm-values
