@@ -232,13 +232,22 @@ function Queues({ briefing }: { briefing: BriefingRead | undefined }) {
           alert
         />
         <Queue label="Keep in touch" count={keepInTouch.data?.total} alert />
+        {/* A reminder rather than a queue: listed only while something waits. */}
+        {!!briefing?.retention_pending && (
+          <Queue
+            label={<Link to="/retention">Data retention</Link>}
+            count={briefing.retention_pending}
+            hint="marked for deletion, waiting for your approval"
+            alert
+          />
+        )}
         <Queue label="Open deals" count={openDeals.data} />
       </ul>
     </aside>
   )
 }
 
-function Queue({ label, count, hint, alert }: { label: string; count: number | undefined; hint?: string; alert?: boolean }) {
+function Queue({ label, count, hint, alert }: { label: ReactNode; count: number | undefined; hint?: string; alert?: boolean }) {
   return (
     <li className="queue" data-tone={alert && count ? 'warning' : undefined}>
       <span className="row-main">

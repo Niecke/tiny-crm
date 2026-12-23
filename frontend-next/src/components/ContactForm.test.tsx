@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
 import { contact } from '../test/fixtures'
@@ -82,5 +82,14 @@ describe('ContactForm keep in touch', () => {
     const bodies = renderForm(contact())
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(bodies).toMatchObject([{ keep_in_touch_days: null }])
+  })
+})
+
+describe('ContactForm keep', () => {
+  test('sends the checkbox', async () => {
+    const bodies = renderForm(contact())
+    await userEvent.click(screen.getByRole('checkbox', { name: /Keep/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(bodies).toMatchObject([{ retention_keep: true }]))
   })
 })

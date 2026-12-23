@@ -11,6 +11,8 @@ import { ResearchButton, ResearchStatus } from '../../../../components/ResearchB
 import { useArchive } from '../../../../useArchive'
 import { EmailLink } from '../../../../components/EmailLink'
 import { Fact, Facts, Notes, ProfileMain, Rows } from '../../../../components/RecordPage'
+import { RetentionFact } from '../../../../components/RetentionFact'
+import type { Api } from '../../../../api/client'
 import { channelState } from '../../../../contacts'
 import { formatDay } from '../../../../format'
 import { useSelectedTabInView } from '../../../../useSelectedTabInView'
@@ -129,7 +131,7 @@ function OrganizationDetail() {
 
       <div className="profile">
         <ProfileMain>
-          <OrgFacts org={o} />
+          <OrgFacts api={api} org={o} />
           {o.notes && <Notes>{o.notes}</Notes>}
           <LinkedProfiles link={{ organization_id: organizationId }} />
         </ProfileMain>
@@ -242,7 +244,7 @@ function OrganizationDetail() {
 }
 
 // Only http(s) is passed through, so the field cannot become a javascript: link.
-function OrgFacts({ org }: { org: OrganizationRead }) {
+function OrgFacts({ api, org }: { api: Api; org: OrganizationRead }) {
   const { domain, email, phone, address } = org
   const channel = channelState(org)
   // Stored as a bare domain, but an older record may hold a full URL.
@@ -279,6 +281,7 @@ function OrgFacts({ org }: { org: OrganizationRead }) {
       {address && <Fact label="Address">{address}</Fact>}
       {org.consent_since && <Fact label="Consent since">{formatDay(org.consent_since)}</Fact>}
       {org.consent_source && <Fact label="Consent source">{org.consent_source}</Fact>}
+      <RetentionFact api={api} kind="organization" id={org.id} />
     </Facts>
   )
 }

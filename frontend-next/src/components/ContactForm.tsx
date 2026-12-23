@@ -63,6 +63,7 @@ const formSchema = z
     consent_since: z.string(),
     consent_source: optional,
     do_not_contact: z.boolean(),
+  retention_keep: z.boolean(),
     // '' is off; otherwise a number of days, from the select.
     keep_in_touch_days: z.string(),
     tags: optional,
@@ -107,6 +108,7 @@ const toBody = (v: FormOutput): ContactCreate => ({
   consent_since: v.consent_since || null,
   consent_source: v.consent_source || null,
   do_not_contact: v.do_not_contact,
+  retention_keep: v.retention_keep,
   keep_in_touch_days: v.keep_in_touch_days ? Number(v.keep_in_touch_days) : null,
   tags: splitTags(v.tags),
   notes: orNull(v.notes),
@@ -137,6 +139,7 @@ const toDefaults = (c?: ContactRead, organizationId?: string): FormInput => ({
   consent_since: c?.consent_since ?? '',
   consent_source: c?.consent_source ?? '',
   do_not_contact: c?.do_not_contact ?? false,
+  retention_keep: c?.retention_keep ?? false,
   keep_in_touch_days: c?.keep_in_touch_days == null ? '' : String(c.keep_in_touch_days),
   tags: c?.tags.join(', ') ?? '',
   notes: c?.notes ?? '',
@@ -401,6 +404,19 @@ export function ContactForm({
       <fieldset className="form-section">
         <legend>Filing</legend>
         <FormTagPicker control={control} name="tags" label="Tags" description="Separated by commas." />
+        <Controller
+          control={control}
+          name="retention_keep"
+          render={({ field }) => (
+            <Checkbox
+              isSelected={field.value}
+              onChange={field.onChange}
+              description="Never list this for deletion. Outreach data is otherwise listed 2 years after the last contact."
+            >
+              Keep
+            </Checkbox>
+          )}
+        />
         <FormTextField control={control} name="notes" label="Notes" rows={10} />
       </fieldset>
 

@@ -39,7 +39,7 @@ import {
 } from '../../../../deals'
 import { labelOf, sourceOptions } from '../../../../contacts'
 import { linkedDocumentsQuery } from '../../../../documents'
-import { formatDateTime, formatDay, localDay } from '../../../../format'
+import { formatDate, formatDateTime, formatDay, localDay } from '../../../../format'
 import { linkedInteractionsQuery, useToggleHappened } from '../../../../interactions'
 import { createLetter, dealLettersQuery, invalidateLetters, isSent, letterTitle } from '../../../../letters'
 import { dealProjectsQuery } from '../../../../projects'
@@ -160,12 +160,18 @@ function DealDetail() {
                 Start project
               </Link>
             )}
-            <Link to="/deals/$dealId/edit" params={{ dealId }} search={filters} className="button button-quiet">
-              Edit
-            </Link>
+            {!d.anonymized_at && (
+              <Link to="/deals/$dealId/edit" params={{ dealId }} search={filters} className="button button-quiet">
+                Edit
+              </Link>
+            )}
           </div>
         )}
       </header>
+
+      {d.anonymized_at && (
+        <p className="notice">Personal data was removed on {formatDate(d.anonymized_at)}.</p>
+      )}
 
       {mover.error && (
         <p className="form-error" role="alert">
@@ -176,7 +182,7 @@ function DealDetail() {
       <div className="profile">
         <ProfileMain>
           <DealFacts deal={d} onMove={(stage) => mover.move(d, stage)} moving={mover.pendingId === d.id} />
-          <DealSequencePanel api={api} deal={d} now={now} />
+          {!d.anonymized_at && <DealSequencePanel api={api} deal={d} now={now} />}
           {d.deal_kind === 'tender' && <TenderFacts deal={d} now={now} />}
           {d.notes && <Notes>{d.notes}</Notes>}
         </ProfileMain>
@@ -375,7 +381,7 @@ function DealFacts({ deal: d, onMove, moving }: { deal: DealRead; onMove: (stage
           </div>
           {/* The one move the pipeline is made of; Lost asks why first. An
               archived deal cannot be moved, and its stage is in the header. */}
-          {!d.archived_at && (
+          {!d.archived_at && !d.anonymized_at && (
             <Select
               label={moving ? 'Stage (moving…)' : 'Stage'}
               options={stageOptions}
