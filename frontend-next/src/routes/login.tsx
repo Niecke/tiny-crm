@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, redirect, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
@@ -8,6 +8,7 @@ import { ApiError } from '../api/client'
 import { Button } from '../components/ui/Button'
 import { FormTextField } from '../components/ui/FormTextField'
 import { isMfaChallenge, login, type MfaChallenge, verifyMfa } from '../auth'
+import { releaseSession } from '../session'
 import { getToken, setTokens, type Tokens } from '../token'
 
 // Only same-app paths: an absolute or protocol-relative URL here would turn
@@ -49,12 +50,15 @@ function errorText(err: unknown): string {
 function LoginPage() {
   const search = Route.useSearch()
   const router = useRouter()
+  const queryClient = useQueryClient()
   // Set once the password was right on an account with MFA on: the card turns
   // into the code step. Cleared again when that challenge runs out.
   const [challenge, setChallenge] = useState<MfaChallenge | null>(null)
   const [expired, setExpired] = useState(false)
 
   const signedIn = async (tokens: Tokens) => {
+    // Whoever was signed in here before may have left without "Sign out".
+    releaseSession(queryClient)
     setTokens(tokens)
     await router.navigate({ to: search.redirect ?? '/', replace: true })
   }

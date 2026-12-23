@@ -10,6 +10,7 @@ import zipfile
 from collections.abc import AsyncIterator, Iterator
 from datetime import date
 from typing import Any, BinaryIO
+from uuid import UUID
 
 import pytest
 from botocore.exceptions import ClientError
@@ -18,10 +19,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import export
 from app.auth.users import User
+from app.models.business_card import BusinessCardScanRow
 from app.models.lead import LeadBlock, LeadCandidate
+from app.models.letter_sender import CompanySettings, UserLetterSender
+from app.models.paperless import PaperlessHandover
+from app.models.research import ResearchSettings
 from app.routers import documents
 from tests.conftest import Account, create_resource
+from tests.fake_research import SETTINGS, research_key, set_up
 from tests.test_cross_user_isolation import RESOURCES
+
+__all__ = ["research_key"]
 
 EXPORT = "/users/me/export"
 
@@ -127,6 +135,27 @@ async def test_the_export_holds_every_documents_file(
     # The slash in the title must not become a directory in the archive.
     assert archive.read(f"documents/{document_id}/Q3 _ contract.md") == b"# Signed\n"
     assert _read(archive, "manifest.json")["documents_missing_file"] == []
+
+
+async def test_the_export_says_which_documents_are_in_paperless(
+    client: AsyncClient,
+    alice: Account,
+    object_store: dict[str, bytes],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    created = await RESOURCES[-1].create(client, alice)
+    async with session_factory() as session:
+        session.add(
+            PaperlessHandover(
+                document_id=UUID(created["id"]), status="done", paperless_document_id=8
+            )
+        )
+        await session.commit()
+
+    archive = await _download(client, alice)
+
+    [row] = _read(archive, "documents.json")
+    assert row["paperless"]["status"] == "done"
 
 
 async def test_a_document_without_its_file_is_named_not_dropped(
@@ -246,6 +275,26 @@ async def test_the_export_holds_no_secrets(
         assert field not in everything
 
 
+async def test_the_export_holds_neither_research_key(
+    client: AsyncClient,
+    alice: Account,
+    object_store: dict[str, bytes],
+    research_key: str,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await set_up(client, alice)
+    async with session_factory() as session:
+        row = await session.get(ResearchSettings, alice.id)
+        assert row is not None
+        sealed = (str(row.api_key_sealed), str(row.search_api_key_sealed))
+
+    archive = await _download(client, alice)
+
+    everything = b"".join(archive.read(name) for name in archive.namelist()).decode()
+    for secret in (SETTINGS["api_key"], SETTINGS["search_api_key"], *sealed, research_key):
+        assert secret not in everything
+
+
 async def test_the_export_needs_a_signed_in_user(client: AsyncClient) -> None:
     assert (await client.get(EXPORT)).status_code == 401
 
@@ -321,3 +370,71 @@ async def test_letters_of_the_caller_only_are_exported(
     assert _ids(archive, "letters.json") == {mine["id"]}
     assert _read(archive, "letters.json")[0]["body"].startswith("Sehr geehrte")
     assert _read(archive, "manifest.json")["counts"]["letters"] == 1
+
+
+async def test_open_card_scans_are_exported_without_their_photos(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory() as session:
+        scans = [
+            BusinessCardScanRow(
+                user_id=account.id,
+                status="ready",
+                front=b"photo",
+                reading={"name": "Ada Lovelace"},
+            )
+            for account in (alice, bob)
+        ]
+        session.add_all(scans)
+        await session.commit()
+        mine = str(scans[0].id)
+
+    archive = await _download(client, alice)
+    (row,) = _read(archive, "business_card_scans.json")
+    assert set(row) == {"id", "status", "created_at", "reading"}
+    assert (row["id"], row["reading"]) == (mine, {"name": "Ada Lovelace"})
+
+
+async def test_the_own_letter_sender_is_exported_and_nobody_elses(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    session_factory: async_sessionmaker[AsyncSession],
+    object_store: dict[str, bytes],
+) -> None:
+    assert _read(await _download(client, alice), "letter_sender.json") == []
+    own = {
+        "inhaber": "Alice Ahorn",
+        "rolle": "Inhaberin",
+        "email": "alice@beispiel.example",
+        "termin_url": "https://beispiel.example/alice",
+    }
+    async with session_factory() as session:
+        session.add(UserLetterSender(user_id=alice.id, **own))
+        session.add(UserLetterSender(user_id=bob.id, **{**own, "inhaber": "Bob Birke"}))
+        company = dict.fromkeys(
+            (
+                "firma",
+                "adresse_zeile1",
+                "adresse_zeile2",
+                "ort_kurz",
+                "web",
+                "gisa",
+                "fn",
+                "gericht",
+                "tagline",
+            ),
+            "Nur die Firma GmbH",
+        )
+        session.add(CompanySettings(id=1, **company))
+        await session.commit()
+
+    archive = await _download(client, alice)
+
+    assert _read(archive, "letter_sender.json") == [own]
+    everything = b"".join(archive.read(name) for name in archive.namelist())
+    assert b"Bob Birke" not in everything
+    assert b"Nur die Firma GmbH" not in everything

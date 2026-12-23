@@ -45,6 +45,8 @@ function Deals() {
   }, [search, q, navigate])
 
   const current = scopeOf(scope)
+  // That list is ordered by the revisit date, so it shows that one.
+  const revisiting = current.value === 'revisit'
   // The archive is always a list: the board is for moving deals, and an
   // archived deal cannot be moved.
   const asList = view === 'list' || archived
@@ -152,31 +154,34 @@ function Deals() {
               <TableHeader>
                 <Column isRowHeader>Deal</Column>
                 <Column className="col-optional">Value</Column>
-                <Column className="col-optional">Expected close</Column>
+                <Column className="col-optional">{revisiting ? 'Revisit' : 'Expected close'}</Column>
                 <Column>Stage</Column>
               </TableHeader>
               <TableBody items={list.data.items}>
-                {(d) => (
-                  <Row id={d.id} className="table-row">
-                    <Cell>
-                      <span className="cell-main">
-                        <span className="cell-title">{d.title}</span>
-                        {(d.organization_name || d.contact_name) && (
-                          <span className="cell-meta">{d.organization_name ?? d.contact_name}</span>
-                        )}
-                      </span>
-                    </Cell>
-                    <Cell className="col-optional">{valueSummary(d) ?? <span className="muted">—</span>}</Cell>
-                    <Cell className="col-optional muted">
-                      {d.expected_close_date ? formatDay(d.expected_close_date) : '—'}
-                    </Cell>
-                    <Cell>
-                      <span className="badge" data-tone={stageTone(d.stage)}>
-                        {stageLabel(d.stage)}
-                      </span>
-                    </Cell>
-                  </Row>
-                )}
+                {(d) => {
+                  const date = revisiting ? d.revisit_at : d.expected_close_date
+                  return (
+                    <Row id={d.id} className="table-row">
+                      <Cell>
+                        <span className="cell-main">
+                          <span className="cell-title">{d.title}</span>
+                          {(d.organization_name || d.contact_name) && (
+                            <span className="cell-meta">{d.organization_name ?? d.contact_name}</span>
+                          )}
+                        </span>
+                      </Cell>
+                      <Cell className="col-optional">{valueSummary(d) ?? <span className="muted">—</span>}</Cell>
+                      <Cell className="col-optional muted">
+                        {date ? formatDay(date) : '—'}
+                      </Cell>
+                      <Cell>
+                        <span className="badge" data-tone={stageTone(d.stage)}>
+                          {stageLabel(d.stage)}
+                        </span>
+                      </Cell>
+                    </Row>
+                  )
+                }}
               </TableBody>
             </Table>
           </div>

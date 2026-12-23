@@ -21,6 +21,10 @@ _ENV_VARS = [
     "GOOGLE_REDIRECT_URI",
     "GOOGLE_TOKEN_ENCRYPTION_KEY",
     "APP_URL",
+    "INBOUND_MAIL_DOMAIN",
+    "INBOUND_MAIL_SECRET",
+    "RESEARCH_ENCRYPTION_KEY",
+    "RESEARCH_ALLOW_PRIVATE_HOSTS",
 ]
 
 
@@ -119,6 +123,19 @@ def test_an_encryption_key_that_is_no_fernet_key_is_reported(clean_env: None) ->
     assert "GOOGLE_TOKEN_ENCRYPTION_KEY" in problems[0]
 
 
+def test_inbound_mail_needs_a_domain_and_a_secret(clean_env: None) -> None:
+    assert Settings(_env_file=None).missing_inbound_mail_settings() == [
+        "INBOUND_MAIL_DOMAIN",
+        "INBOUND_MAIL_SECRET",
+    ]
+    assert Settings(
+        _env_file=None, inbound_mail_domain="inbox.example.com", inbound_mail_secret=""
+    ).missing_inbound_mail_settings() == ["INBOUND_MAIL_SECRET"]
+    assert not Settings(
+        _env_file=None, inbound_mail_domain="inbox.example.com", inbound_mail_secret="s"
+    ).missing_inbound_mail_settings()
+
+
 _SENDER = {
     "firma": "Example GmbH",
     "inhaber": "Erika Mustermann",
@@ -162,3 +179,15 @@ def test_a_malformed_letter_sender_stops_the_start(
     monkeypatch.setenv("LETTER_SENDER", value)
     with pytest.raises(ValueError):
         Settings(_env_file=None)
+
+
+def test_a_research_key_that_is_no_fernet_key_is_reported(clean_env: None) -> None:
+    broken = _secure(research_encryption_key="not-a-fernet-key")
+    assert not broken.research_configured()
+    (problem,) = broken.insecure_defaults()
+    assert "RESEARCH_ENCRYPTION_KEY" in problem
+
+    good = _secure(research_encryption_key=Fernet.generate_key().decode())
+    assert good.research_configured()
+    assert good.insecure_defaults() == []
+    assert not _secure().research_configured()

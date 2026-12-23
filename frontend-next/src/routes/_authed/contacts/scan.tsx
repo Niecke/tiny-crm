@@ -1,13 +1,15 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { createFileRoute, Link, useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FileTrigger } from 'react-aria-components'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import type { BusinessCardImport, BusinessCardScan } from '../../../api/types'
-import { canStore, cropPhoto, importCard, scanCard, toBase64 } from '../../../businessCards'
+import { canStore, cardScanQuery, cardScansQuery, cropPhoto, importCard, scanCard, toBase64 } from '../../../businessCards'
+import { type CardFiles, type CardPhoto as Photo, type HeldUpload, useCardUploads } from '../../../cardUploads'
 import { contactQuery, invalidateContacts, NO_CHANNEL_BASIS } from '../../../contacts'
+import { CardScanList } from '../../../components/CardScanList'
 import { OrganizationPicker } from '../../../components/RecordPickers'
 import { Button } from '../../../components/ui/Button'
 import { FormTextField } from '../../../components/ui/FormTextField'
@@ -15,35 +17,52 @@ import { Segmented } from '../../../components/ui/Segmented'
 import { invalidateDocuments } from '../../../documents'
 
 // Business card scanning (#262): photograph the card, check what was read,
-// file it as a contact and — if it is new — the company.
+// file it as a contact and — if it is new — the company. The worker reads the
+// card (#287), so the next one can be photographed at once.
+
+// The scan being reviewed is part of the URL: the phone's back button returns
+// to the list, and a reload keeps the review.
+const searchSchema = z.object({
+  scan: z.string().optional().catch(undefined),
+})
+
 export const Route = createFileRoute('/_authed/contacts/scan')({
+  validateSearch: searchSchema,
   component: ScanCard,
 })
 
 function ScanCard() {
   const { api } = Route.useRouteContext()
-  const filters = Route.useSearch()
-  const [read, setRead] = useState<Read | null>(null)
-  // Held here rather than in the photo step, so the review can show them next
-  // to what was read, and "Scan again" comes back with them still chosen.
+  const { scan: openId, ...filters } = Route.useSearch()
+  const navigate = useNavigate()
+  const router = useRouter()
+  const fromList = useRouterState({ select: (s) => s.location.state.fromScanList })
+  const queryClient = useQueryClient()
   const [front, setFront] = usePhoto()
   const [back, setBack] = usePhoto()
+  const uploads = useCardUploads()
 
-  const reading = useMutation({
-    mutationFn: async ({ front, back }: { front: File; back: File | null }): Promise<Read> => {
-      const { scan, sent } = await scanCard(api, front, back)
-      const side = async (label: Side['label'], original: File, whole: Blob, box: number[] | null | undefined) => ({
-        label,
-        original,
-        whole,
-        cropped: await cropPhoto(whole, box),
-      })
-      const sides = [await side('Front', front, sent.front, scan.front_box)]
-      if (back && sent.back) sides.push(await side('Back', back, sent.back, scan.back_box))
-      return { scan, sides }
+  const upload = useMutation({
+    mutationFn: ({ front, back }: CardFiles) => scanCard(api, front, back),
+    onSuccess: ({ scan, sent }, files) => {
+      uploads.keep(scan.id, files, sent)
+      setFront(null)
+      setBack(null)
     },
-    onSuccess: setRead,
+    // Also after a failure: the server may have taken the card and only the
+    // answer got lost, and the list then shows that it did.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: cardScansQuery(api).queryKey }),
   })
+
+  const open = (scan: string) =>
+    navigate({ to: '/contacts/scan', search: { ...filters, scan }, state: { fromScanList: true } })
+
+  // Back in history to the list the review was opened from, so that the list
+  // is not in it twice. A review loaded by its URL has no list to go back to.
+  const close = () => {
+    if (fromList) router.history.back()
+    else void navigate({ to: '/contacts/scan', search: filters, replace: true })
+  }
 
   return (
     <div className="page page-narrow">
@@ -53,18 +72,33 @@ function ScanCard() {
       <header className="page-header">
         <h1>Scan business card</h1>
       </header>
-      {read ? (
-        <CardReview scan={read.scan} sides={read.sides} onRescan={() => setRead(null)} />
-      ) : (
-        <CardPhotos
-          front={front}
-          back={back}
-          onFront={setFront}
-          onBack={setBack}
-          onRead={() => front && reading.mutate({ front: front.file, back: back?.file ?? null })}
-          pending={reading.isPending}
-          error={reading.error}
+      {openId ? (
+        <OpenScan
+          key={openId}
+          id={openId}
+          photos={uploads.get(openId)}
+          onImported={() => uploads.drop(openId)}
+          onClose={close}
         />
+      ) : (
+        <>
+          <CardPhotos
+            front={front}
+            back={back}
+            onFront={setFront}
+            onBack={setBack}
+            onRead={() => front && upload.mutate({ front: front.file, back: back?.file ?? null })}
+            pending={upload.isPending}
+            error={upload.error}
+          />
+          <CardScanList
+            api={api}
+            photos={(id) => uploads.get(id)?.files ?? null}
+            onReview={open}
+            onDiscarded={uploads.drop}
+            onRetried={uploads.move}
+          />
+        </>
       )}
     </div>
   )
@@ -98,12 +132,12 @@ function CardPhotos({
       }}
     >
       <p className="muted">
-        Take a photo of each side, or upload photos you already have. What is read comes back as a draft to check —
-        nothing is saved until you do.
+        Take a photo of each side, or upload photos you already have. The photos are sent to be read; no contact
+        is saved until you have checked the draft, and saving it keeps them as a document on it.
       </p>
       <div className="card-sides">
-        <CardSide label="Front" photo={front} onChange={onFront} />
-        <CardSide label="Back (optional)" photo={back} onChange={onBack} />
+        <CardSide label="Front" photo={front} onChange={onFront} isDisabled={pending} />
+        <CardSide label="Back (optional)" photo={back} onChange={onBack} isDisabled={pending} />
       </div>
       {error && (
         <p className="form-error" role="alert">
@@ -112,15 +146,12 @@ function CardPhotos({
       )}
       <div className="form-actions">
         <Button type="submit" isDisabled={!front || pending}>
-          {pending ? 'Reading card…' : 'Read card'}
+          {pending ? 'Uploading…' : 'Read card'}
         </Button>
       </div>
     </form>
   )
 }
-
-// A chosen photo and the object URL its preview shows.
-type Photo = { file: File; url: string }
 
 // One side's photo. Its object URL holds the whole original file in memory,
 // so it is released when the photo is replaced or removed, and when the page
@@ -148,10 +179,12 @@ function CardSide({
   label,
   photo,
   onChange,
+  isDisabled,
 }: {
   label: string
   photo: Photo | null
   onChange: (file: File | null) => void
+  isDisabled: boolean
 }) {
   const pick = (list: FileList | null) => {
     const f = list?.[0]
@@ -166,13 +199,17 @@ function CardSide({
       <div className="card-side-actions">
         {/* On a phone this opens the camera; on a desktop it is a file picker. */}
         <FileTrigger acceptedFileTypes={['image/*']} defaultCamera="environment" onSelect={pick}>
-          <Button variant="quiet">Take photo</Button>
+          <Button variant="quiet" isDisabled={isDisabled}>
+            Take photo
+          </Button>
         </FileTrigger>
         <FileTrigger acceptedFileTypes={['image/*']} onSelect={pick}>
-          <Button variant="quiet">Upload</Button>
+          <Button variant="quiet" isDisabled={isDisabled}>
+            Upload
+          </Button>
         </FileTrigger>
         {photo && (
-          <Button variant="quiet" onPress={() => onChange(null)}>
+          <Button variant="quiet" onPress={() => onChange(null)} isDisabled={isDisabled}>
             Remove
           </Button>
         )}
@@ -185,8 +222,6 @@ function CardSide({
 
 // One side as sent to the scan, and the card cut out of it, if it could be.
 type Side = { label: 'Front' | 'Back'; original: File; whole: Blob; cropped: Blob | null }
-
-type Read = { scan: BusinessCardScan; sides: Side[] }
 
 // An image of a blob, its object URL released when it goes or is swapped.
 function BlobImage({ blob, alt }: { blob: Blob; alt: string }) {
@@ -224,6 +259,80 @@ function ReviewSide({
         </div>
       )}
       {!canStore(shown, side.original) && <p className="muted">This side will not be stored: it could not be turned into a JPEG.</p>}
+    </div>
+  )
+}
+
+// Both sides of the held photos, cut to the card; null while that is going on,
+// and empty when this tab holds no photos of the scan.
+function useSides(held: HeldUpload | undefined, scan: BusinessCardScan | null | undefined) {
+  const [sides, setSides] = useState<Side[] | null>(null)
+  useEffect(() => {
+    if (!scan) return
+    let stale = false
+    const side = async (label: Side['label'], original: File, whole: Blob, box: number[] | null | undefined) => ({
+      label,
+      original,
+      whole,
+      cropped: await cropPhoto(whole, box),
+    })
+    const all = held ? [side('Front', held.files.front, held.sent.front, scan.front_box)] : []
+    if (held?.files.back && held.sent.back) all.push(side('Back', held.files.back, held.sent.back, scan.back_box))
+    void Promise.all(all).then((done) => {
+      if (!stale) setSides(done)
+    })
+    return () => {
+      stale = true
+    }
+  }, [held, scan])
+  return sides
+}
+
+function OpenScan({
+  id,
+  photos,
+  onImported,
+  onClose,
+}: {
+  id: string
+  photos: HeldUpload | undefined
+  onImported: () => void
+  onClose: () => void
+}) {
+  const { api } = Route.useRouteContext()
+  // Only an answer fetched now: a cached one could hold an outdated company match.
+  const { data, error, isFetchedAfterMount } = useQuery(cardScanQuery(api, id))
+  // As they were on opening: saving drops them while the review is still shown.
+  const [held] = useState(photos)
+  const sides = useSides(held, data?.scan)
+
+  if (isFetchedAfterMount && data?.scan && sides)
+    return (
+      <CardReview
+        scanId={id}
+        scan={data.scan}
+        sides={sides}
+        onImported={onImported}
+        onClose={onClose}
+      />
+    )
+
+  return (
+    <div className="panel form">
+      {error ? (
+        <p className="form-error" role="alert">
+          {error.message}
+        </p>
+      ) : (
+        <p className="muted" role="status">
+          {data && data.status !== 'ready' ? 'This scan has no draft to review.' : 'Loading the draft…'}
+        </p>
+      )}
+      <div className="form-actions">
+        <Button variant="quiet" onPress={onClose}>
+          Back to the list
+        </Button>
+      </div>
     </div>
   )
 }
@@ -351,16 +460,20 @@ const toBody = (v: FormOutput): CardFields => ({
 const tokens = (n: number) => n.toLocaleString()
 
 function CardReview({
+  scanId,
   scan,
   sides,
-  onRescan,
+  onImported,
+  onClose,
 }: {
+  scanId: string
   scan: BusinessCardScan
   sides: Side[]
-  onRescan: () => void
+  onImported: () => void
+  onClose: () => void
 }) {
   const { api } = Route.useRouteContext()
-  const filters = Route.useSearch()
+  const { scan: _, ...filters } = Route.useSearch()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { control, handleSubmit } = useForm<FormInput, unknown, FormOutput>({
@@ -377,8 +490,11 @@ function CardReview({
 
   const mutation = useMutation({
     mutationFn: async (body: CardFields) =>
-      importCard(api, { ...body, photos: await Promise.all(chosen.map(toBase64)) }),
+      importCard(api, { ...body, scan_id: scanId, photos: await Promise.all(chosen.map(toBase64)) }),
     onSuccess: async (contact) => {
+      onImported()
+      // Not awaited: the list is not on screen, and the contact should be.
+      void queryClient.invalidateQueries({ queryKey: cardScansQuery(api).queryKey })
       queryClient.setQueryData(contactQuery(api, contact.id).queryKey, contact)
       await Promise.all([invalidateContacts(queryClient), invalidateDocuments(queryClient)])
       await navigate({ to: '/contacts/$contactId', params: { contactId: contact.id }, search: filters, replace: true })
@@ -411,8 +527,11 @@ function CardReview({
           />
         ))}
       </div>
-      {chosen.length > 0 && (
-        <p className="muted">Saving keeps these photos as a document on the contact.</p>
+      {chosen.length > 0 && <p className="muted">Saving keeps these photos as a document on the contact.</p>}
+      {sides.length === 0 && (
+        <p className="muted">
+          The photos of this card are no longer in this tab, so saving will not keep them on the contact.
+        </p>
       )}
       {/* What this read cost, to check against the price list while the
           model choice is still being settled. */}
@@ -498,8 +617,8 @@ function CardReview({
       )}
 
       <div className="form-actions">
-        <Button variant="quiet" onPress={onRescan}>
-          Scan again
+        <Button variant="quiet" onPress={onClose}>
+          Back to the list
         </Button>
         <Button type="submit" isDisabled={mutation.isPending}>
           {mutation.isPending ? 'Saving…' : 'Save contact'}

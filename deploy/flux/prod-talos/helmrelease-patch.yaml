@@ -34,3 +34,9 @@ spec:
       # with it uvicorn trusts no Traefik peer, and the login throttle sees
       # every user as one address.
       forwardedAllowIps: 10.244.0.0/16
+      # Two pods on different nodes, so losing a node or draining it leaves one
+      # serving. Only here: the k3s VM, which also applies ../prod, is a single
+      # node.
+      replicas: 2
+    frontend:
+      replicas: 2

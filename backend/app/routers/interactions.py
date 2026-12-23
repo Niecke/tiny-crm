@@ -254,8 +254,8 @@ async def apply_create(
 ) -> Interaction:
     """Validate and add an interaction without committing.
 
-    Split from the route so that approving an agent proposal (#321) runs exactly
-    this, in the same transaction that marks the proposal approved.
+    Split from the route so that approving an agent proposal (#321) and
+    converting a capture run exactly this, inside their own transaction.
     """
     # InteractionCreate itself refuses follow_up_days on any other kind.
     link_fields = {field for field, *_ in LINKS}

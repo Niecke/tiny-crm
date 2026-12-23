@@ -8,6 +8,7 @@ import { useArchive } from '../../../useArchive'
 import { DocumentForm, type DocumentFields, FilePicker } from '../../../components/DocumentForm'
 import { DocumentThumb } from '../../../components/DocumentThumb'
 import { DocumentViewer } from '../../../components/DocumentViewer'
+import { PaperlessEraseWarning, PaperlessHandover } from '../../../components/PaperlessHandover'
 import { Button } from '../../../components/ui/Button'
 import { Modal } from '../../../components/ui/Modal'
 import {
@@ -23,6 +24,7 @@ import {
 } from '../../../documents'
 import { saveBlob } from '../../../download'
 import { formatBytes, formatDateTime } from '../../../format'
+import { isSending, SENDING_POLL_MS } from '../../../paperless'
 import { StaleSaveNotice } from '../../../components/StaleSaveNotice'
 import { formError } from '../../../useEditVersion'
 
@@ -36,7 +38,11 @@ function DocumentPage() {
   const { documentId } = Route.useParams()
   const filters = Route.useSearch()
   const queryClient = useQueryClient()
-  const doc = useQuery(documentQuery(api, documentId))
+  const doc = useQuery({
+    ...documentQuery(api, documentId),
+    // The worker reports on the hand-over to Paperless; watch until it is done.
+    refetchInterval: (query) => (isSending(query.state.data?.paperless) ? SENDING_POLL_MS : false),
+  })
   const [viewing, setViewing] = useState(false)
   const [replacing, setReplacing] = useState(false)
   const [newFile, setNewFile] = useState<File | null>(null)
@@ -107,6 +113,7 @@ function DocumentPage() {
         <>
           <ArchivedNotice record={d} noun="document" name={d.title} archiving={archiving}>
             The file goes with it, from every record it is filed under.
+            <PaperlessEraseWarning handover={d.paperless} />
           </ArchivedNotice>
           <section className="panel doc-file">
             <button type="button" className="doc-open" onClick={() => setViewing(true)} aria-label={`View ${d.title}`}>
@@ -130,6 +137,7 @@ function DocumentPage() {
                 )}
               </span>
               {download.error && <p className="form-error">{download.error.message}</p>}
+              <PaperlessHandover api={api} doc={d} />
             </div>
           </section>
 

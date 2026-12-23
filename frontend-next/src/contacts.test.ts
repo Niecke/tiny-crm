@@ -152,3 +152,20 @@ describe('contactsQuery', () => {
     expect(key({ sort: 'last_contact' })).not.toBe(key({}))
   })
 })
+
+describe('the attention filter (#271)', () => {
+  test('is sent, and is part of the cache key', async () => {
+    let params: URLSearchParams | undefined
+    server.use(
+      http.get('/contacts/', ({ request, response }) => {
+        params = new URL(request.url).searchParams
+        return response(200).json({ items: [], total: 0, skip: 0, limit: 25 })
+      }),
+    )
+
+    await new QueryClient().fetchQuery(contactsQuery(testApi(), { attention: 'awaiting_reply' }))
+
+    expect(params!.get('attention')).toBe('awaiting_reply')
+    expect(contactsQuery(testApi(), { attention: 'untouched' }).queryKey).not.toEqual(contactsQuery(testApi(), {}).queryKey)
+  })
+})

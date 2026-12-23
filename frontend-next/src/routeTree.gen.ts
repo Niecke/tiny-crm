@@ -20,6 +20,7 @@ import { Route as AuthedDealsRouteRouteImport } from './routes/_authed/deals/rou
 import { Route as AuthedDocumentsRouteRouteImport } from './routes/_authed/documents/route'
 import { Route as AuthedInboxRouteRouteImport } from './routes/_authed/inbox/route'
 import { Route as AuthedInteractionsRouteRouteImport } from './routes/_authed/interactions/route'
+import { Route as AuthedKeepInTouchRouteImport } from './routes/_authed/keep-in-touch'
 import { Route as AuthedLeadsRouteRouteImport } from './routes/_authed/leads/route'
 import { Route as AuthedNumbersRouteImport } from './routes/_authed/numbers'
 import { Route as AuthedOrganizationsRouteRouteImport } from './routes/_authed/organizations/route'
@@ -31,8 +32,11 @@ import { Route as AuthedSystemRouteImport } from './routes/_authed/system'
 import { Route as AuthedTasksRouteRouteImport } from './routes/_authed/tasks/route'
 import { Route as AuthedWatchesRouteRouteImport } from './routes/_authed/watches/route'
 import { Route as AuthedAccountIndexRouteImport } from './routes/_authed/account/index'
+import { Route as AuthedAccountAiResearchRouteImport } from './routes/_authed/account/ai-research'
 import { Route as AuthedAccountApiTokensRouteImport } from './routes/_authed/account/api-tokens'
 import { Route as AuthedAccountBlockedCompaniesRouteImport } from './routes/_authed/account/blocked-companies'
+import { Route as AuthedAccountCompanyRouteImport } from './routes/_authed/account/company'
+import { Route as AuthedAccountLetterSenderRouteImport } from './routes/_authed/account/letter-sender'
 import { Route as AuthedAccountMfaRouteImport } from './routes/_authed/account/mfa'
 import { Route as AuthedAccountPasswordRouteImport } from './routes/_authed/account/password'
 import { Route as AuthedAccountSequencesRouteImport } from './routes/_authed/account/sequences'
@@ -132,6 +136,11 @@ const AuthedInteractionsRouteRoute = AuthedInteractionsRouteRouteImport.update({
   path: '/interactions',
   getParentRoute: () => AuthedRoute,
 } as any)
+const AuthedKeepInTouchRoute = AuthedKeepInTouchRouteImport.update({
+  id: '/keep-in-touch',
+  path: '/keep-in-touch',
+  getParentRoute: () => AuthedRoute,
+} as any)
 const AuthedLeadsRouteRoute = AuthedLeadsRouteRouteImport.update({
   id: '/leads',
   path: '/leads',
@@ -188,6 +197,11 @@ const AuthedAccountIndexRoute = AuthedAccountIndexRouteImport.update({
   path: '/account/',
   getParentRoute: () => AuthedRoute,
 } as any)
+const AuthedAccountAiResearchRoute = AuthedAccountAiResearchRouteImport.update({
+  id: '/account/ai-research',
+  path: '/account/ai-research',
+  getParentRoute: () => AuthedRoute,
+} as any)
 const AuthedAccountApiTokensRoute = AuthedAccountApiTokensRouteImport.update({
   id: '/account/api-tokens',
   path: '/account/api-tokens',
@@ -197,6 +211,17 @@ const AuthedAccountBlockedCompaniesRoute =
   AuthedAccountBlockedCompaniesRouteImport.update({
     id: '/account/blocked-companies',
     path: '/account/blocked-companies',
+    getParentRoute: () => AuthedRoute,
+  } as any)
+const AuthedAccountCompanyRoute = AuthedAccountCompanyRouteImport.update({
+  id: '/account/company',
+  path: '/account/company',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedAccountLetterSenderRoute =
+  AuthedAccountLetterSenderRouteImport.update({
+    id: '/account/letter-sender',
+    path: '/account/letter-sender',
     getParentRoute: () => AuthedRoute,
   } as any)
 const AuthedAccountMfaRoute = AuthedAccountMfaRouteImport.update({
@@ -452,12 +477,16 @@ export interface FileRoutesByFullPath {
   '/tasks': typeof AuthedTasksRouteRouteWithChildren
   '/watches': typeof AuthedWatchesRouteRouteWithChildren
   '/capture': typeof AuthedCaptureRoute
+  '/keep-in-touch': typeof AuthedKeepInTouchRoute
   '/numbers': typeof AuthedNumbersRoute
   '/search': typeof AuthedSearchRoute
   '/sequences': typeof AuthedSequencesRoute
   '/system': typeof AuthedSystemRoute
+  '/account/ai-research': typeof AuthedAccountAiResearchRoute
   '/account/api-tokens': typeof AuthedAccountApiTokensRoute
   '/account/blocked-companies': typeof AuthedAccountBlockedCompaniesRoute
+  '/account/company': typeof AuthedAccountCompanyRoute
+  '/account/letter-sender': typeof AuthedAccountLetterSenderRoute
   '/account/mfa': typeof AuthedAccountMfaRoute
   '/account/password': typeof AuthedAccountPasswordRoute
   '/account/sequences': typeof AuthedAccountSequencesRoute
@@ -509,13 +538,17 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
   '/capture': typeof AuthedCaptureRoute
+  '/keep-in-touch': typeof AuthedKeepInTouchRoute
   '/numbers': typeof AuthedNumbersRoute
   '/search': typeof AuthedSearchRoute
   '/sequences': typeof AuthedSequencesRoute
   '/system': typeof AuthedSystemRoute
   '/': typeof AuthedIndexRoute
+  '/account/ai-research': typeof AuthedAccountAiResearchRoute
   '/account/api-tokens': typeof AuthedAccountApiTokensRoute
   '/account/blocked-companies': typeof AuthedAccountBlockedCompaniesRoute
+  '/account/company': typeof AuthedAccountCompanyRoute
+  '/account/letter-sender': typeof AuthedAccountLetterSenderRoute
   '/account/mfa': typeof AuthedAccountMfaRoute
   '/account/password': typeof AuthedAccountPasswordRoute
   '/account/sequences': typeof AuthedAccountSequencesRoute
@@ -580,13 +613,17 @@ export interface FileRoutesById {
   '/_authed/tasks': typeof AuthedTasksRouteRouteWithChildren
   '/_authed/watches': typeof AuthedWatchesRouteRouteWithChildren
   '/_authed/capture': typeof AuthedCaptureRoute
+  '/_authed/keep-in-touch': typeof AuthedKeepInTouchRoute
   '/_authed/numbers': typeof AuthedNumbersRoute
   '/_authed/search': typeof AuthedSearchRoute
   '/_authed/sequences': typeof AuthedSequencesRoute
   '/_authed/system': typeof AuthedSystemRoute
   '/_authed/': typeof AuthedIndexRoute
+  '/_authed/account/ai-research': typeof AuthedAccountAiResearchRoute
   '/_authed/account/api-tokens': typeof AuthedAccountApiTokensRoute
   '/_authed/account/blocked-companies': typeof AuthedAccountBlockedCompaniesRoute
+  '/_authed/account/company': typeof AuthedAccountCompanyRoute
+  '/_authed/account/letter-sender': typeof AuthedAccountLetterSenderRoute
   '/_authed/account/mfa': typeof AuthedAccountMfaRoute
   '/_authed/account/password': typeof AuthedAccountPasswordRoute
   '/_authed/account/sequences': typeof AuthedAccountSequencesRoute
@@ -652,12 +689,16 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/watches'
     | '/capture'
+    | '/keep-in-touch'
     | '/numbers'
     | '/search'
     | '/sequences'
     | '/system'
+    | '/account/ai-research'
     | '/account/api-tokens'
     | '/account/blocked-companies'
+    | '/account/company'
+    | '/account/letter-sender'
     | '/account/mfa'
     | '/account/password'
     | '/account/sequences'
@@ -709,13 +750,17 @@ export interface FileRouteTypes {
     | '/login'
     | '/reset-password'
     | '/capture'
+    | '/keep-in-touch'
     | '/numbers'
     | '/search'
     | '/sequences'
     | '/system'
     | '/'
+    | '/account/ai-research'
     | '/account/api-tokens'
     | '/account/blocked-companies'
+    | '/account/company'
+    | '/account/letter-sender'
     | '/account/mfa'
     | '/account/password'
     | '/account/sequences'
@@ -779,13 +824,17 @@ export interface FileRouteTypes {
     | '/_authed/tasks'
     | '/_authed/watches'
     | '/_authed/capture'
+    | '/_authed/keep-in-touch'
     | '/_authed/numbers'
     | '/_authed/search'
     | '/_authed/sequences'
     | '/_authed/system'
     | '/_authed/'
+    | '/_authed/account/ai-research'
     | '/_authed/account/api-tokens'
     | '/_authed/account/blocked-companies'
+    | '/_authed/account/company'
+    | '/_authed/account/letter-sender'
     | '/_authed/account/mfa'
     | '/_authed/account/password'
     | '/_authed/account/sequences'
@@ -919,6 +968,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedInteractionsRouteRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/keep-in-touch': {
+      id: '/_authed/keep-in-touch'
+      path: '/keep-in-touch'
+      fullPath: '/keep-in-touch'
+      preLoaderRoute: typeof AuthedKeepInTouchRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/_authed/leads': {
       id: '/_authed/leads'
       path: '/leads'
@@ -996,6 +1052,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAccountIndexRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/account/ai-research': {
+      id: '/_authed/account/ai-research'
+      path: '/account/ai-research'
+      fullPath: '/account/ai-research'
+      preLoaderRoute: typeof AuthedAccountAiResearchRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/_authed/account/api-tokens': {
       id: '/_authed/account/api-tokens'
       path: '/account/api-tokens'
@@ -1008,6 +1071,20 @@ declare module '@tanstack/react-router' {
       path: '/account/blocked-companies'
       fullPath: '/account/blocked-companies'
       preLoaderRoute: typeof AuthedAccountBlockedCompaniesRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/account/company': {
+      id: '/_authed/account/company'
+      path: '/account/company'
+      fullPath: '/account/company'
+      preLoaderRoute: typeof AuthedAccountCompanyRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/account/letter-sender': {
+      id: '/_authed/account/letter-sender'
+      path: '/account/letter-sender'
+      fullPath: '/account/letter-sender'
+      preLoaderRoute: typeof AuthedAccountLetterSenderRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/account/mfa': {
@@ -1519,13 +1596,17 @@ interface AuthedRouteChildren {
   AuthedTasksRouteRoute: typeof AuthedTasksRouteRouteWithChildren
   AuthedWatchesRouteRoute: typeof AuthedWatchesRouteRouteWithChildren
   AuthedCaptureRoute: typeof AuthedCaptureRoute
+  AuthedKeepInTouchRoute: typeof AuthedKeepInTouchRoute
   AuthedNumbersRoute: typeof AuthedNumbersRoute
   AuthedSearchRoute: typeof AuthedSearchRoute
   AuthedSequencesRoute: typeof AuthedSequencesRoute
   AuthedSystemRoute: typeof AuthedSystemRoute
   AuthedIndexRoute: typeof AuthedIndexRoute
+  AuthedAccountAiResearchRoute: typeof AuthedAccountAiResearchRoute
   AuthedAccountApiTokensRoute: typeof AuthedAccountApiTokensRoute
   AuthedAccountBlockedCompaniesRoute: typeof AuthedAccountBlockedCompaniesRoute
+  AuthedAccountCompanyRoute: typeof AuthedAccountCompanyRoute
+  AuthedAccountLetterSenderRoute: typeof AuthedAccountLetterSenderRoute
   AuthedAccountMfaRoute: typeof AuthedAccountMfaRoute
   AuthedAccountPasswordRoute: typeof AuthedAccountPasswordRoute
   AuthedAccountSequencesRoute: typeof AuthedAccountSequencesRoute
@@ -1547,13 +1628,17 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedTasksRouteRoute: AuthedTasksRouteRouteWithChildren,
   AuthedWatchesRouteRoute: AuthedWatchesRouteRouteWithChildren,
   AuthedCaptureRoute: AuthedCaptureRoute,
+  AuthedKeepInTouchRoute: AuthedKeepInTouchRoute,
   AuthedNumbersRoute: AuthedNumbersRoute,
   AuthedSearchRoute: AuthedSearchRoute,
   AuthedSequencesRoute: AuthedSequencesRoute,
   AuthedSystemRoute: AuthedSystemRoute,
   AuthedIndexRoute: AuthedIndexRoute,
+  AuthedAccountAiResearchRoute: AuthedAccountAiResearchRoute,
   AuthedAccountApiTokensRoute: AuthedAccountApiTokensRoute,
   AuthedAccountBlockedCompaniesRoute: AuthedAccountBlockedCompaniesRoute,
+  AuthedAccountCompanyRoute: AuthedAccountCompanyRoute,
+  AuthedAccountLetterSenderRoute: AuthedAccountLetterSenderRoute,
   AuthedAccountMfaRoute: AuthedAccountMfaRoute,
   AuthedAccountPasswordRoute: AuthedAccountPasswordRoute,
   AuthedAccountSequencesRoute: AuthedAccountSequencesRoute,

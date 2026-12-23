@@ -33,6 +33,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/business\-cards/scans/[^/]+/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/captures/[^/]+/?\z
       not: true
   - zones:
@@ -99,6 +105,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/research/settings/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/sequences/templates/[^/]+/?\z
       not: true
   - zones:
@@ -112,6 +124,12 @@ rules:
     match:
       type: regex
       value: \A/api/users/me/calendar\-feed/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/users/me/mail\-inbox/?\z
       not: true
   - zones:
     - URI
@@ -148,6 +166,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/account/ai\-research/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/account/api\-tokens/?\z
       not: true
   - zones:
@@ -155,6 +179,18 @@ rules:
     match:
       type: regex
       value: \A/account/blocked\-companies/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/account/company/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/account/letter\-sender/?\z
       not: true
   - zones:
     - URI
@@ -184,6 +220,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/admin/company/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/admin/jobs/?\z
       not: true
   - zones:
@@ -197,6 +239,18 @@ rules:
     match:
       type: regex
       value: \A/api/briefing/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/business\-cards/scans/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/business\-cards/scans/[^/]+/?\z
       not: true
   - zones:
     - URI
@@ -346,6 +400,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/keep\-in\-touch/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/leads/?\z
       not: true
   - zones:
@@ -412,6 +472,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/paperless/status/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/profiles/?\z
       not: true
   - zones:
@@ -443,6 +509,18 @@ rules:
     match:
       type: regex
       value: \A/api/proposals/count/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/research/runs/latest/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/research/settings/?\z
       not: true
   - zones:
     - URI
@@ -509,6 +587,18 @@ rules:
     match:
       type: regex
       value: \A/api/users/me/export/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/users/me/letter\-sender/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/users/me/mail\-inbox/?\z
       not: true
   - zones:
     - URI
@@ -754,6 +844,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/keep\-in\-touch/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/leads/?\z
       not: true
   - zones:
@@ -989,6 +1085,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/account/ai\-research/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/account/api\-tokens/?\z
       not: true
   - zones:
@@ -996,6 +1098,18 @@ rules:
     match:
       type: regex
       value: \A/account/blocked\-companies/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/account/company/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/account/letter\-sender/?\z
       not: true
   - zones:
     - URI
@@ -1200,6 +1314,12 @@ rules:
     match:
       type: regex
       value: \A/interactions/new/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/keep\-in\-touch/?\z
       not: true
   - zones:
     - URI
@@ -1494,6 +1614,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/users/me/mail\-inbox/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/watches/[^/]+/?\z
       not: true
 - and:
@@ -1675,6 +1801,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/documents/[^/]+/paperless/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/documents/[^/]+/restore/?\z
       not: true
   - zones:
@@ -1693,6 +1825,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/inbound\-mail/brevo/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/interactions/?\z
       not: true
   - zones:
@@ -1706,6 +1844,24 @@ rules:
     match:
       type: regex
       value: \A/api/interactions/[^/]+/restore/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/keep\-in\-touch/[^/]+/snooze/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/keep\-in\-touch/[^/]+/stop/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/keep\-in\-touch/bulk/?\z
       not: true
   - zones:
     - URI
@@ -1813,6 +1969,18 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/research/runs/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/research/settings/test/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/sequences/enrollments/?\z
       not: true
   - zones:
@@ -1880,6 +2048,12 @@ rules:
     match:
       type: regex
       value: \A/api/users/me/digest/send/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/users/me/mail\-inbox/?\z
       not: true
   - zones:
     - URI
@@ -1958,6 +2132,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/admin/company/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/deals/stage\-probabilities/?\z
       not: true
   - zones:
@@ -1965,6 +2145,18 @@ rules:
     match:
       type: regex
       value: \A/api/documents/[^/]+/content/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/research/settings/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/users/me/letter\-sender/?\z
       not: true
   - zones:
     - URI

@@ -4,16 +4,18 @@ from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
+import pymupdf
 import pytest
 from httpx2 import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.config import LetterSender, settings
+from app.config import LetterSender
 from app.letter_pdf import LetterRenderError
 from app.main import app
 from app.models import Deal, DealStageEvent, Interaction, Task
 from app.models.letter import Letter
+from app.models.letter_sender import CompanySettings, UserLetterSender
 from app.routers import letters as letters_router
 from app.routers.briefing import current_time
 from tests.conftest import Account, create_resource, erase
@@ -775,10 +777,81 @@ _SENDER = LetterSender(
 )
 
 
+async def _fill_in_company(client: AsyncClient, root: Account, **fields: Any) -> None:
+    body = _SENDER.model_dump(exclude={"inhaber", "rolle", "email", "termin_url"})
+    response = await client.put("/admin/company", json={**body, **fields}, headers=root.headers)
+    assert response.status_code == 200, response.text
+
+
+async def _fill_in_sender(client: AsyncClient, account: Account, **fields: Any) -> None:
+    body = _SENDER.model_dump(include={"inhaber", "rolle", "email", "termin_url"})
+    response = await client.put(
+        "/users/me/letter-sender", json={**body, **fields}, headers=account.headers
+    )
+    assert response.status_code == 200, response.text
+
+
 @pytest.fixture
-def sender(monkeypatch: pytest.MonkeyPatch) -> LetterSender:
-    monkeypatch.setattr(settings, "letter_sender", _SENDER)
+async def sender(session_factory: async_sessionmaker[AsyncSession], alice: Account) -> LetterSender:
+    """The company data and Alice's own, as `_SENDER` has them."""
+    personal = {"inhaber", "rolle", "email", "termin_url"}
+    async with session_factory() as session:
+        session.add(CompanySettings(id=1, **_SENDER.model_dump(exclude=personal)))
+        session.add(UserLetterSender(user_id=alice.id, **_SENDER.model_dump(include=personal)))
+        await session.commit()
     return _SENDER
+
+
+async def _pdf_text(client: AsyncClient, account: Account, letter_id: str) -> str:
+    response = await client.get(f"/letters/{letter_id}/pdf", headers=account.headers)
+    assert response.status_code == 200, response.text
+    with pymupdf.open(stream=response.content, filetype="pdf") as doc:
+        return " ".join("".join(str(page.get_text()) for page in doc).split())
+
+
+async def test_each_users_pdf_carries_the_company_and_their_own_name(
+    client: AsyncClient, alice: Account, bob: Account, root: Account
+) -> None:
+    await _fill_in_company(client, root)
+    await _fill_in_sender(client, alice, inhaber="Alice Ahorn", rolle="Inhaberin")
+    await _fill_in_sender(
+        client, bob, inhaber="Bob Birke", rolle="Techniker", email="bob@beispiel.example"
+    )
+    texts = {}
+    for account in (alice, bob):
+        letter = await _ready(client, account, await _deal(client, account))
+        texts[account.id] = await _pdf_text(client, account, letter["id"])
+    for text in texts.values():
+        assert _SENDER.firma in text
+    assert "Alice Ahorn" in texts[alice.id] and "Inhaberin" in texts[alice.id]
+    assert "Bob Birke" not in texts[alice.id]
+    assert "Bob Birke" in texts[bob.id] and "bob@beispiel.example" in texts[bob.id]
+    assert "Alice Ahorn" not in texts[bob.id]
+    # No company owner is set: the footer names nobody, least of all the signer.
+    for text in texts.values():
+        assert "Inhaber:" not in text
+
+
+async def test_the_footer_names_the_company_owner_not_the_signer(
+    client: AsyncClient, bob: Account, root: Account
+) -> None:
+    await _fill_in_company(client, root, firmeninhaber="Erika Eigner")
+    await _fill_in_sender(client, bob, inhaber="Bob Birke")
+    letter = await _ready(client, bob, await _deal(client, bob))
+    text = await _pdf_text(client, bob, letter["id"])
+    assert "Inhaber: Erika Eigner · FN 000000 a" in text
+    assert "Inhaber: Bob Birke" not in text
+
+
+async def test_a_notice_of_the_company_is_printed_instead_of_the_default(
+    client: AsyncClient, alice: Account, root: Account
+) -> None:
+    await _fill_in_company(client, root, datenschutz_hinweis="Unser eigener Hinweistext.")
+    await _fill_in_sender(client, alice)
+    letter = await _ready(client, alice, await _deal(client, alice))
+    text = await _pdf_text(client, alice, letter["id"])
+    assert "Unser eigener Hinweistext." in text
+    assert "Datenschutzhinweis (Art. 14" not in text
 
 
 async def test_the_pdf_of_a_draft_is_an_attachment(
@@ -795,6 +868,33 @@ async def test_the_pdf_of_a_draft_is_an_attachment(
     assert response.content.startswith(b"%PDF-")
 
 
+async def test_the_pdf_has_the_privacy_notice_unless_the_letter_was_imported(
+    client: AsyncClient,
+    alice: Account,
+    sender: LetterSender,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async def text_of_pdf(letter_id: str) -> str:
+        response = await client.get(f"/letters/{letter_id}/pdf", headers=alice.headers)
+        assert response.status_code == 200
+        with pymupdf.open(stream=response.content, filetype="pdf") as doc:
+            return str(doc[0].get_text())
+
+    letter = await _ready(client, alice, await _deal(client, alice))
+    assert "Datenschutzhinweis" in await text_of_pdf(letter["id"])
+
+    async with session_factory() as session:
+        row = await session.get(Letter, UUID(letter["id"]))
+        assert row is not None
+        row.source_file = "2026-01-01_foo_gmbh.md"
+        await session.commit()
+    assert "Datenschutzhinweis" not in await text_of_pdf(letter["id"])
+
+    copy = await client.post(f"/letters/{letter['id']}/duplicate", headers=alice.headers)
+    assert copy.status_code == 201, copy.text
+    assert "Datenschutzhinweis" in await text_of_pdf(copy.json()["id"])
+
+
 async def test_a_sent_letter_and_a_letter_on_an_archived_deal_render_too(
     client: AsyncClient, alice: Account, sender: LetterSender
 ) -> None:
@@ -807,14 +907,26 @@ async def test_a_sent_letter_and_a_letter_on_an_archived_deal_render_too(
     assert response.content.startswith(b"%PDF-")
 
 
-async def test_without_a_sender_the_pdf_is_503_and_names_the_variable(
-    client: AsyncClient, alice: Account, monkeypatch: pytest.MonkeyPatch
+async def test_without_company_data_the_pdf_is_503_and_says_where(
+    client: AsyncClient, alice: Account
 ) -> None:
-    monkeypatch.setattr(settings, "letter_sender", None)
+    await _fill_in_sender(client, alice)
     letter = await _ready(client, alice, await _deal(client, alice))
     response = await client.get(f"/letters/{letter['id']}/pdf", headers=alice.headers)
     assert response.status_code == 503
-    assert "LETTER_SENDER" in response.json()["detail"]
+    assert "Account → Company" in response.json()["detail"]
+
+
+async def test_without_the_users_own_data_the_pdf_is_503_and_says_where(
+    client: AsyncClient, alice: Account, bob: Account, root: Account
+) -> None:
+    await _fill_in_company(client, root)
+    # Somebody else's data is not used instead.
+    await _fill_in_sender(client, bob)
+    letter = await _ready(client, alice, await _deal(client, alice))
+    response = await client.get(f"/letters/{letter['id']}/pdf", headers=alice.headers)
+    assert response.status_code == 503
+    assert "Account → Letter sender" in response.json()["detail"]
 
 
 async def test_a_letter_over_the_limits_is_422(
@@ -850,9 +962,8 @@ async def test_a_letter_with_deeply_nested_emphasis_is_422(
 
 
 async def test_another_users_letter_is_404_even_without_a_sender(
-    client: AsyncClient, alice: Account, bob: Account, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient, alice: Account, bob: Account
 ) -> None:
-    monkeypatch.setattr(settings, "letter_sender", None)
     letter = await _ready(client, alice, await _deal(client, alice))
     response = await client.get(f"/letters/{letter['id']}/pdf", headers=bob.headers)
     assert response.status_code == 404

@@ -144,7 +144,7 @@ describe("letter page", () => {
           HttpResponse.json(
             {
               detail:
-                "PDF download is not set up: LETTER_SENDER is not configured",
+                "PDF download is not set up: an admin must fill in the company data under Account → Company",
             },
             { status: 503 },
           ),
@@ -159,6 +159,6 @@ describe("letter page", () => {
         { timeout: 5000 },
       ),
     );
-    expect(await screen.findByRole("alert")).toHaveTextContent("LETTER_SENDER");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Account → Company");
   }, 20000);
 });

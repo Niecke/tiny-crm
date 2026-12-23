@@ -107,7 +107,9 @@
                     "customer",
                     "partner",
                     "subcontracting_target",
-                    "contracting_authority"
+                    "contracting_authority",
+                    "former_colleague",
+                    "network"
                   ],
                   "type": "string"
                 },
@@ -199,6 +201,26 @@
                 }
               ],
               "title": "Tag"
+            }
+          },
+          {
+            "name": "attention",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "awaiting_reply",
+                    "untouched"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Attention"
             }
           },
           {
@@ -2298,19 +2320,43 @@
         }
       }
     },
-    "/business-cards/scan": {
-      "post": {
+    "/research/settings": {
+      "get": {
         "tags": [
-          "business-cards"
+          "research"
         ],
-        "summary": "Scan Business Card",
-        "description": "Read a card from photos of its front and, if it has one, its back.\n\nReturns a draft to correct, never a filed record. The photos are not kept:\n`import` is sent them again to file them.",
-        "operationId": "scan_business_card_business_cards_scan_post",
+        "summary": "Get Settings",
+        "operationId": "get_settings_research_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchSettingsRead"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Save Settings",
+        "description": "Save the provider. A key that is left out is kept; \"\" removes it.",
+        "operationId": "save_settings_research_settings_put",
         "requestBody": {
           "content": {
-            "multipart/form-data": {
+            "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Body_scan_business_card_business_cards_scan_post"
+                "$ref": "#/components/schemas/ResearchSettingsUpdate"
               }
             }
           },
@@ -2322,7 +2368,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BusinessCardScan"
+                  "$ref": "#/components/schemas/ResearchSettingsRead"
                 }
               }
             }
@@ -2343,6 +2389,335 @@
             "OAuth2PasswordBearer": []
           }
         ]
+      },
+      "delete": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Delete Settings",
+        "description": "Forget the provider and both keys.",
+        "operationId": "delete_settings_research_settings_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/research/settings/test": {
+      "post": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Test Settings",
+        "description": "Try the saved settings: one tiny request to the LLM, one search. At most\none test a minute.",
+        "operationId": "test_settings_research_settings_test_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchSettingsTest"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/research/runs": {
+      "post": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Start Run",
+        "description": "Queue research on a contact or organization. One run per record at a time.",
+        "operationId": "start_run_research_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchRunCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchRunRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/research/runs/latest": {
+      "get": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Latest Run",
+        "description": "The newest run for this record, or null.",
+        "operationId": "latest_run_research_runs_latest_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "target_type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "contact",
+                "organization"
+              ],
+              "type": "string",
+              "title": "Target Type"
+            }
+          },
+          {
+            "name": "target_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Target Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ResearchRunRead"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Latest Run Research Runs Latest Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/business-cards/scan": {
+      "post": {
+        "tags": [
+          "business-cards"
+        ],
+        "summary": "Scan Business Card",
+        "description": "Take photos of a card's front and, if it has one, its back, to be read.\n\nAnswers at once; the worker reads the card and GET /scans/{id} shows the\ndraft. The scan keeps the photos only until then: `import` is sent them\nagain to file them.",
+        "operationId": "scan_business_card_business_cards_scan_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_scan_business_card_business_cards_scan_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardScanRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/business-cards/scans": {
+      "get": {
+        "tags": [
+          "business-cards"
+        ],
+        "summary": "List Card Scans",
+        "description": "The scans not yet imported or discarded, newest first.",
+        "operationId": "list_card_scans_business_cards_scans_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CardScanListItem"
+                  },
+                  "type": "array",
+                  "title": "Response List Card Scans Business Cards Scans Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/business-cards/scans/{scan_id}": {
+      "get": {
+        "tags": [
+          "business-cards"
+        ],
+        "summary": "Get Card Scan",
+        "description": "One scan and, when it is ready, the draft with the company on file the\ncard most likely belongs to — matched now, not when the card was read.",
+        "operationId": "get_card_scan_business_cards_scans__scan_id__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "scan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Scan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardScanRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "business-cards"
+        ],
+        "summary": "Discard Card Scan",
+        "description": "Throw a scan away, photos and draft, whatever state it is in.",
+        "operationId": "discard_card_scan_business_cards_scans__scan_id__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "scan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Scan Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/business-cards/import": {
@@ -3070,6 +3445,16 @@
               "type": "boolean",
               "default": false,
               "title": "Overdue"
+            }
+          },
+          {
+            "name": "revisit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Revisit"
             }
           },
           {
@@ -3956,7 +4341,7 @@
           "letters"
         ],
         "summary": "Download Letter Pdf",
-        "description": "The finished DIN 5008 letter, drafts and sent letters alike (a sent one\nis frozen, so it renders the same every time). Not stored: it is made on\neach request, in a separate process (app/letter_pdf.py).",
+        "description": "The finished DIN 5008 letter, drafts and sent letters alike. Not stored:\nit is made on each request, in a separate process (app/letter_pdf.py). A\nsent letter keeps its text, but the company and sender data printed are\nalways the current ones.",
         "operationId": "download_letter_pdf_letters__letter_id__pdf_get",
         "security": [
           {
@@ -4020,7 +4405,7 @@
             }
           },
           "503": {
-            "description": "No sender configured, or the renderer is busy",
+            "description": "No company or sender data, or the renderer is busy",
             "content": {
               "application/json": {
                 "schema": {
@@ -5677,6 +6062,55 @@
         }
       }
     },
+    "/documents/{document_id}/paperless": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Send Document To Paperless",
+        "description": "Queue the document's file for Paperless-ngx. The worker does the upload.\n\nSafe to repeat: a finished or running hand-over comes back as it is, and the\nworker looks for the same bytes in Paperless before it uploads.",
+        "operationId": "send_document_to_paperless_documents__document_id__paperless_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/documents/{document_id}/archive": {
       "post": {
         "tags": [
@@ -5775,6 +6209,32 @@
         }
       }
     },
+    "/paperless/status": {
+      "get": {
+        "tags": [
+          "paperless"
+        ],
+        "summary": "Paperless Status",
+        "operationId": "paperless_status_paperless_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperlessStatus"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/projects/": {
       "get": {
         "tags": [
@@ -5852,6 +6312,16 @@
                 }
               ],
               "title": "Deal Id"
+            }
+          },
+          {
+            "name": "quiet",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Quiet"
             }
           }
         ],
@@ -7996,13 +8466,237 @@
         ]
       }
     },
+    "/keep-in-touch/": {
+      "get": {
+        "tags": [
+          "keep-in-touch"
+        ],
+        "summary": "List Due",
+        "description": "Contacts due to hear from me, longest without contact first.",
+        "operationId": "list_due_keep_in_touch__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Skip"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_KeepInTouchRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/keep-in-touch/bulk": {
+      "post": {
+        "tags": [
+          "keep-in-touch"
+        ],
+        "summary": "Set Interval By Tag",
+        "description": "Set (or switch off) the interval on every live contact with all the tags.",
+        "operationId": "set_interval_by_tag_keep_in_touch_bulk_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeepInTouchBulk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeepInTouchBulkResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/keep-in-touch/{contact_id}/snooze": {
+      "post": {
+        "tags": [
+          "keep-in-touch"
+        ],
+        "summary": "Snooze",
+        "description": "Hide the contact from the list for 30 days (or `days`).",
+        "operationId": "snooze_keep_in_touch__contact_id__snooze_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "contact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contact Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/KeepInTouchSnooze"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/keep-in-touch/{contact_id}/stop": {
+      "post": {
+        "tags": [
+          "keep-in-touch"
+        ],
+        "summary": "Stop",
+        "description": "Switch the interval off and set the current reactivation reasons aside.\n\nOnly a lost deal or project that ends *after* today brings the contact back.",
+        "operationId": "stop_keep_in_touch__contact_id__stop_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "contact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contact Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/metrics/dashboard": {
       "get": {
         "tags": [
           "metrics"
         ],
         "summary": "Get Dashboard Metrics",
-        "description": "The dashboard's numbers for the calendar `period` containing today.\n\nPipeline, the per-stage ages and the attention counts are as of now; the\nrest covers the period, which is echoed back resolved. `trends` is always\nthe last ten weeks, and `outreach` has fixed windows of its own. Today is a\ncalendar day in BRIEFING_TIMEZONE, as in the morning briefing.",
+        "description": "The dashboard's numbers for the calendar `period` containing today.\n\nPipeline, the per-stage ages, the attention counts and the running and quiet\nprojects are as of now; the rest covers the period, which is echoed back\nresolved. `trends` is always the last ten weeks, and `outreach` has fixed\nwindows of its own. Today is a calendar day in BRIEFING_TIMEZONE, as in the\nmorning briefing.",
         "operationId": "get_dashboard_metrics_metrics_dashboard_get",
         "security": [
           {
@@ -8140,6 +8834,86 @@
             }
           }
         }
+      }
+    },
+    "/admin/company": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Read Company Settings",
+        "description": "The company data, or null when nothing is saved yet.",
+        "operationId": "read_company_settings_admin_company_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CompanySettingsRead"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Read Company Settings Admin Company Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Put Company Settings",
+        "description": "Replace the company data. The last save wins.",
+        "operationId": "put_company_settings_admin_company_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompanySettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanySettingsRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
       }
     },
     "/tags": {
@@ -8837,7 +9611,7 @@
           "users"
         ],
         "summary": "Confirm Mfa Setup",
-        "description": "Turn MFA on with the first code from the authenticator.",
+        "description": "Turn MFA on with the password and the first code from the authenticator.",
         "operationId": "confirm_mfa_setup_users_me_mfa_confirm_post",
         "requestBody": {
           "content": {
@@ -9151,6 +9925,201 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/users/me/letter-sender": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Read Letter Sender",
+        "description": "The user's sender data, or null when nothing is saved yet.",
+        "operationId": "read_letter_sender_users_me_letter_sender_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UserLetterSenderRead"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Read Letter Sender Users Me Letter Sender Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Put Letter Sender",
+        "description": "Replace the user's sender data. The last save wins.",
+        "operationId": "put_letter_sender_users_me_letter_sender_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserLetterSenderUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserLetterSenderRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/users/me/mail-inbox": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Read Mail Inbox",
+        "description": "Whether the inbox is on, from which addresses it files, and when it was used.",
+        "operationId": "read_mail_inbox_users_me_mail_inbox_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailInboxStatus"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Create Mail Inbox",
+        "description": "Turn the inbox on, or replace its address. The old one files nothing from now on.\n\nThe address is in this response and nowhere else, ever.",
+        "operationId": "create_mail_inbox_users_me_mail_inbox_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailInboxCreated"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Delete Mail Inbox",
+        "description": "Turn the inbox off. Turning off an inbox that is off is not an error.",
+        "operationId": "delete_mail_inbox_users_me_mail_inbox_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Update Mail Inbox",
+        "description": "Replace the list of other addresses the user sends from.",
+        "operationId": "update_mail_inbox_users_me_mail_inbox_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailInboxUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailInboxStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -9601,6 +10570,13 @@
             "type": "array",
             "title": "Interactions By Kind"
           },
+          "interactions_by_direction": {
+            "items": {
+              "$ref": "#/components/schemas/InteractionDirectionCount"
+            },
+            "type": "array",
+            "title": "Interactions By Direction"
+          },
           "deals_opened": {
             "type": "integer",
             "title": "Deals Opened"
@@ -9625,6 +10601,7 @@
         "type": "object",
         "required": [
           "interactions_by_kind",
+          "interactions_by_direction",
           "deals_opened",
           "captures_converted",
           "captures_dismissed",
@@ -9632,7 +10609,7 @@
           "tasks_completed"
         ],
         "title": "ActivityMetrics",
-        "description": "In the period. Outbound vs inbound waits for #135."
+        "description": "In the period."
       },
       "AgentContact": {
         "properties": {
@@ -11069,6 +12046,15 @@
           },
           "captures_waiting": {
             "$ref": "#/components/schemas/AttentionRow"
+          },
+          "revisit_deals": {
+            "$ref": "#/components/schemas/AttentionRow"
+          },
+          "awaiting_reply": {
+            "$ref": "#/components/schemas/AttentionRow"
+          },
+          "untouched_contacts": {
+            "$ref": "#/components/schemas/AttentionRow"
           }
         },
         "type": "object",
@@ -11077,10 +12063,13 @@
           "overdue_deals",
           "overdue_tasks",
           "unconfirmed_interactions",
-          "captures_waiting"
+          "captures_waiting",
+          "revisit_deals",
+          "awaiting_reply",
+          "untouched_contacts"
         ],
         "title": "AttentionMetrics",
-        "description": "Now. Rows that need later work are not fields yet: lost deals due for\na revisit (#118) and contacts awaiting a reply (#135)."
+        "description": "Now."
       },
       "AttentionRow": {
         "properties": {
@@ -11615,6 +12604,79 @@
         ],
         "title": "BriefingInteraction"
       },
+      "BriefingKeepInTouch": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Name"
+          },
+          "days_quiet": {
+            "type": "integer",
+            "title": "Days Quiet"
+          },
+          "reasons": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "interval",
+                "revisit_deal",
+                "completed_project"
+              ]
+            },
+            "type": "array",
+            "title": "Reasons"
+          },
+          "last_subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Subject"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "organization_name",
+          "days_quiet",
+          "reasons",
+          "last_subject",
+          "project_name"
+        ],
+        "title": "BriefingKeepInTouch"
+      },
       "BriefingOverdueDeal": {
         "properties": {
           "id": {
@@ -11766,6 +12828,17 @@
             "type": "array",
             "title": "Revisit Deals"
           },
+          "keep_in_touch": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingKeepInTouch"
+            },
+            "type": "array",
+            "title": "Keep In Touch"
+          },
+          "keep_in_touch_total": {
+            "type": "integer",
+            "title": "Keep In Touch Total"
+          },
           "sequences_replied": {
             "items": {
               "$ref": "#/components/schemas/BriefingRepliedSequence"
@@ -11793,7 +12866,9 @@
           "stalled_deals",
           "overdue_deals",
           "tender_deadlines",
-          "revisit_deals"
+          "revisit_deals",
+          "keep_in_touch",
+          "keep_in_touch_total"
         ],
         "title": "BriefingRead"
       },
@@ -12154,6 +13229,18 @@
             "maxItems": 2,
             "title": "Photos",
             "default": []
+          },
+          "scan_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scan Id"
           }
         },
         "type": "object",
@@ -12380,7 +13467,9 @@
                   "customer",
                   "partner",
                   "subcontracting_target",
-                  "contracting_authority"
+                  "contracting_authority",
+                  "former_colleague",
+                  "network"
                 ]
               },
               {
@@ -13202,6 +14291,335 @@
         "title": "CardReadUsage",
         "description": "What one read cost: the model that answered and the tokens it billed.\n\nShown on the review screen so the cost of a scan can be checked against\nthe price list without opening the Anthropic console."
       },
+      "CardScanListItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "reading",
+              "ready",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "created_at"
+        ],
+        "title": "CardScanListItem",
+        "description": "One line of the list of open scans."
+      },
+      "CardScanRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "reading",
+              "ready",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "scan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BusinessCardScan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "created_at"
+        ],
+        "title": "CardScanRead",
+        "description": "One scan: where it stands and, once ready, the draft to correct."
+      },
+      "CompanySettingsRead": {
+        "properties": {
+          "firma": {
+            "type": "string",
+            "title": "Firma"
+          },
+          "firmeninhaber": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firmeninhaber"
+          },
+          "adresse_zeile1": {
+            "type": "string",
+            "title": "Adresse Zeile1"
+          },
+          "adresse_zeile2": {
+            "type": "string",
+            "title": "Adresse Zeile2"
+          },
+          "ort_kurz": {
+            "type": "string",
+            "title": "Ort Kurz"
+          },
+          "web": {
+            "type": "string",
+            "title": "Web"
+          },
+          "gisa": {
+            "type": "string",
+            "title": "Gisa"
+          },
+          "fn": {
+            "type": "string",
+            "title": "Fn"
+          },
+          "gericht": {
+            "type": "string",
+            "title": "Gericht"
+          },
+          "tagline": {
+            "type": "string",
+            "title": "Tagline"
+          },
+          "datenschutz_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datenschutz Url"
+          },
+          "datenschutz_hinweis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datenschutz Hinweis"
+          },
+          "datenschutz_hinweis_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datenschutz Hinweis En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "firma",
+          "firmeninhaber",
+          "adresse_zeile1",
+          "adresse_zeile2",
+          "ort_kurz",
+          "web",
+          "gisa",
+          "fn",
+          "gericht",
+          "tagline",
+          "datenschutz_url",
+          "datenschutz_hinweis",
+          "datenschutz_hinweis_en"
+        ],
+        "title": "CompanySettingsRead"
+      },
+      "CompanySettingsUpdate": {
+        "properties": {
+          "firma": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Firma"
+          },
+          "firmeninhaber": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firmeninhaber"
+          },
+          "adresse_zeile1": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Adresse Zeile1"
+          },
+          "adresse_zeile2": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Adresse Zeile2"
+          },
+          "ort_kurz": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Ort Kurz"
+          },
+          "web": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Web"
+          },
+          "gisa": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Gisa"
+          },
+          "fn": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Fn"
+          },
+          "gericht": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Gericht"
+          },
+          "tagline": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Tagline"
+          },
+          "datenschutz_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datenschutz Url"
+          },
+          "datenschutz_hinweis": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datenschutz Hinweis"
+          },
+          "datenschutz_hinweis_en": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datenschutz Hinweis En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "firma",
+          "adresse_zeile1",
+          "adresse_zeile2",
+          "ort_kurz",
+          "web",
+          "gisa",
+          "fn",
+          "gericht",
+          "tagline"
+        ],
+        "title": "CompanySettingsUpdate"
+      },
       "ContactCreate": {
         "properties": {
           "name": {
@@ -13356,7 +14774,9 @@
                   "customer",
                   "partner",
                   "subcontracting_target",
-                  "contracting_authority"
+                  "contracting_authority",
+                  "former_colleague",
+                  "network"
                 ]
               },
               {
@@ -13486,6 +14906,19 @@
             "type": "boolean",
             "title": "Do Not Contact",
             "default": false
+          },
+          "keep_in_touch_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 730.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep In Touch Days"
           },
           "tags": {
             "items": {
@@ -13682,7 +15115,9 @@
                   "customer",
                   "partner",
                   "subcontracting_target",
-                  "contracting_authority"
+                  "contracting_authority",
+                  "former_colleague",
+                  "network"
                 ]
               },
               {
@@ -13809,6 +15244,19 @@
             "title": "Do Not Contact",
             "default": false
           },
+          "keep_in_touch_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 730.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep In Touch Days"
+          },
           "tags": {
             "items": {
               "type": "string"
@@ -13843,6 +15291,30 @@
               }
             ],
             "title": "Organization Name"
+          },
+          "keep_in_touch_snoozed_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep In Touch Snoozed Until"
+          },
+          "keep_in_touch_stopped_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep In Touch Stopped On"
           },
           "created_at": {
             "type": "string",
@@ -14053,7 +15525,9 @@
                   "customer",
                   "partner",
                   "subcontracting_target",
-                  "contracting_authority"
+                  "contracting_authority",
+                  "former_colleague",
+                  "network"
                 ]
               },
               {
@@ -14196,6 +15670,19 @@
             ],
             "title": "Do Not Contact"
           },
+          "keep_in_touch_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 730.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep In Touch Days"
+          },
           "tags": {
             "anyOf": [
               {
@@ -14245,6 +15732,9 @@
           "activity": {
             "$ref": "#/components/schemas/ActivityMetrics"
           },
+          "delivery": {
+            "$ref": "#/components/schemas/DeliveryMetrics"
+          },
           "trends": {
             "$ref": "#/components/schemas/TrendMetrics"
           },
@@ -14260,6 +15750,7 @@
           "outcomes",
           "attention",
           "activity",
+          "delivery",
           "trends",
           "outreach"
         ],
@@ -15673,6 +17164,26 @@
         "type": "object",
         "title": "DealUpdate"
       },
+      "DeliveryMetrics": {
+        "properties": {
+          "running": {
+            "$ref": "#/components/schemas/ProjectMoney"
+          },
+          "completed": {
+            "$ref": "#/components/schemas/ProjectMoney"
+          },
+          "quiet_projects": {
+            "$ref": "#/components/schemas/AttentionRow"
+          }
+        },
+        "type": "object",
+        "required": [
+          "running",
+          "completed",
+          "quiet_projects"
+        ],
+        "title": "DeliveryMetrics"
+      },
       "DocumentRead": {
         "properties": {
           "contact_ids": {
@@ -15775,6 +17286,16 @@
           "version": {
             "type": "integer",
             "title": "Version"
+          },
+          "paperless": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaperlessHandoverRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "has_preview": {
             "type": "boolean",
@@ -16184,6 +17705,29 @@
           "occurred_at"
         ],
         "title": "InteractionCreate"
+      },
+      "InteractionDirectionCount": {
+        "properties": {
+          "direction": {
+            "type": "string",
+            "enum": [
+              "outbound",
+              "inbound",
+              "internal"
+            ],
+            "title": "Direction"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "direction",
+          "count"
+        ],
+        "title": "InteractionDirectionCount"
       },
       "InteractionKindCount": {
         "properties": {
@@ -16610,6 +18154,301 @@
           "workers"
         ],
         "title": "JobsSummary"
+      },
+      "KeepInTouchBulk": {
+        "properties": {
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "keep_in_touch_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 730.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep In Touch Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tags",
+          "keep_in_touch_days"
+        ],
+        "title": "KeepInTouchBulk",
+        "description": "Set the interval on every live contact carrying all of `tags`."
+      },
+      "KeepInTouchBulkResult": {
+        "properties": {
+          "updated": {
+            "type": "integer",
+            "title": "Updated"
+          }
+        },
+        "type": "object",
+        "required": [
+          "updated"
+        ],
+        "title": "KeepInTouchBulkResult"
+      },
+      "KeepInTouchDeal": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "lead",
+              "qualified",
+              "proposal",
+              "negotiation",
+              "won",
+              "running",
+              "completed",
+              "lost"
+            ],
+            "title": "Stage"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "stage"
+        ],
+        "title": "KeepInTouchDeal"
+      },
+      "KeepInTouchInteraction": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "call",
+              "meeting",
+              "event",
+              "email",
+              "letter",
+              "note",
+              "other"
+            ],
+            "title": "Kind"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "outbound",
+              "inbound",
+              "internal"
+            ],
+            "title": "Direction"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "direction",
+          "subject",
+          "occurred_at"
+        ],
+        "title": "KeepInTouchInteraction"
+      },
+      "KeepInTouchLostDeal": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "lost_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lost Category"
+          },
+          "revisit_at": {
+            "type": "string",
+            "format": "date",
+            "title": "Revisit At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "lost_category",
+          "revisit_at"
+        ],
+        "title": "KeepInTouchLostDeal"
+      },
+      "KeepInTouchProject": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "end_date"
+        ],
+        "title": "KeepInTouchProject"
+      },
+      "KeepInTouchRead": {
+        "properties": {
+          "contact": {
+            "$ref": "#/components/schemas/ContactRead"
+          },
+          "reasons": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "interval",
+                "revisit_deal",
+                "completed_project"
+              ]
+            },
+            "type": "array",
+            "title": "Reasons"
+          },
+          "last_contact_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Contact At"
+          },
+          "days_quiet": {
+            "type": "integer",
+            "title": "Days Quiet"
+          },
+          "last_interaction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeepInTouchInteraction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "open_deals": {
+            "items": {
+              "$ref": "#/components/schemas/KeepInTouchDeal"
+            },
+            "type": "array",
+            "title": "Open Deals"
+          },
+          "lost_deal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeepInTouchLostDeal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeepInTouchProject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "contact",
+          "reasons",
+          "last_contact_at",
+          "days_quiet",
+          "last_interaction",
+          "open_deals",
+          "lost_deal",
+          "project"
+        ],
+        "title": "KeepInTouchRead"
+      },
+      "KeepInTouchSnooze": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "default": 30
+          }
+        },
+        "type": "object",
+        "title": "KeepInTouchSnooze"
       },
       "LeadBlockCreate": {
         "properties": {
@@ -17835,6 +19674,131 @@
         "title": "ListQuery",
         "description": "The request that lists what a count counted, so a client links to it\nwithout re-deriving the filter.\n\n`field` names the list inside the response when the endpoint returns\nseveral, as /briefing/ does."
       },
+      "LostReasonCount": {
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "price",
+                  "timing",
+                  "scope",
+                  "competitor",
+                  "no_response",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "category",
+          "count"
+        ],
+        "title": "LostReasonCount"
+      },
+      "MailInboxCreated": {
+        "properties": {
+          "address": {
+            "type": "string",
+            "title": "Address",
+            "description": "The address to BCC. Shown once; only a hash is kept."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "address",
+          "created_at"
+        ],
+        "title": "MailInboxCreated",
+        "description": "The only response that ever carries the inbox address."
+      },
+      "MailInboxStatus": {
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "title": "Configured",
+            "description": "Whether this instance can receive mail at all."
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "senders": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Senders",
+            "description": "Other own addresses; the account email always counts.",
+            "default": []
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "configured",
+          "enabled"
+        ],
+        "title": "MailInboxStatus",
+        "description": "Whether the caller's inbox is on. Never carries the address."
+      },
+      "MailInboxUpdate": {
+        "properties": {
+          "senders": {
+            "items": {
+              "type": "string",
+              "format": "email"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Senders"
+          }
+        },
+        "type": "object",
+        "required": [
+          "senders"
+        ],
+        "title": "MailInboxUpdate"
+      },
       "MfaChallenge": {
         "properties": {
           "mfa_required": {
@@ -17862,6 +19826,11 @@
       },
       "MfaCode": {
         "properties": {
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Password"
+          },
           "code": {
             "type": "string",
             "maxLength": 64,
@@ -17871,9 +19840,11 @@
         },
         "type": "object",
         "required": [
+          "password",
           "code"
         ],
-        "title": "MfaCode"
+        "title": "MfaCode",
+        "description": "The body that turns MFA on."
       },
       "MfaDisable": {
         "properties": {
@@ -18505,6 +20476,20 @@
             },
             "type": "array",
             "title": "Win Rate By Value"
+          },
+          "lost_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/LostReasonCount"
+            },
+            "type": "array",
+            "title": "Lost Reasons"
+          },
+          "by_source": {
+            "items": {
+              "$ref": "#/components/schemas/SourceOutcome"
+            },
+            "type": "array",
+            "title": "By Source"
           }
         },
         "type": "object",
@@ -18512,10 +20497,12 @@
           "won",
           "lost",
           "win_rate_by_count",
-          "win_rate_by_value"
+          "win_rate_by_value",
+          "lost_reasons",
+          "by_source"
         ],
         "title": "OutcomeMetrics",
-        "description": "In the period: deals that were decided — moved into won or into lost —\nas they stand now, with the value they have now.\n\nA deal decided twice counts once, by where it ended up; one reopened since\nis undecided again and in neither list. A draft that was dropped was never\nsent, so it was not lost (#255). Lost reasons and the split by source wait\nfor #118."
+        "description": "In the period: deals that were decided — moved into won or into lost —\nas they stand now, with the value they have now.\n\nA deal decided twice counts once, by where it ended up; one reopened since\nis undecided again and in neither list. A draft that was dropped was never\nsent, so it was not lost (#255)."
       },
       "OutreachCounts": {
         "properties": {
@@ -18590,6 +20577,13 @@
             "type": "integer",
             "title": "Overdue Tasks"
           },
+          "keep_in_touch_due": {
+            "type": "integer",
+            "title": "Keep In Touch Due"
+          },
+          "partnerships": {
+            "$ref": "#/components/schemas/PartnershipMetrics"
+          },
           "sequence_steps_due": {
             "type": "integer",
             "title": "Sequence Steps Due",
@@ -18605,10 +20599,12 @@
           "last_90_days",
           "open_offers",
           "overdue_tasks",
+          "keep_in_touch_due",
+          "partnerships",
           "rates"
         ],
         "title": "OutreachMetrics",
-        "description": "Is the outreach working. Always the same fixed windows, whatever\n`period` was asked for: a week is too small a sample for a rate.\n\nWhat cannot be computed yet (keep-in-touch, LinkedIn) is not a field here,\nas with the other groups."
+        "description": "Is the outreach working. Always the same fixed windows, whatever\n`period` was asked for: a week is too small a sample for a rate.\n\nWhat cannot be computed yet (LinkedIn) is not a field here, as with the\nother groups."
       },
       "OutreachRates": {
         "properties": {
@@ -18832,6 +20828,37 @@
           "limit"
         ],
         "title": "Page[InteractionRead]"
+      },
+      "Page_KeepInTouchRead_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/KeepInTouchRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "skip": {
+            "type": "integer",
+            "title": "Skip"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "skip",
+          "limit"
+        ],
+        "title": "Page[KeepInTouchRead]"
       },
       "Page_LeadBlockRead_": {
         "properties": {
@@ -19204,6 +21231,104 @@
           "limit"
         ],
         "title": "Page[WatchRead]"
+      },
+      "PaperlessHandoverRead": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "uploading",
+              "processing",
+              "done",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "outdated": {
+            "type": "boolean",
+            "title": "Outdated"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url",
+            "description": "The document in Paperless' web interface (VPN only).",
+            "readOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "error",
+          "outdated",
+          "sent_at",
+          "url"
+        ],
+        "title": "PaperlessHandoverRead",
+        "description": "A document's copy in Paperless, or how far getting it there is."
+      },
+      "PaperlessStatus": {
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          }
+        },
+        "type": "object",
+        "required": [
+          "configured"
+        ],
+        "title": "PaperlessStatus",
+        "description": "Whether documents can be handed over to Paperless-ngx at all."
+      },
+      "PartnershipMetrics": {
+        "properties": {
+          "active": {
+            "type": "integer",
+            "title": "Active"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "active",
+          "total"
+        ],
+        "title": "PartnershipMetrics",
+        "description": "Partners as parties, not as people: the organizations of the contacts\nwhose type is `partner`, a partner with no organization counting as one."
       },
       "PasswordChange": {
         "properties": {
@@ -20006,6 +22131,33 @@
         ],
         "title": "ProjectCreate"
       },
+      "ProjectMoney": {
+        "properties": {
+          "projects": {
+            "type": "integer",
+            "title": "Projects"
+          },
+          "without_deal": {
+            "type": "integer",
+            "title": "Without Deal"
+          },
+          "value": {
+            "items": {
+              "$ref": "#/components/schemas/MoneyByCurrency"
+            },
+            "type": "array",
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "projects",
+          "without_deal",
+          "value"
+        ],
+        "title": "ProjectMoney",
+        "description": "Projects, and the value of the deals that paid for them."
+      },
       "ProjectRead": {
         "properties": {
           "id": {
@@ -20506,6 +22658,15 @@
             ],
             "title": "Reviewed At"
           },
+          "source": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "research"
+            ],
+            "title": "Source",
+            "default": "agent"
+          },
           "token_name": {
             "anyOf": [
               {
@@ -20608,6 +22769,30 @@
         "title": "ProposalSubmitted",
         "description": "The compact answer an agent gets back."
       },
+      "ProviderCheck": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "title": "ProviderCheck"
+      },
       "QueueSummary": {
         "properties": {
           "queue": {
@@ -20697,6 +22882,262 @@
           "refresh_token"
         ],
         "title": "RefreshTokenBody"
+      },
+      "ResearchRunCreate": {
+        "properties": {
+          "target_type": {
+            "type": "string",
+            "enum": [
+              "contact",
+              "organization"
+            ],
+            "title": "Target Type"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Target Id"
+          },
+          "focus": {
+            "type": "string",
+            "enum": [
+              "full",
+              "contact_details",
+              "executives"
+            ],
+            "title": "Focus",
+            "default": "full"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_type",
+          "target_id"
+        ],
+        "title": "ResearchRunCreate"
+      },
+      "ResearchRunRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "target_type": {
+            "type": "string",
+            "enum": [
+              "contact",
+              "organization"
+            ],
+            "title": "Target Type"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Target Id"
+          },
+          "focus": {
+            "type": "string",
+            "enum": [
+              "full",
+              "contact_details",
+              "executives"
+            ],
+            "title": "Focus"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "proposal_count": {
+            "type": "integer",
+            "title": "Proposal Count"
+          },
+          "pending_count": {
+            "type": "integer",
+            "title": "Pending Count",
+            "default": 0
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "target_type",
+          "target_id",
+          "focus",
+          "status",
+          "proposal_count",
+          "created_at"
+        ],
+        "title": "ResearchRunRead"
+      },
+      "ResearchSettingsRead": {
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          },
+          "api_base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Base Url"
+          },
+          "model_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Name"
+          },
+          "has_api_key": {
+            "type": "boolean",
+            "title": "Has Api Key",
+            "default": false
+          },
+          "search_provider": {
+            "type": "string",
+            "enum": [
+              "none",
+              "tavily"
+            ],
+            "title": "Search Provider",
+            "default": "none"
+          },
+          "has_search_api_key": {
+            "type": "boolean",
+            "title": "Has Search Api Key",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "configured"
+        ],
+        "title": "ResearchSettingsRead",
+        "description": "Never a key, only whether there is one."
+      },
+      "ResearchSettingsTest": {
+        "properties": {
+          "llm": {
+            "$ref": "#/components/schemas/ProviderCheck"
+          },
+          "search": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "llm"
+        ],
+        "title": "ResearchSettingsTest"
+      },
+      "ResearchSettingsUpdate": {
+        "properties": {
+          "api_base_url": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Api Base Url"
+          },
+          "model_name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model Name"
+          },
+          "api_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "pattern": "^[\\x20-\\x7e]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "search_provider": {
+            "type": "string",
+            "enum": [
+              "none",
+              "tavily"
+            ],
+            "title": "Search Provider",
+            "default": "none"
+          },
+          "search_api_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "pattern": "^[\\x20-\\x7e]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Api Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "api_base_url",
+          "model_name"
+        ],
+        "title": "ResearchSettingsUpdate"
       },
       "SalesCycle": {
         "properties": {
@@ -21505,6 +23946,66 @@
           "count"
         ],
         "title": "SourceCount"
+      },
+      "SourceOutcome": {
+        "properties": {
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "referral",
+                  "inbound",
+                  "outbound",
+                  "event",
+                  "job_board",
+                  "tender_portal",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "won": {
+            "type": "integer",
+            "title": "Won"
+          },
+          "lost": {
+            "type": "integer",
+            "title": "Lost"
+          },
+          "win_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate"
+          },
+          "won_value": {
+            "items": {
+              "$ref": "#/components/schemas/MoneyByCurrency"
+            },
+            "type": "array",
+            "title": "Won Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "won",
+          "lost",
+          "win_rate",
+          "won_value"
+        ],
+        "title": "SourceOutcome",
+        "description": "The decided deals of one source."
       },
       "StageConversion": {
         "properties": {
@@ -22833,6 +25334,66 @@
         ],
         "title": "TrendMetrics",
         "description": "A fixed window, independent of `period`: the last ten calendar weeks (WEEKS),\noldest first, ending with the current one. Weeks with nothing are zeros,\nso the series has no gaps a chart would have to guess about."
+      },
+      "UserLetterSenderRead": {
+        "properties": {
+          "inhaber": {
+            "type": "string",
+            "title": "Inhaber"
+          },
+          "rolle": {
+            "type": "string",
+            "title": "Rolle"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "termin_url": {
+            "type": "string",
+            "title": "Termin Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inhaber",
+          "rolle",
+          "email",
+          "termin_url"
+        ],
+        "title": "UserLetterSenderRead"
+      },
+      "UserLetterSenderUpdate": {
+        "properties": {
+          "inhaber": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Inhaber"
+          },
+          "rolle": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Rolle"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Email"
+          },
+          "termin_url": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Termin Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inhaber",
+          "rolle",
+          "email",
+          "termin_url"
+        ],
+        "title": "UserLetterSenderUpdate"
       },
       "UserPreferences": {
         "properties": {

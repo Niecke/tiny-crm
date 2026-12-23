@@ -26,7 +26,16 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.config import settings
 from app.main import app
 from app.metrics import Period
-from app.models import Capture, Contact, Deal, DealStageEvent, Interaction, Task
+from app.models import (
+    Capture,
+    Contact,
+    Deal,
+    DealStageEvent,
+    Interaction,
+    Organization,
+    Project,
+    Task,
+)
 from app.models.sequence import SequenceEnrollment, SequenceEnrollmentStep
 from app.routers.briefing import current_time
 from tests.conftest import Account
@@ -273,7 +282,7 @@ async def test_weighted_pipeline_uses_typed_probability_or_stage_default_per_cur
     assert Decimal(weighted[0]["value"]) == Decimal("4246.91")
 
 
-async def test_groups_that_cannot_be_computed_yet_are_absent(
+async def test_every_group_is_in_the_response(
     client: AsyncClient, alice: Account, pinned_clock: Callable[[datetime], None]
 ) -> None:
     body = await _metrics(client, alice)
@@ -284,6 +293,7 @@ async def test_groups_that_cannot_be_computed_yet_are_absent(
         "outcomes",
         "attention",
         "activity",
+        "delivery",
         "trends",
         "outreach",
     }
@@ -466,6 +476,18 @@ async def test_outcomes_report_deals_decided_in_the_period_per_currency(
             {"currency": "EUR", "rate": 0.4},
             {"currency": "USD", "rate": 0.0},
         ],
+        "lost_reasons": [{"category": None, "count": 2}],
+        "by_source": [
+            {
+                "source": None,
+                "won": 3,
+                "lost": 2,
+                "win_rate": 0.6,
+                "won_value": [
+                    {"currency": "EUR", "count": 3, "value": "40000.00", "open_ended": 1}
+                ],
+            }
+        ],
     }
     # The day rate and the dollars were decided this week; the rest earlier.
     week = (await _metrics(client, alice, "week"))["outcomes"]
@@ -529,7 +551,80 @@ async def test_a_period_with_nothing_decided_has_no_win_rate_rather_than_zero(
         "lost": [],
         "win_rate_by_count": None,
         "win_rate_by_value": [],
+        "lost_reasons": [],
+        "by_source": [],
     }
+
+
+def _decided(account: Account, title: str, stage: str, **fields: Any) -> Deal:
+    deal = _deal(account, title, stage, **fields)
+    _event(deal, stage, berlin("2026-08-10T10:00"), "proposal")
+    return deal
+
+
+async def test_lost_reasons_are_ranked_and_add_up_to_the_lost_deals(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    dropped = _deal(alice, "Dropped draft", "lost", lost_category="price")
+    _event(dropped, "lost", berlin("2026-08-01T10:00"), "draft")
+    reopened = _deal(alice, "Reopened", "proposal")
+    _event(reopened, "lost", berlin("2026-08-01T10:00"), "proposal")
+    _event(reopened, "proposal", berlin("2026-08-05T10:00"), "lost")
+    await _seed(
+        session_factory,
+        # The uncategorised outnumber every category and still come last.
+        *[_decided(alice, f"Unrecorded {n}", "lost") for n in range(3)],
+        _decided(alice, "Too dear", "lost", lost_category="price"),
+        _decided(alice, "Too dear too", "lost", lost_category="price"),
+        _decided(alice, "Silent", "lost", lost_category="no_response"),
+        _decided(alice, "Won", "won"),
+        dropped,
+        reopened,
+    )
+
+    outcomes = (await _metrics(client, alice))["outcomes"]
+
+    assert outcomes["lost_reasons"] == [
+        {"category": "price", "count": 2},
+        {"category": "no_response", "count": 1},
+        {"category": None, "count": 3},
+    ]
+    assert sum(r["count"] for r in outcomes["lost_reasons"]) == outcomes["lost"][0]["count"]
+
+
+async def test_outcomes_by_source_keep_currencies_apart_and_no_source_last(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    await _seed(
+        session_factory,
+        _decided(alice, "A", "won", source="referral", value="1000.00"),
+        _decided(alice, "B", "won", source="referral", value="300.00", currency="USD"),
+        _decided(alice, "C", "won", source="referral", value=None),
+        _decided(alice, "D", "lost", source="referral"),
+        _decided(alice, "E", "lost", source="event"),
+        _decided(alice, "F", "won", source="inbound", value="50.00"),
+        _decided(alice, "G", "won"),
+    )
+
+    by_source = (await _metrics(client, alice))["outcomes"]["by_source"]
+
+    assert [(s["source"], s["won"], s["lost"], s["win_rate"]) for s in by_source] == [
+        ("referral", 3, 1, 0.75),
+        ("inbound", 1, 0, 1.0),
+        ("event", 0, 1, 0.0),
+        (None, 1, 0, 1.0),
+    ]
+    assert by_source[0]["won_value"] == [
+        {"currency": "EUR", "count": 2, "value": "1000.00", "open_ended": 1},
+        {"currency": "USD", "count": 1, "value": "300.00", "open_ended": 0},
+    ]
+    assert by_source[2]["won_value"] == []
 
 
 # --- D · Attention -----------------------------------------------------------
@@ -589,6 +684,25 @@ async def test_attention_counts_match_the_briefing_and_link_to_their_lists(
             "list": {"path": "/captures/", "params": {"status": "new"}, "field": None},
             "oldest_days": 9,
         },
+        "revisit_deals": {
+            "count": 0,
+            "list": {"path": "/deals/", "params": {"revisit": "true"}, "field": None},
+            "oldest_days": None,
+        },
+        "awaiting_reply": {
+            "count": 0,
+            "list": {
+                "path": "/contacts/",
+                "params": {"attention": "awaiting_reply"},
+                "field": None,
+            },
+            "oldest_days": None,
+        },
+        "untouched_contacts": {
+            "count": 0,
+            "list": {"path": "/contacts/", "params": {"attention": "untouched"}, "field": None},
+            "oldest_days": None,
+        },
     }
 
 
@@ -633,6 +747,137 @@ async def test_overdue_uses_the_local_day(
     pinned_clock(datetime.fromisoformat("2026-09-04T23:30+00:00"))
     response = await client.get("/deals/", params={"overdue": "true"}, headers=alice.headers)
     assert response.json()["total"] == 1
+
+
+async def _listed(client: AsyncClient, account: Account, row: str) -> list[str]:
+    """Follow a row's list request, check it against its count, return the names."""
+    body = await _metrics(client, account)
+    group = body["delivery"] if row == "quiet_projects" else body["attention"]
+    target = group[row]
+    response = await client.get(
+        target["list"]["path"], params=target["list"]["params"], headers=account.headers
+    )
+    assert response.status_code == 200, response.text
+    page = response.json()
+    assert page["total"] == target["count"]
+    return sorted(item.get("name") or item.get("title") for item in page["items"])
+
+
+async def test_contacts_awaiting_a_reply(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    rows: list[Any] = []
+
+    def contact(name: str, *entries: tuple[str, dict[str, Any]], **fields: Any) -> None:
+        person = Contact(user_id=alice.id, name=name, **fields)
+        rows.append(person)
+        for at, entry in entries:
+            rows.append(_done(alice, f"{name} {at}", at, contacts=[person], **entry))
+
+    letter = ("2026-08-01T10:00", {"kind": "letter"})
+    contact("Waiting", letter)
+    contact("Mailed", ("2026-08-01T10:00", {"kind": "email"}))
+    contact("Twice", letter, ("2026-08-10T10:00", {"kind": "letter"}))
+    contact("Noted", letter, ("2026-08-10T10:00", {"kind": "note"}))
+    contact("Stood up", letter, ("2026-08-10T10:00", {"kind": "meeting", "direction": "internal"}))
+    contact("Wrote before", ("2026-07-01T10:00", {"direction": "inbound"}), letter)
+    # A meeting still to come is no answer.
+    contact("Meets later", letter, ("2026-09-10T10:00", {"kind": "meeting", "done": False}))
+    contact("Edge", ("2026-06-06T00:00", {"kind": "letter"}))
+    # Answered, or never waiting.
+    contact("Replied", letter, ("2026-08-10T10:00", {"kind": "email", "direction": "inbound"}))
+    contact("Met", letter, ("2026-08-10T10:00", {"kind": "meeting"}))
+    contact("Called", letter, ("2026-08-10T10:00", {"kind": "call", "done": False}))
+    # A call planned ahead that nobody confirmed is no answer either.
+    planned = {"kind": "call", "done": False, "created_at": berlin("2026-08-02T10:00")}
+    contact("Never called", letter, ("2026-08-10T10:00", planned))
+    contact("Flagged", letter, do_not_contact=True)
+    contact("Unsent", ("2026-08-01T10:00", {"kind": "letter", "done": False}))
+    contact("Put away", ("2026-08-01T10:00", {"kind": "letter", "archived_at": NOW}))
+    contact("Too old", ("2026-06-05T23:59", {"kind": "letter"}))
+    contact("Phoned", ("2026-08-01T10:00", {"kind": "call"}))
+    contact("Archived", letter, archived_at=NOW)
+    await _seed(session_factory, *rows)
+
+    assert await _listed(client, alice, "awaiting_reply") == [
+        "Edge",
+        "Mailed",
+        "Meets later",
+        "Never called",
+        "Noted",
+        "Stood up",
+        "Twice",
+        "Waiting",
+        "Wrote before",
+    ]
+
+
+async def test_untouched_prospects_and_customers(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    rows: list[Any] = []
+    long_ago = datetime(2025, 1, 1)
+
+    def contact(name: str, *entries: tuple[str, dict[str, Any]], **fields: Any) -> None:
+        fields.setdefault("lifecycle_status", "customer")
+        fields.setdefault("created_at", long_ago)
+        person = Contact(user_id=alice.id, name=name, **fields)
+        rows.append(person)
+        for at, entry in entries:
+            rows.append(_done(alice, f"{name} {at}", at, contacts=[person], **entry))
+
+    # 90 days before 4 September is 6 June, from local midnight.
+    contact("Just outside", ("2026-06-05T23:59", {}))
+    contact("Just inside", ("2026-06-06T00:00", {}))
+    contact("Never", lifecycle_status="prospect")
+    contact("New", created_at=datetime(2026, 9, 3))
+    contact("Internal only", ("2026-08-01T10:00", {"direction": "internal"}))
+    contact("Planned only", ("2026-09-10T10:00", {"done": False}))
+    contact("Put away", ("2026-08-01T10:00", {"archived_at": NOW}))
+    stale = {"done": False, "created_at": berlin("2026-07-01T10:00")}
+    contact("Never confirmed", ("2026-08-01T10:00", stale))
+    contact("Confirmed", ("2026-08-01T10:00", {**stale, "done": True}))
+    # Logged by an agent: not marked done, and contact all the same.
+    contact("Logged", ("2026-08-01T10:00", {"done": False}))
+    contact("Lead", lifecycle_status="lead")
+    contact("Former", lifecycle_status="former")
+    contact("Unset", lifecycle_status=None)
+    contact("Do not contact", do_not_contact=True)
+    contact("Archived", archived_at=NOW)
+    await _seed(session_factory, *rows)
+
+    assert await _listed(client, alice, "untouched_contacts") == [
+        "Internal only",
+        "Just outside",
+        "Never",
+        "Never confirmed",
+        "Planned only",
+        "Put away",
+    ]
+
+
+async def test_lost_deals_due_for_a_revisit_are_what_the_list_shows(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    await _seed(
+        session_factory,
+        _deal(alice, "Today", "lost", revisit_at=date(2026, 9, 4)),
+        _deal(alice, "Long due", "lost", revisit_at=date(2026, 8, 1)),
+        _deal(alice, "Tomorrow", "lost", revisit_at=date(2026, 9, 5)),
+        _deal(alice, "No date", "lost"),
+        _deal(alice, "Archived", "lost", revisit_at=date(2026, 8, 1), archived_at=NOW),
+    )
+
+    assert await _listed(client, alice, "revisit_deals") == ["Long due", "Today"]
 
 
 # --- E · Activity ------------------------------------------------------------
@@ -719,6 +964,11 @@ async def test_activity_counts_what_happened_in_the_period(
             {"kind": "note", "count": 0},
             {"kind": "other", "count": 0},
         ],
+        "interactions_by_direction": [
+            {"direction": "outbound", "count": 3},
+            {"direction": "inbound", "count": 0},
+            {"direction": "internal", "count": 0},
+        ],
         "deals_opened": 1,
         "captures_converted": 1,
         "captures_dismissed": 1,
@@ -732,6 +982,152 @@ async def test_activity_counts_what_happened_in_the_period(
     assert quarter["tasks_created"] == 2
     assert quarter["tasks_completed"] == 3
     assert {k["kind"]: k["count"] for k in quarter["interactions_by_kind"]}["email"] == 2
+
+
+async def test_interactions_by_direction_add_up_to_the_kinds(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    await _seed(
+        session_factory,
+        _done(alice, "Out", "2026-08-01T10:00", kind="letter"),
+        _done(alice, "In", "2026-08-02T10:00", kind="email", direction="inbound"),
+        _done(alice, "In too", "2026-08-03T10:00", kind="call", direction="inbound"),
+        _done(alice, "Planned", "2026-08-04T10:00", direction="internal", done=False),
+    )
+
+    activity = (await _metrics(client, alice))["activity"]
+
+    assert activity["interactions_by_direction"] == [
+        {"direction": "outbound", "count": 1},
+        {"direction": "inbound", "count": 2},
+        {"direction": "internal", "count": 0},
+    ]
+    assert sum(k["count"] for k in activity["interactions_by_kind"]) == 3
+
+
+# --- F · Delivery ------------------------------------------------------------
+
+
+def _project(account: Account, name: str, start: str, end: str | None = None, **f: Any) -> Project:
+    return Project(
+        user_id=account.id,
+        name=name,
+        start_date=date.fromisoformat(start),
+        end_date=None if end is None else date.fromisoformat(end),
+        **f,
+    )
+
+
+async def test_delivery_counts_each_deal_once_and_keeps_currencies_apart(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    shared = _deal(alice, "Shared", "running", value="10000.00")
+    dollars = _deal(alice, "Dollars", "running", value="500.00", currency="USD")
+    gone = _deal(alice, "Gone", "won", value="99999.00", archived_at=NOW)
+    done = _deal(alice, "Done", "completed", value=None)
+    await _seed(
+        session_factory,
+        _project(alice, "Phase one", "2026-08-01", deal=shared),
+        _project(alice, "Phase two", "2026-09-01", "2026-09-04", deal=shared),
+        _project(alice, "US work", "2026-09-04", deal=dollars),
+        _project(alice, "Internal", "2026-08-01", "2026-12-31"),
+        _project(alice, "Deal archived", "2026-08-01", deal=gone),
+        _project(alice, "Archived", "2026-08-01", archived_at=NOW),
+        _project(alice, "Not yet", "2026-09-05"),
+        _project(alice, "Yesterday", "2026-08-01", "2026-09-03", deal=done),
+        _project(alice, "Last quarter", "2026-05-01", "2026-06-30"),
+        _project(alice, "First day", "2026-05-01", "2026-07-01"),
+    )
+
+    delivery = (await _metrics(client, alice))["delivery"]
+
+    assert delivery["running"] == {
+        "projects": 5,
+        "without_deal": 2,
+        "value": [
+            {"currency": "EUR", "count": 1, "value": "10000.00", "open_ended": 0},
+            {"currency": "USD", "count": 1, "value": "500.00", "open_ended": 0},
+        ],
+    }
+    assert delivery["completed"] == {
+        "projects": 2,
+        "without_deal": 1,
+        "value": [{"currency": "EUR", "count": 1, "value": "0.00", "open_ended": 1}],
+    }
+
+
+async def test_a_quiet_project_has_had_no_activity_in_thirty_days(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    # 30 days before 4 September is 5 August, from local midnight.
+    inside, outside = berlin("2026-08-05T00:00"), berlin("2026-08-04T23:59")
+    old = datetime(2026, 1, 1, tzinfo=BERLIN)
+    # Planned ahead and never confirmed: the date passing is no activity.
+    unconfirmed = _project(alice, "Never confirmed", "2026-07-01")
+
+    def task(title: str, created: datetime = old, **fields: Any) -> Task:
+        return Task(user_id=alice.id, title=title, created=created, **fields)
+
+    worked = _project(alice, "Interaction", "2026-07-01")
+    planned = _project(alice, "Planned only", "2026-07-01")
+    stale = _project(alice, "Stale interaction", "2026-07-01")
+    put_away = _project(alice, "Archived activity", "2026-07-01")
+    await _seed(
+        session_factory,
+        _done(alice, "Call", "2026-08-05T00:00", projects=[worked]),
+        _done(
+            alice,
+            "Planned call",
+            "2026-09-01T10:00",
+            done=False,
+            created_at=berlin("2026-08-01T10:00"),
+            projects=[unconfirmed],
+        ),
+        unconfirmed,
+        _done(alice, "Next week", "2026-09-10T10:00", done=False, projects=[planned]),
+        _done(alice, "Long ago", "2026-08-04T23:59", projects=[stale]),
+        _done(alice, "Gone", "2026-09-01T10:00", archived_at=NOW, projects=[put_away]),
+        _project(alice, "Silent", "2026-07-01"),
+        _project(alice, "Task created", "2026-07-01", tasks=[task("New", inside)]),
+        _project(
+            alice,
+            "Task completed",
+            "2026-07-01",
+            tasks=[task("Old", done=True, completed_at=inside)],
+        ),
+        _project(
+            alice,
+            "Stale tasks",
+            "2026-07-01",
+            tasks=[task("Older", outside, done=True, completed_at=outside)],
+        ),
+        _project(alice, "Just started", "2026-08-05"),
+        _project(alice, "Started before", "2026-08-04"),
+        _project(alice, "Ended", "2026-07-01", "2026-09-03"),
+        worked,
+        planned,
+        stale,
+        put_away,
+    )
+
+    assert await _listed(client, alice, "quiet_projects") == [
+        "Archived activity",
+        "Never confirmed",
+        "Planned only",
+        "Silent",
+        "Stale interaction",
+        "Stale tasks",
+        "Started before",
+    ]
 
 
 # --- Trends ------------------------------------------------------------------
@@ -779,9 +1175,28 @@ def _everything(account: Account) -> list[Any]:
     _event(deal, "proposal", berlin("2026-09-02T09:00"), "lead")
     won = _deal(account, "Won", "won", created_at=berlin("2026-09-01T08:00"))
     _event(won, "won", berlin("2026-09-02T09:00"))
-    lost = _deal(account, "Lost", "lost")
+    lost = _deal(
+        account,
+        "Lost",
+        "lost",
+        lost_category="price",
+        source="referral",
+        revisit_at=date(2026, 9, 1),
+    )
     _event(lost, "lost", berlin("2026-09-02T09:00"), "lead")
+    written_to = Contact(user_id=account.id, name="Written to")
+    customer = Contact(
+        user_id=account.id,
+        name="Customer",
+        lifecycle_status="customer",
+        created_at=datetime(2026, 1, 1),
+    )
     return [
+        written_to,
+        customer,
+        _project(account, "Running", "2026-09-01", deal=won),
+        _project(account, "Completed", "2026-07-01", "2026-09-01", deal=won),
+        _project(account, "Quiet", "2026-07-01"),
         deal,
         won,
         lost,
@@ -813,6 +1228,7 @@ def _everything(account: Account) -> list[Any]:
             user_id=account.id,
             subject="Letter",
             kind="letter",
+            contacts=[written_to],
             done=True,
             occurred_at=berlin("2026-08-26T10:00"),
         ),
@@ -871,6 +1287,18 @@ async def test_another_users_rows_are_absent_from_every_total(
     assert alice_body["outcomes"]["won"][0]["count"] == 1
     assert alice_body["outcomes"]["lost"][0]["count"] == 1
     assert bob_body["outcomes"]["won"][0]["count"] == 2
+    assert alice_body["outcomes"]["lost_reasons"] == [{"category": "price", "count": 1}]
+    assert [s["source"] for s in alice_body["outcomes"]["by_source"]] == ["referral", None]
+    for row in ("revisit_deals", "awaiting_reply", "untouched_contacts"):
+        assert alice_body["attention"][row]["count"] == 1
+        assert bob_body["attention"][row]["count"] == 2
+    directions = alice_body["activity"]["interactions_by_direction"]
+    assert [d["count"] for d in directions] == [3, 1, 0]
+    delivery = alice_body["delivery"]
+    assert delivery["running"]["projects"] == 2
+    assert delivery["completed"]["projects"] == 1
+    assert delivery["quiet_projects"]["count"] == 1
+    assert bob_body["delivery"]["running"]["projects"] == 4
     # The outreach group too: Bob's figures are twice Alice's, none of hers in them.
     outreach = alice_body["outreach"]
     assert outreach["last_week"]["letters_sent"] == 1
@@ -1175,6 +1603,78 @@ async def test_the_four_rates_carry_both_counts(
     # Ben have a deal that went to an offer afterwards.
     assert rates["meeting_to_offer"] == {"rate": 0.667, "advanced": 2, "out_of": 3}
     assert rates["offer_to_won"] == {"rate": 0.5, "advanced": 1, "out_of": 2}
+
+
+async def test_keep_in_touch_due_is_the_size_of_the_list_and_only_the_users_own(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    old = datetime(2026, 5, 1, 8, 0)
+    await _seed(
+        session_factory,
+        Contact(user_id=alice.id, name="Due", keep_in_touch_days=30, created_at=old),
+        Contact(user_id=alice.id, name="Also due", keep_in_touch_days=30, created_at=old),
+        Contact(user_id=alice.id, name="Off", created_at=old),
+        Contact(
+            user_id=alice.id, name="Fresh", keep_in_touch_days=30, created_at=datetime(2026, 9, 1)
+        ),
+        Contact(user_id=bob.id, name="Bob's", keep_in_touch_days=30, created_at=old),
+    )
+
+    body = await _outreach(client, alice)
+    listed = (await client.get("/keep-in-touch/", headers=alice.headers)).json()
+
+    assert body["keep_in_touch_due"] == listed["total"] == 2
+    assert (await _outreach(client, bob))["keep_in_touch_due"] == 1
+
+
+async def test_partnerships_count_parties_and_those_with_a_recent_conversation(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    acme = Organization(user_id=alice.id, name="ACME")
+    quiet = Organization(user_id=alice.id, name="Quiet")
+    anna = Contact(user_id=alice.id, name="Anna", relation_type="partner", organization=acme)
+    # A second person at the same agency is not a second partnership.
+    ben = Contact(user_id=alice.id, name="Ben", relation_type="partner", organization=acme)
+    cleo = Contact(user_id=alice.id, name="Cleo", relation_type="partner", organization=quiet)
+    solo = Contact(user_id=alice.id, name="Solo", relation_type="partner")
+    gone = Contact(
+        user_id=alice.id,
+        name="Gone",
+        relation_type="partner",
+        archived_at=berlin("2026-08-01T09:00"),
+    )
+    customer = Contact(user_id=alice.id, name="Customer", relation_type="customer")
+    theirs = Contact(user_id=bob.id, name="Theirs", relation_type="partner")
+    await _seed(
+        session_factory,
+        anna,
+        ben,
+        cleo,
+        solo,
+        gone,
+        customer,
+        theirs,
+        # Anna was spoken to this month; Cleo only left a note to self, Solo
+        # last in the spring, and the customer does not count either way.
+        _done(alice, "Coffee", "2026-08-20T10:00", kind="meeting", contacts=[anna]),
+        _done(alice, "Note", "2026-08-25T10:00", direction="internal", contacts=[cleo]),
+        _done(alice, "Spring", "2026-04-01T10:00", contacts=[solo]),
+        _done(alice, "Sale", "2026-08-25T10:00", contacts=[customer]),
+        _done(bob, "Theirs", "2026-08-25T10:00", contacts=[theirs]),
+    )
+
+    body = await _outreach(client, alice)
+
+    assert body["partnerships"] == {"active": 1, "total": 3}
+    assert (await _outreach(client, bob))["partnerships"] == {"active": 1, "total": 1}
 
 
 # --- Sequences (#548) --------------------------------------------------------

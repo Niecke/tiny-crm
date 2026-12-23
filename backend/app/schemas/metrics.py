@@ -1,9 +1,9 @@
 """GET /metrics/dashboard — the dashboard's numbers, one model per group.
 
 The groups follow DASHBOARD.md. A group that cannot be computed yet is not a
-field here at all, rather than an empty one: an empty `outcomes` would read as
+field here at all, rather than an empty one: an empty group would read as
 "nothing came off", which is a different and much worse claim than "not
-measured". `delivery` (F) arrives with the work it needs.
+measured".
 
 Money is `Decimal` and serialises as a string, as on `DealRead`. Every money
 figure carries `open_ended`, the deals with no derivable amount, beside it.
@@ -15,8 +15,9 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from app.schemas.deal import DealStage
-from app.schemas.interaction import InteractionKind
+from app.schemas.contact import ContactSource
+from app.schemas.deal import DealStage, LostCategory
+from app.schemas.interaction import InteractionDirection, InteractionKind
 
 
 class PeriodRead(BaseModel):
@@ -141,14 +142,32 @@ class WinRateByValue(BaseModel):
     rate: float | None
 
 
+class LostReasonCount(BaseModel):
+    # None for the lost deals with no category recorded.
+    category: LostCategory | None
+    count: int
+
+
+class SourceOutcome(BaseModel):
+    """The decided deals of one source."""
+
+    # None for the deals with no source recorded.
+    source: ContactSource | None
+    won: int
+    lost: int
+    # Won over won plus lost, by count. A row has at least one decided deal.
+    win_rate: float | None
+    # One row per currency won in; empty when nothing was won.
+    won_value: list[MoneyByCurrency]
+
+
 class OutcomeMetrics(BaseModel):
     """In the period: deals that were decided — moved into won or into lost —
     as they stand now, with the value they have now.
 
     A deal decided twice counts once, by where it ended up; one reopened since
     is undecided again and in neither list. A draft that was dropped was never
-    sent, so it was not lost (#255). Lost reasons and the split by source wait
-    for #118.
+    sent, so it was not lost (#255).
     """
 
     # One row per currency; a currency with no deal on that side has no row.
@@ -160,6 +179,10 @@ class OutcomeMetrics(BaseModel):
     win_rate_by_count: float | None
     # One row per currency that has a decided deal.
     win_rate_by_value: list[WinRateByValue]
+    # Most frequent first, uncategorised last; adds up to the lost deals.
+    lost_reasons: list[LostReasonCount]
+    # Most wins first, then by name; deals with no source last.
+    by_source: list[SourceOutcome]
 
 
 # --- D · What is rotting -----------------------------------------------------
@@ -186,8 +209,7 @@ class AttentionRow(BaseModel):
 
 
 class AttentionMetrics(BaseModel):
-    """Now. Rows that need later work are not fields yet: lost deals due for
-    a revisit (#118) and contacts awaiting a reply (#135)."""
+    """Now."""
 
     # In play, nothing planned, no open task. The briefing's definition.
     stalled_deals: AttentionRow
@@ -197,6 +219,12 @@ class AttentionMetrics(BaseModel):
     # Planned before today, never marked as happened.
     unconfirmed_interactions: AttentionRow
     captures_waiting: AttentionRow
+    # Lost, with a revisit date today or earlier.
+    revisit_deals: AttentionRow
+    # Sent a letter or mail in the last 90 days and heard nothing back.
+    awaiting_reply: AttentionRow
+    # Prospects and customers with no contact in 90 days.
+    untouched_contacts: AttentionRow
 
 
 # --- E · Am I doing the work -------------------------------------------------
@@ -207,11 +235,19 @@ class InteractionKindCount(BaseModel):
     count: int
 
 
+class InteractionDirectionCount(BaseModel):
+    direction: InteractionDirection
+    count: int
+
+
 class ActivityMetrics(BaseModel):
-    """In the period. Outbound vs inbound waits for #135."""
+    """In the period."""
 
     # Interactions that happened in the period, every kind, zeros included.
     interactions_by_kind: list[InteractionKindCount]
+    # The same interactions by who started them, zeros included. Entries from
+    # before directions existed read as outbound.
+    interactions_by_direction: list[InteractionDirectionCount]
     deals_opened: int
     # Captures triaged in the period, by outcome.
     captures_converted: int
@@ -220,6 +256,29 @@ class ActivityMetrics(BaseModel):
     # Ticked off in the period and still done. Beside `tasks_created`, so a
     # backlog that grows shows as the gap between the two.
     tasks_completed: int
+
+
+# --- F · How delivery is going -----------------------------------------------
+
+
+class ProjectMoney(BaseModel):
+    """Projects, and the value of the deals that paid for them."""
+
+    projects: int
+    # Projects with no live deal linked, so no value.
+    without_deal: int
+    # Per currency over distinct deals: two projects on one deal count it once.
+    # `count` and `open_ended` are deals, not projects.
+    value: list[MoneyByCurrency]
+
+
+class DeliveryMetrics(BaseModel):
+    # Now: started, and not ended before today.
+    running: ProjectMoney
+    # Ended in the period, before today.
+    completed: ProjectMoney
+    # Now: running with no interaction or task activity in 30 days.
+    quiet_projects: AttentionRow
 
 
 # --- Trends -------------------------------------------------------------------
@@ -298,12 +357,21 @@ class OutreachRates(BaseModel):
     offer_to_won: Rate
 
 
+class PartnershipMetrics(BaseModel):
+    """Partners as parties, not as people: the organizations of the contacts
+    whose type is `partner`, a partner with no organization counting as one."""
+
+    # Those with a conversation (not an internal note) in the last 90 days.
+    active: int
+    total: int
+
+
 class OutreachMetrics(BaseModel):
     """Is the outreach working. Always the same fixed windows, whatever
     `period` was asked for: a week is too small a sample for a rate.
 
-    What cannot be computed yet (keep-in-touch, LinkedIn) is not a field here,
-    as with the other groups."""
+    What cannot be computed yet (LinkedIn) is not a field here, as with the
+    other groups."""
 
     # The last complete ISO week, and the 90 days before today.
     last_week: OutreachCounts
@@ -312,6 +380,10 @@ class OutreachMetrics(BaseModel):
     open_offers: list[MoneyByCurrency]
     # Open tasks due before today (the briefing's "Overdue").
     overdue_tasks: int
+    # Contacts due on /keep-in-touch now: the same count as that list's total.
+    keep_in_touch_due: int
+    # The goal is one or two active agency partnerships.
+    partnerships: PartnershipMetrics
     # Sequence steps whose task is due before next Monday, overdue ones
     # included (#548).
     sequence_steps_due: int = 0
@@ -325,5 +397,6 @@ class DashboardMetrics(BaseModel):
     outcomes: OutcomeMetrics
     attention: AttentionMetrics
     activity: ActivityMetrics
+    delivery: DeliveryMetrics
     trends: TrendMetrics
     outreach: OutreachMetrics

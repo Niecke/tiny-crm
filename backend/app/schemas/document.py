@@ -4,6 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, computed_field
 
 from app.schemas.common import VersionedUpdate
+from app.schemas.paperless import PaperlessHandoverRead
 
 
 class DocumentLinks(BaseModel):
@@ -37,6 +38,8 @@ class DocumentRead(DocumentLinks):
     # Goes up by one on every save. Send it back on PATCH to have the save
     # refused if someone else saved first; see VersionedUpdate.
     version: int
+    # The copy in Paperless-ngx; NULL until one was asked for.
+    paperless: PaperlessHandoverRead | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property

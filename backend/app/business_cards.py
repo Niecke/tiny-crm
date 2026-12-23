@@ -9,8 +9,10 @@ Nothing here writes to the database or the object store. A reading is a draft th
 and corrects before anything is filed (app/routers/business_cards.py), because
 a misread digit in a phone number is not something to find out about later.
 
-A scan sends the photos to Anthropic and keeps nothing. Only filing the checked
-card stores them, as one PDF on the contact (card_pdf). Neither the photos nor
+A scan sends the photos to Anthropic. They wait in the scan row only until the
+worker has read them (app/jobs/business_cards.py), and are cleared on success and
+on final failure. Only filing the checked card keeps them: the client sends them
+again, and they become one PDF on the contact (card_pdf). Neither the photos nor
 the reading ever appear in a log line.
 """
 
@@ -19,6 +21,7 @@ from __future__ import annotations
 import base64
 import logging
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
@@ -178,6 +181,11 @@ class CardReading(BaseModel):
         "photo or the edges cannot be told.",
     )
 
+    @property
+    def names_someone(self) -> bool:
+        """Whether there is a person or a company to file at all."""
+        return any((value or "").strip() for value in (self.name, self.organization_name))
+
 
 def usable_box(box: list[int]) -> list[int] | None:
     """[left, top, right, bottom] if it describes an area, otherwise None."""
@@ -243,6 +251,10 @@ class CardReadError(RuntimeError):
     """The card could not be read. The text is safe to show the operator."""
 
 
+class TransientCardReadError(CardReadError):
+    """A failure that waiting can cure: the same photos are worth another try."""
+
+
 class CardReadUsage(BaseModel):
     """What one read cost: the model that answered and the tokens it billed.
 
@@ -279,7 +291,9 @@ class ClaudeCardReader:
         self._client = anthropic.AsyncAnthropic(
             api_key=api_key,
             timeout=READ_TIMEOUT_SECONDS,
-            max_retries=1,
+            # The job retries (app/jobs/business_cards.py). A retry in here
+            # would let one read outlast the worker's shutdown grace.
+            max_retries=0,
             http_client=http_client,
         )
         self._model = model
@@ -321,16 +335,14 @@ class ClaudeCardReader:
                 betas=[FALLBACK_BETA],
                 fallbacks="default",
             )
-        # Every failure is logged before it becomes a 502: the SDK has already
-        # retried once by then, and its own retry line is all a log would
-        # otherwise show. Only the error is logged, never the request — that
-        # holds the photos.
+        # Every failure is logged before it is raised. Only the error is
+        # logged, never the request — that holds the photos.
         except anthropic.APITimeoutError:
             logger.error("Business card read timed out after %ss", READ_TIMEOUT_SECONDS)
-            raise CardReadError("The card reader took too long — try again.") from None
+            raise TransientCardReadError("The card reader took too long — try again.") from None
         except anthropic.APIConnectionError as exc:
             logger.error("Business card read could not connect: %r", exc.__cause__ or exc)
-            raise CardReadError("Could not reach the card reader — try again.") from None
+            raise TransientCardReadError("Could not reach the card reader — try again.") from None
         except anthropic.APIStatusError as exc:
             logger.error(
                 "Business card read failed: HTTP %s %s, request %s",
@@ -339,7 +351,13 @@ class ClaudeCardReader:
                 exc.request_id,
             )
             if isinstance(exc, anthropic.RateLimitError):
-                raise CardReadError("The card reader is busy — try again in a minute.") from None
+                raise TransientCardReadError(
+                    "The card reader is busy — try again in a minute."
+                ) from None
+            if exc.status_code >= 500:
+                raise TransientCardReadError(
+                    "The card reader is temporarily unavailable — try again later."
+                ) from None
             raise CardReadError("The card reader refused the request.") from None
         except ValidationError:
             # A refusal or a cut-off answer is not the JSON the schema asks
@@ -379,13 +397,12 @@ def _api_error(exc: anthropic.APIStatusError) -> str:
     return ""
 
 
+@asynccontextmanager
 async def get_card_reader() -> AsyncIterator[CardReader | None]:
     """The configured reader, or None when no API key is set.
 
-    A FastAPI dependency, so the tests swap in a fake with
-    app.dependency_overrides. One client per scan: scans are rare, and closing
-    it when the request is done leaves no connections waiting on the garbage
-    collector.
+    One client per scan: scans are rare, and closing it after the read leaves no
+    connections waiting on the garbage collector.
     """
     if not settings.anthropic_api_key:
         yield None

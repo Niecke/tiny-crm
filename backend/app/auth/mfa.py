@@ -3,9 +3,10 @@
 **Turning it on.** POST /users/me/mfa/setup stores a fresh TOTP secret on the
 account, *pending*: `mfa_secret` is set, `mfa_enabled_at` is not, and sign-in
 ignores it. The app shows it as a QR code; POST /users/me/mfa/confirm with the
-first code the authenticator shows sets `mfa_enabled_at`, so a secret that
-never reached a phone cannot lock anyone out. Confirming also issues the
-recovery codes, shown once.
+account password and the first code the authenticator shows sets
+`mfa_enabled_at`, so a secret that never reached a phone cannot lock anyone out,
+and neither can a stolen session with an authenticator of its own. Confirming
+also issues the recovery codes, shown once.
 
 **Signing in.** With MFA on, a correct password no longer opens a session.
 /auth/jwt/login answers with a challenge instead — an `mfa_token`, a JWT
@@ -19,8 +20,9 @@ issued before.
 Code guesses are charged to the same per-account backoff as password guesses
 (app/auth/throttle.py), and the backoff is only cleared once the second step
 succeeds: knowing the password buys no free code guesses. The same goes for
-the account endpoints that check a password or code (new recovery codes,
-turning MFA off), so a stolen session cannot guess there without limit.
+the account endpoints that check a password or code (the password change,
+confirming the setup, new recovery codes, turning MFA off), so a stolen session
+cannot guess there without limit.
 
 **Codes.** Six digits, 30-second steps, one step of clock drift either way. A
 code is good once: the step it matched is stored in `mfa_last_step`, and that

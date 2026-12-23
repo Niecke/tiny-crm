@@ -1,3 +1,5 @@
+from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import Base64Bytes, BaseModel, Field
@@ -61,6 +63,32 @@ class BusinessCardScan(BaseModel):
     back_box: list[int] | None = None
 
 
+CardScanStatus = Literal["pending", "reading", "ready", "failed"]
+
+
+class CardScanRead(BaseModel):
+    """One scan: where it stands and, once ready, the draft to correct."""
+
+    id: UUID
+    status: CardScanStatus
+    # Why it failed.
+    error: str | None = None
+    created_at: datetime
+    # Set when ready.
+    scan: BusinessCardScan | None = None
+
+
+class CardScanListItem(BaseModel):
+    """One line of the list of open scans."""
+
+    id: UUID
+    status: CardScanStatus
+    error: str | None = None
+    created_at: datetime
+    contact_name: str | None = None
+    organization_name: str | None = None
+
+
 class BusinessCardImport(BaseModel):
     """The corrected card, filed in one go.
 
@@ -74,3 +102,5 @@ class BusinessCardImport(BaseModel):
     # The card's sides as base64 JPEGs, front first, kept as one PDF on the
     # contact. Without any, no document is made.
     photos: list[Base64Bytes] = Field(default=[], max_length=2)
+    # The scan this card came from, closed by the import.
+    scan_id: UUID | None = None

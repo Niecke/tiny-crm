@@ -26,16 +26,17 @@ export function statusOf(p: Pick<ProjectRead, 'start_date' | 'end_date'>, on = t
 
 export const projectsQuery = (
   api: Api,
-  { q, archived, page = 1 }: { q?: string; archived?: boolean; page?: number },
+  { q, quiet, archived, page = 1 }: { q?: string; quiet?: boolean; archived?: boolean; page?: number },
 ) =>
   queryOptions({
-    queryKey: ['projects', 'list', { q, archived, page }],
+    queryKey: ['projects', 'list', { q, quiet, archived, page }],
     queryFn: () =>
       unwrap(
         api.GET('/projects/', {
           params: {
             query: {
               search: q || undefined,
+              quiet: quiet || undefined,
               archived: archived || undefined,
               skip: (page - 1) * PAGE_SIZE,
               limit: PAGE_SIZE,
@@ -90,5 +91,7 @@ export const invalidateProjects = (queryClient: QueryClient) =>
   Promise.all([
     queryClient.invalidateQueries({ queryKey: ['projects'] }),
     queryClient.invalidateQueries({ queryKey: ['deals'] }),
+    // A finished project is a reason on the keep-in-touch list (#551).
+    queryClient.invalidateQueries({ queryKey: ['keep-in-touch'] }),
     queryClient.invalidateQueries({ queryKey: ['documents'], predicate: (q) => q.queryKey[1] !== 'content' && q.queryKey[1] !== 'preview' }),
   ])

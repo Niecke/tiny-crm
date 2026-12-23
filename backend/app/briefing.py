@@ -41,6 +41,8 @@ from sqlalchemy.orm import aliased
 
 from app.archive import live
 from app.auth.users import User
+from app.db import count_rows
+from app.keep_in_touch import DueContact, due_contacts, load_due
 from app.mail import Mail, render_mail
 
 # The package, not the three modules this file names: a mapper is configured
@@ -63,6 +65,8 @@ MAX_LINES = 15
 # about the least a bid can be written in, so a deadline further out is not yet
 # news, and one inside it is something to plan the next days around.
 TENDER_HORIZON_DAYS = 14
+# Rows of keep-in-touch contacts the briefing carries; the total is counted apart.
+KEEP_IN_TOUCH_LISTED = 50
 
 # How long to wait for Slack before giving up. The job is retried, so this only
 # has to be long enough for a slow response, not an outage.
@@ -192,6 +196,20 @@ class Briefing:
     # The "not this quarter" that was given a date: nothing else would ever
     # bring a lost deal back up.
     revisit_deals: list[Deal] = field(default_factory=list)
+    # Contacts nobody has been in touch with for as long as their interval, or
+    # worth waking up after a finished project, longest quiet first (#551). One
+    # whose only reason is a lost deal is left out: "Lost deals to revisit"
+    # above already has that deal.
+    keep_in_touch: list[DueContact] = field(default_factory=list)
+    # How many are due in all: `keep_in_touch` holds only the first
+    # KEEP_IN_TOUCH_LISTED, because the first bulk interval can make hundreds
+    # of old contacts due at once.
+    keep_in_touch_total: int = 0
+
+    @property
+    def keep_in_touch_count(self) -> int:
+        return max(self.keep_in_touch_total, len(self.keep_in_touch))
+
     # Sequences that ended as `replied` since the previous weekday, newest
     # first: the answer has to be read and answered by a person (#548).
     sequences_replied: list[RepliedSequence] = field(default_factory=list)
@@ -223,6 +241,7 @@ class Briefing:
             or self.overdue_deals
             or self.tender_deadlines
             or self.revisit_deals
+            or self.keep_in_touch
             or self.sequences_replied
         )
 
@@ -391,6 +410,12 @@ async def gather_briefing(session: AsyncSession, user: User, window: DayWindow) 
         overdue_deals=list(await session.scalars(queries.overdue_deals)),
         tender_deadlines=list(await session.scalars(queries.tender_deadlines)),
         revisit_deals=list(await session.scalars(queries.revisit_deals)),
+        keep_in_touch=await load_due(
+            session, user.id, window, limit=KEEP_IN_TOUCH_LISTED, skip_revisit_only=True
+        ),
+        keep_in_touch_total=await count_rows(
+            session, due_contacts(user.id, window, skip_revisit_only=True)
+        ),
     )
 
 
@@ -421,6 +446,14 @@ Line = list[Span]
 class Section:
     title: str
     lines: list[Line]
+    # How many there are in all, when `lines` holds only the first of them, and
+    # the app's page that lists the rest.
+    total: int | None = None
+    rest_path: str = ""
+
+    @property
+    def count(self) -> int:
+        return max(self.total or 0, len(self.lines))
 
 
 def _plain(text: str) -> list[Span]:
@@ -674,6 +707,32 @@ def _revisit_deal_line(deal: Deal, window: DayWindow) -> Line:
     return _join(parts)
 
 
+_REASON_TEXT = {
+    "interval": "due to hear from you",
+    "revisit_deal": "lost deal to revisit",
+    "completed_project": "project finished, gone quiet",
+}
+
+
+def _keep_in_touch_line(due: DueContact) -> Line:
+    """One contact due to hear from me: who, how long, and why now.
+
+    The last topic is on the line because "write to Maria" is easier with
+    "last: the framework contract" next to it.
+    """
+    contact = due.contact
+    parts = [_strong(contact.name)]
+    if contact.organization_name:
+        parts.append(_plain(contact.organization_name))
+    parts.append(_em(f"{_count(due.days_quiet, 'day')} quiet"))
+    parts.append(_plain(", ".join(_REASON_TEXT[r] for r in due.reasons)))
+    if due.last_interaction is not None:
+        parts.append(_plain(f"last: {due.last_interaction.subject}"))
+    if due.project is not None:
+        parts.append(_plain(f"project {due.project.name}"))
+    return _join(parts)
+
+
 def _replied_sequence_line(replied: RepliedSequence, window: DayWindow) -> Line:
     """One sequence the other side answered: the deal, whom, and which sequence."""
     deal = replied.deal
@@ -687,11 +746,10 @@ def _replied_sequence_line(replied: RepliedSequence, window: DayWindow) -> Line:
     return _join(parts)
 
 
-def _capped(lines: list[str]) -> list[str]:
-    if len(lines) <= MAX_LINES:
-        return lines
-    hidden = len(lines) - MAX_LINES
-    return [*lines[:MAX_LINES], f"…and {hidden} more"]
+def _capped(lines: list[str], total: int) -> list[str]:
+    shown = lines[:MAX_LINES]
+    hidden = total - len(shown)
+    return [*shown, f"…and {hidden} more"] if hidden else shown
 
 
 def _count(n: int, singular: str, plural: str | None = None) -> str:
@@ -704,7 +762,7 @@ CLEAR_DAY = (
     "nobody waiting to be written to, no deal left "
     "without a next step or past its close date, "
     "no tender deadline coming up, no lost deal to revisit, "
-    "no sequence stopped by a reply. "
+    "nobody to keep in touch with, no sequence stopped by a reply. "
     "Clear day."
 )
 
@@ -762,6 +820,12 @@ def briefing_sections(briefing: Briefing) -> list[Section]:
             "Lost deals to revisit",
             [_revisit_deal_line(d, window) for d in briefing.revisit_deals],
         ),
+        Section(
+            "Keep in touch",
+            [_keep_in_touch_line(d) for d in briefing.keep_in_touch],
+            total=briefing.keep_in_touch_count,
+            rest_path="/keep-in-touch",
+        ),
     ]
     return [section for section in sections if section.lines]
 
@@ -790,16 +854,17 @@ def briefing_summary(briefing: Briefing) -> str:
             (len(briefing.stalled_deals), "with no next step"),
             (len(briefing.overdue_deals), "past expected close"),
             (len(briefing.revisit_deals), "to revisit"),
+            (briefing.keep_in_touch_count, "to keep in touch"),
         ]
         summary = " · ".join(f"{n} {label}" for n, label in counts if n)
     return f"{window.today:%a} {window.today.day} {window.today:%b}: {summary}"
 
 
-def _section_block(title: str, lines: list[Line]) -> dict[str, Any]:
-    body = "\n".join(_capped(["• " + _mrkdwn(line) for line in lines]))
+def _section_block(section: Section) -> dict[str, Any]:
+    body = "\n".join(_capped(["• " + _mrkdwn(line) for line in section.lines], section.count))
     return {
         "type": "section",
-        "text": {"type": "mrkdwn", "text": f"*{title}* ({len(lines)})\n{body}"},
+        "text": {"type": "mrkdwn", "text": f"*{section.title}* ({section.count})\n{body}"},
     }
 
 
@@ -815,7 +880,7 @@ def render_slack(briefing: Briefing, *, app_url: str | None = None) -> dict[str,
     if briefing.is_empty:
         blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": CLEAR_DAY}})
     else:
-        blocks.extend(_section_block(s.title, s.lines) for s in briefing_sections(briefing))
+        blocks.extend(_section_block(s) for s in briefing_sections(briefing))
 
     footer = [f"for {escape(briefing.recipient)}"]
     if app_url:
@@ -836,12 +901,15 @@ def account_notifications_url(app_url: str) -> str:
 
 def briefing_mail(briefing: Briefing, app_url: str) -> Mail:
     """The briefing as a mail: the same sections, order and wording as Slack,
-    and every line — a mail is read once, at a desk, so nothing is cut."""
+    and every line it was given — a mail is read once, at a desk, so nothing is
+    cut here. A section loaded only in part says how many more there are."""
     sections = [
         {
             "title": s.title,
-            "count": len(s.lines),
+            "count": s.count,
             "lines": [{"text": _plain_text(line), "html": _html(line)} for line in s.lines],
+            "more": s.count - len(s.lines),
+            "rest_url": app_url.rstrip("/") + s.rest_path,
         }
         for s in briefing_sections(briefing)
     ]

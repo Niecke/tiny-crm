@@ -30,12 +30,16 @@ class WorkerPool(BaseModel):
 
 
 class LetterSender(BaseModel):
-    """The sender of the letters (app/letter_pdf.py): the letterhead, the return
+    """The sender of a letter (app/letter_pdf.py): the letterhead, the return
     line, the footer and the signature. The names are the `absender` keys of
-    the letter template. Real values belong in the private deployment values,
-    never in this public repository."""
+    the letter template. Built from the company settings and the letter owner's
+    data (app/letter_sender.py), and the format of the deprecated LETTER_SENDER
+    seed. Real values never belong in this public repository."""
 
     firma: str
+    # The company's owner, named in the footer; `inhaber` is who signs. A company
+    # setting: the seed takes it from `inhaber`.
+    firmeninhaber: str | None = None
     inhaber: str
     adresse_zeile1: str
     adresse_zeile2: str
@@ -150,12 +154,14 @@ class Settings(BaseSettings):
     worker_pools: list[WorkerPool] = [
         WorkerPool(name="mail", queues=["mail"], concurrency=2),
         WorkerPool(name="default", queues=["default"], concurrency=1),
+        WorkerPool(name="cards", queues=["cards"], concurrency=2),
+        WorkerPool(name="research", queues=["research"], concurrency=1),
     ]
     # On SIGTERM the worker takes no new jobs and gives the running ones this
     # long to finish before aborting them. Keep it below the pod's
     # terminationGracePeriodSeconds, or the kill comes first and the jobs are
     # left for the stalled-job sweep instead of being recorded as aborted.
-    worker_shutdown_grace_seconds: int = 50
+    worker_shutdown_grace_seconds: int = 80
     # A queued mail older than this is dropped instead of sent: a reset link
     # arriving an hour after the click answers a question nobody is asking any
     # more. Above the retry schedule's total (app/jobs/mail.py), so a mail is
@@ -168,9 +174,11 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     business_card_model: str = "claude-opus-5-5"
 
-    # The sender printed on letter PDFs (app/letter_pdf.py), as JSON in
-    # LETTER_SENDER. Unset means no PDF: the endpoint answers 503 and names
-    # the variable.
+    # Deprecated (#591): the letter sender as one JSON object with the keys of
+    # `LetterSender`. Only fills the empty company_settings and
+    # user_letter_senders tables when the API starts (app/letter_sender.py);
+    # the data is edited in the app under Account. To be removed in a later
+    # release.
     letter_sender: LetterSender | None = None
 
     # Two-way sync with Google Contacts (app/google_sync.py). The OAuth client
@@ -192,6 +200,33 @@ class Settings(BaseSettings):
     # The Google contact group that marks what is synced. Every contact pushed
     # from the CRM gets it; only contacts carrying it are read back.
     google_sync_label: str = "tinyCRM"
+
+    # Filing sent mail by BCC (app/inbound_mail.py): Brevo's inbound parsing
+    # receives mail for this domain (an MX record, deploy/README.md) and posts
+    # it to /inbound-mail/brevo with this secret as its bearer token. Unset
+    # means no filing: the webhook and creating an address answer 503.
+    inbound_mail_domain: str | None = None
+    inbound_mail_secret: str | None = None
+    # AI research (app/research.py, #322). The users bring their own LLM and
+    # search keys; this Fernet key seals them in the database. Unset means no
+    # research: saving settings and starting a run answer 503 and name it. Its
+    # own key, like the Google one above.
+    research_encryption_key: str | None = None
+    # A user's LLM URL is called by this server. By default it must be https and
+    # resolve to public addresses only; on, a local Ollama or vLLM (and plain
+    # http) is allowed.
+    research_allow_private_hosts: bool = False
+    # Handing documents over to Paperless-ngx (app/paperless_client.py, the
+    # worker job app/jobs/paperless.py). The API URL is where the worker reaches
+    # Paperless (the cluster-internal Service), the public URL is where a
+    # browser does (VPN only): it builds the "In Paperless" link and is sent as
+    # the Host header, the only host Paperless accepts. Any of the three unset
+    # means no handover: the POST answers 503 and names what is missing.
+    paperless_api_url: str | None = None
+    paperless_api_token: str | None = None
+    paperless_public_url: str | None = None
+    # The tag every handed-over document gets in Paperless.
+    paperless_tag: str = "tinycrm"
 
     @model_validator(mode="after")
     def _check_briefing_schedule(self) -> "Settings":
@@ -240,6 +275,28 @@ class Settings(BaseSettings):
         }
         return [name for name, value in required.items() if not value]
 
+    def missing_inbound_mail_settings(self) -> list[str]:
+        """Env vars that must be set before sent mail can be filed by BCC."""
+        required = {
+            "INBOUND_MAIL_DOMAIN": self.inbound_mail_domain,
+            "INBOUND_MAIL_SECRET": self.inbound_mail_secret,
+        }
+        return [name for name, value in required.items() if not value]
+
+    def research_configured(self) -> bool:
+        """Whether user keys for AI research can be sealed."""
+        key = self.research_encryption_key
+        return key is not None and _is_fernet_key(key)
+
+    def missing_paperless_settings(self) -> list[str]:
+        """Env vars that must be set before a document can go to Paperless."""
+        required = {
+            "PAPERLESS_API_URL": self.paperless_api_url,
+            "PAPERLESS_API_TOKEN": self.paperless_api_token,
+            "PAPERLESS_PUBLIC_URL": self.paperless_public_url,
+        }
+        return [name for name, value in required.items() if not value]
+
     def insecure_defaults(self) -> list[str]:
         """Env vars still sitting on a built-in default that is unsafe to deploy.
 
@@ -268,6 +325,12 @@ class Settings(BaseSettings):
                 "GOOGLE_TOKEN_ENCRYPTION_KEY is not a Fernet key — Google refresh tokens "
                 'could not be sealed. Generate one with `python -c "from cryptography.fernet '
                 'import Fernet; print(Fernet.generate_key().decode())"`.'
+            )
+        if self.research_encryption_key and not _is_fernet_key(self.research_encryption_key):
+            problems.append(
+                "RESEARCH_ENCRYPTION_KEY is not a Fernet key — AI research stays off. "
+                'Generate one with `python -c "from cryptography.fernet import Fernet; '
+                'print(Fernet.generate_key().decode())"`.'
             )
         return problems
 

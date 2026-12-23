@@ -1,3 +1,4 @@
+import { queryOptions } from '@tanstack/react-query'
 import { type Api, unwrap } from './api/client'
 import type { BusinessCardImport } from './api/types'
 
@@ -108,5 +109,29 @@ export async function toBase64(blob: Blob): Promise<string> {
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
   return btoa(binary)
 }
+
+// How often the list asks while the worker still has a card to read.
+export const SCAN_POLL_MS = 2_000
+
+export const cardScansQuery = (api: Api) =>
+  queryOptions({
+    queryKey: ['card-scans'],
+    queryFn: () => unwrap(api.GET('/business-cards/scans')),
+    refetchInterval: (query) =>
+      query.state.data?.some((s) => s.status === 'pending' || s.status === 'reading') ? SCAN_POLL_MS : false,
+  })
+
+// One scan with its draft. Not kept once closed: the company match is made when
+// the scan is fetched, and the form takes its values only once.
+export const cardScanQuery = (api: Api, id: string) =>
+  queryOptions({
+    queryKey: ['card-scan', id],
+    queryFn: () => unwrap(api.GET('/business-cards/scans/{scan_id}', { params: { path: { scan_id: id } } })),
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  })
+
+export const discardScan = (api: Api, id: string) =>
+  unwrap(api.DELETE('/business-cards/scans/{scan_id}', { params: { path: { scan_id: id } } }))
 
 export const importCard = (api: Api, body: BusinessCardImport) => unwrap(api.POST('/business-cards/import', { body }))

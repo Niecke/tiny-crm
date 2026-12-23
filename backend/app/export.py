@@ -7,8 +7,13 @@ amount stays a string and a date stays ISO 8601.
 
 What is left out, on purpose: credentials and sessions (password hash, MFA
 secret and recovery codes, API-token hashes, refresh sessions, Google OAuth
-tokens and the Google sync bookkeeping). None of it is data *about* anyone, and
-a copy of it in a downloaded file is a copy that can leak.
+tokens and the Google sync bookkeeping, the AI research settings with their
+keys). None of it is data *about* anyone, and a copy of it in a downloaded file
+is a copy that can leak. The log of AI research runs is left out too; what a run
+proposed is among the proposals. So are the mail inbox (`mail_inboxes`: its
+token hash and sender addresses) and the record of filed mails
+(`inbound_mails`: hashes only). The mails themselves are interactions and are
+exported as such.
 
 The archive is written to a spooled temporary file: in memory while small, on
 disk past SPOOL_BYTES, so a large document store does not have to fit in RAM.
@@ -33,13 +38,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.audit import AuditEvent
 from app.auth.api_tokens import ApiToken
 from app.auth.users import User
+from app.models.business_card import BusinessCardScanRow
 from app.models.capture import Capture
 from app.models.contact import Contact
 from app.models.deal import Deal, DealStageEvent
-from app.models.document import Document
+from app.models.document import EXTENSIONS, Document
 from app.models.interaction import Interaction
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.letter import Letter
+from app.models.letter_sender import UserLetterSender
 from app.models.organization import Organization
 from app.models.profile import Profile
 from app.models.project import Project
@@ -48,7 +55,6 @@ from app.models.sequence import SequenceEnrollment, SequenceTemplate
 from app.models.task import Task
 from app.models.watch import Watch, WatchCheck
 from app.routers import organizations, projects, proposals, sequences, watches
-from app.routers.documents import EXTENSIONS
 from app.schemas.audit import AuditEventRead
 from app.schemas.capture import CaptureRead
 from app.schemas.contact import ContactRead
@@ -57,6 +63,7 @@ from app.schemas.document import DocumentRead
 from app.schemas.interaction import InteractionRead
 from app.schemas.lead import LeadBlockRead, LeadCandidateRead
 from app.schemas.letter import LetterRead
+from app.schemas.letter_sender import UserLetterSenderRead
 from app.schemas.profile import ProfileRead
 from app.schemas.sequence import SequenceTemplateRead
 from app.schemas.task import TaskRead
@@ -119,6 +126,11 @@ async def _records(session: AsyncSession, user: User) -> dict[str, list[Row]]:
         .order_by(DealStageEvent.changed_at, DealStageEvent.id)
     )
 
+    # One row or none, keyed by the user: not something `rows` can order.
+    letter_senders = await session.execute(
+        select(UserLetterSender).where(UserLetterSender.user_id == uid)
+    )
+
     return {
         "contacts": _dump([ContactRead.model_validate(r) for r in await rows(Contact)]),
         "organizations": _dump(
@@ -137,6 +149,9 @@ async def _records(session: AsyncSession, user: User) -> dict[str, list[Row]]:
             for e in stage_events.scalars().all()
         ],
         "letters": _dump([LetterRead.model_validate(r) for r in await rows(Letter)]),
+        "letter_sender": _dump(
+            [UserLetterSenderRead.model_validate(r) for r in letter_senders.scalars().all()]
+        ),
         "tasks": _dump([TaskRead.model_validate(r) for r in await rows(Task)]),
         "interactions": _dump([InteractionRead.model_validate(r) for r in await rows(Interaction)]),
         "projects": _dump([projects._to_read(r) for r in await rows(Project)]),
@@ -147,6 +162,17 @@ async def _records(session: AsyncSession, user: User) -> dict[str, list[Row]]:
         ),
         "watch_checks": _dump([WatchCheckRead.model_validate(r) for r in await rows(WatchCheck)]),
         "captures": _dump([CaptureRead.model_validate(r) for r in await rows(Capture)]),
+        # Drafts not yet reviewed. Without the photos, which are only kept until
+        # read and which rows() does not load (they are deferred).
+        "business_card_scans": [
+            {
+                "id": str(s.id),
+                "status": s.status,
+                "created_at": s.created_at.isoformat(),
+                "reading": s.reading,
+            }
+            for s in await rows(BusinessCardScanRow)
+        ],
         "lead_candidates": _dump(
             [LeadCandidateRead.model_validate(r) for r in await rows(LeadCandidate)]
         ),

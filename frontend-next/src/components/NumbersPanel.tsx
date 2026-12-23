@@ -8,16 +8,14 @@ export function Panel({
   title,
   when,
   children,
-  pending,
 }: {
   id?: string
   title: string
   when: string
   children: ReactNode
-  pending?: boolean
 }) {
   return (
-    <section id={id} className="panel numbers-panel" data-pending={pending || undefined} aria-label={title}>
+    <section id={id} className="panel numbers-panel" aria-label={title}>
       <div className="panel-header numbers-panel-header">
         <h2>{title}</h2>
         <span className="numbers-when">{when}</span>

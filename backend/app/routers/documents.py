@@ -9,24 +9,30 @@ from uuid import UUID, uuid4
 from botocore.exceptions import ClientError
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from procrastinate.exceptions import ProcrastinateException
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.archive import archived_is, require_archived, require_live, set_archived
 from app.audit import check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
 from app.auth.users import User
+from app.config import settings
 from app.db import contains, count_rows, get_session
+from app.jobs.paperless import defer_check, defer_send
 from app.links import filter_by_link, load_scoped
 from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.document import (
+    EXTENSIONS,
     Document,
     document_contacts,
     document_deals,
     document_organizations,
 )
 from app.models.organization import Organization
+from app.models.paperless import RUNNING_STATUSES, PaperlessHandover
 from app.models.project import Project, project_documents
 from app.schemas.document import DocumentRead, DocumentUpdate
 from app.schemas.page import Page
@@ -43,10 +49,6 @@ from app.uploads import checked_size
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/documents", tags=["documents"])
-
-# The file extension a download is named with, per stored format. Shared with
-# the data export (app/export.py), which names the files in its ZIP the same way.
-EXTENSIONS = {"pdf": "pdf", "markdown": "md", "txt": "txt"}
 
 # Everything a document can be filed against: the API field, the relationship
 # it fills, the model its ids are checked against, and the join table plus its
@@ -354,7 +356,82 @@ async def replace_document_content(
     doc.format = fmt
     doc.size = size
     record_update(session, user, doc, before)
+    # Paperless has, or is about to get, the file this one replaces. In SQL, not
+    # on doc.paperless: that was read before the upload, and the worker writes it.
+    await session.execute(
+        update(PaperlessHandover)
+        .where(
+            PaperlessHandover.document_id == doc.id,
+            PaperlessHandover.status.in_((*RUNNING_STATUSES, "done")),
+        )
+        .values(outdated=True)
+    )
     await session.commit()
+    await session.refresh(doc)
+    return doc
+
+
+@router.post("/{document_id}/paperless", response_model=DocumentRead, status_code=202)
+async def send_document_to_paperless(
+    document_id: UUID,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> Document:
+    """Queue the document's file for Paperless-ngx. The worker does the upload.
+
+    Safe to repeat: a finished or running hand-over comes back as it is, and the
+    worker looks for the same bytes in Paperless before it uploads.
+    """
+    doc = await _get_owned(session, document_id, user)
+    require_live(doc, "Document")
+    if missing := settings.missing_paperless_settings():
+        raise HTTPException(
+            status_code=503,
+            detail=f"Sending to Paperless is not set up: {', '.join(missing)} not configured",
+        )
+    unreachable = "Could not queue the upload. Try again."
+    status = doc.paperless.status if doc.paperless else None
+    if status == "processing":
+        # Repairs a check job that got lost.
+        try:
+            await defer_check(doc.id)
+        except ProcrastinateException as error:
+            raise HTTPException(status_code=503, detail=unreachable) from error
+    if status in ("done", "uploading", "processing"):
+        return doc
+
+    fresh = {
+        "status": "queued",
+        "error": None,
+        "task_id": None,
+        "paperless_document_id": None,
+        "outdated": False,
+        "requested_at": func.now(),
+        "sent_at": None,
+    }
+    await session.execute(
+        insert(PaperlessHandover)
+        .values(document_id=doc.id, **fresh)
+        .on_conflict_do_update(
+            index_elements=[PaperlessHandover.document_id],
+            set_=fresh,
+            # The worker may have moved on since it was read above.
+            where=PaperlessHandover.status.in_(("queued", "failed")),
+        )
+    )
+    # Commit, then defer: the job is visible to the worker at once (app/jobs/).
+    await session.commit()
+    try:
+        await defer_send(doc.id)
+    except ProcrastinateException as error:
+        logger.error("Paperless upload of document %s not queued: %s", doc.id, error)
+        await session.execute(
+            update(PaperlessHandover)
+            .where(PaperlessHandover.document_id == doc.id, PaperlessHandover.status == "queued")
+            .values(status="failed", error=unreachable)
+        )
+        await session.commit()
+        raise HTTPException(status_code=503, detail=unreachable) from error
     await session.refresh(doc)
     return doc
 

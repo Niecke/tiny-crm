@@ -53,8 +53,12 @@ spec:
         # has to roll the pods itself.
         checksum/config: {{ .Values.ingress.host | sha256sum }}
     spec:
+      {{- include "tinycrm.podServiceAccount" (include "tinycrm.fullname" .) | nindent 6 }}
       {{- with .Values.priorityClassName }}
       priorityClassName: {{ . | quote }}
+      {{- end }}
+      {{- with include "tinycrm.topologySpread" (dict "root" $ "component" "frontend" "replicas" .Values.frontend.replicas) }}
+      {{- . | trim | nindent 6 }}
       {{- end }}
       securityContext:
         runAsNonRoot: true
