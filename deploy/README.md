@@ -282,12 +282,13 @@ unavailable Kyverno admits Pods unchecked instead of blocking them.
 |---|---|---|---|
 | `ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie` | `charts/tinycrm/values.yaml`, container `postgres` of the CNPG Pod | tag and digest; Renovate updates both | yes, cosign keyless |
 | `ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0` | not in this chart: the operator adds it as init container `bootstrap-controller`; version set in Niecke/infrastructure (`terraform/talos-addons/cnpg.tf`) | tag only | yes, cosign keyless |
+| `docker.io/library/redis:8.12.2-alpine` | `charts/tinycrm/values.yaml`, container `redis` of the `redis` Deployment (rate-limit counters) | tag and digest; Renovate updates both | not checked here |
 | `quay.io/jetstack/cert-manager-acmesolver` | k3s VM only: short-lived HTTP-01 solver Pods (Talos uses DNS-01) | set by the cert-manager install | yes, cosign with a fixed key; not checked here |
 
 Every other image in the chart is our own (`backend`, `frontend`, `backup`).
 Changing `postgres.image` makes CNPG recreate the database Pod, a short outage
 with `instances: 1`: merge Renovate updates of it when a restart is acceptable.
-`flux-render` in CI fails if the image has no digest.
+`flux-render` in CI fails if this image or `redis.image` has no digest.
 
 **Accepted risks.**
 
@@ -586,6 +587,24 @@ clears it, then reconcile.
 
 `flux resume` and `flux reconcile` block while watching. Ctrl-C only stops the
 watching — pass `--wait=false` to skip it.
+
+### Redis and the rate limits
+
+`tinycrm-redis` holds the rate-limit counters and nothing else: failed logins,
+account backoff, mail cooldowns and the request ceilings. It has no volume, so a
+restart or an upgrade starts them at zero. Its password is derived from
+`backend.jwtSecret`.
+
+While it is unreachable the CRM keeps working and each backend pod counts in its
+own memory: limits apply per pod and start at zero, and an account lock held
+only in Redis does not apply. `/health` stays 200. The backend logs one warning
+(`Redis unavailable`) when this starts and `Redis is back` when it ends.
+`admin-cli.sh … unlock` fails in that state rather than report success.
+
+```bash
+kubectl -n tinycrm get deploy tinycrm-redis
+kubectl -n tinycrm logs deploy/tinycrm-backend | grep Redis
+```
 
 ### The background worker
 

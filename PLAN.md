@@ -136,7 +136,7 @@ Priorities: **P0** not a CRM without it · **P1** daily friction · **P2** expec
 - [ ] **T34 · P1 · Rate-limit login (layer 2: durable per-account backoff and reset-mail cooldown)**
       The shipped throttle counts per source address, which an attacker rotating IPs walks straight through, and its window resets on every redeploy. `forgot-password` had no limit at all: every call for a real account sent a mail. A separate `auth_throttle` table (Postgres, no new infrastructure, `user` untouched) keyed by an HMAC of the typed address makes the budget follow the *account* and survive restarts — and unknown addresses are throttled like real ones, so a 429 reveals nothing.
       *Use exponential backoff* (2, 4, 8 … seconds after 3 free failures, capped at 15 min), not a hard lock — a hard lock hands an attacker a way to lock the operator out of their own CRM on purpose. Refresh is never throttled; `python -m app.cli unlock` ends a lock. One reset mail per account per 5 min.
-      *Later:* the table moves to Redis with #245.
+      *Since #245* the counters live in Redis, with an in-memory fallback; the unused `auth_throttle` table is dropped in the release after.
 
 - [ ] **T25 · P2 · User administration in the app**
       Teams stay out of scope, but every row is already `user_id`-scoped, so a second account is a UI problem, not a data-model one. At minimum: create and deactivate users without a shell.
