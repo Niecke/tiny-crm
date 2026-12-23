@@ -236,5 +236,9 @@ automatic mail, also reaches Brevo and the webhook but is not stored, and the
 log holds no address, subject or text of it. A narrow Gmail filter keeps such
 mail from being sent at all; the panel recommends one.
 
+**Accuracy.** The CRM does not verify who wrote a forwarded mail. A mail with a
+forged `From` that Gmail accepts and forwards is stored under that contact. The
+user can delete the entry like any other.
+
 **To fill in.** The processing agreement with Brevo (Art. 28) and how long Brevo
 keeps the mail: *operator to fill in*.

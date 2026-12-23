@@ -103,6 +103,22 @@ describe('MailInboxCard', () => {
     expect(screen.getByRole('link', { name: 'Open confirmation in Gmail' })).toHaveAttribute('href', link)
   })
 
+  test('shows a confirmation that arrived after the first request, on demand', async () => {
+    setup(inbox({ forwarding: null }))
+
+    const check = await screen.findByRole('button', { name: 'Check for confirmation' })
+    server.use(
+      http.get('/users/me/mail-inbox', ({ response }) =>
+        response(200).json(
+          inbox({ forwarding: { code: '123456789', link: null, received_at: '2026-12-01T10:00:00Z' } }),
+        ),
+      ),
+    )
+    await userEvent.click(check)
+
+    expect(await screen.findByText('123456789')).toBeInTheDocument()
+  })
+
   test('shows no confirmation when there is none', async () => {
     setup(inbox({ forwarding: null }))
 

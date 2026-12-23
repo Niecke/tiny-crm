@@ -2000,7 +2000,11 @@ directly (`app/job_status.py`) — check them when upgrading it.
   are never logged), and only through the webhook, which has its own bearer token
   (`INBOUND_MAIL_SECRET`, compared in constant time; Brevo signs nothing).
   A sender address can be forged, so the random address is the real
-  credential. A password *reset* turns the inbox off; a password *change*
+  credential for mail sent to it directly. It does not protect mail forwarded
+  by Gmail: anyone who knows the user's Gmail address can write to it with a
+  contact's address in `From`, and if Gmail accepts and forwards the mail, it
+  is filed as inbound and ends a running sequence. Only Gmail's sender checks
+  stand against that; the CRM checks no SPF, DKIM or DMARC result. A password *reset* turns the inbox off; a password *change*
   leaves it. Addresses, tokens, subjects and bodies are never logged.
 - **Login throttle** (`app/ratelimit.py`): sliding window of *failed* logins per
   client address, `LOGIN_MAX_FAILURES` (10) per `LOGIN_FAILURE_WINDOW_SECONDS`

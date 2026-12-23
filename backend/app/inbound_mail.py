@@ -57,6 +57,9 @@ _CONFIRM_LINK = re.compile(
     r"https://(?:mail|mail-settings)\.google\.com/mail/vf-"
     r"(?:(?!\]\()[A-Za-z0-9\-._~%!$&*+,;=:@/?#\[\]])+"
 )
+# A "." or ".." path segment, also percent-encoded: a browser resolves it, and
+# the link would open another page than it shows, such as the cancel link.
+_DOT_SEGMENT = re.compile(r"/\.|%2e", re.IGNORECASE)
 
 
 def _storable(value: str) -> str:
@@ -204,7 +207,7 @@ def _confirmation(mail: BrevoItem) -> tuple[str | None, str | None]:
         if found := _CONFIRM_LINK.search(body):
             link = found[0].rstrip(".,;:")
             break
-    if link and len(link) > MailInbox.forwarding_link.type.length:
+    if link and (len(link) > MailInbox.forwarding_link.type.length or _DOT_SEGMENT.search(link)):
         link = None
     return code[1] if code else None, link
 

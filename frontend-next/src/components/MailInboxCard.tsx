@@ -22,7 +22,7 @@ import { ConfirmDialog } from './ui/ConfirmDialog'
 export function MailInboxCard() {
   const { api } = useRouteContext({ from: '/_authed' })
   const queryClient = useQueryClient()
-  const { data: status, error, isPending } = useQuery(mailInboxQuery(api))
+  const { data: status, error, isPending, isFetching, refetch } = useQuery(mailInboxQuery(api))
   const [address, setAddress] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [confirming, setConfirming] = useState<'replace' | 'off' | null>(null)
@@ -185,7 +185,9 @@ export function MailInboxCard() {
                   In Gmail, open Settings → See all settings → Forwarding and POP/IMAP → Add a forwarding address, and
                   enter the inbox address.
                 </li>
-                <li>Return here and confirm with the code or link shown below.</li>
+                <li>
+                  Return here and confirm with the code or link shown below. Gmail's mail can take a moment to arrive.
+                </li>
                 <li>
                   In Gmail's search box, open the search options, enter your contacts' addresses or domains under From,
                   and choose Create filter → Forward it to → the inbox address.
@@ -197,6 +199,11 @@ export function MailInboxCard() {
               </p>
             </div>
             {status.forwarding && <Confirmation forwarding={status.forwarding} />}
+            <div className="form-actions">
+              <Button variant="quiet" isDisabled={isFetching} onPress={() => refetch()}>
+                {isFetching ? 'Checking…' : 'Check for confirmation'}
+              </Button>
+            </div>
             <p className="muted">
               Sent mail that matches no contact is under{' '}
               <Link to="/interactions" search={{ unlinked: true }}>

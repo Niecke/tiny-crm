@@ -624,6 +624,9 @@ async def test_a_newer_confirmation_replaces_the_older(
         "https://mail.google.com.evil.example/mail/vf-abc",
         "http://mail.google.com/mail/vf-abc",
         "https://mail.google.com/mail/vf-" + "a" * 2048,
+        "https://mail.google.com/mail/vf-/../uf-abc",
+        "https://mail.google.com/mail/vf-a/./b",
+        "https://mail.google.com/mail/vf-/%2E%2e/uf-abc",
     ],
 )
 async def test_only_googles_confirm_link_is_kept(
