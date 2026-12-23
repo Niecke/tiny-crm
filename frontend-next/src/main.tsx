@@ -4,6 +4,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ApiError, createApi } from './api/client'
 import { loadConfig } from './config'
+import { releaseSession } from './session'
 import { routeTree } from './routeTree.gen'
 // The new look's typeface (#462), bundled: the CSP allows fonts from 'self' only.
 import '@fontsource-variable/inter'
@@ -20,7 +21,8 @@ function onAuthError(err: unknown) {
   if (!(err instanceof ApiError) || err.status !== 401) return
   const { location } = router.state
   if (location.pathname === '/login') return
-  void router.navigate({ to: '/login', search: { redirect: location.href } })
+  // Released after the protected page has unmounted, as at sign-out.
+  void router.navigate({ to: '/login', search: { redirect: location.href } }).then(() => releaseSession(queryClient))
 }
 
 const queryClient = new QueryClient({
@@ -51,6 +53,8 @@ declare module '@tanstack/react-router' {
   // ("Jane Doe is a lead"). History state, so it is gone on reload.
   interface HistoryState {
     flash?: string
+    // The card scan review was opened from the list of scans.
+    fromScanList?: boolean
   }
 }
 

@@ -1,7 +1,7 @@
 // base.typ – the look of the letter, ported from niecke-it-consulting/typst.
 // Page setup, fonts, colours, letterhead and footer. The sender is not read
-// from a file: it comes in the input data (`absender`), set from the
-// LETTER_SENDER setting, so no sender data lives in this repository.
+// from a file: it comes in the input data (`absender`), set from the company
+// settings and the user's own data, so no sender data lives in this repository.
 
 #let data = json(bytes(sys.inputs.data))
 #let absender = data.absender

@@ -1,6 +1,9 @@
 {{- if and .Values.briefing.enabled (not .Values.worker.enabled) }}
 {{- fail "briefing.enabled needs worker.enabled — the worker sends the briefing and the weekly digest; set briefing.enabled=false or worker.enabled=true" }}
 {{- end }}
+{{- if and .Values.backend.businessCards.anthropicApiKey (not .Values.worker.enabled) }}
+{{- fail "backend.businessCards.anthropicApiKey needs worker.enabled — the worker reads the cards and deletes their photos; set worker.enabled=true or remove the key" }}
+{{- end }}
 {{- if .Values.worker.enabled }}
 {{- $jwt := required "backend.jwtSecret is required — generate one with `openssl rand -hex 32`" .Values.backend.jwtSecret }}
 {{- if not .Values.worker.pools }}
@@ -14,8 +17,8 @@
 # come with the migration Job like every other table.
 #
 # Its own Secret rather than the backend's: that one also carries the
-# object-store keys and the Anthropic key, none of which a mail job needs. A
-# task that does need one adds it here, and only then.
+# object-store keys, which no job needs. A task that does need one adds it here,
+# and only then.
 apiVersion: v1
 kind: Secret
 metadata:
@@ -36,6 +39,10 @@ stringData:
   # A bearer credential: anyone holding it can post to the channel. It never
   # reaches the log — app/briefing.py keeps it out of its error messages.
   SLACK_WEBHOOK_URL: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.backend.businessCards.anthropicApiKey }}
+  # Reads scanned business cards (app/jobs/business_cards.py).
+  ANTHROPIC_API_KEY: {{ . | quote }}
   {{- end }}
   {{- with .Values.backend.research.encryptionKey }}
   # Seals the users' LLM and search keys (app/research.py). Unset = no research.
@@ -65,8 +72,9 @@ spec:
       annotations:
         # Helm does not roll pods when only a referenced Secret changes, so a
         # rotated password would leave the running pods on the old one.
-        checksum/credentials: {{ printf "%s|%s|%s|%s|%s" .Values.postgres.password $jwt .Values.backend.mail.brevoApiKey .Values.briefing.slackWebhookUrl .Values.backend.research.encryptionKey | sha256sum }}
+        checksum/credentials: {{ printf "%s|%s|%s|%s|%s|%s" .Values.postgres.password $jwt .Values.backend.mail.brevoApiKey .Values.briefing.slackWebhookUrl .Values.backend.businessCards.anthropicApiKey .Values.backend.research.encryptionKey | sha256sum }}
     spec:
+      {{- include "tinycrm.podServiceAccount" (include "tinycrm.fullname" .) | nindent 6 }}
       {{- with .Values.priorityClassName }}
       priorityClassName: {{ . | quote }}
       {{- end }}
@@ -119,6 +127,10 @@ spec:
             {{- end }}
             - name: MAIL_FROM_NAME
               value: {{ .Values.backend.mail.fromName | quote }}
+            # The Claude model that reads scanned business cards. A values
+            # change, not a release, to trade cost against accuracy.
+            - name: BUSINESS_CARD_MODEL
+              value: {{ .Values.backend.businessCards.model | quote }}
             # The worker calls the LLM, so it checks the URL too.
             - name: RESEARCH_ALLOW_PRIVATE_HOSTS
               value: {{ .Values.backend.research.allowPrivateHosts | quote }}

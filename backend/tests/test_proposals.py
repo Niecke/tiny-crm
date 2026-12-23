@@ -405,6 +405,24 @@ async def test_approving_a_contact_create_makes_the_contact(
     assert await count(session_factory, Contact) == 1
 
 
+async def test_approving_a_customer_contact_gets_the_keep_in_touch_default(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    created = await staged(
+        client, agent, "contact", "create", {"name": "Maria", "relation_type": "customer"}
+    )
+    body = (await client.post(f"{INBOX}{created}/approve", headers=alice.headers)).json()
+    contact = (await client.get(f"/contacts/{body['target_id']}", headers=alice.headers)).json()
+    assert contact["keep_in_touch_days"] == 90
+    other = await create_resource(client, alice, "/contacts/", {"name": "Lena"})
+    update = await staged(
+        client, agent, "contact", "update", {"relation_type": "partner"}, target_id=other["id"]
+    )
+    await client.post(f"{INBOX}{update}/approve", headers=alice.headers)
+    after = (await client.get(f"/contacts/{other['id']}", headers=alice.headers)).json()
+    assert after["keep_in_touch_days"] == 90
+
+
 async def test_approving_a_deal_update_runs_the_stage_rules(
     client: AsyncClient,
     alice: Account,

@@ -1,3 +1,5 @@
+from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -55,6 +57,32 @@ class BusinessCardScan(BaseModel):
     usage: CardReadUsage
 
 
+CardScanStatus = Literal["pending", "reading", "ready", "failed"]
+
+
+class CardScanRead(BaseModel):
+    """One scan: where it stands and, once ready, the draft to correct."""
+
+    id: UUID
+    status: CardScanStatus
+    # Why it failed.
+    error: str | None = None
+    created_at: datetime
+    # Set when ready.
+    scan: BusinessCardScan | None = None
+
+
+class CardScanListItem(BaseModel):
+    """One line of the list of open scans."""
+
+    id: UUID
+    status: CardScanStatus
+    error: str | None = None
+    created_at: datetime
+    contact_name: str | None = None
+    organization_name: str | None = None
+
+
 class BusinessCardImport(BaseModel):
     """The corrected card, filed in one go.
 
@@ -65,3 +93,5 @@ class BusinessCardImport(BaseModel):
 
     contact: ContactCreate
     organization: OrganizationCreate | None = None
+    # The scan this card came from, closed by the import.
+    scan_id: UUID | None = None

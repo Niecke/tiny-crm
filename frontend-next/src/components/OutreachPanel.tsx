@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import type { MoneyByCurrency, OutreachMetrics } from '../api/types'
 import { formatMoney } from '../deals'
 import { formatPeriod, rateText } from '../metrics'
@@ -7,7 +8,7 @@ import { Panel, Pending } from './NumbersPanel'
 // The Outreach panel (#550, DASHBOARD.md group G): is the work getting
 // answers. Always the same fixed windows, whatever the period switch says; the
 // weekly digest mail is rendered from the same response, so the two agree.
-// Keep-in-touch contacts and the LinkedIn figures are not built yet and say so.
+// The LinkedIn figures are not built yet and say so.
 export function OutreachPanel({ outreach }: { outreach: OutreachMetrics }) {
   useScrollToHash('outreach', true)
   const { last_week: week, last_90_days: quarter, rates } = outreach
@@ -68,6 +69,19 @@ export function OutreachPanel({ outreach }: { outreach: OutreachMetrics }) {
               <span className="row-side">{outreach.sequence_steps_due}</span>
             </li>
             <li>
+              <span className="label">Keep in touch due</span>
+              <span className="row-side" data-tone={outreach.keep_in_touch_due > 0 ? 'warning' : undefined}>
+                <Link to="/keep-in-touch">{outreach.keep_in_touch_due}</Link>
+              </span>
+            </li>
+            <li>
+              <span className="label">Active partnerships</span>
+              <span className="row-side">
+                {outreach.partnerships.active} of {outreach.partnerships.total}{' '}
+                <span className="muted">· goal 1–2</span>
+              </span>
+            </li>
+            <li>
               <span className="label">Overdue tasks</span>
               <span className="row-side" data-tone={outreach.overdue_tasks > 0 ? 'warning' : undefined}>
                 {outreach.overdue_tasks} <span className="muted">· target 0</span>
@@ -107,7 +121,6 @@ export function OutreachPanel({ outreach }: { outreach: OutreachMetrics }) {
         issue={550}
         lines={1}
       />
-      <Pending what="Keep-in-touch contacts due" why="Needs keep-in-touch." issue={551} lines={1} />
     </Panel>
   )
 }

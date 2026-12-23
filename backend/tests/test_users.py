@@ -1,8 +1,9 @@
 """The account endpoints: profile and the custom password change."""
 
 import pytest
-from httpx2 import AsyncClient
+from httpx2 import AsyncClient, Response
 
+from app.config import settings
 from tests.conftest import Account
 
 
@@ -78,6 +79,65 @@ async def test_the_old_password_must_be_right(client: AsyncClient, alice: Accoun
 
     assert response.status_code == 400
     assert response.json()["detail"] == "INVALID_OLD_PASSWORD"
+
+
+async def _change_password(client: AsyncClient, account: Account, old_password: str) -> Response:
+    return await client.post(
+        "/users/me/password",
+        json={"old_password": old_password, "new_password": "a-much-better-secret"},
+        headers=account.headers,
+    )
+
+
+async def test_old_password_guesses_run_into_the_account_backoff(
+    client: AsyncClient, alice: Account
+) -> None:
+    statuses = [(await _change_password(client, alice, "wrong")).status_code for _ in range(5)]
+
+    assert statuses == [400, 400, 400, 400, 429]
+    # Locked means locked: the right password too, here and at sign-in.
+    locked = await _change_password(client, alice, alice.password)
+    assert locked.status_code == 429
+    assert int(locked.headers["Retry-After"]) >= 1
+    login = await client.post(
+        "/auth/jwt/login", data={"username": alice.email, "password": alice.password}
+    )
+    assert login.status_code == 429
+
+
+async def test_a_right_old_password_clears_the_backoff(client: AsyncClient, alice: Account) -> None:
+    for _ in range(2):
+        await _change_password(client, alice, "wrong")
+    assert (await _change_password(client, alice, alice.password)).status_code == 204
+
+    for _ in range(3):
+        assert (await _change_password(client, alice, "wrong")).status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/users/me/password", {"old_password": "wrong", "new_password": "a-much-better-secret"}),
+        ("/users/me/mfa/confirm", {"password": "wrong", "code": "000000"}),
+    ],
+)
+async def test_guesses_count_against_the_address(
+    client: AsyncClient,
+    alice: Account,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    body: dict[str, str],
+) -> None:
+    monkeypatch.setattr(settings, "login_max_failures", 2)
+    # Confirm checks nothing without a pending setup.
+    await client.post("/users/me/mfa/setup", headers=alice.headers)
+
+    statuses = [
+        (await client.post(path, json=body, headers=alice.headers)).status_code for _ in range(3)
+    ]
+
+    # The account backoff alone would still answer 400 to the third.
+    assert statuses == [400, 400, 429]
 
 
 async def test_a_too_short_password_is_rejected(client: AsyncClient, alice: Account) -> None:

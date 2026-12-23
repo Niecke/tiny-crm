@@ -44,6 +44,7 @@ from app.auth.users import User, UserManager
 from app.config import settings
 from app.db import Base, get_session
 from app.jobs import briefing as briefing_jobs
+from app.jobs import business_cards as card_jobs
 from app.jobs import jobs_app
 from app.jobs import leads as lead_jobs
 from app.jobs import mail as mail_jobs
@@ -270,6 +271,7 @@ def run_jobs(
     monkeypatch.setattr(mail_jobs, "_session_factory", session_factory)
     monkeypatch.setattr(briefing_jobs, "_session_factory", session_factory)
     monkeypatch.setattr(lead_jobs, "_session_factory", session_factory)
+    monkeypatch.setattr(card_jobs, "_session_factory", session_factory)
     monkeypatch.setattr(research_jobs, "_session_factory", session_factory)
 
     async def run() -> None:

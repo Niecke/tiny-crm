@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from app import worker
 from app.config import DEFAULT_JWT_SECRET, Environment, Settings, WorkerPool, settings
-from app.jobs import DEFAULT_QUEUE, MAIL_QUEUE, RESEARCH_QUEUE, jobs_app, ping
+from app.jobs import CARDS_QUEUE, DEFAULT_QUEUE, MAIL_QUEUE, RESEARCH_QUEUE, jobs_app, ping
 
 MAIL_POOL = WorkerPool(name="mail", queues=[MAIL_QUEUE], concurrency=2)
 DEFAULT_POOL = WorkerPool(name="default", queues=[DEFAULT_QUEUE])
@@ -304,6 +304,13 @@ def test_the_default_pools_keep_mail_apart() -> None:
     assert research and all(
         {MAIL_QUEUE, DEFAULT_QUEUE}.isdisjoint(pools[name].queues) for name in research
     )
+
+
+def test_cards_have_a_pool_of_their_own() -> None:
+    pools = {pool.name: pool for pool in Settings(_env_file=None).worker_pools}
+
+    assert pools["cards"].queues == [CARDS_QUEUE]
+    assert all(CARDS_QUEUE not in pool.queues for name, pool in pools.items() if name != "cards")
 
 
 def test_pools_are_read_from_the_environment_as_json(monkeypatch: pytest.MonkeyPatch) -> None:

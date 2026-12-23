@@ -3,6 +3,7 @@ import { Link, type LinkProps, useLocation, useRouteContext, useRouter } from '@
 import { type ReactNode, useState } from 'react'
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components'
 import { logout, meQuery } from '../auth'
+import { releaseSession } from '../session'
 import { captureCountQuery } from '../captures'
 import { proposalCountQuery } from '../proposals'
 import { dueCountQuery as dueTasksQuery } from '../tasks'
@@ -25,6 +26,7 @@ const nav: { label: string; to: LinkProps['to'] }[] = [
   { label: 'Leads', to: '/leads' },
   { label: 'Organizations', to: '/organizations' },
   { label: 'Contacts', to: '/contacts' },
+  { label: 'Keep in touch', to: '/keep-in-touch' },
   { label: 'Tasks', to: '/tasks' },
   { label: 'Deals', to: '/deals' },
   { label: 'Sequences', to: '/sequences' },
@@ -197,7 +199,7 @@ function Account() {
   async function signOut() {
     await logout(api)
     await router.navigate({ to: '/login' })
-    queryClient.clear()
+    releaseSession(queryClient)
   }
 
   return (

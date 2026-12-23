@@ -53,6 +53,7 @@ spec:
             app.kubernetes.io/component: google-sync
         spec:
           restartPolicy: Never
+          {{- include "tinycrm.podServiceAccount" (include "tinycrm.fullname" .) | nindent 10 }}
           {{- with .Values.priorityClassName }}
           priorityClassName: {{ . | quote }}
           {{- end }}

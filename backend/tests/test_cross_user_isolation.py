@@ -14,6 +14,7 @@ from typing import Any, BinaryIO
 import pytest
 from httpx2 import AsyncClient
 
+from app.config import settings
 from app.routers import documents
 from tests.conftest import Account, create_resource
 from tests.fake_google import FakeGoogle, connect_and_confirm
@@ -506,3 +507,56 @@ async def test_duplicates_and_merge_require_a_token(client: AsyncClient, alice: 
     assert (
         await client.post(f"/contacts/{contact['id']}/merge", json={"duplicate_id": contact["id"]})
     ).status_code == 401
+
+
+# --- Business card scans (#287) ------------------------------------------------------
+#
+# Not in RESOURCES: a draft has no search, archive or history.
+
+
+async def _card_scan(client: AsyncClient, account: Account, monkeypatch: pytest.MonkeyPatch) -> str:
+    monkeypatch.setattr(settings, "anthropic_api_key", "sk-test")
+    response = await client.post(
+        "/business-cards/scan",
+        files={"front": ("front.jpg", b"\xff\xd8\xff\xe0", "image/jpeg")},
+        headers=account.headers,
+    )
+    assert response.status_code == 202, response.text
+    scan_id: str = response.json()["id"]
+    return scan_id
+
+
+async def test_another_users_card_scan_cannot_be_seen_or_discarded(
+    client: AsyncClient, alice: Account, bob: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scan_id = await _card_scan(client, alice, monkeypatch)
+    path = f"/business-cards/scans/{scan_id}"
+
+    assert (await client.get("/business-cards/scans", headers=bob.headers)).json() == []
+    assert (await client.get(path, headers=bob.headers)).status_code == 404
+    assert (await client.delete(path, headers=bob.headers)).status_code == 404
+    assert (await client.get(path, headers=alice.headers)).status_code == 200
+
+
+async def test_another_users_card_scan_is_not_closed_by_an_import(
+    client: AsyncClient, alice: Account, bob: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scan_id = await _card_scan(client, alice, monkeypatch)
+    response = await client.post(
+        "/business-cards/import",
+        json={"contact": {"name": "Ada"}, "scan_id": scan_id},
+        headers=bob.headers,
+    )
+    assert response.status_code == 201
+    mine = await client.get("/business-cards/scans", headers=alice.headers)
+    assert [item["id"] for item in mine.json()] == [scan_id]
+
+
+async def test_card_scans_require_a_token(
+    client: AsyncClient, alice: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = f"/business-cards/scans/{await _card_scan(client, alice, monkeypatch)}"
+
+    assert (await client.get("/business-cards/scans")).status_code == 401
+    assert (await client.get(path)).status_code == 401
+    assert (await client.delete(path)).status_code == 401

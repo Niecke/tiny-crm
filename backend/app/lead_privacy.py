@@ -37,38 +37,60 @@ _ROLES = (
     r"Director|Head of [A-Z][\w&-]*|Contact person|Contact|Kontakt"
 )
 _NAME_PART = r"[A-ZÄÖÜ][a-zäöüßéèáíóúç'’]+"
-_NAME = rf"{_NAME_PART}(?:-{_NAME_PART})*"
+# Name parts, titles, list entries, the role bracket and e-mail parts are repeated a
+# bounded number of times; runs of letters or blanks stay open. The text is untrusted:
+# time any new open repetition against a crafted input, as it can stall the request.
+_NAME = rf"{_NAME_PART}(?:-{_NAME_PART}){{0,4}}"
 _PARTICLE = r"(?:von|van|de|di|da|zu|der|el)"
 _PERSON = rf"{_NAME}(?:[ \t]+{_PARTICLE})?(?:[ \t]+{_NAME}){{1,2}}"
 _HONORIFIC = r"(?:Herrn?|Frau|Hr|Fr|Mr|Mrs|Ms)\.?"
 _DEGREE = r"(?:(?:Dr|Mag|DI|Ing|Prof|MBA|MSc|FH|Dipl)\.?(?:-Ing\.?)?[ \t]+)"
-_PEOPLE = (
-    rf"(?:{_DEGREE}|{_HONORIFIC}[ \t]+)*{_PERSON}"
-    rf"(?:[ \t]*(?:,|und|and|&)[ \t]*(?:{_DEGREE})*{_PERSON})*"
-)
+_TITLE = rf"(?:{_DEGREE}|{_HONORIFIC}[ \t]+)"
+# Whether a person starts here, in the fewest words that make one: much cheaper to
+# look ahead for than `_PERSON`, and true in the same places.
+_PERSON_AHEAD = rf"{_NAME}(?:[ \t]+{_PARTICLE})?[ \t]+{_NAME_PART}"
+
+
+def _people(max_titles: int) -> str:
+    """One person or a list of them, after up to `max_titles` leading titles."""
+    # "Mag" reads as a title or as a name. The lookaheads leave one reading: a leading
+    # title is a title whenever a full name still follows it. Without them a list of
+    # titled names backtracks exponentially. So does "Aaund Aaund ..." unless "und" and
+    # "and" need blanks around them: without, they end a name or separate two.
+    return (
+        rf"{_TITLE}{{0,{max_titles}}}(?!{_TITLE}{_PERSON_AHEAD}){_PERSON}"
+        rf"(?:(?:[ \t]*[,&][ \t]*|[ \t]+(?:und|and)[ \t]+){_DEGREE}{{0,6}}"
+        rf"(?!{_DEGREE}{_PERSON_AHEAD}){_PERSON}){{0,20}}"
+    )
+
 
 # "Herr Max Muster", "Frau Dr. Erika Muster", "Dr. Max Muster"
 # After an honorific a single surname is enough ("Frau Meier").
 _SURNAME = rf"(?:{_NAME}[ \t]+{_PARTICLE}[ \t]+)?{_NAME}(?:[ \t]+{_NAME})?"
 _TITLED = re.compile(
-    rf"\b(?:{_HONORIFIC}[ \t]+(?:{_DEGREE})*{_SURNAME}|(?={_DEGREE})(?:{_DEGREE})+{_PERSON})"
+    rf"\b(?:{_HONORIFIC}[ \t]+{_DEGREE}{{0,6}}{_SURNAME}|{_DEGREE}{{1,6}}{_PERSON})"
 )
 # "Geschäftsführer: Max Muster", "CEO is Max Muster", "Inhaberin Erika Muster"
 _ROLE_THEN_NAME = re.compile(
-    rf"(?P<role>\b(?:{_ROLES})\b(?:[ \t]*\([^)\n]*\))?"
+    rf"(?P<role>\b(?:{_ROLES})\b(?:[ \t]*\([^)\n]{{0,200}}\))?"
     rf"(?:[ \t]*[:–—-][ \t]*|[ \t]+(?:ist|is|sind|are|war|was)[ \t]+|[ \t]+))"
-    rf"(?P<name>{_PEOPLE})"
+    rf"(?P<name>{_people(6)})"
 )
 # "Max Muster, Geschäftsführer", "Max Muster (CEO)"
+# Fewer leading titles here: this pattern is tried at every word, so each one costs
+# time. No name is lost to it, as a match can start at a later title; with more than
+# three, the first ones stay in the text.
 _NAME_THEN_ROLE = re.compile(
-    rf"(?P<name>{_PEOPLE})(?P<role>[ \t]*(?:,|\(|[–—-])[ \t]*(?:{_ROLES})\b)"
+    rf"(?P<name>{_people(3)})(?P<role>[ \t]*(?:,|\(|[–—-])[ \t]*(?:{_ROLES})\b)"
 )
 _PROFILE_LINK = re.compile(
     r"https?://(?:[\w-]+\.)?(?:linkedin\.com/(?:in|pub)/|xing\.com/(?:profile|pub)/|"
     r"facebook\.com/(?!pages/)|instagram\.com/|twitter\.com/|x\.com/)[^\s)>\]]*",
     re.IGNORECASE,
 )
-_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# Local part and label lengths are the limits of RFC 5321 and RFC 1035. No
+# lookbehind on purpose: an address glued to a longer run still loses its last 64.
+_EMAIL = re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}")
 # Mailboxes of a company, not of a person.
 _GENERIC_LOCAL = frozenset(
     {

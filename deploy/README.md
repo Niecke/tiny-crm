@@ -371,6 +371,26 @@ not re-signed. In staging the same holds for `sha-<short>` tags promoted before
 - If Kyverno itself is the problem, it is operated from Niecke/infrastructure:
   see its runbook.
 
+## Service accounts
+
+No application pod needs the Kubernetes API, so none gets a token:
+`automountServiceAccountToken: false` is set on the accounts and on every pod
+spec, and the chart has no Role or RoleBinding.
+
+- `tinycrm`: backend, frontend, worker, backup and Google sync.
+- `tinycrm-migrate`: the migration Job. It is a hook of its own, because a
+  pre-upgrade hook runs before the release's regular manifests are applied.
+
+The database pods are the exception: CloudNativePG creates their account and
+they talk to the API.
+
+`tinycrm` carries `helm.sh/resource-policy: keep`, so that a rollback to a
+release without it cannot delete an account a Deployment still names.
+`helm uninstall` therefore leaves this one account, without any rights, behind.
+
+A new workload has to use one of these accounts and raise the counts in the
+"Helm chart" check (`.github/workflows/ci.yml`).
+
 ## Cutover
 
 Phase 7's DNS flip pairs with editing one line in
@@ -590,8 +610,11 @@ What to expect from it:
 
 - **Pools.** `worker.pools` gives each pool its queues and its number of
   parallel jobs. `mail` has two slots nothing else can take; `default` has one
-  and also runs the queue's housekeeping and the nightly deletion of expired
-  lead data (`worker.enabled: false` stops that too). All pools share one process and its
+  and also runs the queue's housekeeping, the nightly deletion of expired
+  lead data and the sweep of old card scans (`worker.enabled: false` stops those
+  too); `cards` has two and reads business cards. A `worker.pools` set in
+  `tinycrm-values` replaces the whole list, so it has to name `cards`, or every
+  scan fails after an hour. All pools share one process and its
   memory limit — if a heavy task ever gets the pod OOM-killed, mail waits until
   it is back. The fix then is a Deployment per pool, which is the same command
   with a one-entry `WORKER_POOLS`.
@@ -685,27 +708,45 @@ backend:
     anthropicApiKey: sk-ant-...
 ```
 
-The photos are sent to Anthropic to be read and are not stored anywhere.
+The worker reads the cards, so scanning needs `worker.enabled: true` (rendering
+fails with a key and no worker). The photos are kept in the database only until
+they are read — normally seconds, at most about an hour while a worker runs —
+then sent nowhere but Anthropic and deleted. The nightly backup leaves them out.
 
 The model that reads them is `backend.businessCards.model` (default
 `claude-opus-5-5`). It is not secret, so set it under `values:` in
 `deploy/flux/prod/helmrelease.yaml` — or in `tinycrm-values`, if you would
-rather not commit it. Either change rolls the backend pods with the new
+rather not commit it. Either change rolls the worker pods with the new
 `BUSINESS_CARD_MODEL`; no new image or release is needed. Each scan shows the
 model and tokens it used on the review screen, to compare the cost.
 
 ### Turning on letter PDFs
 
 The letter page's "Download PDF" button (`app/letter_pdf.py`, FEATURES.md
-"Letters") prints the sender — letterhead, return line, footer, signature — from
-`backend.letters.sender`. Without it the endpoint answers 503 and names
-`LETTER_SENDER`. The values are the company's address and register data, so
-they go in the private `tinycrm-values` Secret, not in git:
+"Letters") prints the company data — letterhead, return line, footer — and the
+personal data of the letter's owner. Both are kept in the database and edited in
+the app, with no Secret edit and no redeploy:
+
+- **Account → Company** (superusers): name, address, register data and,
+  optionally, your own Art. 14 privacy notice (link, German text, English
+  text).
+- **Account → Letter sender** (every user): name, role, e-mail, booking link.
+
+Until both are filled in, the endpoint answers 503 and says which page is
+missing.
+
+Every letter written in tinyCRM also carries an Art. 14 GDPR privacy notice
+that by default links to `https://<web>/datenschutz`: publish that page before
+the first letter.
+
+**Deprecated: `backend.letters.sender`.** An installation that set the sender
+there (`LETTER_SENDER`) is filled from it once, when the API starts and the
+tables are empty:
 
 ```yaml
 backend:
   letters:
-    sender:
+    sender: # in the private tinycrm-values Secret, not in git
       firma: ...
       inhaber: ...
       adresse_zeile1: ...
@@ -721,10 +762,18 @@ backend:
       termin_url: ...
 ```
 
-All thirteen keys are required. The chart writes them as JSON into the backend
-Secret and rolls the backend pods when they change. Staging's backend limit is
-256 Mi: a render runs in a child process that needs about 50 MiB, so watch the
-pod's memory after the rollout.
+All thirteen keys are required. `inhaber` also fills the company's owner, which
+the footer names. The personal keys go to one active account: the
+one whose login e-mail is `email`, else the only superuser, else the only user.
+If none of these applies, the API logs a warning and each user fills in the
+Letter sender page. Check the startup log after the upgrade. From then on the
+value is ignored, and it can be removed from the Secret once you no longer need
+to roll back to a release that reads it (that release does not see what was
+edited in the app). A later release removes the setting. On a fresh install, use
+the two pages.
+
+Staging's backend limit is 256 Mi: a render runs in a child process that needs
+about 50 MiB, so watch the pod's memory after the rollout.
 
 ### Turning on Google Contacts sync
 
@@ -855,6 +904,54 @@ in `deploy/flux/prod/helmrelease.yaml`.
 Links point at `https://<ingress.host>/reset-password`: the page exists only
 in the React client, so rolling `frontend` back to a `sha-` tag from before
 the cutover lands invites on an app that has no such page.
+
+### Turning on filing by BCC
+
+A user can put a private address in BCC and the sent mail is filed as an
+interaction (`app/inbound_mail.py`). Brevo's
+[inbound parsing](https://developers.brevo.com/docs/inbound-parse-webhooks)
+receives the mail and posts it to the backend. Until both values below are set,
+the feature is off.
+
+Once per environment:
+
+1. Choose a subdomain that receives no other mail, one per environment:
+   `inbox.example.com` for production, `inbox-staging.example.com` for staging.
+2. In Brevo, add and verify that domain.
+3. Give it two MX records: priority 10 `inbound1.sendinblue.com.` and priority
+   20 `inbound2.sendinblue.com.`.
+4. Generate a token, `openssl rand -hex 32`, and put both values where the
+   chart reads them. The secret goes into the `tinycrm-values` Secret; the
+   domain is not secret and may go under `values:` in the HelmRelease:
+
+   ```yaml
+   backend:
+     inboundMail:
+       domain: inbox.example.com
+       secret: ...
+   ```
+
+5. [Create the webhook](https://developers.brevo.com/reference/create-webhook),
+   with the same token:
+
+   ```bash
+   curl https://api.brevo.com/v3/webhooks \
+     -H "api-key: $BREVO_API_KEY" -H "content-type: application/json" \
+     -d '{
+       "type": "inbound",
+       "events": ["inboundEmailProcessed"],
+       "domain": "inbox.example.com",
+       "url": "https://crm.example.com/api/inbound-mail/brevo",
+       "auth": {"type": "bearer", "token": "..."}
+     }'
+   ```
+
+6. Turn the inbox on under Account and send one real mail with the address in
+   BCC. Do this on staging first: that Brevo lists a BCC'd address among the
+   envelope recipients is what the filing depends on.
+
+Brevo does not sign its payloads; the bearer token is the webhook's only
+credential. To rotate it, change the value and update the webhook's `auth`.
 
 ### Running admin CLI commands
 

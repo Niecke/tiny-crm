@@ -21,6 +21,8 @@ _ENV_VARS = [
     "GOOGLE_REDIRECT_URI",
     "GOOGLE_TOKEN_ENCRYPTION_KEY",
     "APP_URL",
+    "INBOUND_MAIL_DOMAIN",
+    "INBOUND_MAIL_SECRET",
     "RESEARCH_ENCRYPTION_KEY",
     "RESEARCH_ALLOW_PRIVATE_HOSTS",
 ]
@@ -119,6 +121,19 @@ def test_an_encryption_key_that_is_no_fernet_key_is_reported(clean_env: None) ->
 
     assert len(problems) == 1
     assert "GOOGLE_TOKEN_ENCRYPTION_KEY" in problems[0]
+
+
+def test_inbound_mail_needs_a_domain_and_a_secret(clean_env: None) -> None:
+    assert Settings(_env_file=None).missing_inbound_mail_settings() == [
+        "INBOUND_MAIL_DOMAIN",
+        "INBOUND_MAIL_SECRET",
+    ]
+    assert Settings(
+        _env_file=None, inbound_mail_domain="inbox.example.com", inbound_mail_secret=""
+    ).missing_inbound_mail_settings() == ["INBOUND_MAIL_SECRET"]
+    assert not Settings(
+        _env_file=None, inbound_mail_domain="inbox.example.com", inbound_mail_secret="s"
+    ).missing_inbound_mail_settings()
 
 
 _SENDER = {

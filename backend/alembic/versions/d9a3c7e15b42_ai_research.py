@@ -8,8 +8,8 @@ and its inserts into `agent_proposals` get the server default for `source`
 and NULL for `research_run_id`.
 Nothing to backfill: every existing proposal came from an agent.
 
-Revision ID: f7a8b9c0d1e2
-Revises: e6f7a8b9c0d1
+Revision ID: d9a3c7e15b42
+Revises: b4d8f1a3c6e9
 Create Date: 2026-12-22 12:00:00.000000
 
 """
@@ -21,8 +21,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "f7a8b9c0d1e2"
-down_revision: str | Sequence[str] | None = "e6f7a8b9c0d1"
+revision: str = "d9a3c7e15b42"
+down_revision: str | Sequence[str] | None = "b4d8f1a3c6e9"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

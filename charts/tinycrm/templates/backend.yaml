@@ -24,11 +24,16 @@ stringData:
   BREVO_API_KEY: {{ . | quote }}
   {{- end }}
   {{- with .Values.backend.businessCards.anthropicApiKey }}
-  # Reads scanned business cards (app/business_cards.py). Unset = no scanning.
+  # Unset = no scanning. The worker reads the cards; the API only needs to
+  # know whether it can, to answer 503 when not.
   ANTHROPIC_API_KEY: {{ . | quote }}
   {{- end }}
+  {{- with .Values.backend.inboundMail.secret }}
+  # The bearer token Brevo's inbound webhook sends (app/routers/inbound_mail.py).
+  INBOUND_MAIL_SECRET: {{ . | quote }}
+  {{- end }}
   {{- with .Values.backend.letters.sender }}
-  # The sender printed on letter PDFs (app/letter_pdf.py). Unset = no PDF.
+  # Deprecated: only seeds the empty letter sender tables (#591).
   LETTER_SENDER: {{ toJson . | quote }}
   {{- end }}
   {{- with .Values.googleSync.clientSecret }}
@@ -82,8 +87,9 @@ spec:
       annotations:
         # Helm does not roll pods when only a referenced Secret changes, so a
         # rotated password would leave the running pods on the old one.
-        checksum/credentials: {{ printf "%s|%s|%s|%s|%s|%s|%s|%s|%s" .Values.postgres.password $jwt $s3SecretKey .Values.backend.mail.brevoApiKey .Values.backend.businessCards.anthropicApiKey (toJson .Values.backend.letters.sender) .Values.googleSync.clientSecret .Values.googleSync.tokenEncryptionKey .Values.backend.research.encryptionKey | sha256sum }}
+        checksum/credentials: {{ printf "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" .Values.postgres.password $jwt $s3SecretKey .Values.backend.mail.brevoApiKey .Values.backend.businessCards.anthropicApiKey (toJson .Values.backend.letters.sender) .Values.googleSync.clientSecret .Values.googleSync.tokenEncryptionKey .Values.backend.inboundMail.secret .Values.backend.research.encryptionKey | sha256sum }}
     spec:
+      {{- include "tinycrm.podServiceAccount" (include "tinycrm.fullname" .) | nindent 6 }}
       {{- with .Values.priorityClassName }}
       priorityClassName: {{ . | quote }}
       {{- end }}
@@ -144,13 +150,14 @@ spec:
             {{- end }}
             - name: MAIL_FROM_NAME
               value: {{ .Values.backend.mail.fromName | quote }}
-            # The Claude model that reads scanned business cards. A values
-            # change, not a release, to trade cost against accuracy.
-            - name: BUSINESS_CARD_MODEL
-              value: {{ .Values.backend.businessCards.model | quote }}
             # Which LLM URLs a user's research settings may point at.
             - name: RESEARCH_ALLOW_PRIVATE_HOSTS
               value: {{ .Values.backend.research.allowPrivateHosts | quote }}
+            # Filing sent mail by BCC: the domain of the users' inbox addresses.
+            {{- with .Values.backend.inboundMail.domain }}
+            - name: INBOUND_MAIL_DOMAIN
+              value: {{ . | quote }}
+            {{- end }}
             # Google Contacts sync: "Connect Google" and "Sync now" run in the
             # API, so it needs the OAuth client even with the CronJob off.
             {{- with .Values.googleSync.clientId }}
