@@ -59,7 +59,7 @@ spec:
     backend:
       image:
         # Managed by .github/workflows/promote.yml — do not edit by hand.
-        tag: sha-d1ccc8b
+        tag: sha-cc5715f
       resources:
         requests:
           cpu: 50m
@@ -78,7 +78,7 @@ spec:
           memory: 256Mi
     frontend:
       image:
-        tag: sha-d1ccc8b
+        tag: sha-cc5715f
       resources:
         requests:
           cpu: 5m
@@ -93,4 +93,4 @@ spec:
     backup:
       enabled: false
       image:
-        tag: sha-d1ccc8b
+        tag: sha-cc5715f
