@@ -242,7 +242,9 @@ async def purge_expired(session: AsyncSession, now: datetime) -> PurgeCounts:
     three years after `blocked_at`, for all users. The caller commits.
 
     A candidate whose organization is marked for deletion waits for the
-    operator's approval and goes with it (`app.retention`).
+    operator's approval and goes with it (`app.retention`). One whose
+    organization or contact is marked Keep stays: it may be the only sign that
+    the organization came from outreach.
 
     Never touches organizations, deals, contacts, letters or interactions: they
     are read only to see whether a promoted candidate is still in contact.
@@ -266,6 +268,7 @@ async def purge_expired(session: AsyncSession, now: datetime) -> PurgeCounts:
     if org_ids:
         kept = await _organizations_in_contact_since(session, org_ids, cutoff)
         kept |= await _organizations_new_since(session, org_ids, cutoff)
+        kept |= await _organizations_to_keep(session, org_ids)
         marked = await session.scalars(
             select(RetentionMark.organization_id).where(RetentionMark.organization_id.in_(org_ids))
         )
@@ -388,6 +391,20 @@ async def _organizations_new_since(
             )
         )
     )
+
+
+async def _organizations_to_keep(session: AsyncSession, org_ids: set[UUID]) -> set[UUID]:
+    """Those of `org_ids` marked Keep, on the organization or one of its contacts."""
+    flagged = await session.scalars(
+        select(Organization.id).where(
+            Organization.id.in_(org_ids),
+            or_(
+                Organization.retention_keep,
+                exists().where(Contact.organization_id == Organization.id, Contact.retention_keep),
+            ),
+        )
+    )
+    return set(flagged)
 
 
 def domain_key(raw: str | None) -> str | None:

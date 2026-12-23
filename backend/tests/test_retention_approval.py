@@ -431,12 +431,13 @@ async def test_proposals_that_only_name_an_erased_record_go_too(
 ) -> None:
     acme = await seed_acme(session_factory, alice)
     person_id = uuid4()
+    survivor_id = uuid4()
 
     def proposal(entity_type: str, payload: dict[str, Any], **fields: Any) -> AgentProposal:
         return AgentProposal(
             user_id=alice.id,
             entity_type=entity_type,
-            action="create",
+            action=fields.pop("action", "create"),
             proposed_payload=payload,
             reason="research",
             **fields,
@@ -460,6 +461,14 @@ async def test_proposals_that_only_name_an_erased_record_go_too(
                     applied_payload={"organization_id": str(acme.ids["organization"])},
                 ),
                 proposal("contact", {"name": "Unrelated"}),
+                # Approved, so its record exists: here one that stays.
+                proposal(
+                    "deal",
+                    {"title": "y", "organization_id": str(acme.ids["organization"])},
+                    entity_id=survivor_id,
+                    status="approved",
+                ),
+                proposal("deal", {"title": "Kept"}, action="update", target_id=survivor_id),
             ]
         )
         await session.commit()
@@ -471,7 +480,7 @@ async def test_proposals_that_only_name_an_erased_record_go_too(
 
     async with session_factory() as session:
         left = list(await session.scalars(select(AgentProposal.proposed_payload)))
-    assert left == [{"name": "Unrelated"}]
+    assert sorted(left, key=str) == [{"name": "Unrelated"}, {"title": "Kept"}]
 
 
 async def test_any_failure_is_shown_and_the_other_entries_are_still_erased(

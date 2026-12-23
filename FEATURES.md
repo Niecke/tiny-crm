@@ -1143,7 +1143,8 @@ else `collected_on`; for a promoted candidate also the newest interaction
 (archived ones too) of its organization, its deals or its contacts, a letter or
 stage change on such a deal, or a contact added since — and blocks three years
 after `blocked_at`. A candidate whose organization is marked for deletion waits
-for the approval. The job also marks outreach data that is due (Personal data,
+for the approval, and one whose organization
+or contact is marked **Keep** stays. The job also marks outreach data that is due (Personal data,
 below) but never deletes organizations, deals, contacts or interactions itself,
 adds no block and logs counts only. The periods are `CANDIDATE_RETENTION_YEARS` and `BLOCK_RETENTION_YEARS`.
 

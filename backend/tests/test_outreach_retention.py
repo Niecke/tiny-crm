@@ -232,7 +232,9 @@ async def test_an_inbound_log_without_done_keeps_once_it_has_happened(
     assert status.reasons == (["inbound"] if kept else [])
 
 
-@pytest.mark.parametrize("source", ["interaction", "letter", "stage change", "new contact"])
+@pytest.mark.parametrize(
+    "source", ["interaction", "letter", "stage change", "new contact", "candidate contacted"]
+)
 async def test_each_last_contact_source_alone_prevents_a_mark(
     session_factory: Sessions, alice: Account, source: str
 ) -> None:
@@ -250,6 +252,18 @@ async def test_each_last_contact_source_alone_prevents_a_mark(
             contact_id=person.id,
             stage_changed_at=JUST_INSIDE if source == "stage change" else JUST_OVER,
         )
+        if source == "candidate contacted":
+            await add(
+                session,
+                LeadCandidate(
+                    user_id=alice.id,
+                    company_name="Acme",
+                    source="WKO",
+                    collected_on=date(2020, 1, 1),
+                    contacted_at=JUST_INSIDE,
+                    promoted_organization_id=org.id,
+                ),
+            )
         if source == "letter":
             await add(
                 session,

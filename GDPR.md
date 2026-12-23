@@ -86,7 +86,7 @@ traders who can be reached by business post, as long as the safeguards hold.
 
 | Data | Deleted | By |
 |---|---|---|
-| Lead candidate | 2 years after the last contact. Never contacted: 2 years after `collected_on`. A promoted candidate counts its organization's last contact as below. While its organization is marked, it waits and goes with it. | nightly job `purge_lead_data`, 03:37 |
+| Lead candidate | 2 years after the last contact. Never contacted: 2 years after `collected_on`. A promoted candidate counts its organization's last contact as below. While its organization is marked, it waits and goes with it. While its organization or a contact of it is marked **Keep**, it stays. | nightly job `purge_lead_data`, 03:37 |
 | Outreach data that never became a relationship (below) | 2 years after the last contact, **once the operator approves** | marked by the same job, erased by the worker job `erase_approved` |
 | Lead proposal (`agent_proposals`, decided) | 2 years after it was submitted | the same job |
 | Block (`lead_blocks`) | 3 years after `blocked_at`, whatever the reason | the same job |
@@ -140,8 +140,9 @@ notes. A deal without an organization or contact cannot be kept.
 
 **Last contact** is the newest of: an interaction (planned and archived ones
 too), the date a letter was sent, a stage change of a deal, the day a contact was
-added. Without any of these, the day the organization was added. A stage change
-restarts the clock although nobody was contacted.
+added. Without any of these, the day the organization was added. The "contacted"
+date of a linked lead candidate counts too. A stage change restarts the clock
+although nobody was contacted.
 
 **What approving does.** The rule is checked again; a contact logged meanwhile
 stops the deletion. Then organization, contacts, interactions, letters, documents

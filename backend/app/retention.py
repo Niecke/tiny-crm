@@ -345,14 +345,20 @@ async def _evaluate(
             )
         )
     )
-    promoted = set(
-        await session.scalars(
-            select(LeadCandidate.promoted_organization_id).where(
+    # Organization id → when its lead candidates were contacted.
+    promoted: dict[UUID, list[datetime]] = {}
+    for organization_id, contacted_at in (
+        await session.execute(
+            select(LeadCandidate.promoted_organization_id, LeadCandidate.contacted_at).where(
                 LeadCandidate.user_id == user_id,
                 LeadCandidate.promoted_organization_id.is_not(None),
             )
         )
-    )
+    ).tuples():
+        assert organization_id is not None, "filtered by the query"
+        times = promoted.setdefault(organization_id, [])
+        if contacted_at is not None:
+            times.append(contacted_at)
     my_projects = select(Project.id).where(Project.user_id == user_id)
     project_deals = set(
         await session.scalars(
@@ -428,6 +434,10 @@ async def _evaluate(
         if not moments:
             assert organization is not None, "a contact or deal always has a date"
             moments = [as_utc(organization.created_at)]
+        # After the fallback: the import dates it without logging an interaction,
+        # and an old date must not replace the day a new organization was added.
+        if organization is not None:
+            moments += promoted.get(party_id, [])
         last_contact = max(moments)
 
         result[party] = PartyStatus(
@@ -782,13 +792,15 @@ async def _delete_proposals(session: AsyncSession, user_id: UUID, record_ids: li
     """Delete the user's proposals, in any status, that are about one of the
     records or name one in a payload, such as a contact that research proposed
     for an organization. A deleted create takes the proposals that refer to the
-    record it would have made with it."""
+    record it would have made with it. An approved create made its record: one
+    that survives keeps the other proposals about it."""
     rows = (
         await session.execute(
             select(
                 AgentProposal.id,
                 AgentProposal.target_id,
                 AgentProposal.entity_id,
+                AgentProposal.status,
                 AgentProposal.proposed_payload,
                 AgentProposal.applied_payload,
             ).where(AgentProposal.user_id == user_id)
@@ -807,7 +819,7 @@ async def _delete_proposals(session: AsyncSession, user_id: UUID, record_ids: li
     while found := [row for row in rows if row.id not in doomed and named[row.id] & gone]:
         for row in found:
             doomed.add(row.id)
-            if row.entity_id is not None:
+            if row.entity_id is not None and row.status != "approved":
                 gone.add(str(row.entity_id))
     await session.execute(
         delete(AgentProposal).where(AgentProposal.user_id == user_id, AgentProposal.id.in_(doomed))

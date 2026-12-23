@@ -106,6 +106,31 @@ async def _promoted(
     return lead, org
 
 
+@pytest.mark.parametrize("flagged", ["organization", "contact"])
+async def test_keep_keeps_the_candidate_of_the_organization(
+    session_factory: async_sessionmaker[AsyncSession], alice: Account, flagged: str
+) -> None:
+    async with session_factory() as session:
+        _, org = await _promoted(session, alice, "kept")
+        await _promoted(session, alice, "silent")
+        if flagged == "organization":
+            org.retention_keep = True
+        else:
+            session.add(
+                Contact(
+                    user_id=alice.id,
+                    name="c",
+                    organization_id=org.id,
+                    retention_keep=True,
+                    created_at=JUST_OVER.replace(tzinfo=None),
+                )
+            )
+        await session.commit()
+
+    assert await _purge(session_factory) == (1, 0)
+    assert await _names(session_factory) == {"kept"}
+
+
 async def _interaction(session: AsyncSession, account: Account, **links: Any) -> None:
     session.add(
         Interaction(
