@@ -132,8 +132,15 @@ jobs:
     name: Flux entry points
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      # renovate: datasource=github-releases depName=helm/helm
+      HELM_VERSION: v4.3.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
 
       - name: Render and check
         run: |
@@ -176,6 +183,14 @@ jobs:
             expect_value $env ingress.tls.clusterIssuer letsencrypt-dns01
             expect_value $env postgres.storage.storageClass hcloud-volumes
             expect_value $env backend.forwardedAllowIps 10.244.0.0/16
+          done
+
+          # Two replicas are for production on Talos only: the k3s VM is a
+          # single node, and staging is disposable.
+          expect_value prod-talos backend.replicas 2
+          expect_value prod-talos frontend.replicas 2
+          for env in k3s staging-talos; do
+            expect_count $env '.kind == "HelmRelease" and (.spec.values.backend.replicas != null or .spec.values.frontend.replicas != null)' 0
           done
 
           # staging-talos owns the namespace tinycrm and the GitRepository, and
@@ -222,6 +237,93 @@ jobs:
               expect_value $env $c.image.tag "$R"
             done
           done
+
+      # High availability: only Deployments with more than one replica get
+      # topologySpreadConstraints and a PodDisruptionBudget.
+      - name: Check high availability
+        run: |
+          set -euo pipefail
+          trap 'echo "::error::flux-render stopped at line $LINENO: $BASH_COMMAND" >&2' ERR
+
+          out="$RUNNER_TEMP"
+          fail() { echo "::error::flux-render: $*" >&2; exit 1; }
+          q() { R=$(yq ea -N "$2" "$out/$1.yaml") || fail "yq failed on $1: $2"; }
+          expect() {  # render, expression, its result
+            q "$1" "$2"
+            [ "$R" = "$3" ] || fail "$1: $2 is '$R', want '$3'"
+          }
+
+          # The chart has no default image tags and requires its secrets, so
+          # lint and template need throwaway values.
+          args=(
+            --set backend.image.tag=ci
+            --set frontend.image.tag=ci
+            --set backup.image.tag=ci
+            --set postgres.password=ci-password
+            --set s3.accessKey=ci-s3-key
+            --set s3.secretKey=ci-s3-secret
+            --set backend.jwtSecret=ci-jwt-secret-ci-jwt-secret-ci-jwt-secret
+            --set backup.gcs.accessKey=ci-gcs-key
+            --set backup.gcs.secretKey=ci-gcs-secret
+          )
+          render() {  # name of the render, further helm arguments
+            local name=$1
+            shift
+            helm template tinycrm charts/tinycrm "${args[@]}" "$@" > "$out/$name.yaml"
+          }
+          helm lint charts/tinycrm "${args[@]}"
+
+          # What production on Talos sets; its valuesFrom Secret is not in git.
+          q prod-talos 'select(.kind == "HelmRelease") | .spec.values'
+          [ -n "$R" ] && [ "$R" != null ] || fail "prod-talos: no HelmRelease values"
+          printf '%s\n' "$R" > "$out/prod-talos-values.yaml"
+
+          render default
+          render ha-prod -f "$out/prod-talos-values.yaml"
+          render ha-worker --set worker.replicas=2
+          # The briefing needs the worker, so it goes off with it.
+          render ha-no-worker --set worker.replicas=2 --set worker.enabled=false --set briefing.enabled=false
+          render ha-no-spread --set backend.replicas=2 --set highAvailability.topologySpread.enabled=false
+          render ha-no-pdb --set backend.replicas=2 --set highAvailability.podDisruptionBudget.enabled=false
+
+          expect_ha() {  # render, PDB names, number of Deployments with a constraint
+            expect "$1" '[select(.kind == "PodDisruptionBudget") | .metadata.name] | sort | join(" ")' "$2"
+            expect "$1" '[select(.kind == "Deployment" and (.spec.template.spec | has("topologySpreadConstraints")))] | length' "$3"
+          }
+          expect_ha default "" 0
+          expect_ha ha-prod "tinycrm-backend tinycrm-frontend" 2
+          expect_ha ha-worker "tinycrm-worker" 1
+          expect_ha ha-no-worker "" 0
+          expect_ha ha-no-spread "tinycrm-backend" 0
+          expect_ha ha-no-pdb "" 1
+
+          # Every field of one component's constraint and PDB, and that both
+          # select exactly the Deployment's own pods.
+          assert_ha() {  # render, component
+            local deploy pdb selector
+            deploy="select(.kind == \"Deployment\" and .metadata.name == \"tinycrm-$2\")"
+            pdb="select(.kind == \"PodDisruptionBudget\" and .metadata.name == \"tinycrm-$2\")"
+            expect "$1" "[$deploy | .spec.template.spec.topologySpreadConstraints[] | select(
+              .topologyKey == \"kubernetes.io/hostname\"
+              and .maxSkew == 1
+              and .whenUnsatisfiable == \"ScheduleAnyway\"
+              and (.matchLabelKeys | join(\" \")) == \"pod-template-hash\")] | length" 1
+            expect "$1" "[$deploy | .spec.template.spec.topologySpreadConstraints[]] | length" 1
+            expect "$1" "[$pdb | select(
+              .apiVersion == \"policy/v1\"
+              and .spec.maxUnavailable == 1
+              and .spec.unhealthyPodEvictionPolicy == \"AlwaysAllow\")] | length" 1
+
+            q "$1" "$deploy | .spec.selector.matchLabels | to_json(0)"
+            selector=$R
+            [[ "$selector" == *"\"app.kubernetes.io/component\":\"$2\""* ]] ||
+              fail "$1: unexpected selector of tinycrm-$2: '$selector'"
+            expect "$1" "$deploy | .spec.template.spec.topologySpreadConstraints[0].labelSelector.matchLabels | to_json(0)" "$selector"
+            expect "$1" "$pdb | .spec.selector.matchLabels | to_json(0)" "$selector"
+          }
+          assert_ha ha-prod backend
+          assert_ha ha-prod frontend
+          assert_ha ha-worker worker
 
   # Lint and types run next to the tests, not before them: mypy takes ~20 s and
   # should not delay the test legs.
