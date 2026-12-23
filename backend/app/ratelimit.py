@@ -6,7 +6,8 @@ consequences to know before changing how the app is served:
 
   * The window resets on restart, i.e. on every redeploy.
   * Running uvicorn with --workers N multiplies the effective limit by N,
-    because every worker keeps its own dict.
+    because every worker keeps its own dict. Running more than one replica
+    does the same.
 
 Failed logins are what count, not attempts. A successful login consumes no
 budget, so someone who mistypes twice and then gets it right is unaffected,

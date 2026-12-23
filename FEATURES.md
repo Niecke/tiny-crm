@@ -1918,6 +1918,8 @@ directly (`app/job_status.py`) — check them when upgrading it.
   accepted. Every failure logs at WARNING with the source address. Wrong
   passwords on the password change, and wrong passwords or codes on the MFA
   account endpoints, count too.
+  The budget is per backend pod, so production on Talos, with two, allows up to
+  twice `LOGIN_MAX_FAILURES` per address until #245.
   **Requires `FORWARDED_ALLOW_IPS`** wherever Caddy fronts the API, or every
   user shares one bucket — which in turn requires the backend port not to be
   publicly reachable.
@@ -2027,7 +2029,8 @@ the frontend polls it to prompt a reload after a deploy.
   after three retries.
   The Talos cluster has its own entry points, `deploy/flux/staging-talos/` and
   `deploy/flux/prod-talos/`, bootstrapped by hand at the cutover; the k3s VM
-  never applies them.
+  never applies them. Production on Talos runs two backend and two frontend
+  pods, spread across nodes and protected by PodDisruptionBudgets.
 - **Migrations** run as a Helm pre-upgrade hook (and a one-shot `migrate`
   service in compose), never from the backend image's `CMD` — under a rolling
   update every starting replica would race the same migration.
