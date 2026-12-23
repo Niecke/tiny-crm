@@ -15,6 +15,8 @@ stringData:
   # which is why the chart supplies the bootstrap password instead of letting
   # the operator invent one.
   DATABASE_URL: {{ $dbUrl | quote }}
+  # The shared rate-limit counters (templates/redis.yaml).
+  REDIS_URL: {{ include "tinycrm.redisUrl" . | quote }}
   JWT_SECRET: {{ $jwt | quote }}
   S3_ACCESS_KEY: {{ $s3AccessKey | quote }}
   S3_SECRET_KEY: {{ $s3SecretKey | quote }}
