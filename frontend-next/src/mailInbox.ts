@@ -2,7 +2,7 @@ import { queryOptions } from '@tanstack/react-query'
 import { type Api, unwrap } from './api/client'
 import type { components } from './api/schema'
 
-// The private address to BCC sent mail to (backend/app/auth/mail_inbox.py).
+// The private address to BCC sent mail to and forward incoming mail to (backend/app/auth/mail_inbox.py).
 // The status never holds the address; only the response that turns the inbox
 // on or replaces the address does.
 export type MailInboxStatus = components['schemas']['MailInboxStatus']

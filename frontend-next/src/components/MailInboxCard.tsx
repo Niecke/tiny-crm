@@ -3,18 +3,26 @@ import { Link, useRouteContext } from '@tanstack/react-router'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { ApiError } from '../api/client'
 import { formatDateTime, formatTimeAgo } from '../format'
-import { createMailInbox, deleteMailInbox, MAX_SENDERS, mailInboxQuery, saveSenders } from '../mailInbox'
+import {
+  createMailInbox,
+  deleteMailInbox,
+  MAX_SENDERS,
+  type MailInboxStatus,
+  mailInboxQuery,
+  saveSenders,
+} from '../mailInbox'
 import { Button } from './ui/Button'
 import { ConfirmDialog } from './ui/ConfirmDialog'
 
 // The account page's email inbox card (backend/app/routers/mail_inbox.py):
-// turn the private BCC address on, replace it, or turn it off, and name the
-// other addresses mail is sent from. As with the calendar feed, the address is
+// turn the private address on, replace it, or turn it off, name the other
+// addresses mail is sent from, and set up Gmail forwarding for incoming mail,
+// including Gmail's confirmation while the server still has it. As with the calendar feed, the address is
 // shown only in the response that made it and kept here in state.
 export function MailInboxCard() {
   const { api } = useRouteContext({ from: '/_authed' })
   const queryClient = useQueryClient()
-  const { data: status, error, isPending } = useQuery(mailInboxQuery(api))
+  const { data: status, error, isPending, isFetching, refetch } = useQuery(mailInboxQuery(api))
   const [address, setAddress] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [confirming, setConfirming] = useState<'replace' | 'off' | null>(null)
@@ -77,7 +85,8 @@ export function MailInboxCard() {
       <div className="panel-body">
         <p>
           Put your private address in BCC when you write from your mail app, and the message is filed as an email
-          interaction on every contact in To or Cc.
+          interaction on every contact in To or Cc. Mail from your contacts can be filed too, by forwarding it from
+          Gmail.
         </p>
         {isPending ? (
           <p className="muted">Loading…</p>
@@ -126,7 +135,10 @@ export function MailInboxCard() {
             </ul>
             <div>
               <h3>Other addresses I send from</h3>
-              <p className="muted">Your account email always counts. Mail from any other sender is ignored.</p>
+              <p className="muted">
+                Your account email always counts. Mail from these addresses is filed as sent, mail from a contact as
+                received, and anything else is dropped.
+              </p>
               <ul className="rows">
                 {(status.senders ?? []).map((item) => (
                   <li key={item}>
@@ -166,8 +178,34 @@ export function MailInboxCard() {
                 </p>
               )}
             </div>
+            <div>
+              <h3>File incoming mail from Gmail</h3>
+              <ol>
+                <li>
+                  In Gmail, open Settings → See all settings → Forwarding and POP/IMAP → Add a forwarding address, and
+                  enter the inbox address.
+                </li>
+                <li>
+                  Return here and confirm with the code or link shown below. Gmail's mail can take a moment to arrive.
+                </li>
+                <li>
+                  In Gmail's search box, open the search options, enter your contacts' addresses or domains under From,
+                  and choose Create filter → Forward it to → the inbox address.
+                </li>
+              </ol>
+              <p className="muted">
+                Use a filter instead of forwarding all mail: everything forwarded passes through Brevo, even if tinyCRM
+                then drops it. The inbox address is shown only once; if you no longer have it, replace it first.
+              </p>
+            </div>
+            {status.forwarding && <Confirmation forwarding={status.forwarding} />}
+            <div className="form-actions">
+              <Button variant="quiet" isDisabled={isFetching} onPress={() => refetch()}>
+                {isFetching ? 'Checking…' : 'Check for confirmation'}
+              </Button>
+            </div>
             <p className="muted">
-              Mail that matches no contact is under{' '}
+              Sent mail that matches no contact is under{' '}
               <Link to="/interactions" search={{ unlinked: true }}>
                 Interactions → Unlinked
               </Link>
@@ -200,7 +238,10 @@ export function MailInboxCard() {
         pending={create.isPending}
         error={create.error}
       >
-        <p>Mail to the current address is no longer filed. Change the contact in your mail app to the new one.</p>
+        <p>
+          Mail to the current address is no longer filed. Change the contact in your mail app to the new one, and change
+          or remove forwarding in Gmail.
+        </p>
       </ConfirmDialog>
       <ConfirmDialog
         title="Turn off email inbox"
@@ -212,9 +253,35 @@ export function MailInboxCard() {
         pending={turnOff.isPending}
         error={turnOff.error}
       >
-        <p>Mail to this address is no longer filed. You can turn the inbox on again later, with a new address.</p>
+        <p>
+          Mail to this address is no longer filed. Remove forwarding to it in Gmail too. You can turn the inbox on again
+          later, with a new address.
+        </p>
       </ConfirmDialog>
     </section>
+  )
+}
+
+function Confirmation({ forwarding }: { forwarding: NonNullable<MailInboxStatus['forwarding']> }) {
+  return (
+    <div>
+      <h3>Gmail asks to confirm forwarding</h3>
+      <p className="muted">
+        Received {formatDateTime(forwarding.received_at)}. Confirm only if you just added the address in Gmail.
+      </p>
+      {forwarding.code && (
+        <p>
+          Confirmation code: <code>{forwarding.code}</code>
+        </p>
+      )}
+      {forwarding.link && (
+        <p>
+          <a href={forwarding.link} target="_blank" rel="noreferrer">
+            Open confirmation in Gmail
+          </a>
+        </p>
+      )}
+    </div>
   )
 }
 

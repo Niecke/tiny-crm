@@ -281,3 +281,26 @@ within a month, at the latest with the first contact (Art. 14(3)), including
 where the data came from (the proposal's reason names the source). A rejected
 proposal is kept with the name in it. *Operator to review* this section, and to
 record the purpose and legal basis, before using the focus.
+
+## 9. Incoming mail from contacts
+
+A user can have Gmail forward incoming mail to their private inbox address
+(FEATURES.md, "Filing by BCC, and incoming mail"). It is off until the operator
+configures inbound mail and the user turns the inbox on and sets up Gmail.
+
+**What passes through Brevo.** Every forwarded mail is received and parsed by
+Brevo and posted to the CRM, whoever sent it.
+
+**What is stored.** A mail from a known contact is stored as an interaction
+(sender's contact, subject, text, date; no attachments). It is exported,
+archived and erased like any other interaction. Mail from anyone else, and
+automatic mail, also reaches Brevo and the webhook but is not stored, and the
+log holds no address, subject or text of it. A narrow Gmail filter keeps such
+mail from being sent at all; the panel recommends one.
+
+**Accuracy.** The CRM does not verify who wrote a forwarded mail. A mail with a
+forged `From` that Gmail accepts and forwards is stored under that contact. The
+user can delete the entry like any other.
+
+**To fill in.** The processing agreement with Brevo (Art. 28) and how long Brevo
+keeps the mail: *operator to fill in*.

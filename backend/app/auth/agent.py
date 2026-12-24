@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.api_tokens import TOKEN_PREFIX, find_active
 from app.auth.users import User
 from app.db import get_session
+from app.ratelimit import charge_bad_token, charge_token_user
 
 bearer_scheme = HTTPBearer(auto_error=False, description="An API token: `tc_live_…`")
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
@@ -43,14 +44,19 @@ async def current_token_user(
     elif api_key is not None and api_key.startswith(TOKEN_PREFIX):
         raw = api_key
     if raw is None:
+        await charge_bad_token(request)
         raise _unauthorized()
 
     token = await find_active(db, raw)
     if token is None or "read" not in token.scopes:
+        await charge_bad_token(request)
         raise _unauthorized()
     user = await db.get(User, token.user_id)
     if user is None or not user.is_active:
+        await charge_bad_token(request)
         raise _unauthorized()
+    # The general ceiling: the middleware leaves /v1/agent/ to this dependency.
+    await charge_token_user(request, user.id)
 
     now = datetime.now(UTC)
     if token.last_used_at is None or now - token.last_used_at > LAST_USED_RESOLUTION:

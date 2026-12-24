@@ -1,23 +1,25 @@
-"""Per-account login backoff and reset-mail cooldown (#134).
+"""Per-account login backoff and reset-mail cooldown (#134), on both stores.
 
-Where a test needs the clock to have moved, it rewrites the row's timestamps
-instead of sleeping.
+Where a test needs the clock to have moved, it moves the store's clock (`later`)
+or drops the key, as its TTL would, instead of sleeping.
 """
 
 import asyncio
-from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 import pytest
+import typer
 from httpx2 import AsyncClient, Response
-from sqlalchemy import select, update
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app import cli
-from app.auth.throttle import AuthThrottle, claim_login_attempt, lock_seconds
+from app import cli, ratelimit_store
+from app.auth.throttle import claim_login_attempt
 from app.config import settings
+from app.ratelimit_store import MemoryStore, RedisStore, Store, lock_seconds
 from tests.conftest import Account, Outbox
 from tests.test_password_reset import token_from
+
+pytestmark = pytest.mark.usefixtures("throttle_store")
 
 FREE = settings.login_backoff_free_failures
 
@@ -42,23 +44,21 @@ async def _fail_until_locked(client: AsyncClient, email: str) -> None:
         assert response.status_code == 400
 
 
-async def _rows(session_factory: async_sessionmaker[AsyncSession]) -> list[AuthThrottle]:
-    async with session_factory() as session:
-        return list(await session.scalars(select(AuthThrottle)))
+async def _keys(store: Store, kind: str = "") -> list[str]:
+    """The stored keys of one kind, without the Redis prefix."""
+    if isinstance(store, RedisStore):
+        return [str(key).removeprefix("rl:") for key in await store.client.keys(f"rl:{kind}*")]
+    assert isinstance(store, MemoryStore)
+    return [key for key in store._entries if key.startswith(kind)]
 
 
-async def _age_rows(
-    session_factory: async_sessionmaker[AsyncSession], prefix: str, **values: object
-) -> None:
-    async with session_factory() as session:
-        await session.execute(
-            update(AuthThrottle).where(AuthThrottle.key.startswith(prefix)).values(**values)
-        )
-        await session.commit()
-
-
-async def _unlock_now(session_factory: async_sessionmaker[AsyncSession], prefix: str) -> None:
-    await _age_rows(session_factory, prefix, locked_until=datetime.now(UTC) - timedelta(seconds=1))
+async def _login_count(store: Store) -> int:
+    """The failures counted for the one account that has any."""
+    [key] = await _keys(store, "login:")
+    if isinstance(store, RedisStore):
+        return int(await store.client.hget(f"rl:{key}", "count") or 0)
+    assert isinstance(store, MemoryStore)
+    return store._entries[key].count
 
 
 # Backoff schedule.
@@ -124,10 +124,10 @@ async def test_accounts_do_not_share_a_lock(
 
 
 async def test_the_lock_grows_with_each_failure_after_it_ends(
-    client: AsyncClient, alice: Account, session_factory: async_sessionmaker[AsyncSession]
+    client: AsyncClient, alice: Account, later: Callable[[float], None]
 ) -> None:
     await _fail_until_locked(client, alice.email)
-    await _unlock_now(session_factory, "login:")
+    later(lock_seconds(FREE + 1))
 
     assert (await _login(client, alice.email, "wrong password")).status_code == 400
 
@@ -137,14 +137,13 @@ async def test_the_lock_grows_with_each_failure_after_it_ends(
 
 
 async def test_attempts_while_locked_do_not_count(
-    client: AsyncClient, alice: Account, session_factory: async_sessionmaker[AsyncSession]
+    client: AsyncClient, alice: Account, throttle_store: Store
 ) -> None:
     await _fail_until_locked(client, alice.email)
     for _ in range(5):
         assert (await _login(client, alice.email, "wrong password")).status_code == 429
 
-    [row] = await _rows(session_factory)
-    assert row.count == FREE + 1
+    assert await _login_count(throttle_store) == FREE + 1
 
 
 async def test_attempts_while_locked_spend_the_address_budget(
@@ -161,38 +160,42 @@ async def test_attempts_while_locked_spend_the_address_budget(
 
 
 async def test_a_successful_login_clears_the_count(
-    client: AsyncClient, alice: Account, session_factory: async_sessionmaker[AsyncSession]
+    client: AsyncClient,
+    alice: Account,
+    throttle_store: Store,
+    later: Callable[[float], None],
 ) -> None:
     await _fail_until_locked(client, alice.email)
-    await _unlock_now(session_factory, "login:")
+    later(lock_seconds(FREE + 1))
 
     assert (await _login(client, alice.email, alice.password)).status_code == 200
-    assert await _rows(session_factory) == []
+    assert await _keys(throttle_store, "login:") == []
 
 
 async def test_a_quiet_day_starts_the_count_afresh(
-    client: AsyncClient, alice: Account, session_factory: async_sessionmaker[AsyncSession]
+    client: AsyncClient, alice: Account, later: Callable[[float], None]
 ) -> None:
     await _fail_until_locked(client, alice.email)
-    long_ago = datetime.now(UTC) - timedelta(seconds=settings.login_backoff_decay_seconds + 1)
-    await _age_rows(session_factory, "login:", last_event_at=long_ago, locked_until=long_ago)
+    later(settings.login_backoff_decay_seconds + 1)
 
     assert (await _login(client, alice.email, "wrong password")).status_code == 400
 
     assert (await _login(client, alice.email, alice.password)).status_code == 200
 
 
-async def test_a_failure_sweeps_rows_a_day_old(
-    client: AsyncClient, alice: Account, session_factory: async_sessionmaker[AsyncSession]
+async def test_a_failure_is_forgotten_after_a_day(
+    client: AsyncClient, throttle_store: Store
 ) -> None:
     await _login(client, "nobody@example.com", "wrong password")
-    long_ago = datetime.now(UTC) - timedelta(seconds=settings.login_backoff_decay_seconds + 1)
-    await _age_rows(session_factory, "login:", last_event_at=long_ago)
 
-    await _login(client, alice.email, "wrong password")
-
-    [row] = await _rows(session_factory)
-    assert row.last_event_at > long_ago
+    [key] = await _keys(throttle_store, "login:")
+    decay = settings.login_backoff_decay_seconds
+    if isinstance(throttle_store, RedisStore):
+        assert decay - 5 <= await throttle_store.client.ttl(f"rl:{key}") <= decay
+    else:
+        assert isinstance(throttle_store, MemoryStore)
+        left = throttle_store._entries[key].expires_at - ratelimit_store._now()
+        assert decay - 5 <= left <= decay
 
 
 async def test_signed_in_devices_keep_refreshing_while_locked(
@@ -205,29 +208,23 @@ async def test_signed_in_devices_keep_refreshing_while_locked(
 
 
 async def test_the_address_is_not_stored(
-    client: AsyncClient, alice: Account, session_factory: async_sessionmaker[AsyncSession]
+    client: AsyncClient, alice: Account, throttle_store: Store
 ) -> None:
     await _login(client, alice.email, "wrong password")
 
-    [row] = await _rows(session_factory)
-    assert row.key.startswith("login:")
-    assert "alice" not in row.key
+    [key] = await _keys(throttle_store, "login:")
+    assert "alice" not in "".join(await _keys(throttle_store))
+    assert key.startswith("login:")
 
 
 async def test_a_burst_gets_no_more_attempts_than_a_queue(
-    alice: Account, session_factory: async_sessionmaker[AsyncSession]
+    alice: Account, throttle_store: Store
 ) -> None:
     """Arriving together must not let every request reach the password check."""
-
-    async def claim() -> int | None:
-        async with session_factory() as session:
-            return await claim_login_attempt(session, alice.email)
-
-    results = await asyncio.gather(*(claim() for _ in range(FREE + 10)))
+    results = await asyncio.gather(*(claim_login_attempt(alice.email) for _ in range(FREE + 10)))
 
     assert results.count(None) == FREE + 1
-    [row] = await _rows(session_factory)
-    assert row.count == FREE + 1
+    assert await _login_count(throttle_store) == FREE + 1
 
 
 async def test_a_password_reset_ends_the_lock(
@@ -264,10 +261,12 @@ async def test_the_cooldown_ends(
     alice: Account,
     outbox: Outbox,
     run_jobs: RunJobs,
-    session_factory: async_sessionmaker[AsyncSession],
+    throttle_store: Store,
 ) -> None:
     await _forgot_password(client, alice.email, run_jobs)
-    await _unlock_now(session_factory, "reset-mail:")
+    [key] = await _keys(throttle_store, "reset-mail:")
+    # What the key's TTL does when the cooldown is over.
+    await throttle_store.clear(key)
 
     await _forgot_password(client, alice.email, run_jobs)
     assert len(outbox.sent) == 2
@@ -295,29 +294,31 @@ async def test_accounts_do_not_share_a_cooldown(
     assert [mail.to_address for mail in outbox.sent] == [alice.email, bob.email]
 
 
-async def test_an_unknown_address_adds_no_row(
-    client: AsyncClient,
-    alice: Account,
-    outbox: Outbox,
-    session_factory: async_sessionmaker[AsyncSession],
+async def test_an_unknown_address_adds_no_key(
+    client: AsyncClient, alice: Account, outbox: Outbox, throttle_store: Store
 ) -> None:
     response = await client.post("/auth/forgot-password", json={"email": "nobody@example.com"})
 
     assert response.status_code == 202
-    assert await _rows(session_factory) == []
+    assert await _keys(throttle_store, "reset-mail:") == []
 
 
 # Operator CLI.
 
 
 @pytest.fixture
-def cli_database(
-    monkeypatch: pytest.MonkeyPatch, session_factory: async_sessionmaker[AsyncSession]
-) -> None:
-    monkeypatch.setattr(cli, "_session_factory", session_factory)
+def cli_redis(monkeypatch: pytest.MonkeyPatch, throttle_store: Store) -> None:
+    """The CLI opens its own connection; here it gets the store under test."""
+
+    @asynccontextmanager
+    async def connected(url: str) -> AsyncIterator[None]:
+        yield
+
+    monkeypatch.setattr(settings, "redis_url", "redis://redis.invalid:6379/0")
+    monkeypatch.setattr(cli, "redis_only_store", connected)
 
 
-@pytest.mark.usefixtures("cli_database")
+@pytest.mark.usefixtures("cli_redis")
 async def test_unlock_ends_the_lock_and_the_cooldown(
     client: AsyncClient,
     alice: Account,
@@ -336,10 +337,36 @@ async def test_unlock_ends_the_lock_and_the_cooldown(
     assert len(outbox.sent) == 2
 
 
-@pytest.mark.usefixtures("cli_database")
+@pytest.mark.usefixtures("cli_redis")
 async def test_unlock_says_when_there_is_nothing_to_clear(
-    client: AsyncClient, capsys: pytest.CaptureFixture[str]
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     await cli._unlock("nobody@example.com")
 
     assert "Nothing to clear" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("url", "message"),
+    [
+        (None, "REDIS_URL is not set"),
+        # Nothing listens on port 1.
+        ("redis://127.0.0.1:1/0", "could not reach Redis"),
+        ("not-a-url", "could not reach Redis"),
+    ],
+)
+async def test_unlock_fails_when_it_cannot_reach_redis(
+    url: str | None,
+    message: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(settings, "redis_url", url)
+
+    with pytest.raises(typer.Exit) as exit_info:
+        await cli._unlock("alice@example.com")
+
+    assert exit_info.value.exit_code == 1
+    captured = capsys.readouterr()
+    assert message in captured.err
+    assert "Cleared" not in captured.out

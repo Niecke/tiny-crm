@@ -17833,6 +17833,45 @@
         "title": "FieldChange",
         "description": "One field's value before and after, as JSON holds it.\n\nAmounts come back as strings and dates as ISO 8601, the same spelling the\nrecord itself uses. Link lists (`contact_ids`, ...) are sorted id lists."
       },
+      "ForwardingConfirmation": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Received At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "link",
+          "received_at"
+        ],
+        "title": "ForwardingConfirmation",
+        "description": "Gmail's mail asking to confirm forwarding to the inbox address."
+      },
       "GoogleConnect": {
         "properties": {
           "authorization_url": {
@@ -20073,7 +20112,7 @@
           "address": {
             "type": "string",
             "title": "Address",
-            "description": "The address to BCC. Shown once; only a hash is kept."
+            "description": "The address to BCC or forward to. Shown once; only a hash is kept."
           },
           "created_at": {
             "type": "string",
@@ -20132,6 +20171,17 @@
               }
             ],
             "title": "Last Used At"
+          },
+          "forwarding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ForwardingConfirmation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Gmail's forwarding confirmation, for 24 hours after it arrived."
           }
         },
         "type": "object",

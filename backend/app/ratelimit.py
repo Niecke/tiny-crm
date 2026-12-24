@@ -1,33 +1,38 @@
-"""In-memory login throttling.
+"""Request limits: failed logins, expensive endpoints, and a ceiling over all.
 
-No cache server is involved: the backend runs as a single uvicorn worker (see
-the Dockerfile CMD), so a module-level dict is a process-global counter. Two
-consequences to know before changing how the app is served:
+The counters live in app/ratelimit_store.py: in Redis, shared by every pod and
+kept across a redeploy, or in this process's memory when Redis is not
+configured or not reachable.
 
-  * The window resets on restart, i.e. on every redeploy.
-  * Running uvicorn with --workers N multiplies the effective limit by N,
-    because every worker keeps its own dict. Running more than one replica
-    does the same.
-
-Failed logins are what count, not attempts. A successful login consumes no
+**Failed logins** are what count, not attempts. A successful login consumes no
 budget, so someone who mistypes twice and then gets it right is unaffected,
-while a password guesser is stopped after `login_max_failures`.
-
-This only throttles per source address. An attacker rotating IPs walks straight
-through it; the durable per-account backoff in app/auth/throttle.py (#134) is
+while a password guesser is stopped after `login_max_failures` within a sliding
+window. This only throttles per source address. An attacker rotating IPs walks
+straight through it; the per-account backoff in app/auth/throttle.py (#134) is
 what stops that.
+
+**Expensive endpoints** carry `limit_per_user`, a fixed window per user.
+
+**Everything else** falls under RequestCeilingMiddleware, a generous fixed
+window per user or, without a valid access token, per address. The agent API is
+charged in app/auth/agent.py, where its tokens are verified.
 """
 
 from __future__ import annotations
 
 import logging
-import time
-from collections import deque
+from collections.abc import Awaitable, Callable
 
-from fastapi import HTTPException, Request, Response, status
+from fastapi import Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from starlette.middleware.base import RequestResponseEndpoint
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.auth import current_active_user
+from app.auth.sessions import read_access_token
+from app.auth.users import User
 from app.config import settings
+from app.ratelimit_store import get_store
 
 logger = logging.getLogger(__name__)
 
@@ -47,20 +52,12 @@ _GUESS_PATHS = frozenset(
     }
 )
 
-# Client address -> timestamps of its recent failed logins, oldest first.
-_failures: dict[str, deque[float]] = {}
-
-# An attacker rotating source addresses would otherwise grow _failures without
-# bound, so it is swept periodically and hard-capped.
-_MAX_TRACKED_IPS = 10_000
-_SWEEP_INTERVAL_SECONDS = 60.0
-_last_sweep = 0.0
-
 # fastapi-users answers bad credentials with 400; its 422 is a malformed body,
-# which is a client bug rather than a guess, and 429 is our own rejection.
-# The per-account lock answers 429 too; the login handler charges that one
-# itself through record_locked_login().
+# which is a client bug rather than a guess. A 429 after the address's place was
+# claimed is the per-account lock: hammering a locked account spends the same
+# budget as guessing at an open one.
 _BAD_CREDENTIALS_STATUS = 400
+_CHARGED_STATUSES = frozenset({_BAD_CREDENTIALS_STATUS, status.HTTP_429_TOO_MANY_REQUESTS})
 
 
 def _client_ip(request: Request) -> str:
@@ -75,55 +72,23 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _prune(timestamps: deque[float], cutoff: float) -> None:
-    while timestamps and timestamps[0] <= cutoff:
-        timestamps.popleft()
+def _failures_key(ip: str) -> str:
+    return f"fail:{ip}"
 
 
-def _sweep(now: float) -> None:
-    """Drop addresses whose failures have all aged out of the window."""
-    global _last_sweep
-    if now - _last_sweep < _SWEEP_INTERVAL_SECONDS:
-        return
-    _last_sweep = now
-
-    cutoff = now - settings.login_failure_window_seconds
-    for ip in list(_failures):
-        _prune(_failures[ip], cutoff)
-        if not _failures[ip]:
-            del _failures[ip]
-
-    # Still over the cap after sweeping: an active flood from many addresses.
-    # Evict the least recently active entries — they are closest to expiring.
-    if len(_failures) > _MAX_TRACKED_IPS:
-        by_age = sorted(_failures, key=lambda ip: _failures[ip][-1])
-        for ip in by_age[: len(_failures) - _MAX_TRACKED_IPS]:
-            del _failures[ip]
+async def claim_login_slot(ip: str) -> tuple[float, int | None]:
+    """Count a possible failure against `ip` before anything is checked."""
+    return await get_store().claim_failure(
+        _failures_key(ip), settings.login_max_failures, settings.login_failure_window_seconds
+    )
 
 
-def record_failed_login(ip: str) -> None:
-    now = time.monotonic()
-    _sweep(now)
-    timestamps = _failures.setdefault(ip, deque())
-    _prune(timestamps, now - settings.login_failure_window_seconds)
-    timestamps.append(now)
-
-
-def record_locked_login(request: Request) -> None:
-    """Charge a login refused by the per-account lock to its source address.
-
-    The middleware below only sees the status, and a 429 is also what this
-    module answers once an address is over budget. Counting those would let a
-    blocked address extend its own block by retrying, so the handler reports
-    the account lock (app/auth/throttle.py) here instead: hammering a locked
-    account spends the same budget as guessing at an open one.
-    """
-    record_failed_login(_client_ip(request))
+async def release_login_slot(ip: str, stamp: float) -> None:
+    await get_store().release_failure(_failures_key(ip), stamp)
 
 
 def locked_out(request: Request, retry_after: int) -> HTTPException:
-    """The 429 for an attempt the per-account lock refused, charged to its address."""
-    record_locked_login(request)
+    """The 429 for an attempt the per-account lock (app/auth/throttle.py) refused."""
     logger.warning("Login refused for a locked account, retry in %ds", retry_after)
     return HTTPException(
         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -132,32 +97,32 @@ def locked_out(request: Request, retry_after: int) -> HTTPException:
     )
 
 
-def retry_after_seconds(ip: str) -> int | None:
+async def retry_after_seconds(ip: str) -> int | None:
     """Seconds until `ip` may try again, or None if it is currently allowed."""
-    timestamps = _failures.get(ip)
-    if timestamps is None:
-        return None
-
-    now = time.monotonic()
-    window = settings.login_failure_window_seconds
-    _prune(timestamps, now - window)
-    if len(timestamps) < settings.login_max_failures:
-        return None
-
-    # Allowed again once the oldest failure falls out of the window.
-    return max(1, int(window - (now - timestamps[0])) + 1)
+    _, wait = await get_store().failure_state(
+        _failures_key(ip), settings.login_max_failures, settings.login_failure_window_seconds
+    )
+    return wait
 
 
 async def enforce_login_rate_limit(request: Request) -> None:
     """Dependency for the auth router. Rejects addresses over their budget.
 
-    Runs before the handler, so it can only act on failures recorded by earlier
-    requests — the counting itself happens in the middleware below.
+    On the paths where something can be guessed it also claims the attempt's
+    place in the budget, in the same atomic step: counted only after the
+    password check, requests arriving together would all get one. The middleware
+    below gives the place back unless the attempt failed.
     """
     ip = _client_ip(request)
-    retry_after = retry_after_seconds(ip)
-    if retry_after is None:
-        return
+    if request.url.path in _GUESS_PATHS:
+        stamp, retry_after = await claim_login_slot(ip)
+        if retry_after is None:
+            request.state.login_slot = stamp
+            return
+    else:
+        retry_after = await retry_after_seconds(ip)
+        if retry_after is None:
+            return
 
     logger.warning(
         "Rate-limited login from %s: %d failures within %ds, retry in %ds",
@@ -174,22 +139,164 @@ async def enforce_login_rate_limit(request: Request) -> None:
 
 
 async def count_failed_logins(request: Request, call_next: RequestResponseEndpoint) -> Response:
-    """Middleware: record and log every rejected login.
+    """Middleware: keep the claimed place of a rejected login, and log it.
 
     A dependency cannot do this — it runs before the handler and so never sees
     whether the credentials were accepted.
     """
-    response: Response = await call_next(request)
+    status_code: int | None = None
+    try:
+        response: Response = await call_next(request)
+        status_code = response.status_code
+    finally:
+        stamp = getattr(request.state, "login_slot", None)
+        if stamp is not None and status_code not in _CHARGED_STATUSES:
+            await release_login_slot(_client_ip(request), stamp)
 
-    if request.url.path in _GUESS_PATHS and response.status_code == _BAD_CREDENTIALS_STATUS:
+    if stamp is not None and status_code == _BAD_CREDENTIALS_STATUS:
         ip = _client_ip(request)
-        record_failed_login(ip)
+        count, _ = await get_store().failure_state(
+            _failures_key(ip), settings.login_max_failures, settings.login_failure_window_seconds
+        )
         logger.warning(
             "Failed login from %s (%d/%d within %ds)",
             ip,
-            len(_failures.get(ip, ())),
+            count,
             settings.login_max_failures,
             settings.login_failure_window_seconds,
         )
 
     return response
+
+
+def _too_many_detail(wait: int) -> str:
+    return f"Too many requests. Try again in {wait} seconds."
+
+
+def _too_many(wait: int) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail=_too_many_detail(wait),
+        headers={"Retry-After": str(wait)},
+    )
+
+
+def limit_per_user(name: str, setting: str) -> Callable[..., Awaitable[None]]:
+    """Dependency: at most `settings.<setting>` calls per user and window.
+
+    Endpoints given the same `name` share one budget.
+    """
+
+    async def enforce(user: User = Depends(current_active_user)) -> None:
+        wait = await get_store().hit(
+            f"{name}:{user.id}", getattr(settings, setting), settings.rate_limit_window_seconds
+        )
+        if wait is not None:
+            logger.warning("User %s is over the %s limit, retry in %ds", user.id, name, wait)
+            raise _too_many(wait)
+
+    return enforce
+
+
+def _too_many_response(wait: int) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        content={"detail": _too_many_detail(wait)},
+        headers={"Retry-After": str(wait)},
+    )
+
+
+# The ceiling's window.
+_CEILING_SECONDS = 60
+
+
+async def user_ceiling(user_id: object) -> int | None:
+    """Count a request against the user's ceiling; the wait if it is over."""
+    return await get_store().hit(
+        f"user:{user_id}", settings.rate_limit_user_per_minute, _CEILING_SECONDS
+    )
+
+
+async def address_ceiling(request: Request) -> int | None:
+    """The same for a request that proved no identity, counted per address."""
+    return await get_store().hit(
+        f"ip:{_client_ip(request)}", settings.rate_limit_ip_per_minute, _CEILING_SECONDS
+    )
+
+
+async def charge_token_user(request: Request, user_id: object) -> None:
+    """The agent API's share of the ceiling, once its token is verified."""
+    request.state.ceiling_charged = True
+    wait = await user_ceiling(user_id)
+    if wait is not None:
+        raise _too_many(wait)
+
+
+async def charge_bad_token(request: Request) -> None:
+    """And for a request there with no valid token."""
+    request.state.ceiling_charged = True
+    wait = await address_ceiling(request)
+    if wait is not None:
+        raise _too_many(wait)
+
+
+# Probes, and the token refresh: the web client drops its tokens when a refresh
+# fails, so a 429 there would sign the user out.
+_UNLIMITED_PATHS = frozenset({"/health", "/version", "/auth/jwt/refresh"})
+# An API token can only be verified in the database (app/auth/agent.py).
+_AGENT_PREFIX = "/v1/agent/"
+
+
+class RequestCeilingMiddleware:
+    """A generous limit over every request, as flood protection.
+
+    Pure ASGI, so streamed downloads pass through untouched. A valid access
+    token counts against its user (signature and expiry only, no database);
+    anything else, a made-up token included, against the address.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["path"] in _UNLIMITED_PATHS:
+            await self.app(scope, receive, send)
+            return
+        if scope["path"].startswith(_AGENT_PREFIX):
+            await self._agent_request(scope, receive, send)
+            return
+
+        request = Request(scope)
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        claims = read_access_token(token) if scheme.lower() == "bearer" else None
+        if claims is not None:
+            wait = await user_ceiling(claims.user_id)
+        else:
+            wait = await address_ceiling(request)
+        if wait is None:
+            await self.app(scope, receive, send)
+            return
+
+        await _too_many_response(wait)(scope, receive, send)
+
+    async def _agent_request(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Left to `current_token_user`, which alone can verify the token.
+
+        An unknown path, a wrong method or an unreadable body is answered without
+        it ever running: those are counted against the address here, as the
+        response starts.
+        """
+        state = scope.setdefault("state", {})
+        replaced = False
+
+        async def charge(message: Message) -> None:
+            nonlocal replaced
+            if message["type"] == "http.response.start" and not state.get("ceiling_charged"):
+                wait = await address_ceiling(Request(scope))
+                if wait is not None:
+                    replaced = True
+                    await _too_many_response(wait)(scope, receive, send)
+            if not replaced:
+                await send(message)
+
+        await self.app(scope, receive, charge)

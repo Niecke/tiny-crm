@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Integration test for the built images: starts backend + worker + frontend +
-# Postgres + the S3 fixture from compose.ci.yml and drives one real workflow through the API.
+# Postgres + Redis + the S3 fixture from compose.ci.yml and drives one real workflow through the API.
 #
 #   IMAGE_TAG=ci-abc1234 ci/smoke.sh
 #
@@ -133,6 +133,13 @@ erase() {
   curl -fsS -o /dev/null -X POST "$API/$1/archive" "${auth[@]}"
   curl -fsS -X DELETE "$API/$1" "${auth[@]}"
 }
+
+step "the rate limits are counted in Redis"
+# The login above went through the ceiling. A broken REDIS_URL would not show
+# otherwise: the backend falls back to counting in memory.
+keys=$($COMPOSE exec -T redis redis-cli -a crm --no-auth-warning --scan --pattern 'rl:*') \
+  || fail "could not list the keys in Redis"
+[ -n "$keys" ] || fail "Redis holds no rl: key, the backend is not using it"
 
 step "unauthenticated requests are rejected"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$API/contacts/")" = "401" ] \

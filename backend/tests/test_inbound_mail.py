@@ -1,4 +1,5 @@
-"""Filing sent mail by BCC (#463): the webhook Brevo posts to, and what it files.
+"""Filing mail sent by BCC (#463) or forwarded by Gmail (#602): the webhook Brevo
+posts to, and what it files.
 
 The payload builder follows the sample on
 https://developers.brevo.com/docs/inbound-parse-webhooks.
@@ -18,8 +19,10 @@ from app.auth.mail_inbox import InboundMail, MailInbox
 from app.auth.users import User
 from app.config import settings
 from app.models.interaction import Interaction
+from app.routers.inbound_mail import MAX_WEBHOOK_BODY_BYTES
 from tests.conftest import Account, create_resource, erase
 from tests.test_mail_inbox import DOMAIN, SECRET, URL, read, turn_on
+from tests.test_sequences import deal, enroll, get_enrollment, template
 
 WEBHOOK = "/inbound-mail/brevo"
 BEARER = {"Authorization": f"Bearer {SECRET}"}
@@ -222,7 +225,7 @@ async def test_a_mail_to_two_inboxes_is_filed_for_each(
     assert len(await filed(client, bob)) == 1
 
 
-async def test_only_the_users_own_senders_file(
+async def test_only_own_addresses_and_contacts_file(
     client: AsyncClient, alice: Account, inbox: str
 ) -> None:
     stranger = mail(inbox, sender="mallory@example.org")
@@ -377,6 +380,274 @@ async def test_characters_the_database_refuses_are_dropped(
     assert (entry["subject"], entry["notes"]) == ("Nulbyte", "ab")
 
 
+# --- incoming mail ------------------------------------------------------------
+
+
+def incoming(inbox: str, *, sender: str = ANNA, **fields: Any) -> dict[str, Any]:
+    """A contact's mail to Alice, forwarded: the envelope names the inbox only."""
+    fields.setdefault("Recipients", [inbox])
+    return mail(inbox, sender=sender, to=("alice@example.com",), **fields)
+
+
+async def nothing_was_kept(
+    client: AsyncClient, alice: Account, factory: async_sessionmaker[AsyncSession]
+) -> None:
+    assert await filed(client, alice) == []
+    assert (await read(client, alice))["last_used_at"] is None
+    async with factory() as session:
+        assert (await session.scalars(select(InboundMail))).all() == []
+
+
+async def test_a_contacts_mail_becomes_a_done_inbound_email(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    anna = await contact(client, alice, "Anna", email=ANNA)
+
+    assert (await deliver(client, incoming(inbox))).status_code == 204
+
+    [entry] = await filed(client, alice)
+    assert entry["kind"] == "email"
+    assert entry["direction"] == "inbound"
+    assert entry["done"] is True
+    assert entry["subject"] == "Our offer"
+    assert entry["notes"] == "Hello Anna"
+    assert datetime.fromisoformat(entry["occurred_at"]) == datetime(2026, 12, 21, 9, 30, tzinfo=UTC)
+    assert entry["contact_ids"] == [anna["id"]]
+    assert (await read(client, alice))["last_used_at"] is not None
+
+
+async def test_every_contact_holding_the_sender_is_linked_and_no_other(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    anna = await contact(client, alice, "Anna", email="x@y.example", email_secondary=ANNA)
+    other = await contact(client, alice, "Anna too", email="  Anna@ACME.example ")
+    await contact(client, alice, "Cleo", email="cleo@c.example")
+
+    await deliver(client, incoming(inbox, sender=" ANNA@Acme.example ", Cc=[box("cleo@c.example")]))
+
+    [entry] = await filed(client, alice)
+    assert sorted(entry["contact_ids"]) == sorted([anna["id"], other["id"]])
+
+
+@pytest.mark.parametrize("who", ["nobody", "archived", "bobs"])
+async def test_a_mail_from_anyone_else_is_dropped(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    inbox: str,
+    session_factory: async_sessionmaker[AsyncSession],
+    who: str,
+) -> None:
+    if who == "archived":
+        archived = await contact(client, alice, "Old Anna", email=ANNA)
+        await client.post(f"/contacts/{archived['id']}/archive", headers=alice.headers)
+    elif who == "bobs":
+        await contact(client, bob, "Bob's Anna", email=ANNA)
+
+    assert (await deliver(client, incoming(inbox))).status_code == 204
+
+    await nothing_was_kept(client, alice, session_factory)
+    assert await filed(client, bob) == []
+
+
+async def test_a_dropped_mail_is_filed_once_its_sender_is_a_contact(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    await deliver(client, incoming(inbox))
+    await contact(client, alice, "Anna", email=ANNA)
+
+    await deliver(client, incoming(inbox))
+
+    assert len(await filed(client, alice)) == 1
+
+
+async def test_a_bcc_mail_that_comes_back_is_not_filed_again(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    await contact(client, alice, "Anna", email=ANNA)
+
+    await deliver(client, mail(inbox), incoming(inbox))
+
+    [entry] = await filed(client, alice)
+    assert entry["direction"] == "outbound"
+
+
+async def test_a_contacts_mail_delivered_twice_is_filed_once(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    await contact(client, alice, "Anna", email=ANNA)
+
+    await deliver(client, incoming(inbox), incoming(inbox))
+
+    [entry] = await filed(client, alice)
+    assert entry["direction"] == "inbound"
+
+
+async def test_an_own_address_that_is_also_a_contact_stays_outbound(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    await contact(client, alice, "Myself", email=alice.email)
+
+    await deliver(client, mail(inbox))
+
+    [entry] = await filed(client, alice)
+    assert entry["direction"] == "outbound"
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Auto-Submitted": "auto-replied"},
+        {"auto-submitted": "auto-generated; reason=x"},
+        {"X-Autoreply": "yes"},
+        {"X-Autorespond": ""},
+        {"Precedence": "auto_reply"},
+        {"Precedence": "Bulk"},
+        {"Precedence": ["list"]},
+        {"List-Id": "<news.acme.example>"},
+    ],
+)
+async def test_an_automatic_mail_is_dropped(
+    client: AsyncClient,
+    alice: Account,
+    inbox: str,
+    session_factory: async_sessionmaker[AsyncSession],
+    headers: dict[str, object],
+) -> None:
+    await contact(client, alice, "Anna", email=ANNA)
+
+    assert (await deliver(client, incoming(inbox, Headers=headers))).status_code == 204
+
+    await nothing_was_kept(client, alice, session_factory)
+
+
+@pytest.mark.parametrize("headers", [None, {"Auto-Submitted": "No"}, {"Precedence": "first-class"}])
+async def test_a_mail_written_by_a_person_is_filed(
+    client: AsyncClient, alice: Account, inbox: str, headers: dict[str, str] | None
+) -> None:
+    await contact(client, alice, "Anna", email=ANNA)
+
+    await deliver(client, incoming(inbox, Headers=headers))
+
+    assert len(await filed(client, alice)) == 1
+
+
+async def test_a_reply_ends_a_running_sequence_but_an_auto_reply_does_not(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    anna = await contact(client, alice, "Anna", email=ANNA)
+    tpl = await template(client, alice)
+    the_deal = await deal(client, alice, anna)
+    await enroll(client, alice, tpl["id"], the_deal["id"])
+
+    await deliver(client, incoming(inbox, Headers={"Auto-Submitted": "auto-replied"}))
+    assert (await get_enrollment(client, alice, the_deal["id"]))["status"] == "active"
+
+    await deliver(client, incoming(inbox, SentAtDate=None))
+    assert (await get_enrollment(client, alice, the_deal["id"]))["status"] == "replied"
+
+
+# --- Gmail's forwarding confirmation -----------------------------------------
+
+GMAIL = "forwarding-noreply@google.com"
+CONFIRM = "https://mail-settings.google.com/mail/vf-%5BANGjdJ9%5D-Ab_cd"
+CANCEL = "https://mail-settings.google.com/mail/uf-%5BANGjdJ9%5D-Ab_cd"
+
+
+def confirmation(
+    inbox: str,
+    *,
+    body: str,
+    subject: str = "Gmail Forwarding Confirmation",
+    sender: str = GMAIL,
+    **fields: Any,
+) -> dict[str, Any]:
+    fields.setdefault("Recipients", [inbox])
+    fields.setdefault("RawTextBody", body)
+    fields.setdefault("ExtractedMarkdownMessage", None)
+    return mail(inbox, sender=sender, to=(inbox,), Subject=subject, **fields)
+
+
+@pytest.mark.parametrize(
+    ("fields", "code", "link"),
+    [
+        ({"subject": "(#123456789) Gmail Forwarding", "body": "Hi"}, "123456789", None),
+        ({"body": "Confirmation Code: 987654321\n"}, "987654321", None),
+        ({"body": f"Click:\n{CONFIRM}\nTo cancel:\n{CANCEL}"}, None, CONFIRM),
+        (
+            {"body": "<https://mail.google.com/mail/vf-abc>."},
+            None,
+            "https://mail.google.com/mail/vf-abc",
+        ),
+        (
+            {"body": "", "ExtractedMarkdownMessage": f"[{CONFIRM}]({CONFIRM})"},
+            None,
+            CONFIRM,
+        ),
+        ({"subject": "(#123456789)", "body": CONFIRM}, "123456789", CONFIRM),
+    ],
+)
+async def test_a_confirmation_is_kept_and_not_filed(
+    client: AsyncClient,
+    alice: Account,
+    inbox: str,
+    session_factory: async_sessionmaker[AsyncSession],
+    fields: dict[str, str],
+    code: str | None,
+    link: str | None,
+) -> None:
+    # A contact with Google's address, and an automatic header, change nothing.
+    await contact(client, alice, "Google", email=GMAIL)
+    item = confirmation(inbox, Headers={"Auto-Submitted": "auto-generated"}, **fields)
+
+    assert (await deliver(client, item)).status_code == 204
+
+    forwarding = (await read(client, alice))["forwarding"]
+    assert (forwarding["code"], forwarding["link"]) == (code, link)
+    await nothing_was_kept(client, alice, session_factory)
+
+
+async def test_a_newer_confirmation_replaces_the_older(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    await deliver(client, confirmation(inbox, subject="(#111111111)", body=CONFIRM))
+    await deliver(client, confirmation(inbox, subject="(#222222222)", body="Hi"))
+
+    forwarding = (await read(client, alice))["forwarding"]
+    assert (forwarding["code"], forwarding["link"]) == ("222222222", None)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        CANCEL,
+        "https://evil.example/mail/vf-abc",
+        "https://mail.google.com.evil.example/mail/vf-abc",
+        "http://mail.google.com/mail/vf-abc",
+        "https://mail.google.com/mail/vf-" + "a" * 2048,
+        "https://mail.google.com/mail/vf-/../uf-abc",
+        "https://mail.google.com/mail/vf-a/./b",
+        "https://mail.google.com/mail/vf-/%2E%2e/uf-abc",
+    ],
+)
+async def test_only_googles_confirm_link_is_kept(
+    client: AsyncClient, alice: Account, inbox: str, body: str
+) -> None:
+    await deliver(client, confirmation(inbox, body=body))
+
+    assert (await read(client, alice))["forwarding"] is None
+
+
+async def test_the_confirmation_of_another_sender_is_not_kept(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    item = confirmation(inbox, subject="(#123456789)", body=CONFIRM, sender="x@google.com")
+
+    await deliver(client, item)
+
+    assert (await read(client, alice))["forwarding"] is None
+
+
 # --- failures and logs --------------------------------------------------------
 
 
@@ -428,6 +699,9 @@ async def test_nothing_of_the_mail_reaches_the_logs(
         mail(inbox),
         mail(inbox),
         mail(inbox, sender="mallory@example.org"),
+        incoming(inbox, MessageId="<two@mail.example>"),
+        confirmation(inbox, subject="(#987654321) Forwarding", body=f"Confirm: {CONFIRM}"),
+        confirmation(inbox, body="Nothing to read"),
         {"From": "mallory@example.org", "Subject": "Our offer"},
     )
 
@@ -435,5 +709,33 @@ async def test_nothing_of_the_mail_reaches_the_logs(
     records = [r for r in caplog.records if r.name.startswith("app")]
     assert any(r.name == "app.inbound_mail" for r in records)
     logged = " ".join(f"{r.getMessage()} {getattr(r, 'fields', '')}" for r in records)
-    for secret in (inbox.split("@")[0], SECRET, ANNA, alice.email, "mallory", "offer", "Hello"):
+    secrets = (inbox.split("@")[0], SECRET, ANNA, alice.email, "mallory", "offer", "Hello")
+    for secret in (*secrets, "987654321", "vf-", "Nothing to read"):
         assert secret not in logged
+
+
+# --- size ---------------------------------------------------------------------
+
+
+async def test_a_mail_over_the_default_body_limit_is_filed(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    html = "<p>" + "x" * (3 * 1024 * 1024) + "</p>"
+
+    response = await deliver(client, mail(inbox, RawHtmlBody=html))
+
+    assert response.status_code == 204, response.text
+    assert len(await filed(client, alice)) == 1
+
+
+@pytest.mark.parametrize(("headers", "status"), [(BEARER, 413), ({}, 401)], ids=["token", "none"])
+async def test_a_body_over_the_webhook_limit_is_refused(
+    client: AsyncClient, headers: dict[str, str], status: int
+) -> None:
+    response = await client.post(
+        WEBHOOK,
+        content=b"x" * (MAX_WEBHOOK_BODY_BYTES + 1),
+        headers={**headers, "Content-Type": "application/json"},
+    )
+
+    assert response.status_code == status, response.text

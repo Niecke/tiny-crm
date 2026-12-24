@@ -4,13 +4,13 @@ worker jobs, with Paperless and the object store faked."""
 from __future__ import annotations
 
 import asyncio
-import hashlib
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, BinaryIO
 from uuid import UUID
 
+import httpx2
 import pytest
 from httpx2 import AsyncClient, Response
 from procrastinate.exceptions import ConnectorException
@@ -22,6 +22,7 @@ from app.config import settings
 from app.jobs import paperless as jobs
 from app.models.paperless import PaperlessHandover
 from app.paperless_client import (
+    HttpPaperlessClient,
     PaperlessTask,
     PermanentPaperlessError,
     TransientPaperlessError,
@@ -34,6 +35,9 @@ RunJobs = Callable[[], Awaitable[None]]
 Sessions = async_sessionmaker[AsyncSession]
 
 CONTENT = b"hello paperless\n"
+# SHA-256 of CONTENT, what Paperless 3.5.1 `compute_checksum` stores. A literal,
+# so that another hash in the job fails the tests.
+CHECKSUM = "76aed4dd5c06db3d7af4c36cafb6cf9e9237c16cfc75799634883f6eecb0ad8f"
 
 
 @dataclass
@@ -288,7 +292,7 @@ async def test_sending_twice_uploads_once(
 async def test_a_file_paperless_already_holds_is_linked_not_uploaded(
     client: AsyncClient, alice: Account, paperless: FakePaperless, run_jobs: RunJobs
 ) -> None:
-    paperless.existing[hashlib.sha256(CONTENT).hexdigest()] = 12
+    paperless.existing[CHECKSUM] = 12
     document = await _document(client, alice)
 
     await _send(client, alice, document)
@@ -298,6 +302,73 @@ async def test_a_file_paperless_already_holds_is_linked_not_uploaded(
     assert handover["status"] == "done"
     assert handover["url"] == "https://paperless.example.com/documents/12"
     assert not paperless.uploads
+
+
+def _use_http_client(
+    monkeypatch: pytest.MonkeyPatch, handler: Callable[[httpx2.Request], httpx2.Response]
+) -> None:
+    """The real client in the worker, with only the network faked."""
+    real = HttpPaperlessClient(
+        "http://paperless.test:8000",
+        "token",
+        "https://paperless.example.com",
+        transport=httpx2.MockTransport(handler),
+    )
+    monkeypatch.setattr(jobs, "get_paperless_client", lambda: real)
+
+
+async def test_the_duplicate_check_asks_paperless_for_the_sha256(
+    client: AsyncClient,
+    alice: Account,
+    paperless: FakePaperless,
+    run_jobs: RunJobs,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[tuple[str, str]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append((request.method, request.url.path))
+        found = request.url.params.get("checksum__iexact") == CHECKSUM
+        results = [{"id": 12, "title": "Contract"}] if found else []
+        return httpx2.Response(
+            200,
+            json={"count": len(results), "next": None, "previous": None, "results": results},
+        )
+
+    _use_http_client(monkeypatch, handler)
+    document = await _document(client, alice)
+
+    await _send(client, alice, document)
+    await run_jobs()
+
+    handover = await _handover(client, alice, document)
+    assert handover["status"] == "done"
+    assert handover["url"] == "https://paperless.example.com/documents/12"
+    # Nothing but the check: no tag, no upload.
+    assert seen == [("GET", "/api/documents/")]
+
+
+async def test_a_missing_permission_is_shown_and_not_retried(
+    client: AsyncClient,
+    alice: Account,
+    paperless: FakePaperless,
+    run_jobs: RunJobs,
+    job_queue: InMemoryConnector,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _use_http_client(monkeypatch, lambda r: httpx2.Response(403, json={"detail": "no"}))
+    document = await _document(client, alice)
+
+    await _send(client, alice, document)
+    await run_jobs()
+
+    handover = await _handover(client, alice, document)
+    assert handover["status"] == "failed"
+    assert handover["error"] == (
+        "The Paperless user lacks a permission for the duplicate check (403): "
+        "see deploy/README.md, Turning on Paperless"
+    )
+    assert not [job for job in job_queue.jobs.values() if job["status"] == "todo"]
 
 
 async def test_a_redelivery_around_the_post_does_not_upload_again(

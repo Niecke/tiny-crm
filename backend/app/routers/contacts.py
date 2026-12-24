@@ -32,6 +32,7 @@ from app.archive import (
 from app.audit import AuditEvent, check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
 from app.auth.users import User
+from app.body_limit import DEFAULT_MAX_BODY_BYTES, max_body
 from app.briefing import DayWindow
 from app.config import settings
 from app.db import contains, count_rows, get_session, reserved_id
@@ -308,6 +309,7 @@ async def export_vcards(
 
 
 @router.post("/import/vcard", response_model=VCardImportSummary)
+@max_body(MAX_IMPORT_BYTES + DEFAULT_MAX_BODY_BYTES, "File exceeds 10 MB limit")
 async def import_contacts_vcard(
     file: UploadFile = File(...),
     session: AsyncSession = Depends(get_session),

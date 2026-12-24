@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.body_limit import max_body
 from app.config import settings
 from app.db import get_session
 from app.inbound_mail import BrevoItem, file_mail
@@ -20,6 +21,13 @@ from app.inbound_mail import BrevoItem, file_mail
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/inbound-mail", include_in_schema=False)
+
+# More than the app's default: Brevo discards an event on any 4xx but 429
+# (https://developers.brevo.com/docs/retry-mechanism), so a 413 loses the mail.
+# A payload carries the body as HTML, text and Markdown; attachments are only
+# listed, with a token to download them
+# (https://developers.brevo.com/docs/inbound-parse-webhooks).
+MAX_WEBHOOK_BODY_BYTES = 10 * 1024 * 1024
 
 
 def _check_bearer(request: Request) -> None:
@@ -32,6 +40,7 @@ def _check_bearer(request: Request) -> None:
 
 
 @router.post("/brevo", status_code=status.HTTP_204_NO_CONTENT)
+@max_body(MAX_WEBHOOK_BODY_BYTES)
 async def receive_brevo_mail(
     request: Request, session: AsyncSession = Depends(get_session)
 ) -> Response:

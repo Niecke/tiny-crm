@@ -5118,6 +5118,21 @@ export interface components {
             new: unknown;
         };
         /**
+         * ForwardingConfirmation
+         * @description Gmail's mail asking to confirm forwarding to the inbox address.
+         */
+        ForwardingConfirmation: {
+            /** Code */
+            code: string | null;
+            /** Link */
+            link: string | null;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+        };
+        /**
          * GoogleConnect
          * @description Where to send the browser to grant access. A URL rather than a redirect:
          *     the API is called with a bearer token, which a plain navigation cannot carry.
@@ -5840,7 +5855,7 @@ export interface components {
         MailInboxCreated: {
             /**
              * Address
-             * @description The address to BCC. Shown once; only a hash is kept.
+             * @description The address to BCC or forward to. Shown once; only a hash is kept.
              */
             address: string;
             /**
@@ -5871,6 +5886,8 @@ export interface components {
             created_at?: string | null;
             /** Last Used At */
             last_used_at?: string | null;
+            /** @description Gmail's forwarding confirmation, for 24 hours after it arrived. */
+            forwarding?: components["schemas"]["ForwardingConfirmation"] | null;
         };
         /** MailInboxUpdate */
         MailInboxUpdate: {
