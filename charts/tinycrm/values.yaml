@@ -29,6 +29,22 @@ highAvailability:
     unhealthyPodEvictionPolicy: AlwaysAllow
 
 # ---------------------------------------------------------------------------
+# Redis — the rate-limit counters shared by the backend's pods. One pod, no
+# volume: losing the counters costs at most one window.
+# ---------------------------------------------------------------------------
+redis:
+  # Keep tag and digest; Renovate updates both.
+  image: docker.io/library/redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+  # What the data may take; the process needs some of the limit on top.
+  maxmemory: 32mb
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
+
+# ---------------------------------------------------------------------------
 # Database — a CloudNativePG Cluster, not a StatefulSet the chart owns.
 # ---------------------------------------------------------------------------
 postgres:

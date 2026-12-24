@@ -70,8 +70,9 @@ export function useSendNow(api: Api, kind: SendNowKind) {
 // What a failed "Send now" says. The API's own words are codes.
 export function sendNowError(error: Error): string {
   if (error instanceof ApiError) {
-    if (error.status === 429) return 'Sent a moment ago. Try again in a minute.'
     const detail = typeof error.detail === 'string' ? error.detail : ''
+    // Its own cooldown only: any other 429 says itself what happened.
+    if (detail === 'SEND_NOW_TOO_SOON') return 'Sent a moment ago. Try again in a minute.'
     if (detail.startsWith('MAIL_NOT_CONFIGURED')) return 'Mail is not set up on this server.'
     if (detail.startsWith('SLACK_NOT_CONFIGURED')) return 'Slack is not set up on this server.'
     if (error.status === 503) return 'The job queue is not reachable. Try again shortly.'

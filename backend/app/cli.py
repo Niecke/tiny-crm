@@ -42,6 +42,7 @@ from fastapi_users.db import SQLAlchemyUserDatabase
 from fastapi_users.exceptions import InvalidPasswordException, UserAlreadyExists
 from procrastinate.jobs import Status
 from pydantic import ValidationError
+from redis.exceptions import RedisError
 
 # The whole model registry, not just User: SQLAlchemy configures mappers against
 # all of it on first query, and a relationship naming an unimported model fails.
@@ -66,6 +67,7 @@ from app.lead_linking import link_existing
 from app.lead_privacy import redact_lead_reports
 from app.logging_config import configure_logging
 from app.mail import MailDeliveryError, get_mail_sender
+from app.ratelimit_store import redis_only_store
 from app.schemas.user import UserCreate
 
 cli = typer.Typer(no_args_is_help=True, add_completion=False, help="tinyCRM operator commands.")
@@ -135,9 +137,16 @@ async def _invite(email: str) -> None:
 
 
 async def _unlock(email: str) -> None:
-    async with _session_factory() as session:
-        login = await clear_login(session, email)
-        reset_mail = await clear_reset_mail(session, email)
+    # The locks live in Redis. Clearing this process's own memory would report
+    # success and unlock nothing, so there is no fallback here.
+    if not settings.redis_url:
+        raise _fail("REDIS_URL is not set, so there is nothing this command can reach to unlock")
+    try:
+        async with redis_only_store(settings.redis_url):
+            login = await clear_login(email)
+            reset_mail = await clear_reset_mail(email)
+    except (RedisError, OSError, ValueError) as exc:
+        raise _fail(f"could not reach Redis, nothing was unlocked: {exc}") from None
     if login or reset_mail:
         typer.echo(f"Cleared the login backoff and reset-mail cooldown of {email}.")
     else:

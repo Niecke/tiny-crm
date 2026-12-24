@@ -1973,17 +1973,17 @@ directly (`app/job_status.py`) — check them when upgrading it.
   leaves it. Addresses, tokens, subjects and bodies are never logged.
 - **Login throttle** (`app/ratelimit.py`): sliding window of *failed* logins per
   client address, `LOGIN_MAX_FAILURES` (10) per `LOGIN_FAILURE_WINDOW_SECONDS`
-  (300). Over budget → 429 with `Retry-After`. Counted in middleware, because a
-  dependency runs before the handler and cannot see whether the credentials were
-  accepted. Every failure logs at WARNING with the source address. Wrong
+  (300). Over budget → 429 with `Retry-After`. An attempt takes its place in
+  the window before the password or code is checked, so requests arriving
+  together get no more than the budget; middleware gives the place back unless
+  the answer is a failure. Every failure logs at WARNING with the source address. Wrong
   passwords on the password change, and wrong passwords or codes on the MFA
-  account endpoints, count too.
-  The budget is per backend pod, so production on Talos, with two, allows up to
-  twice `LOGIN_MAX_FAILURES` per address until #245.
+  account endpoints, count too. The budget is shared by all backend pods and
+  survives a redeploy (Redis, see "Rate-limit counters" below).
   **Requires `FORWARDED_ALLOW_IPS`** wherever Caddy fronts the API, or every
   user shares one bucket — which in turn requires the backend port not to be
   publicly reachable.
-- **Per-account login backoff** (`app/auth/throttle.py`, table `auth_throttle`):
+- **Per-account login backoff** (`app/auth/throttle.py`):
   after `LOGIN_BACKOFF_FREE_FAILURES` (3) failed logins for one address, each
   further failure locks it for 2, 4, 8, … seconds up to
   `LOGIN_BACKOFF_MAX_SECONDS` (900). Locked → 429 with `Retry-After`, before
@@ -1997,6 +1997,21 @@ directly (`app/job_status.py`) — check them when upgrading it.
 - **Reset-mail cooldown:** at most one password-reset mail per account per
   `PASSWORD_RESET_COOLDOWN_SECONDS` (300), failed deliveries included. Inside
   the cooldown the request still answers 202 and sends nothing.
+- **Request limits** (`app/ratelimit.py`), answered with 429 and `Retry-After`:
+  30 document uploads or content replacements (`RATE_LIMIT_UPLOADS`) and 60 new
+  captures (`RATE_LIMIT_CAPTURES`) per user per 10 minutes, and a ceiling over
+  every request of 300 a minute per signed-in user
+  (`RATE_LIMIT_USER_PER_MINUTE`) or 120 per address without a valid token
+  (`RATE_LIMIT_IP_PER_MINUTE`). `/health`, `/version` and `/auth/jwt/refresh`
+  are never limited. The agent API falls under the same ceiling, charged once
+  its token is verified; a request there that never reaches the token check
+  (unknown path, wrong method, unreadable body) counts against the address.
+- **Rate-limit counters** (`app/ratelimit_store.py`): in Redis (`REDIS_URL`),
+  one ephemeral pod shared by the backend's pods. Without it, or while it is
+  unreachable, each pod counts in its own memory: every limit still applies, per
+  pod and from zero, and a lock held only in Redis does not apply. `/health`
+  does not depend on Redis, and `unlock` fails if it cannot reach it. The table
+  `auth_throttle` is no longer used and is dropped in the next release.
 - **Insecure-default guard.** `check_secure_defaults()` runs in the lifespan
   hook. Development warns per problem; **production logs each at ERROR and
   aborts startup with exit code 3**. Covers the placeholder JWT secret,
@@ -2027,6 +2042,9 @@ All via env or `backend/.env` (see `.env.example`).
 | `ACCESS_TOKEN_LIFETIME_SECONDS` | 15 min | what a leaked token is good for |
 | `REFRESH_TOKEN_LIFETIME_SECONDS` | 90 days | idle time: every refresh extends it |
 | `LOGIN_MAX_FAILURES` / `LOGIN_FAILURE_WINDOW_SECONDS` | 10 / 300 | failed logins only |
+| `REDIS_URL` | unset | rate-limit counters shared between pods; unset = in memory, per process. The chart and the full compose stack set it |
+| `RATE_LIMIT_USER_PER_MINUTE` / `RATE_LIMIT_IP_PER_MINUTE` | 300 / 120 | ceiling over all requests |
+| `RATE_LIMIT_UPLOADS` / `RATE_LIMIT_CAPTURES` / `RATE_LIMIT_WINDOW_SECONDS` | 30 / 60 / 600 | per user |
 | `S3_ENDPOINT_URL` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_BUCKET` / `S3_REGION` | Versity Gateway locally, Hetzner Object Storage in production | bucket versioning is checked at boot |
 | `SLACK_WEBHOOK_URL` | unset | for the users who chose Slack; without it a Slack delivery is a failed job, and a real `send_briefing.py` run exits 2 |
 | `SCHEDULED_BRIEFINGS_ENABLED` | `false` | whether the worker sends the briefing and the digest on schedule; the chart sets it from `briefing.enabled`. "Send now" ignores it |

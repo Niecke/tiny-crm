@@ -233,6 +233,9 @@ jobs:
           pg=$(yq -N '.postgres.image' charts/tinycrm/values.yaml) || fail "yq failed on values.yaml"
           [[ "$pg" =~ @sha256:[0-9a-f]{64}$ ]] || fail "postgres.image has no sha256 digest: $pg"
 
+          redis=$(yq -N '.redis.image' charts/tinycrm/values.yaml) || fail "yq failed on values.yaml"
+          [[ "$redis" =~ @sha256:[0-9a-f]{64}$ ]] || fail "redis.image has no sha256 digest: $redis"
+
           # The patches never carry an image tag: promote.yml and release.yml
           # write only deploy/flux/{staging,prod}/, so the Talos tags must be
           # exactly the k3s ones.
@@ -358,7 +361,7 @@ jobs:
           yq --version
 
           out="$RUNNER_TEMP"
-          # Throwaway values: enough to render all six pod templates.
+          # Throwaway values: enough to render all seven pod templates.
           values=()
           for v in backend.image.tag frontend.image.tag backup.image.tag \
             postgres.password backend.jwtSecret s3.accessKey s3.secretKey \
@@ -385,13 +388,13 @@ jobs:
 
           # A new workload has to raise these counts on purpose.
           for r in install upgrade; do
-            expect_count $r '.kind == "Deployment"' 3
+            expect_count $r '.kind == "Deployment"' 4
             expect_count $r '.kind == "Job"' 1
             expect_count $r '.kind == "CronJob"' 2
             expect_count $r '.kind == "StatefulSet" or .kind == "DaemonSet" or .kind == "ReplicaSet" or .kind == "ReplicationController" or .kind == "Pod"' 0
 
             # Every pod template names its account and mounts no token.
-            expect_count $r '.kind == "Deployment" and .spec.template.spec.serviceAccountName == "tinycrm" and .spec.template.spec.automountServiceAccountToken == false' 3
+            expect_count $r '.kind == "Deployment" and .spec.template.spec.serviceAccountName == "tinycrm" and .spec.template.spec.automountServiceAccountToken == false' 4
             expect_count $r '.kind == "Job" and .spec.template.spec.serviceAccountName == "tinycrm-migrate" and .spec.template.spec.automountServiceAccountToken == false' 1
             expect_count $r '.kind == "CronJob" and .spec.jobTemplate.spec.template.spec.serviceAccountName == "tinycrm" and .spec.jobTemplate.spec.template.spec.automountServiceAccountToken == false' 2
 

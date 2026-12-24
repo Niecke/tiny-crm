@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import OAuth2PasswordRequestForm
 from fastapi_users import (
     BaseUserManager,
     FastAPIUsers,
@@ -18,12 +19,13 @@ from fastapi_users.db import SQLAlchemyBaseUserTableUUID, SQLAlchemyUserDatabase
 from fastapi_users.exceptions import UserInactive
 from fastapi_users.jwt import generate_jwt
 from procrastinate.exceptions import AlreadyEnqueued, ProcrastinateException
-from sqlalchemy import BigInteger, Boolean, DateTime, String, true
+from sqlalchemy import BigInteger, Boolean, DateTime, String, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.auth.api_tokens import revoke_all
 from app.auth.calendar_feed import delete_feed
+from app.auth.hashing import hash_password, verify_password
 from app.auth.mail_inbox import delete_inbox
 from app.auth.sessions import close_sessions, read_access_token, session_is_open
 from app.auth.throttle import claim_reset_mail, clear_login
@@ -83,6 +85,78 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, UUID]):
         # The request's own session, for the sessions table (app/auth/sessions.py).
         self.db = user_db.session
         self.mail_sender = mail_sender
+
+    # fastapi-users hashes on the event loop. These two are what a stranger can
+    # make the API do, so they are redone here without that (app/auth/hashing.py).
+    async def authenticate(self, credentials: OAuth2PasswordRequestForm) -> User | None:
+        try:
+            user = await self.get_by_email(credentials.username)
+        except exceptions.UserNotExists:
+            await self.release_connection()
+            # Hash anyway, so an unknown address takes as long as a known one.
+            await hash_password(self.password_helper, credentials.password)
+            return None
+        await self.release_connection()
+        verified, new_hash = await verify_password(
+            self.password_helper, credentials.password, user.hashed_password
+        )
+        if not verified:
+            return None
+        if new_hash is not None:
+            # Only over the hash just verified: a password set meanwhile stays.
+            rehashed = await self.db.scalar(
+                update(User)
+                .where(
+                    User.id == user.id,  # type: ignore[arg-type]
+                    User.hashed_password == user.hashed_password,  # type: ignore[arg-type]
+                )
+                .values(hashed_password=new_hash)
+                .returning(User.id)  # type: ignore[call-overload]
+            )
+            await self.db.commit()
+            if rehashed is None:
+                return None
+        return user
+
+    async def release_connection(self) -> None:
+        """End the read transaction before waiting for the hash pool.
+
+        The pool has one thread, so sign-ins queue there; each would keep a
+        database connection, and other requests would find none left. What was
+        read may be stale afterwards: `lock_verified_password` checks again.
+        """
+        await self.db.commit()
+
+    async def lock_verified_password(self, user: User) -> bool:
+        """Whether the password just verified against `user` is still the
+        account's, and the account still active; the row stays locked until the
+        commit.
+
+        Verifying waits for the hash pool, and a password reset or change can
+        commit meanwhile. Call this in the transaction that acts on the result:
+        with the lock, either that write comes first, and a reset's clean-up
+        follows it, or the new password is seen here.
+        """
+        # Columns, not the object: `user` keeps what the request checked.
+        current = (
+            await self.db.execute(
+                select(User.hashed_password, User.is_active)  # type: ignore[call-overload]
+                .where(User.id == user.id)
+                .with_for_update()
+            )
+        ).one_or_none()
+        return (
+            current is not None
+            and current.is_active
+            and (current.hashed_password == user.hashed_password)
+        )
+
+    async def forgot_password(self, user: User, request: Request | None = None) -> None:
+        """As in fastapi-users, minus the token: the worker mints the one it mails
+        (see on_after_forgot_password), so hashing one here bought nothing."""
+        if not user.is_active:
+            raise UserInactive()
+        await self.on_after_forgot_password(user, "", request)
 
     def password_token(self, user: User) -> str:
         """A token for POST /auth/reset-password — the same one forgot_password()
@@ -164,7 +238,7 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, UUID]):
         # Imported here: the job module needs this one for UserManager.
         from app.jobs.mail import reset_lock, send_password_reset
 
-        if not await claim_reset_mail(self.db, user.email):
+        if not await claim_reset_mail(user.email):
             logger.info("Password reset for user %s skipped: mail cooldown running", user.id)
             return
         if self.mail_sender is None:
@@ -207,7 +281,7 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, UUID]):
         await delete_inbox(self.db, user.id)
         # Whoever could redeem the link controls the mailbox; any backoff the
         # forgotten password ran up is theirs to drop.
-        await clear_login(self.db, user.email)
+        await clear_login(user.email)
         logger.info("Password reset completed for user %s", user.id)
 
     async def on_after_request_verify(

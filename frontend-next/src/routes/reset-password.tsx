@@ -100,12 +100,14 @@ function ResetPasswordPage() {
     )
   }
 
-  // A rejected password is shown on its field; anything else (a 422, the API
-  // down) goes in the banner.
+  // A rejected password is shown on its field; anything else (a rate limit, a
+  // 422, the API down) goes in the banner.
   const bannerError =
     mutation.error && !invalidPasswordReason(mutation.error)
       ? mutation.error instanceof ApiError
-        ? `Could not set the password (${mutation.error.status}).`
+        ? mutation.error.status === 429
+          ? mutation.error.message
+          : `Could not set the password (${mutation.error.status}).`
         : 'Cannot reach the server.'
       : null
 

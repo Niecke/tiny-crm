@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
-import { unwrap } from '../api/client'
+import { ApiError, unwrap } from '../api/client'
 import { Button } from '../components/ui/Button'
 import { FormTextField } from '../components/ui/FormTextField'
 
@@ -64,7 +64,9 @@ function ForgotPasswordPage() {
 
         {mutation.isError && (
           <p className="form-error" role="alert">
-            Cannot reach the server.
+            {mutation.error instanceof ApiError && mutation.error.status === 429
+              ? mutation.error.message
+              : 'Cannot reach the server.'}
           </p>
         )}
 
