@@ -16,7 +16,9 @@ A candidate is a company. It holds no field for a person. The research text
 
 The rest of the CRM (contacts, deals, interactions, documents) is processed for
 the performance of contracts and pre-contractual steps and is not assessed here.
-FEATURES.md, "Personal data (GDPR)", describes its export and erasure.
+FEATURES.md, "Personal data (GDPR)", describes its export and erasure. The part
+of it that came from outreach and never became a relationship has a retention
+period (section 3).
 A document the operator sends to Paperless-ngx (FEATURES.md, "Documents") is
 held there as well, may be processed by its AI service, and has to be erased
 there by hand.
@@ -25,7 +27,8 @@ Letters written on a deal (`letters`, FEATURES.md, "Letters on a deal") hold the
 recipient's company, contact line and address, and the text that was sent. A
 sent letter is the record of what went out: it stays with its deal, is part of
 the data export, and is erased with the deal (or on its own with `DELETE
-/letters/{id}`). It has no retention period of its own.
+/letters/{id}`). Letters of outreach that led nowhere are erased with it
+(section 3).
 
 ## 2. Legitimate-interest assessment: postal advertising to researched companies
 
@@ -83,7 +86,8 @@ traders who can be reached by business post, as long as the safeguards hold.
 
 | Data | Deleted | By |
 |---|---|---|
-| Lead candidate | 2 years after the last contact. Never contacted: 2 years after `collected_on`. A promoted candidate counts the newest interaction of its organization, one of its deals or one of its contacts as contact. | nightly job `purge_lead_data`, 03:37 |
+| Lead candidate | 2 years after the last contact. Never contacted: 2 years after `collected_on`. A promoted candidate counts its organization's last contact as below. While its organization is marked, it waits and goes with it. While its organization or a contact of it is marked **Keep**, it stays. | nightly job `purge_lead_data`, 03:37 |
+| Outreach data that never became a relationship (below) | 2 years after the last contact, **once the operator approves** | marked by the same job, erased by the worker job `erase_approved` |
 | Lead proposal (`agent_proposals`, decided) | 2 years after it was submitted | the same job |
 | Block (`lead_blocks`) | 3 years after `blocked_at`, whatever the reason | the same job |
 | Lead data of a company that objected, candidates and lead proposals of any status | at once | `POST /leads/blocks` |
@@ -91,8 +95,9 @@ traders who can be reached by business post, as long as the safeguards hold.
 The two periods are `CANDIDATE_RETENTION_YEARS` and `BLOCK_RETENTION_YEARS` in
 `backend/app/leads.py`. Change them there and here together.
 
-- The job deletes candidates and blocks only. It never deletes organizations,
-  deals, contacts, interactions or documents, and it logs counts, no company names.
+- The nightly job itself deletes lead candidates, decided lead proposals and
+  blocks only. It deletes and masks nothing else, and it logs counts, no company
+  names.
 - Two years for a company that was never contacted is the operator's own choice,
   not a rule from a source. For customers and one-off inquiries the WKO gives two
   years after the last contact as a guide value (wko.at/dsgvo4kmu/datenschutz-direktwerbung).
@@ -102,6 +107,63 @@ The two periods are `CANDIDATE_RETENTION_YEARS` and `BLOCK_RETENTION_YEARS` in
   snapshots as set in Hetzner). A restore brings it back; delete it again after a
   restore.
 - With `worker.enabled: false` nothing is deleted (deploy/README.md).
+
+### Outreach data: mark, review, approve
+
+Nothing from outreach is deleted automatically. **The job alone does not keep
+the promise in the Art. 14 notice: the operator must review the page Data
+retention regularly** and approve what is listed. Its menu entry carries the
+number of waiting entries, and the morning briefing reminds of them.
+
+**What is one entry.** An organization with all its contacts; or a contact
+without an organization; or a deal with neither. Archived records count.
+
+**Outreach** (only then is it ever listed): a deal of it came from outbound or
+has a letter, a contact has the source outbound, a lead candidate points at the
+organization, or an outbound letter is logged.
+
+**Kept, never listed**, if any of these holds:
+
+- marked **Keep** on the organization or one of its contacts;
+- a deal was ever won;
+- a project is linked to it;
+- a contact is or was a customer, or the basis "existing relationship" is recorded;
+- a contact is a former colleague or in the network;
+- they got in touch: an inbound interaction that happened, or a contact or deal
+  with the source inbound.
+
+An inbound "no, thank you" counts too: such data stays until deleted by hand.
+
+**Keep** is a checkbox on the organization and contact form, and a button on the
+list. Set it only for a reason you can give the person asking; write it into the
+notes. A deal without an organization or contact cannot be kept.
+
+**Last contact** is the newest of: an interaction (planned and archived ones
+too), the date a letter was sent, a stage change of a deal, the day a contact was
+added. Without any of these, the day the organization was added. The "contacted"
+date of a linked lead candidate counts too. A stage change restarts the clock
+although nobody was contacted.
+
+**What approving does.** The rule is checked again; a contact logged meanwhile
+stops the deletion. Then organization, contacts, interactions, letters, documents
+(every stored version), tasks, captures and linked lead candidates are deleted,
+with their change history, agent proposals (also those that only name one of
+them, such as a person that research proposed for the organization), research
+runs and sequences. A
+contact synced with Google is deleted there at the next sync. **Deals are
+anonymized, not deleted:** title "Anonymized deal", no notes, reasons, contact or
+organization; value, source and stage history stay for the statistics, and an
+open deal becomes lost. A record that also belongs to somebody else stays and
+only loses the link, and so does a document or task of a project; free text in
+such a record can still name the erased company. **Copies in Paperless-ngx stay**
+and have to be deleted there by hand; the worker log lists their ids. If a stored
+file cannot be erased, the entry stays with the failure and the next night tries
+again. Approval cannot be undone except from a backup.
+
+**Looking ahead.** `python -m app.cli retention-report [--as-of YYYY-MM-DD]`
+lists, per user and as ids and counts only, what the next run would mark or
+unmark, what approving would remove, and what the job would delete itself. It
+writes nothing.
 
 ## 4. An objection arrives: what to do
 
@@ -180,9 +242,9 @@ occasional. This record is kept on the assumption that the exemption does not ap
 - Before the first letter, approve the wording of the notice (`privacy_notice` in
   `backend/app/letter_pdf.py`). It assumes the contact details come from public
   sources.
-- The notice says the data is deleted 2 years after the last contact. The nightly
-  job deletes only lead candidates (section 3): delete organizations, contacts,
-  deals and letters by hand, or change the text.
+- The notice says the data is deleted 2 years after the last contact. Outreach
+  data is only deleted once you approve it: review **Data retention** regularly
+  (section 3), at least monthly.
 - Companies that came in from the lead database with "do not contact" have no
   reason: they are blocked as `other`. If one of them was an objection, record it
   on the Blocked companies page: that erases its lead data.

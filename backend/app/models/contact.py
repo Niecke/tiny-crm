@@ -97,6 +97,8 @@ class Contact(Record, Base):
     consent_source: Mapped[str | None]
     # Overrides every basis.
     do_not_contact: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # "Never list this for deletion" (app/retention.py).
+    retention_keep: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # --- Staying in touch (#551) -------------------------------------------
     # Days of silence after which the contact is due on /keep-in-touch; NULL is

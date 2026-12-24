@@ -811,6 +811,55 @@
         }
       }
     },
+    "/contacts/{contact_id}/retention": {
+      "get": {
+        "tags": [
+          "contacts"
+        ],
+        "summary": "Get Contact Retention",
+        "description": "Whether and when this record is due for deletion (GDPR.md section 3).",
+        "operationId": "get_contact_retention_contacts__contact_id__retention_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "contact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contact Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordRetention"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/contacts/{contact_id}/merge": {
       "post": {
         "tags": [
@@ -2320,6 +2369,230 @@
         }
       }
     },
+    "/retention/": {
+      "get": {
+        "tags": [
+          "retention"
+        ],
+        "summary": "List Entries",
+        "description": "What is due for deletion, oldest last contact first.",
+        "operationId": "list_entries_retention__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Skip"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_RetentionEntry_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/retention/count": {
+      "get": {
+        "tags": [
+          "retention"
+        ],
+        "summary": "Count Pending",
+        "operationId": "count_pending_retention_count_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPending"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/retention/approve-all": {
+      "post": {
+        "tags": [
+          "retention"
+        ],
+        "summary": "Approve All",
+        "description": "Approve every waiting entry, if there are as many as the operator saw.",
+        "operationId": "approve_all_retention_approve_all_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetentionApproveAll"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionApproved"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/retention/{mark_id}/approve": {
+      "post": {
+        "tags": [
+          "retention"
+        ],
+        "summary": "Approve",
+        "description": "Approve one entry's deletion. Safe to repeat; also the retry of a failed one.",
+        "operationId": "approve_retention__mark_id__approve_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "mark_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Mark Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/retention/{mark_id}/keep": {
+      "post": {
+        "tags": [
+          "retention"
+        ],
+        "summary": "Keep",
+        "description": "Never list this one again: set the keep flag and drop the mark.\n\nIts own endpoint because PATCH refuses an archived record.",
+        "operationId": "keep_retention__mark_id__keep_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "mark_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Mark Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/research/settings": {
       "get": {
         "tags": [
@@ -3180,6 +3453,55 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/organizations/{organization_id}/retention": {
+      "get": {
+        "tags": [
+          "organizations"
+        ],
+        "summary": "Get Organization Retention",
+        "description": "Whether and when this record is due for deletion (GDPR.md section 3).",
+        "operationId": "get_organization_retention_organizations__organization_id__retention_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Organization Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordRetention"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -12851,6 +13173,11 @@
             "type": "integer",
             "title": "Sequence Steps Due",
             "default": 0
+          },
+          "retention_pending": {
+            "type": "integer",
+            "title": "Retention Pending",
+            "default": 0
           }
         },
         "type": "object",
@@ -14907,6 +15234,11 @@
             "title": "Do Not Contact",
             "default": false
           },
+          "retention_keep": {
+            "type": "boolean",
+            "title": "Retention Keep",
+            "default": false
+          },
           "keep_in_touch_days": {
             "anyOf": [
               {
@@ -15242,6 +15574,11 @@
           "do_not_contact": {
             "type": "boolean",
             "title": "Do Not Contact",
+            "default": false
+          },
+          "retention_keep": {
+            "type": "boolean",
+            "title": "Retention Keep",
             "default": false
           },
           "keep_in_touch_days": {
@@ -15669,6 +16006,17 @@
               }
             ],
             "title": "Do Not Contact"
+          },
+          "retention_keep": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Keep"
           },
           "keep_in_touch_days": {
             "anyOf": [
@@ -16430,6 +16778,18 @@
             ],
             "title": "Notes"
           },
+          "anonymized_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anonymized At"
+          },
           "contact_id": {
             "anyOf": [
               {
@@ -16666,6 +17026,7 @@
           "closed_at",
           "stage_changed_at",
           "notes",
+          "anonymized_at",
           "contact_id",
           "organization_id",
           "contact_name",
@@ -20157,6 +20518,11 @@
             "type": "boolean",
             "title": "Do Not Contact",
             "default": false
+          },
+          "retention_keep": {
+            "type": "boolean",
+            "title": "Retention Keep",
+            "default": false
           }
         },
         "type": "object",
@@ -20299,6 +20665,11 @@
           "do_not_contact": {
             "type": "boolean",
             "title": "Do Not Contact",
+            "default": false
+          },
+          "retention_keep": {
+            "type": "boolean",
+            "title": "Retention Keep",
             "default": false
           },
           "id": {
@@ -20488,6 +20859,17 @@
               }
             ],
             "title": "Do Not Contact"
+          },
+          "retention_keep": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Keep"
           }
         },
         "type": "object",
@@ -21095,6 +21477,37 @@
           "limit"
         ],
         "title": "Page[ProjectRead]"
+      },
+      "Page_RetentionEntry_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RetentionEntry"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "skip": {
+            "type": "integer",
+            "title": "Skip"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "skip",
+          "limit"
+        ],
+        "title": "Page[RetentionEntry]"
       },
       "Page_SequenceEnrollmentRead_": {
         "properties": {
@@ -22919,6 +23332,54 @@
         "title": "Rate",
         "description": "A rate with both of its counts: \"25% · 3 of 12\" is honest where 25% is\nnot, because the counts here are small. `rate` is None, not 0, when there is\nnothing to divide by."
       },
+      "RecordRetention": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "due",
+              "approved",
+              "kept",
+              "not_outreach"
+            ],
+            "title": "Status"
+          },
+          "reasons": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "keep_flag",
+                "won_deal",
+                "project",
+                "customer",
+                "personal_network",
+                "inbound"
+              ]
+            },
+            "type": "array",
+            "title": "Reasons"
+          },
+          "last_contact_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Last Contact On"
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Due On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "reasons",
+          "last_contact_on",
+          "due_on"
+        ],
+        "title": "RecordRetention"
+      },
       "RefreshTokenBody": {
         "properties": {
           "refresh_token": {
@@ -23188,6 +23649,181 @@
           "model_name"
         ],
         "title": "ResearchSettingsUpdate"
+      },
+      "RetentionApproveAll": {
+        "properties": {
+          "expected": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expected"
+        ],
+        "title": "RetentionApproveAll"
+      },
+      "RetentionApproved": {
+        "properties": {
+          "approved": {
+            "type": "integer",
+            "title": "Approved"
+          }
+        },
+        "type": "object",
+        "required": [
+          "approved"
+        ],
+        "title": "RetentionApproved"
+      },
+      "RetentionCounts": {
+        "properties": {
+          "contacts": {
+            "type": "integer",
+            "title": "Contacts"
+          },
+          "interactions": {
+            "type": "integer",
+            "title": "Interactions"
+          },
+          "letters": {
+            "type": "integer",
+            "title": "Letters"
+          },
+          "documents": {
+            "type": "integer",
+            "title": "Documents"
+          },
+          "tasks": {
+            "type": "integer",
+            "title": "Tasks"
+          },
+          "captures": {
+            "type": "integer",
+            "title": "Captures"
+          },
+          "lead_candidates": {
+            "type": "integer",
+            "title": "Lead Candidates"
+          },
+          "deals": {
+            "type": "integer",
+            "title": "Deals"
+          }
+        },
+        "type": "object",
+        "required": [
+          "contacts",
+          "interactions",
+          "letters",
+          "documents",
+          "tasks",
+          "captures",
+          "lead_candidates",
+          "deals"
+        ],
+        "title": "RetentionCounts",
+        "description": "What approving an entry removes. `deals` are anonymized, not deleted."
+      },
+      "RetentionEntry": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "organization",
+              "contact",
+              "deal"
+            ],
+            "title": "Kind"
+          },
+          "record_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Record Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived"
+          },
+          "last_contact_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Last Contact On"
+          },
+          "marked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Marked At"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/RetentionCounts"
+          },
+          "paperless_copies": {
+            "type": "integer",
+            "title": "Paperless Copies"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "record_id",
+          "name",
+          "archived",
+          "last_contact_on",
+          "marked_at",
+          "approved_at",
+          "error",
+          "counts",
+          "paperless_copies"
+        ],
+        "title": "RetentionEntry"
+      },
+      "RetentionPending": {
+        "properties": {
+          "pending": {
+            "type": "integer",
+            "title": "Pending"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pending"
+        ],
+        "title": "RetentionPending"
       },
       "SalesCycle": {
         "properties": {

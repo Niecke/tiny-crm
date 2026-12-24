@@ -165,3 +165,5 @@ class BriefingRead(BaseModel):
     sequences_replied: list[BriefingRepliedSequence] = []
     # How many of the overdue and due-today tasks are sequence steps.
     sequence_steps_due: int = 0
+    # Entries on the Data retention page waiting for approval.
+    retention_pending: int = 0

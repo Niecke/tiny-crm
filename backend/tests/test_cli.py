@@ -19,16 +19,18 @@ from fastapi_users.db import SQLAlchemyUserDatabase
 from httpx2 import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from typer.testing import CliRunner
 
-from app import cli
+from app import cli, retention
 from app.auth.users import User
 from app.importers.lead_database import read_leads
 from app.importers.letters import LetterSource, read_files
-from app.models import Deal, Organization
+from app.models import Deal, Organization, RetentionMark
 from app.models.lead import LeadCandidate
 from app.models.letter import Letter
 from tests.conftest import Account, Outbox, create_resource
 from tests.fake_google import FakeGoogle, connect_and_confirm, invalid_grant
+from tests.retention_data import count, seed_acme
 from tests.test_lead_database_import import SCHEMA
 from tests.test_letter_import import letter_text
 from tests.test_password_reset import token_from
@@ -450,3 +452,44 @@ async def test_link_leads_refuses_an_unknown_user(
 
     assert exit_info.value.exit_code == 1
     assert "no user with the address nobody@example.com" in capsys.readouterr().err
+
+
+async def test_retention_report_lists_ids_and_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+) -> None:
+    monkeypatch.setattr(cli, "_session_factory", session_factory)
+
+    async def refuse(key: str) -> None:
+        raise AssertionError("the report must not touch a file")
+
+    monkeypatch.setattr(retention, "delete_object_all_versions", refuse)
+    acme = await seed_acme(session_factory, alice)
+
+    report = "\n".join(await cli._retention_report(datetime.now(UTC)))
+
+    assert f"would mark: 1 (organization {acme.ids['organization']})" in report
+    assert f"delete 1 contacts: {acme.ids['contact']}" in report
+    assert f"mask 1 deals: {acme.ids['deal']}" in report
+    for name in ("Acme", "Maria", "Muster", "alice@"):
+        assert name not in report
+    assert await count(session_factory, RetentionMark) == 0
+    assert await count(session_factory, LeadCandidate) == 1
+    # Two years before the last contact was, nothing is due.
+    early = "\n".join(await cli._retention_report(datetime(2019, 1, 1, tzinfo=UTC)))
+    assert "would mark: 0" in early
+
+
+def test_retention_report_as_of_is_that_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[datetime] = []
+
+    async def fake(now: datetime) -> None:
+        seen.append(now)
+
+    monkeypatch.setattr(cli, "_print_retention_report", fake)
+
+    result = CliRunner().invoke(cli.cli, ["retention-report", "--as-of", "2029-03-01"])
+
+    assert result.exit_code == 0, result.output
+    assert seen == [datetime(2029, 3, 1, 3, 37, tzinfo=UTC)]

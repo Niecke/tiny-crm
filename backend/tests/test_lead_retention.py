@@ -15,8 +15,10 @@ from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.interaction import Interaction
 from app.models.lead import LeadBlock, LeadCandidate
+from app.models.letter import Letter
 from app.models.organization import Organization
 from app.models.proposal import AgentProposal
+from app.models.retention import RetentionMark
 from tests.conftest import Account
 
 RunJobs = Callable[[], Awaitable[None]]
@@ -90,7 +92,8 @@ async def test_an_old_collection_date_does_not_beat_a_recent_contact(
 async def _promoted(
     session: AsyncSession, account: Account, name: str
 ) -> tuple[LeadCandidate, Organization]:
-    org = Organization(user_id=account.id, name=name)
+    # Added long ago: a new one with nothing else would count as a last contact.
+    org = Organization(user_id=account.id, name=name, created_at=JUST_OVER.replace(tzinfo=None))
     session.add(org)
     await session.flush()
     lead = await _candidate(
@@ -101,6 +104,31 @@ async def _promoted(
         promoted_organization_id=org.id,
     )
     return lead, org
+
+
+@pytest.mark.parametrize("flagged", ["organization", "contact"])
+async def test_keep_keeps_the_candidate_of_the_organization(
+    session_factory: async_sessionmaker[AsyncSession], alice: Account, flagged: str
+) -> None:
+    async with session_factory() as session:
+        _, org = await _promoted(session, alice, "kept")
+        await _promoted(session, alice, "silent")
+        if flagged == "organization":
+            org.retention_keep = True
+        else:
+            session.add(
+                Contact(
+                    user_id=alice.id,
+                    name="c",
+                    organization_id=org.id,
+                    retention_keep=True,
+                    created_at=JUST_OVER.replace(tzinfo=None),
+                )
+            )
+        await session.commit()
+
+    assert await _purge(session_factory) == (1, 0)
+    assert await _names(session_factory) == {"kept"}
 
 
 async def _interaction(session: AsyncSession, account: Account, **links: Any) -> None:
@@ -142,8 +170,15 @@ async def test_deleting_a_promoted_candidate_leaves_the_business_records(
 ) -> None:
     async with session_factory() as session:
         _, org = await _promoted(session, alice, "Gone")
-        deal = Deal(user_id=alice.id, title="d", organization_id=org.id, stage_changed_at=NOW)
-        contact = Contact(user_id=alice.id, name="c", organization_id=org.id)
+        # Old, like everything else here: a recent stage change or contact would
+        # count as a last contact.
+        deal = Deal(user_id=alice.id, title="d", organization_id=org.id, stage_changed_at=JUST_OVER)
+        contact = Contact(
+            user_id=alice.id,
+            name="c",
+            organization_id=org.id,
+            created_at=JUST_OVER.replace(tzinfo=None),
+        )
         session.add_all([deal, contact])
         await session.flush()
         old = Interaction(user_id=alice.id, subject="old", occurred_at=JUST_OVER, deals=[deal])
@@ -155,6 +190,63 @@ async def test_deleting_a_promoted_candidate_leaves_the_business_records(
     async with session_factory() as session:
         for model in (Organization, Deal, Contact, Interaction):
             assert await session.scalar(select(func.count()).select_from(model)) == 1
+
+
+@pytest.mark.parametrize("source", ["letter", "stage change", "new contact"])
+async def test_a_recent_letter_stage_change_or_contact_keeps_a_promoted_candidate(
+    session_factory: async_sessionmaker[AsyncSession], alice: Account, source: str
+) -> None:
+    async with session_factory() as session:
+        _, org = await _promoted(session, alice, "kept")
+        contact = Contact(
+            user_id=alice.id,
+            name="c",
+            organization_id=org.id,
+            created_at=(JUST_INSIDE if source == "new contact" else JUST_OVER).replace(tzinfo=None),
+        )
+        session.add(contact)
+        await session.flush()
+        # Filed under the contact only: it counts through the contact's organization.
+        deal = Deal(
+            user_id=alice.id,
+            title="d",
+            contact_id=contact.id,
+            stage_changed_at=JUST_INSIDE if source == "stage change" else JUST_OVER,
+        )
+        session.add(deal)
+        await session.flush()
+        if source == "letter":
+            session.add(Letter(user_id=alice.id, deal_id=deal.id, sent_on=JUST_INSIDE.date()))
+        await session.commit()
+
+    assert await _purge(session_factory) == (0, 0)
+
+
+async def test_a_candidate_of_a_marked_organization_waits_for_the_approval(
+    session_factory: async_sessionmaker[AsyncSession], alice: Account
+) -> None:
+    async with session_factory() as session:
+        _, org = await _promoted(session, alice, "marked")
+        session.add(RetentionMark(user_id=alice.id, organization_id=org.id, marked_at=NOW))
+        await session.commit()
+
+    assert await _purge(session_factory) == (0, 0)
+    assert await _names(session_factory) == {"marked"}
+
+
+@pytest.mark.parametrize(("created_at", "kept"), [(JUST_INSIDE, True), (JUST_OVER, False)])
+async def test_an_organization_with_nothing_else_keeps_its_candidate_while_it_is_new(
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+    created_at: datetime,
+    kept: bool,
+) -> None:
+    async with session_factory() as session:
+        _, org = await _promoted(session, alice, "lead")
+        org.created_at = created_at.replace(tzinfo=None)
+        await session.commit()
+
+    assert await _purge(session_factory) == (0 if kept else 1, 0)
 
 
 @pytest.mark.parametrize("reason", ["objection", "deleted", "other"])

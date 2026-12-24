@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -11,8 +12,11 @@ from app.auth.users import User
 from app.db import contains, count_rows, get_session, reserved_id
 from app.models.contact import Contact
 from app.models.organization import Organization
+from app.routers.briefing import current_time
+from app.routers.retention import record_retention
 from app.schemas.organization import OrganizationCreate, OrganizationRead, OrganizationUpdate
 from app.schemas.page import Page
+from app.schemas.retention import RecordRetention
 
 router = APIRouter(prefix="/organizations", tags=["organizations"])
 
@@ -57,6 +61,7 @@ def _to_read(organization: Organization, contact_count: int) -> OrganizationRead
         consent_since=organization.consent_since,
         consent_source=organization.consent_source,
         do_not_contact=organization.do_not_contact,
+        retention_keep=organization.retention_keep,
         contact_count=contact_count,
         archived_at=organization.archived_at,
         version=organization.version,
@@ -131,6 +136,18 @@ async def apply_create(
     session.add(organization)
     await session.flush()
     return organization
+
+
+@router.get("/{organization_id}/retention", response_model=RecordRetention)
+async def get_organization_retention(
+    organization_id: UUID,
+    now: datetime = Depends(current_time),
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> RecordRetention:
+    """Whether and when this record is due for deletion (GDPR.md section 3)."""
+    organization = await _get_owned(session, organization_id, user)
+    return await record_retention(session, organization, now)
 
 
 @router.post("/", response_model=OrganizationRead, status_code=201)

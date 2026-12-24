@@ -6,6 +6,7 @@ import { logout, meQuery } from '../auth'
 import { releaseSession } from '../session'
 import { captureCountQuery } from '../captures'
 import { proposalCountQuery } from '../proposals'
+import { retentionCountQuery } from '../retention'
 import { dueCountQuery as dueTasksQuery } from '../tasks'
 import { dueCountQuery } from '../watches'
 import { GlobalSearch } from './GlobalSearch'
@@ -23,6 +24,7 @@ const nav: { label: string; to: LinkProps['to'] }[] = [
   { label: 'Numbers', to: '/numbers' },
   { label: 'Inbox', to: '/inbox' },
   { label: 'Approvals', to: '/approvals' },
+  { label: 'Data retention', to: '/retention' },
   { label: 'Leads', to: '/leads' },
   { label: 'Organizations', to: '/organizations' },
   { label: 'Contacts', to: '/contacts' },
@@ -54,6 +56,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   // Asked again every minute: AI research adds to it from the background (#322).
   const { data: proposals } = useQuery({ ...proposalCountQuery(api), refetchInterval: 60_000 })
   const approvals = proposals?.pending ?? 0
+  // Data due for deletion: nothing goes until it is approved, and only this
+  // says it is waiting. The nightly job adds to it, so it is asked again too.
+  const { data: retention } = useQuery({ ...retentionCountQuery(api), refetchInterval: 60_000 })
+  const deletions = retention?.pending ?? 0
   // Sources due for a sweep, on the Watches entry, for the same reason: a
   // watch list nobody looks at is the failure it exists to prevent.
   const { data: due = 0 } = useQuery(dueCountQuery(api))
@@ -78,11 +84,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           variant="quiet"
           className="menu-button"
           onPress={() => setMenuOpen(true)}
-          aria-label={menuLabel(waiting, approvals)}
+          aria-label={menuLabel(waiting, approvals, deletions)}
         >
-          {waiting + approvals > 0 && (
+          {waiting + approvals + deletions > 0 && (
             <span className="nav-count" aria-hidden="true">
-              {waiting + approvals}
+              {waiting + approvals + deletions}
             </span>
           )}
           <span className="menu-icon" aria-hidden="true" />
@@ -92,7 +98,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside className="sidebar">
         <div className="brand">tinyCRM</div>
         <QuickCaptureButton className="quick-note-sidebar" />
-        <NavLinks waiting={waiting} approvals={approvals} due={due} dueTasks={dueTasks} />
+        <NavLinks waiting={waiting} approvals={approvals} deletions={deletions} due={due} dueTasks={dueTasks} />
         <Account />
       </aside>
 
@@ -107,7 +113,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                 ×
               </Button>
             </div>
-            <NavLinks waiting={waiting} approvals={approvals} due={due} dueTasks={dueTasks} onNavigate={() => setMenuOpen(false)} />
+            <NavLinks
+              waiting={waiting}
+              approvals={approvals}
+              deletions={deletions}
+              due={due}
+              dueTasks={dueTasks}
+              onNavigate={() => setMenuOpen(false)}
+            />
             <Account />
           </Dialog>
         </Modal>
@@ -126,10 +139,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   )
 }
 
-function menuLabel(waiting: number, approvals: number): string {
+function menuLabel(waiting: number, approvals: number, deletions: number): string {
   const parts = [
     waiting > 0 && `${waiting} waiting in the inbox`,
     approvals > 0 && `${approvals} pending approval`,
+    deletions > 0 && `${deletions} due for deletion`,
   ].filter(Boolean)
   return parts.length ? `Menu, ${parts.join(', ')}` : 'Menu'
 }
@@ -137,12 +151,14 @@ function menuLabel(waiting: number, approvals: number): string {
 function NavLinks({
   waiting,
   approvals,
+  deletions,
   due,
   dueTasks,
   onNavigate,
 }: {
   waiting: number
   approvals: number
+  deletions: number
   due: number
   dueTasks: number
   onNavigate?: () => void
@@ -170,6 +186,11 @@ function NavLinks({
           {item.to === '/approvals' && approvals > 0 && (
             <span className="nav-count" aria-label={`${approvals} pending`}>
               {approvals}
+            </span>
+          )}
+          {item.to === '/retention' && deletions > 0 && (
+            <span className="nav-count" aria-label={`${deletions} due for deletion`}>
+              {deletions}
             </span>
           )}
           {item.to === '/tasks' && dueTasks > 0 && (

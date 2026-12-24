@@ -252,6 +252,8 @@ class DealRead(BaseModel):
     # was recorded carry their creation time — a floor, not the real move.
     stage_changed_at: datetime
     notes: str | None
+    # Set once retention removed the personal data; the deal is read-only then.
+    anonymized_at: datetime | None
 
     contact_id: UUID | None
     organization_id: UUID | None

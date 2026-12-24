@@ -37,7 +37,7 @@ from app.briefing import DayWindow
 from app.config import settings
 from app.db import contains, count_rows, get_session, reserved_id
 from app.email_match import same_email
-from app.google_sync import DELETED_TAG
+from app.google_sync import DELETED_TAG, queue_google_deletes
 from app.importers.vcard import contact_to_vcard, contacts_to_vcards, import_vcards
 from app.models.attention import (
     REPLY_DAYS,
@@ -50,12 +50,12 @@ from app.models.capture import Capture
 from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.document import Document, document_contacts
-from app.models.google import GoogleContactLink, GooglePendingDelete
 from app.models.interaction import Interaction, interaction_contacts
 from app.models.organization import Organization
 from app.models.project import Project
 from app.models.task import Task
 from app.routers.briefing import current_time
+from app.routers.retention import record_retention
 from app.schemas.contact import (
     ContactAttention,
     ContactCreate,
@@ -70,6 +70,7 @@ from app.schemas.contact import (
 )
 from app.schemas.import_export import VCardImportSummary
 from app.schemas.page import Page
+from app.schemas.retention import RecordRetention
 from app.schemas.timeline import TimelineItemRead, TimelineItemType
 from app.tag_filter import has_tags
 from app.uploads import checked_size
@@ -632,6 +633,18 @@ async def apply_create(
     return contact
 
 
+@router.get("/{contact_id}/retention", response_model=RecordRetention)
+async def get_contact_retention(
+    contact_id: UUID,
+    now: datetime = Depends(current_time),
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> RecordRetention:
+    """Whether and when this record is due for deletion (GDPR.md section 3)."""
+    contact = await _get_owned(session, contact_id, user)
+    return await record_retention(session, contact, now)
+
+
 @router.post("/", response_model=ContactRead, status_code=201)
 async def create_contact(
     body: ContactCreate,
@@ -774,6 +787,8 @@ async def apply_merge(
     survivor.tags = list(
         dict.fromkeys([*survivor.tags, *(t for t in duplicate.tags if t != DELETED_TAG)])
     )
+    # Never blank, so the loop above does not fill it: kept if either was.
+    survivor.retention_keep = survivor.retention_keep or duplicate.retention_keep
     record_update(session, user, survivor, before)
 
     mark_archived(session, duplicate, True, user)
@@ -838,17 +853,6 @@ async def delete_contact(
     contact = await _get_owned(session, contact_id, user)
     require_archived(contact, "Contact")
     await erase_history(session, contact)
-    # The link goes with the contact; the Google contact goes on the next sync.
-    link = await session.scalar(
-        select(GoogleContactLink).where(GoogleContactLink.contact_id == contact.id)
-    )
-    if link is not None:
-        session.add(
-            GooglePendingDelete(
-                user_id=user.id,
-                account_email=link.account_email,
-                resource_name=link.resource_name,
-            )
-        )
+    await queue_google_deletes(session, user.id, [contact.id])
     await session.delete(contact)
     await session.commit()

@@ -73,7 +73,12 @@ export const firstContactBasisOptions: { value: FirstContactBasis; label: string
 
 // What a record starts with when nothing has been recorded: the safe
 // assumption, and the server's default. For bodies built outside the forms.
-export const NO_CHANNEL_BASIS = { first_contact_basis: 'postal_or_in_person_only', do_not_contact: false } as const
+export const NO_CHANNEL_BASIS = {
+  first_contact_basis: 'postal_or_in_person_only',
+  do_not_contact: false,
+  // Not marked as keep either (data retention).
+  retention_keep: false,
+} as const
 
 export type ChannelState = {
   emailAllowed: boolean

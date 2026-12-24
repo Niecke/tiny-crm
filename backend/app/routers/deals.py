@@ -235,6 +235,12 @@ def _decided_side(stage: str) -> str | None:
     return "lost" if stage == "lost" else "won"
 
 
+def _require_personal(deal: Deal) -> None:
+    """Refuse to change a deal whose personal data retention removed (#596)."""
+    if deal.anonymized_at is not None:
+        raise HTTPException(status_code=409, detail="Deal is anonymized")
+
+
 def apply_stage(
     deal: Deal,
     stage: str,
@@ -562,6 +568,7 @@ async def apply_update(session: AsyncSession, deal_id: UUID, body: DealUpdate, u
     """Validate and apply a deal change without committing; see apply_create."""
     deal = await _get_owned(session, deal_id, user)
     require_live(deal, "Deal")
+    _require_personal(deal)
 
     # exclude_unset=True — only update fields the caller actually sent
     updates = body.model_dump(exclude_unset=True)
@@ -658,6 +665,7 @@ async def change_stage(
     """
     deal = await _get_owned(session, deal_id, user)
     require_live(deal, "Deal")
+    _require_personal(deal)
 
     _reject_orphan_lost_fields(body.stage, body.model_dump(include=set(LOST_FIELDS)))
     # A deal that is already lost and stays lost keeps whatever the body does

@@ -194,6 +194,7 @@ def to_read(briefing: Briefing) -> BriefingRead:
             for r in briefing.sequences_replied
         ],
         sequence_steps_due=briefing.sequence_steps_due,
+        retention_pending=briefing.retention_pending,
     )
 
 

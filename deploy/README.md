@@ -1169,6 +1169,18 @@ deploy/admin-cli.sh tinycrm link-leads you@example.com --apply   # write
 
 Safe to repeat: a linked lead is not looked at again.
 
+#### Looking at what retention will do
+
+`retention-report` lists, per user and as ids and counts only, what the next
+nightly run would mark for deletion, what approving would remove and what the run
+deletes itself (GDPR.md section 3). It writes nothing; deletions are approved in
+the app. `--as-of` looks ahead:
+
+```bash
+deploy/admin-cli.sh tinycrm retention-report
+deploy/admin-cli.sh tinycrm retention-report --as-of 2029-01-01
+```
+
 #### Importing letters already sent
 
 `import-letters EMAIL PATH...` loads letter files from `briefe/` as sent letters

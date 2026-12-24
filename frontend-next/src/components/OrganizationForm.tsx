@@ -29,6 +29,7 @@ const formSchema = z.object({
   consent_since: z.string(),
   consent_source: optional,
   do_not_contact: z.boolean(),
+  retention_keep: z.boolean(),
 })
 
 type FormInput = z.input<typeof formSchema>
@@ -46,6 +47,7 @@ const toBody = (values: FormOutput): OrganizationCreate => ({
   consent_since: values.consent_since || null,
   consent_source: values.consent_source || null,
   do_not_contact: values.do_not_contact,
+  retention_keep: values.retention_keep,
 })
 
 const toDefaults = (org?: OrganizationRead): FormInput => ({
@@ -60,6 +62,7 @@ const toDefaults = (org?: OrganizationRead): FormInput => ({
   consent_since: org?.consent_since ?? '',
   consent_source: org?.consent_source ?? '',
   do_not_contact: org?.do_not_contact ?? false,
+  retention_keep: org?.retention_keep ?? false,
 })
 
 export function OrganizationForm({
@@ -153,6 +156,19 @@ export function OrganizationForm({
           )}
         />
       </fieldset>
+      <Controller
+        control={control}
+        name="retention_keep"
+        render={({ field }) => (
+          <Checkbox
+            isSelected={field.value}
+            onChange={field.onChange}
+            description="Never list this for deletion. Outreach data is otherwise listed 2 years after the last contact."
+          >
+            Keep
+          </Checkbox>
+        )}
+      />
       <FormTextField control={control} name="notes" label="Notes" rows={10} />
 
       {error && (

@@ -24,6 +24,8 @@ class OrganizationCreate(BaseModel):
     consent_since: date | None = None
     consent_source: str | None = None
     do_not_contact: bool = False
+    # Never list this record for deletion (GDPR.md section 3).
+    retention_keep: bool = False
 
 
 # PATCH uses the same fields but all optional — only sent fields are updated
@@ -39,6 +41,7 @@ class OrganizationUpdate(VersionedUpdate):
     consent_since: date | None = None
     consent_source: str | None = None
     do_not_contact: bool | None = None
+    retention_keep: bool | None = None
 
     @model_validator(mode="after")
     def _channel_fields_are_not_blanked(self) -> Self:

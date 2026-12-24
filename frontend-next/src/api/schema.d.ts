@@ -155,6 +155,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/contacts/{contact_id}/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Contact Retention
+         * @description Whether and when this record is due for deletion (GDPR.md section 3).
+         */
+        get: operations["get_contact_retention_contacts__contact_id__retention_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/contacts/{contact_id}/merge": {
         parameters: {
             query?: never;
@@ -630,6 +650,105 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/retention/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Entries
+         * @description What is due for deletion, oldest last contact first.
+         */
+        get: operations["list_entries_retention__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/retention/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Count Pending */
+        get: operations["count_pending_retention_count_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/retention/approve-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve All
+         * @description Approve every waiting entry, if there are as many as the operator saw.
+         */
+        post: operations["approve_all_retention_approve_all_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/retention/{mark_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve
+         * @description Approve one entry's deletion. Safe to repeat; also the retry of a failed one.
+         */
+        post: operations["approve_retention__mark_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/retention/{mark_id}/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep
+         * @description Never list this one again: set the keep flag and drop the mark.
+         *
+         *     Its own endpoint because PATCH refuses an archived record.
+         */
+        post: operations["keep_retention__mark_id__keep_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/research/settings": {
         parameters: {
             query?: never;
@@ -957,6 +1076,26 @@ export interface paths {
         head?: never;
         /** Update Organization */
         patch: operations["update_organization_organizations__organization_id__patch"];
+        trace?: never;
+    };
+    "/organizations/{organization_id}/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Organization Retention
+         * @description Whether and when this record is due for deletion (GDPR.md section 3).
+         */
+        get: operations["get_organization_retention_organizations__organization_id__retention_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/organizations/{organization_id}/archive": {
@@ -3768,6 +3907,11 @@ export interface components {
              * @default 0
              */
             sequence_steps_due: number;
+            /**
+             * Retention Pending
+             * @default 0
+             */
+            retention_pending: number;
         };
         /** BriefingRepliedSequence */
         BriefingRepliedSequence: {
@@ -4387,6 +4531,11 @@ export interface components {
              * @default false
              */
             do_not_contact: boolean;
+            /**
+             * Retention Keep
+             * @default false
+             */
+            retention_keep: boolean;
             /** Keep In Touch Days */
             keep_in_touch_days?: number | null;
             /**
@@ -4468,6 +4617,11 @@ export interface components {
              * @default false
              */
             do_not_contact: boolean;
+            /**
+             * Retention Keep
+             * @default false
+             */
+            retention_keep: boolean;
             /** Keep In Touch Days */
             keep_in_touch_days?: number | null;
             /**
@@ -4555,6 +4709,8 @@ export interface components {
             consent_source?: string | null;
             /** Do Not Contact */
             do_not_contact?: boolean | null;
+            /** Retention Keep */
+            retention_keep?: boolean | null;
             /** Keep In Touch Days */
             keep_in_touch_days?: number | null;
             /** Tags */
@@ -4727,6 +4883,8 @@ export interface components {
             stage_changed_at: string;
             /** Notes */
             notes: string | null;
+            /** Anonymized At */
+            anonymized_at: string | null;
             /** Contact Id */
             contact_id: string | null;
             /** Organization Id */
@@ -5859,6 +6017,11 @@ export interface components {
              * @default false
              */
             do_not_contact: boolean;
+            /**
+             * Retention Keep
+             * @default false
+             */
+            retention_keep: boolean;
         };
         /**
          * OrganizationMatch
@@ -5907,6 +6070,11 @@ export interface components {
              */
             do_not_contact: boolean;
             /**
+             * Retention Keep
+             * @default false
+             */
+            retention_keep: boolean;
+            /**
              * Id
              * Format: uuid
              */
@@ -5954,6 +6122,8 @@ export interface components {
             consent_source?: string | null;
             /** Do Not Contact */
             do_not_contact?: boolean | null;
+            /** Retention Keep */
+            retention_keep?: boolean | null;
         };
         /**
          * OutcomeMetrics
@@ -6190,6 +6360,17 @@ export interface components {
         Page_ProjectRead_: {
             /** Items */
             items: components["schemas"]["ProjectRead"][];
+            /** Total */
+            total: number;
+            /** Skip */
+            skip: number;
+            /** Limit */
+            limit: number;
+        };
+        /** Page[RetentionEntry] */
+        Page_RetentionEntry_: {
+            /** Items */
+            items: components["schemas"]["RetentionEntry"][];
             /** Total */
             total: number;
             /** Skip */
@@ -6803,6 +6984,26 @@ export interface components {
             /** Out Of */
             out_of: number;
         };
+        /** RecordRetention */
+        RecordRetention: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "scheduled" | "due" | "approved" | "kept" | "not_outreach";
+            /** Reasons */
+            reasons: ("keep_flag" | "won_deal" | "project" | "customer" | "personal_network" | "inbound")[];
+            /**
+             * Last Contact On
+             * Format: date
+             */
+            last_contact_on: string;
+            /**
+             * Due On
+             * Format: date
+             */
+            due_on: string;
+        };
         /** RefreshTokenBody */
         RefreshTokenBody: {
             /** Refresh Token */
@@ -6920,6 +7121,82 @@ export interface components {
             search_provider: "none" | "tavily";
             /** Search Api Key */
             search_api_key?: string | null;
+        };
+        /** RetentionApproveAll */
+        RetentionApproveAll: {
+            /** Expected */
+            expected: number;
+        };
+        /** RetentionApproved */
+        RetentionApproved: {
+            /** Approved */
+            approved: number;
+        };
+        /**
+         * RetentionCounts
+         * @description What approving an entry removes. `deals` are anonymized, not deleted.
+         */
+        RetentionCounts: {
+            /** Contacts */
+            contacts: number;
+            /** Interactions */
+            interactions: number;
+            /** Letters */
+            letters: number;
+            /** Documents */
+            documents: number;
+            /** Tasks */
+            tasks: number;
+            /** Captures */
+            captures: number;
+            /** Lead Candidates */
+            lead_candidates: number;
+            /** Deals */
+            deals: number;
+        };
+        /** RetentionEntry */
+        RetentionEntry: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "organization" | "contact" | "deal";
+            /**
+             * Record Id
+             * Format: uuid
+             */
+            record_id: string;
+            /** Name */
+            name: string;
+            /** Archived */
+            archived: boolean;
+            /**
+             * Last Contact On
+             * Format: date
+             */
+            last_contact_on: string;
+            /**
+             * Marked At
+             * Format: date-time
+             */
+            marked_at: string;
+            /** Approved At */
+            approved_at: string | null;
+            /** Error */
+            error: string | null;
+            counts: components["schemas"]["RetentionCounts"];
+            /** Paperless Copies */
+            paperless_copies: number;
+        };
+        /** RetentionPending */
+        RetentionPending: {
+            /** Pending */
+            pending: number;
         };
         /**
          * SalesCycle
@@ -8449,6 +8726,37 @@ export interface operations {
             };
         };
     };
+    get_contact_retention_contacts__contact_id__retention_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordRetention"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     merge_contact_contacts__contact_id__merge_post: {
         parameters: {
             query?: never;
@@ -9246,6 +9554,151 @@ export interface operations {
             };
         };
     };
+    list_entries_retention__get: {
+        parameters: {
+            query?: {
+                skip?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_RetentionEntry_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    count_pending_retention_count_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionPending"];
+                };
+            };
+        };
+    };
+    approve_all_retention_approve_all_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetentionApproveAll"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionApproved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_retention__mark_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mark_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    keep_retention__mark_id__keep_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mark_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_settings_research_settings_get: {
         parameters: {
             query?: never;
@@ -9807,6 +10260,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrganizationRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_organization_retention_organizations__organization_id__retention_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordRetention"];
                 };
             };
             /** @description Validation Error */

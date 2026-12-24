@@ -12,6 +12,7 @@ import { MergeContactButton } from '../../../../components/MergeContact'
 import { useArchive } from '../../../../useArchive'
 import { EmailLink } from '../../../../components/EmailLink'
 import { Fact, Facts, Notes, ProfileMain } from '../../../../components/RecordPage'
+import { RetentionFact } from '../../../../components/RetentionFact'
 import { useSelectedTabInView } from '../../../../useSelectedTabInView'
 import {
   archiveContact,
@@ -413,6 +414,7 @@ function ContactDetail() {
 const safeUrl = (url: string) => (/^https?:\/\//i.test(url) ? url : `https://${url}`)
 
 function ContactFacts({ contact: c }: { contact: ContactRead }) {
+  const { api } = Route.useRouteContext()
   const freelancers = freelancerAnswer(c.works_with_freelancers)
   const channel = channelState(c)
   // A snooze that has run out is over: the contact is on the list again.
@@ -468,6 +470,7 @@ function ContactFacts({ contact: c }: { contact: ContactRead }) {
       )}
       {c.consent_since && <Fact label="Consent since">{formatDay(c.consent_since)}</Fact>}
       {c.consent_source && <Fact label="Consent source">{c.consent_source}</Fact>}
+      <RetentionFact api={api} kind="contact" id={c.id} />
       {c.website && (
         <Fact label="Website">
           <a href={safeUrl(c.website)} target="_blank" rel="noreferrer">

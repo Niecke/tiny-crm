@@ -48,8 +48,8 @@ FirstContactBasis = Literal[
     "existing_relationship",
 ]
 
-# The two channel fields stored NOT NULL: a PATCH may change them, not blank them.
-CHANNEL_NOT_NULL = ("first_contact_basis", "do_not_contact")
+# The channel fields and the keep flag are stored NOT NULL: a PATCH may change them, not blank them.
+CHANNEL_NOT_NULL = ("first_contact_basis", "do_not_contact", "retention_keep")
 
 # ISO 3166-1 alpha-2, upper-cased so "at" and "AT" are one country.
 CountryCode = Annotated[str, StringConstraints(to_upper=True, pattern=r"^[A-Za-z]{2}$")]
@@ -107,6 +107,8 @@ class ContactCreate(BaseModel):
     consent_source: str | None = None
     # Overrides every basis.
     do_not_contact: bool = False
+    # Never list this record for deletion (GDPR.md section 3).
+    retention_keep: bool = False
 
     # Days of silence after which the contact is due on /keep-in-touch; None is off.
     keep_in_touch_days: KeepInTouchDays | None = None
@@ -145,6 +147,7 @@ class ContactUpdate(VersionedUpdate):
     consent_since: date | None = None
     consent_source: str | None = None
     do_not_contact: bool | None = None
+    retention_keep: bool | None = None
 
     keep_in_touch_days: KeepInTouchDays | None = None
 

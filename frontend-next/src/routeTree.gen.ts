@@ -26,6 +26,7 @@ import { Route as AuthedNumbersRouteImport } from './routes/_authed/numbers'
 import { Route as AuthedOrganizationsRouteRouteImport } from './routes/_authed/organizations/route'
 import { Route as AuthedProfilesRouteRouteImport } from './routes/_authed/profiles/route'
 import { Route as AuthedProjectsRouteRouteImport } from './routes/_authed/projects/route'
+import { Route as AuthedRetentionRouteImport } from './routes/_authed/retention'
 import { Route as AuthedSearchRouteImport } from './routes/_authed/search'
 import { Route as AuthedSequencesRouteImport } from './routes/_authed/sequences'
 import { Route as AuthedSystemRouteImport } from './routes/_authed/system'
@@ -165,6 +166,11 @@ const AuthedProfilesRouteRoute = AuthedProfilesRouteRouteImport.update({
 const AuthedProjectsRouteRoute = AuthedProjectsRouteRouteImport.update({
   id: '/projects',
   path: '/projects',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedRetentionRoute = AuthedRetentionRouteImport.update({
+  id: '/retention',
+  path: '/retention',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedSearchRoute = AuthedSearchRouteImport.update({
@@ -479,6 +485,7 @@ export interface FileRoutesByFullPath {
   '/capture': typeof AuthedCaptureRoute
   '/keep-in-touch': typeof AuthedKeepInTouchRoute
   '/numbers': typeof AuthedNumbersRoute
+  '/retention': typeof AuthedRetentionRoute
   '/search': typeof AuthedSearchRoute
   '/sequences': typeof AuthedSequencesRoute
   '/system': typeof AuthedSystemRoute
@@ -540,6 +547,7 @@ export interface FileRoutesByTo {
   '/capture': typeof AuthedCaptureRoute
   '/keep-in-touch': typeof AuthedKeepInTouchRoute
   '/numbers': typeof AuthedNumbersRoute
+  '/retention': typeof AuthedRetentionRoute
   '/search': typeof AuthedSearchRoute
   '/sequences': typeof AuthedSequencesRoute
   '/system': typeof AuthedSystemRoute
@@ -615,6 +623,7 @@ export interface FileRoutesById {
   '/_authed/capture': typeof AuthedCaptureRoute
   '/_authed/keep-in-touch': typeof AuthedKeepInTouchRoute
   '/_authed/numbers': typeof AuthedNumbersRoute
+  '/_authed/retention': typeof AuthedRetentionRoute
   '/_authed/search': typeof AuthedSearchRoute
   '/_authed/sequences': typeof AuthedSequencesRoute
   '/_authed/system': typeof AuthedSystemRoute
@@ -691,6 +700,7 @@ export interface FileRouteTypes {
     | '/capture'
     | '/keep-in-touch'
     | '/numbers'
+    | '/retention'
     | '/search'
     | '/sequences'
     | '/system'
@@ -752,6 +762,7 @@ export interface FileRouteTypes {
     | '/capture'
     | '/keep-in-touch'
     | '/numbers'
+    | '/retention'
     | '/search'
     | '/sequences'
     | '/system'
@@ -826,6 +837,7 @@ export interface FileRouteTypes {
     | '/_authed/capture'
     | '/_authed/keep-in-touch'
     | '/_authed/numbers'
+    | '/_authed/retention'
     | '/_authed/search'
     | '/_authed/sequences'
     | '/_authed/system'
@@ -1008,6 +1020,13 @@ declare module '@tanstack/react-router' {
       path: '/projects'
       fullPath: '/projects'
       preLoaderRoute: typeof AuthedProjectsRouteRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/retention': {
+      id: '/_authed/retention'
+      path: '/retention'
+      fullPath: '/retention'
+      preLoaderRoute: typeof AuthedRetentionRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/search': {
@@ -1598,6 +1617,7 @@ interface AuthedRouteChildren {
   AuthedCaptureRoute: typeof AuthedCaptureRoute
   AuthedKeepInTouchRoute: typeof AuthedKeepInTouchRoute
   AuthedNumbersRoute: typeof AuthedNumbersRoute
+  AuthedRetentionRoute: typeof AuthedRetentionRoute
   AuthedSearchRoute: typeof AuthedSearchRoute
   AuthedSequencesRoute: typeof AuthedSequencesRoute
   AuthedSystemRoute: typeof AuthedSystemRoute
@@ -1630,6 +1650,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedCaptureRoute: AuthedCaptureRoute,
   AuthedKeepInTouchRoute: AuthedKeepInTouchRoute,
   AuthedNumbersRoute: AuthedNumbersRoute,
+  AuthedRetentionRoute: AuthedRetentionRoute,
   AuthedSearchRoute: AuthedSearchRoute,
   AuthedSequencesRoute: AuthedSequencesRoute,
   AuthedSystemRoute: AuthedSystemRoute,

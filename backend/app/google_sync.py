@@ -188,6 +188,26 @@ def read_state(state: str, nonce: str | None) -> UUID | None:
 # --- Connect and disconnect -----------------------------------------------------
 
 
+async def queue_google_deletes(
+    session: AsyncSession, user_id: UUID, contact_ids: list[UUID]
+) -> None:
+    """These contacts are about to be erased: their links go with them, and the
+    Google contacts on the next sync. The caller commits."""
+    links = await session.scalars(
+        select(GoogleContactLink).where(
+            GoogleContactLink.user_id == user_id, GoogleContactLink.contact_id.in_(contact_ids)
+        )
+    )
+    for link in links:
+        session.add(
+            GooglePendingDelete(
+                user_id=user_id,
+                account_email=link.account_email,
+                resource_name=link.resource_name,
+            )
+        )
+
+
 async def connect(session: AsyncSession, user_id: UUID, client: PeopleClient, code: str) -> None:
     """Store the grant from the consent screen and find or create the label.
 
