@@ -781,6 +781,8 @@ same path as `POST /interactions/`, without follow-up task or deal links.
 - **Once.** A second delivery of the same message (by Message-ID, else sender,
   date, subject and recipients) files nothing, also after the entry was deleted.
 - **Attachments** are ignored.
+- **Size.** A mail, sent or incoming, whose webhook call is over 10 MiB is
+  refused and not filed.
 
 **Incoming mail** (#602) reaches the same address by Gmail forwarding. It is
 filed with the same fields and limits as one done, **inbound** `email`
@@ -2020,6 +2022,12 @@ directly (`app/job_status.py`) — check them when upgrading it.
   **Requires `FORWARDED_ALLOW_IPS`** wherever Caddy fronts the API, or every
   user shares one bucket — which in turn requires the backend port not to be
   publicly reachable.
+- **Request body limit** (#603, `app/body_limit.py`): every route that reads a
+  body refuses one over 2 MiB with 413, before it is parsed or the caller authenticated,
+  whether the length is declared or the body chunked. Routes that take files
+  accept more: document upload and replace 27 MiB (for a 25 MB file), the vCard
+  and deal CSV imports 12 MiB (10 MB file), a card scan 12 MiB and a card import
+  about 15.3 MiB (two 5 MB photos), Brevo's mail webhook 10 MiB.
 - **Per-account login backoff** (`app/auth/throttle.py`):
   after `LOGIN_BACKOFF_FREE_FAILURES` (3) failed logins for one address, each
   further failure locks it for 2, 4, 8, … seconds up to
@@ -2111,7 +2119,7 @@ the frontend polls it to prompt a reload after a deploy.
 
 ## Tests
 
-- **Backend: 1,413 tests** (`cd backend && uv run pytest`). A scratch Postgres
+- **Backend: 2,556 tests** (`cd backend && uv run pytest`). A scratch Postgres
   database per session with its schema built once from the models; every table emptied
   before each test, and the session fails if the tests changed the schema; two
   accounts (Alice and Bob) with sessions opened directly, skipping the password hash.

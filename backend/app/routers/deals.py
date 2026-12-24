@@ -15,6 +15,7 @@ from app.archive import archived_is, require_archived, require_live, set_archive
 from app.audit import check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
 from app.auth.users import User
+from app.body_limit import DEFAULT_MAX_BODY_BYTES, max_body
 from app.briefing import DayWindow
 from app.config import settings
 from app.db import contains, count_rows, get_session, reserved_id
@@ -392,6 +393,7 @@ MAX_IMPORT_BYTES = 10 * 1024 * 1024  # 10 MB
 
 
 @router.post("/import", response_model=DealImportSummary)
+@max_body(MAX_IMPORT_BYTES + DEFAULT_MAX_BODY_BYTES, "File exceeds 10 MB limit")
 async def import_deals(
     file: UploadFile = File(...),
     format: str = Query(default="lead_generation"),

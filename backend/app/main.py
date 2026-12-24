@@ -13,6 +13,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app.access_log import AccessLogMiddleware
 from app.auth import fastapi_users
+from app.body_limit import BodyLimitMiddleware
 from app.config import Environment, settings
 from app.db import get_session
 from app.jobs import jobs_app
@@ -137,8 +138,13 @@ app = FastAPI(
     **api_docs_urls(settings.environment),
 )
 
-# The ceiling over all requests. Added first, so it is the innermost layer: its
-# 429 passes through CORS and the access log, and preflights are not counted.
+# Refuses an oversized request body (app/body_limit.py). Added first, so it is
+# the innermost layer: CORS, the login throttle and the access log all see its 413.
+app.add_middleware(BodyLimitMiddleware)
+
+# The ceiling over all requests. Outside the body limit, so that a refused body
+# counts too; inside CORS and the access log, which its 429 passes through, and
+# preflights are not counted.
 app.add_middleware(RequestCeilingMiddleware)
 
 # CORS lets the browser-hosted frontend call this API.

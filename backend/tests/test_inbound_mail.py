@@ -19,6 +19,7 @@ from app.auth.mail_inbox import InboundMail, MailInbox
 from app.auth.users import User
 from app.config import settings
 from app.models.interaction import Interaction
+from app.routers.inbound_mail import MAX_WEBHOOK_BODY_BYTES
 from tests.conftest import Account, create_resource, erase
 from tests.test_mail_inbox import DOMAIN, SECRET, URL, read, turn_on
 from tests.test_sequences import deal, enroll, get_enrollment, template
@@ -711,3 +712,30 @@ async def test_nothing_of_the_mail_reaches_the_logs(
     secrets = (inbox.split("@")[0], SECRET, ANNA, alice.email, "mallory", "offer", "Hello")
     for secret in (*secrets, "987654321", "vf-", "Nothing to read"):
         assert secret not in logged
+
+
+# --- size ---------------------------------------------------------------------
+
+
+async def test_a_mail_over_the_default_body_limit_is_filed(
+    client: AsyncClient, alice: Account, inbox: str
+) -> None:
+    html = "<p>" + "x" * (3 * 1024 * 1024) + "</p>"
+
+    response = await deliver(client, mail(inbox, RawHtmlBody=html))
+
+    assert response.status_code == 204, response.text
+    assert len(await filed(client, alice)) == 1
+
+
+@pytest.mark.parametrize(("headers", "status"), [(BEARER, 413), ({}, 401)], ids=["token", "none"])
+async def test_a_body_over_the_webhook_limit_is_refused(
+    client: AsyncClient, headers: dict[str, str], status: int
+) -> None:
+    response = await client.post(
+        WEBHOOK,
+        content=b"x" * (MAX_WEBHOOK_BODY_BYTES + 1),
+        headers={**headers, "Content-Type": "application/json"},
+    )
+
+    assert response.status_code == status, response.text
