@@ -12,6 +12,29 @@
 # compose.full.yml.
 name: tinycrm-ci
 
+# The application containers run under the restrictions the Helm chart puts on
+# them, so an image that cannot run that way fails here and not on staging
+# (#366: CI passed, the frontend crash-looped). This mirrors the securityContext
+# in charts/tinycrm/templates/{migrate-job,backend,worker,frontend}.yaml —
+# change both together.
+#   runAsUser / runAsGroup           -> user
+#   readOnlyRootFilesystem           -> read_only
+#   capabilities.drop                -> cap_drop
+#   allowPrivilegeEscalation: false  -> no-new-privileges
+#   the /tmp emptyDir                -> tmpfs
+# Deliberate differences: seccompProfile RuntimeDefault has no line because
+# Docker applies its default profile unless told otherwise; runAsNonRoot is
+# covered by the explicit uid; fsGroup has no equivalent and a world-writable
+# tmpfs does not need one; /tmp is memory here and node disk in the cluster.
+# db, s3 and s3-init are left alone: they stand in for CloudNativePG and Hetzner
+# object storage, for which the chart sets no securityContext.
+x-chart-hardening: &chart-hardening
+  user: "10001:10001"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: [/tmp]
+
 services:
   db:
     image: docker.io/library/postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
@@ -24,6 +47,16 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  # Rate-limit counters (backend/app/ratelimit_store.py), ephemeral as in the chart.
+  redis:
+    image: docker.io/library/redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "32mb", "--maxmemory-policy", "volatile-ttl", "--requirepass", "crm"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "crm", "--no-auth-warning", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   # S3 fixture. Versity Gateway (Apache-2.0) in posix mode: one static binary
   # that stores objects as files and supports bucket versioning, so the backend's
@@ -72,6 +105,7 @@ services:
   # runs it as a Helm hook Job; here it is a one-shot service the backend waits
   # on, so both paths migrate exactly once before anything serves.
   migrate:
+    <<: *chart-hardening
     image: ${REGISTRY:-ghcr.io/niecke/tiny-crm}/backend:${IMAGE_TAG:?set IMAGE_TAG}
     command: ["alembic", "upgrade", "head"]
     restart: "no"
@@ -85,6 +119,7 @@ services:
         condition: service_healthy
 
   backend:
+    <<: *chart-hardening
     image: ${REGISTRY:-ghcr.io/niecke/tiny-crm}/backend:${IMAGE_TAG:?set IMAGE_TAG}
     environment:
       ENVIRONMENT: production
@@ -93,6 +128,7 @@ services:
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      REDIS_URL: redis://:crm@redis:6379/0
       CORS_ORIGINS: '["http://localhost:8080"]'
       FORWARDED_ALLOW_IPS: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
       # Invented sender: the smoke test downloads a letter PDF with it.
@@ -109,6 +145,8 @@ services:
         condition: service_healthy
       s3-init:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
       migrate:
         condition: service_completed_successfully
 
@@ -117,6 +155,7 @@ services:
   # gets — the database and the signing key, no object-store keys — so the run
   # also proves a worker starts in production mode without them.
   worker:
+    <<: *chart-hardening
     image: ${REGISTRY:-ghcr.io/niecke/tiny-crm}/backend:${IMAGE_TAG:?set IMAGE_TAG}
     command: ["python", "-m", "app.worker"]
     environment:
@@ -129,6 +168,7 @@ services:
 
   # The React client, built from frontend-next/ (#122).
   frontend:
+    <<: *chart-hardening
     image: ${REGISTRY:-ghcr.io/niecke/tiny-crm}/frontend:${IMAGE_TAG:?set IMAGE_TAG}
     ports:
       - "${FRONTEND_PORT:-8080}:8080"

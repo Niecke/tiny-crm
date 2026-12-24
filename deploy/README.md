@@ -107,33 +107,18 @@ flux install --components=source-controller,helm-controller,kustomize-controller
 kubectl create namespace tinycrm
 ```
 
-The credentials Secret. This is the one thing that is never in git — it carries
-the same YAML a local `values-secrets.yaml` would, and Flux merges it underneath
-the HelmRelease's inline values.
+The credentials Secret `tinycrm-values` is in git only encrypted, in
+Niecke/infrastructure. That repository's Flux sync applies it once the namespace
+exists; `flux install` above does not set that sync up (its
+`docs/talos-runbook.md`, section 13). The Secret carries the same YAML a local
+`values-secrets.yaml` would — `postgres.password`, `s3.accessKey`,
+`s3.secretKey` and `backend.jwtSecret` at least — and Flux merges it underneath
+the HelmRelease's inline values. The S3 key is the `tinycrm-backend` key from
+the Hetzner Cloud Console (infrastructure repo, MANUAL-STEPS.md §9).
 
-```bash
-cat > /tmp/values.yaml <<EOF
-postgres:
-  password: $(openssl rand -base64 24)
-s3:
-  # the tinycrm-backend key from the Hetzner Cloud Console
-  # (infrastructure repo, MANUAL-STEPS.md §9)
-  accessKey: ...
-  secretKey: ...
-backend:
-  jwtSecret: $(openssl rand -hex 32)
-EOF
-
-kubectl -n tinycrm create secret generic tinycrm-values \
-  --from-file=values.yaml=/tmp/values.yaml
-
-shred -u /tmp/values.yaml
-```
-
-Put those four values in a password manager before deleting the file.
-`postgres.password` cannot be rotated by re-running this: CloudNativePG sets it
-at `initdb`, and changing it afterwards leaves the chart handing the backend a
-URL the database rejects.
+To change it, see
+[Changing a value in `tinycrm-values`](#changing-a-value-in-tinycrm-values).
+A file that has to be created from scratch is covered in runbook section 22.2.
 
 Then point Flux at the repo:
 
@@ -163,31 +148,19 @@ flux -n tinycrm resume kustomization tinycrm-flux
 ## Staging setup
 
 Flux creates the `tinycrm-staging` namespace and the `tinycrm-staging`
-PriorityClass itself. Three things it cannot create, all by hand, before or
-right after the first merge — the HelmRelease reports not-ready until they exist:
+PriorityClass itself. Three things it cannot create have to be there before or
+right after the first merge — the HelmRelease reports not-ready until they
+exist. The credentials Secret comes from Niecke/infrastructure; the bucket and
+basic auth are set up by hand:
 
 1. **Object storage.** A bucket `niecke-tinycrm-documents-staging` with
    versioning on, in a **separate Hetzner project** — a Hetzner key reaches every
    bucket in its project. Create that project's key the same way as production's
    (infrastructure repo, MANUAL-STEPS.md §9).
-2. **The credentials Secret**, same shape as production's, all values new:
-
-   ```bash
-   cat > /tmp/values.yaml <<EOF
-   postgres:
-     password: $(openssl rand -base64 24)
-   s3:
-     # the key from the staging Hetzner project
-     accessKey: ...
-     secretKey: ...
-   backend:
-     jwtSecret: $(openssl rand -hex 32)
-   EOF
-
-   kubectl -n tinycrm-staging create secret generic tinycrm-values \
-     --from-file=values.yaml=/tmp/values.yaml
-   shred -u /tmp/values.yaml
-   ```
+2. **The credentials Secret**, same shape as production's, all values its own.
+   It is the SOPS file for staging in Niecke/infrastructure, applied by that
+   repository's Flux; the S3 key is the one from the staging Hetzner project.
+   See [Changing a value in `tinycrm-values`](#changing-a-value-in-tinycrm-values).
 
 3. **Basic auth** for the frontend. htpasswd lines under the key `users`:
 
@@ -282,12 +255,13 @@ unavailable Kyverno admits Pods unchecked instead of blocking them.
 |---|---|---|---|
 | `ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie` | `charts/tinycrm/values.yaml`, container `postgres` of the CNPG Pod | tag and digest; Renovate updates both | yes, cosign keyless |
 | `ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0` | not in this chart: the operator adds it as init container `bootstrap-controller`; version set in Niecke/infrastructure (`terraform/talos-addons/cnpg.tf`) | tag only | yes, cosign keyless |
+| `docker.io/library/redis:8.12.2-alpine` | `charts/tinycrm/values.yaml`, container `redis` of the `redis` Deployment (rate-limit counters) | tag and digest; Renovate updates both | not checked here |
 | `quay.io/jetstack/cert-manager-acmesolver` | k3s VM only: short-lived HTTP-01 solver Pods (Talos uses DNS-01) | set by the cert-manager install | yes, cosign with a fixed key; not checked here |
 
 Every other image in the chart is our own (`backend`, `frontend`, `backup`).
 Changing `postgres.image` makes CNPG recreate the database Pod, a short outage
 with `instances: 1`: merge Renovate updates of it when a restart is acceptable.
-`flux-render` in CI fails if the image has no digest.
+`flux-render` in CI fails if this image or `redis.image` has no digest.
 
 **Accepted risks.**
 
@@ -450,26 +424,23 @@ that own one object fight over it, and the one that drops it prunes it. So:
 **Bootstrap order.** Staging first, then production, each once:
 
 Both HelmReleases read a `tinycrm-values` Secret (`valuesFrom`), which no
-entry point creates. Copy each one from the VM, unchanged: it holds the S3
-bucket and credentials the environment uses today. `vm` and `talos` below are
-the two kube contexts.
+entry point creates. Both come from the SOPS files in Niecke/infrastructure,
+applied by its Flux (see
+[Changing a value in `tinycrm-values`](#changing-a-value-in-tinycrm-values)).
+Its Kustomizations `talos-secrets-tinycrm` and `talos-secrets-tinycrm-staging`
+retry every minute until the namespaces exist, so nothing has to be copied.
+`talos` below is the kube context.
 
 ```bash
-copy_values() {  # namespace: the VM's tinycrm-values into the same namespace on Talos
-  kubectl --context vm -n "$1" get secret tinycrm-values -o json |
-    jq 'del(.metadata | .uid, .resourceVersion, .creationTimestamp, .managedFields, .ownerReferences)' |
-    kubectl --context talos -n "$1" apply -f -
-}
-
 # runbook 22.4a step 2: creates the namespace tinycrm, the GitRepository and
 # the namespace tinycrm-staging
 kubectl --context talos apply -k deploy/flux/staging-talos/
 flux --context talos -n tinycrm get kustomization tinycrm-staging-talos
-copy_values tinycrm-staging      # the namespace exists only after the apply
+# the namespace exists only after the apply: don't wait for the retry
+flux --context talos -n flux-system reconcile kustomization talos-secrets-tinycrm-staging
 flux --context talos -n tinycrm-staging reconcile helmrelease tinycrm
 
 # runbook 22.4 step 4, in the cutover window
-copy_values tinycrm              # before the apply, so the first install has it
 kubectl --context talos apply -k deploy/flux/prod-talos/
 flux --context talos -n tinycrm get kustomization tinycrm-prod-talos
 ```
@@ -595,6 +566,76 @@ The app enforces them itself (`backend/app/body_limit.py`; the figures are in
 limit there would have to be the largest one. A limit added in front of the app
 must allow at least 27 MiB on `/api`, or document uploads stop working.
 
+### Redis and the rate limits
+
+`tinycrm-redis` holds the rate-limit counters and nothing else: failed logins,
+account backoff, mail cooldowns and the request ceilings. It has no volume, so a
+restart or an upgrade starts them at zero. Its password is derived from
+`backend.jwtSecret`.
+
+While it is unreachable the CRM keeps working and each backend pod counts in its
+own memory: limits apply per pod and start at zero, and an account lock held
+only in Redis does not apply. `/health` stays 200. The backend logs one warning
+(`Redis unavailable`) when this starts and `Redis is back` when it ends.
+`admin-cli.sh … unlock` fails in that state rather than report success.
+
+```bash
+kubectl -n tinycrm get deploy tinycrm-redis
+kubectl -n tinycrm logs deploy/tinycrm-backend | grep Redis
+```
+
+### Changing a value in `tinycrm-values`
+
+Both Secrets, `tinycrm/tinycrm-values` and `tinycrm-staging/tinycrm-values`, are
+SOPS-encrypted files in Niecke/infrastructure, applied by that repository's
+Flux:
+
+| Environment | File | Flux Kustomization (namespace `flux-system`) |
+|---|---|---|
+| staging | `cluster/talos/secrets/tinycrm-staging/tinycrm-values.sops.yaml` | `talos-secrets-tinycrm-staging` |
+| production | `cluster/talos/secrets/tinycrm/tinycrm-values.sops.yaml` | `talos-secrets-tinycrm` |
+
+> [!WARNING]
+> Do not change these Secrets with `kubectl`. Flux rolls the change back at its
+> next reconcile (every 10 minutes).
+
+Staging first. In a checkout of Niecke/infrastructure, on a new branch from
+`main`:
+
+```bash
+export SOPS_AGE_KEY_FILE=<path to the age key from the password manager>
+sops cluster/talos/secrets/tinycrm-staging/tinycrm-values.sops.yaml
+unset SOPS_AGE_KEY_FILE
+```
+
+Edit the YAML under `stringData` → `values.yaml`. Merge a new key into the block
+that is already there: a second `backend:` or `briefing:` is a duplicate key.
+Keep every new or changed value in the password manager too. Commit, open a pull
+request, merge it, then:
+
+```bash
+flux -n flux-system reconcile kustomization talos-secrets-tinycrm-staging --with-source
+flux -n tinycrm-staging reconcile helmrelease tinycrm
+```
+
+For production, the same with the other file, `talos-secrets-tinycrm` and
+`-n tinycrm`.
+
+The backend and worker pods restart by themselves: the chart puts a checksum of
+the credentials on them (`checksum/credentials`). `s3.accessKey` is not part of
+it, so if that is the only credential you changed, restart both once the
+HelmRelease has reconciled (`-n tinycrm` for production):
+
+```bash
+kubectl -n tinycrm-staging rollout restart deploy/tinycrm-backend deploy/tinycrm-worker
+```
+
+Never change `postgres.password` on its own. CloudNativePG sets it only at
+`initdb`, and changing it afterwards leaves the chart handing the backend a URL
+the database rejects. The order to do it in is in the infrastructure repo,
+`docs/talos-runbook.md` section 22.2, which also covers recreating a file from
+the password manager.
+
 ### The background worker
 
 `tinycrm-worker` is the backend image started as `python -m app.worker`. It runs
@@ -673,24 +714,14 @@ Both.
 so every account's Slack briefing (deals, contact names, task titles) lands in
 the same channel: point it at a channel all users may read. The webhook is a bearer
 credential (anyone holding it can post to the channel), so it goes in the same
-Secret as the database and JWT secrets, never in git. Create it in Slack under
-Apps → Incoming Webhooks → add to a channel, then merge it into the existing
-values:
+Secret as the database and JWT secrets, never in git in clear text. Create it in
+Slack under Apps → Incoming Webhooks → add to a channel, then add it to
+`tinycrm-values` (see
+[Changing a value in `tinycrm-values`](#changing-a-value-in-tinycrm-values)):
 
-```bash
-kubectl -n tinycrm get secret tinycrm-values \
-  -o jsonpath='{.data.values\.yaml}' | base64 -d > /tmp/values.yaml
-
-cat >> /tmp/values.yaml <<'EOF'
+```yaml
 briefing:
   slackWebhookUrl: https://hooks.slack.com/services/T000/B000/XXXX
-EOF
-
-kubectl -n tinycrm create secret generic tinycrm-values \
-  --from-file=values.yaml=/tmp/values.yaml --dry-run=client -o yaml \
-  | kubectl apply -f -
-
-shred -u /tmp/values.yaml
 ```
 
 Without the webhook the mail still goes out, and a Slack delivery is a failed
@@ -717,7 +748,8 @@ Scanned business cards are read by Claude through the Anthropic API
 is not set up; nothing else changes.
 
 Create a key at console.anthropic.com → API keys. It is a bearer credential,
-so it goes into the `tinycrm-values` Secret like the others:
+so it goes into the `tinycrm-values` Secret like the others (see
+[Changing a value in `tinycrm-values`](#changing-a-value-in-tinycrm-values)):
 
 ```yaml
 backend:
@@ -770,7 +802,7 @@ tables are empty:
 ```yaml
 backend:
   letters:
-    sender: # in the private tinycrm-values Secret, not in git
+    sender: # in the private tinycrm-values Secret, not in clear text in git
       firma: ...
       inhaber: ...
       adresse_zeile1: ...
@@ -827,9 +859,10 @@ A refresh token also lapses after six months unused; the 15-minute CronJob
 keeps it in use.
 
 **2. The Secret.** The client secret and the token key are credentials, so
-they go into `tinycrm-values` per environment, like the others. Generate the
-key once per environment and keep it: changing it disconnects every account
-(each reconnects from the account page).
+they go into `tinycrm-values` per environment, like the others (see
+[Changing a value in `tinycrm-values`](#changing-a-value-in-tinycrm-values)).
+Generate the key once per environment and keep it: changing it disconnects
+every account (each reconnects from the account page).
 
 ```bash
 python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -869,7 +902,8 @@ they want web search, a Tavily key; the server only needs a key to seal those
 with. Until it is set, saving the settings answers 503 and names the variable.
 
 Generate it once per environment and put it into `tinycrm-values`; changing it
-means every user enters their keys again.
+means every user enters their keys again. See
+[Changing a value in `tinycrm-values`](#changing-a-value-in-tinycrm-values).
 
 ```bash
 python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -910,15 +944,21 @@ hand.
 since the cluster does not enforce NetworkPolicy. Give it exactly these
 permissions, and no delete permission:
 
-- Document: view, add
+- Document: view, add (view is for the duplicate check; add alone is not enough,
+  and the first send then fails with a 403)
 - Tag: view, add
 - Correspondent: view, add
 - PaperlessTask: view
 
+The duplicate check only finds documents this user may see: its own, those
+without an owner and those shared with it. A copy uploaded by another user is not
+found, so a second one is made.
+
 Create its API token (the user's profile in Paperless).
 
 **2. The values.** The token is a credential, so it goes into `tinycrm-values`;
-the rest may sit beside it or in the HelmRelease's `values:`.
+the rest may sit beside it or in the HelmRelease's `values:`. See
+[Changing a value in `tinycrm-values`](#changing-a-value-in-tinycrm-values).
 
 ```yaml
 backend:
@@ -932,7 +972,48 @@ backend:
 request, because Paperless refuses the Service's name. With a token set the
 worker also gets the object-store keys, to read the file it uploads.
 
-**3. Send one test document** and open the "In Paperless" link. A failure is
+**3. Check the token and the permissions** from the worker pod, which already has
+the URL, the token and the public host (its image has no `curl`):
+
+```bash
+kubectl -n tinycrm exec -i deploy/tinycrm-worker -- python - <<'EOF'
+import os, urllib.error, urllib.request
+from urllib.parse import urlsplit
+
+headers = {
+    "Authorization": "Token " + os.environ["PAPERLESS_API_TOKEN"].strip(),
+    "Accept": "application/json; version=10",
+    "Content-Type": "application/json",
+    "Host": urlsplit(os.environ["PAPERLESS_PUBLIC_URL"]).netloc,
+}
+for method, path in [
+    ("GET", "/api/documents/"),
+    ("GET", "/api/tags/"),
+    ("GET", "/api/correspondents/"),
+    ("GET", "/api/tasks/"),
+    ("POST", "/api/documents/post_document/"),
+    ("POST", "/api/tags/"),
+    ("POST", "/api/correspondents/"),
+]:
+    url = os.environ["PAPERLESS_API_URL"].rstrip("/") + path
+    body = b"{}" if method == "POST" else None
+    request = urllib.request.Request(url, body, headers, method=method)
+    try:
+        status = urllib.request.urlopen(request, timeout=10).status
+    except urllib.error.HTTPError as error:
+        status = error.code
+    print(status, method, path)
+EOF
+```
+
+Each GET must print 200. Each POST must print 400 or 415: the empty body is
+refused after the permission check, so nothing is created. Otherwise:
+
+- 401: Paperless refused the token.
+- 403: the user lacks view (GET) or add (POST) on that type.
+- 400 on a GET: `publicUrl` is not Paperless' own `PAPERLESS_URL`.
+
+**4. Send one test document** and open the "In Paperless" link. A failure is
 shown on the document's page and as a failed job on the System page.
 
 ### Turning on mail
@@ -957,7 +1038,8 @@ In Brevo, once:
    password token through a third party's logs.
 
 The API key is a bearer credential, so it goes into the `tinycrm-values`
-Secret exactly like the Slack webhook above:
+Secret (see
+[Changing a value in `tinycrm-values`](#changing-a-value-in-tinycrm-values)):
 
 ```yaml
 backend:
@@ -988,8 +1070,9 @@ Once per environment:
 3. Give it two MX records: priority 10 `inbound1.sendinblue.com.` and priority
    20 `inbound2.sendinblue.com.`.
 4. Generate a token, `openssl rand -hex 32`, and put both values where the
-   chart reads them. The secret goes into the `tinycrm-values` Secret; the
-   domain is not secret and may go under `values:` in the HelmRelease:
+   chart reads them. The secret goes into the `tinycrm-values` Secret (see
+   [Changing a value in `tinycrm-values`](#changing-a-value-in-tinycrm-values));
+   the domain is not secret and may go under `values:` in the HelmRelease:
 
    ```yaml
    backend:
@@ -1016,9 +1099,23 @@ Once per environment:
 6. Turn the inbox on under Account and send one real mail with the address in
    BCC. Do this on staging first: that Brevo lists a BCC'd address among the
    envelope recipients is what the filing depends on.
+7. Incoming mail (#602): on staging, set up a real Gmail forward as the *Email
+   inbox* panel describes, and check what neither Google nor Brevo documents
+   fully:
+   - the confirmation comes from `forwarding-noreply@google.com`, and the panel
+     shows its code or link;
+   - a forwarded mail from a contact is filed as inbound, so the copy keeps the
+     original `From`, and Brevo lists the inbox address in `Recipients`;
+   - a mail sent with the inbox in BCC and then received back is filed once, so
+     the Message-ID is unchanged;
+   - an out-of-office reply from a contact is not filed.
+
+   Google Workspace admins can turn automatic forwarding off for users.
 
 Brevo does not sign its payloads; the bearer token is the webhook's only
-credential. To rotate it, change the value and update the webhook's `auth`.
+credential. To rotate it, change the value in `tinycrm-values` (see
+[Changing a value in `tinycrm-values`](#changing-a-value-in-tinycrm-values)), then
+update the webhook's `auth`.
 
 ### Running admin CLI commands
 

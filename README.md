@@ -171,7 +171,7 @@ the models, when the worker starts; every test then begins with one
 `TRUNCATE … RESTART IDENTITY CASCADE` over all model tables. If the tests leave the
 schema different from how it started (a table, type, function, extension, constraint,
 trigger or column), the session fails and lists the difference. The full suite
-(2,409 tests) takes about 3 minutes with `-n 2` on a shared 4-vCPU server.
+(2,556 tests) takes about 3 minutes with `-n 2` on a shared 4-vCPU server.
 
 CI runs the same setup, in two parallel jobs (`backend-test-split`, group 1 and 2). Each has
 its own Postgres service container (data on a `tmpfs`, the "Tune Postgres for tests" step applies
@@ -268,6 +268,9 @@ Work happens on `feat/*` branches; `main` is what ships. The pipeline workflows:
    queue, which covers the job queue's migration and the worker process without a mail provider.
    The backend runs with `ENVIRONMENT=production` and generated secrets, so the run also
    proves the production startup guard passes on a properly configured instance.
+   The application containers run with the chart's hardening (uid 10001, read-only root
+   filesystem, no capabilities, no new privileges), so an image that cannot run that way
+   fails here.
 
 Only `pull_request` triggers it. While a PR is open, every push to `dev` fires
 `synchronize` on the same commit, so adding a `push: dev` trigger would just run the whole

@@ -11,9 +11,9 @@ tokens and the Google sync bookkeeping, the AI research settings with their
 keys). None of it is data *about* anyone, and a copy of it in a downloaded file
 is a copy that can leak. The log of AI research runs is left out too; what a run
 proposed is among the proposals. So are the mail inbox (`mail_inboxes`: its
-token hash and sender addresses) and the record of filed mails
-(`inbound_mails`: hashes only). The mails themselves are interactions and are
-exported as such.
+token hash, sender addresses and Gmail's latest forwarding confirmation) and
+the record of filed mails (`inbound_mails`: hashes only). The mails themselves
+are interactions and are exported as such.
 
 The archive is written to a spooled temporary file: in memory while small, on
 disk past SPOOL_BYTES, so a large document store does not have to fit in RAM.

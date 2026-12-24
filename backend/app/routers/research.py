@@ -153,11 +153,14 @@ async def test_settings(
     row = await session.get(ResearchSettings, user.id)
     if row is None:
         raise HTTPException(status_code=409, detail="RESEARCH_NOT_CONFIGURED")
-    wait = await claim_send_now(session, "research-test", user.id)
+    wait = await claim_send_now("research-test", user.id)
     if wait is not None:
         raise HTTPException(
             status_code=429, detail="TEST_TOO_SOON", headers={"Retry-After": str(wait)}
         )
+    # Ends the read transaction: the database connection must not be held
+    # through the slow calls below.
+    await session.commit()
     try:
         provider = provider_for(row, llm_timeout=TEST_LLM_TIMEOUT_SECONDS)
     except ResearchError as exc:

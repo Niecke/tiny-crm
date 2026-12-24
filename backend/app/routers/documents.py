@@ -35,6 +35,7 @@ from app.models.document import (
 from app.models.organization import Organization
 from app.models.paperless import RUNNING_STATUSES, PaperlessHandover
 from app.models.project import Project, project_documents
+from app.ratelimit import limit_per_user
 from app.schemas.document import DocumentRead, DocumentUpdate
 from app.schemas.page import Page
 from app.storage import (
@@ -203,7 +204,11 @@ async def list_documents(
     )
 
 
-@router.post("/", response_model=DocumentRead, status_code=201)
+# Uploading and replacing store a file and render its preview: one budget for both.
+_limit_uploads = Depends(limit_per_user("uploads", "rate_limit_uploads"))
+
+
+@router.post("/", response_model=DocumentRead, status_code=201, dependencies=[_limit_uploads])
 @_upload_body
 async def upload_document(
     file: UploadFile,
@@ -328,7 +333,7 @@ async def get_document_preview(
     return StreamingResponse(get_object_stream(doc.preview_key), media_type="image/jpeg")
 
 
-@router.put("/{document_id}/content", response_model=DocumentRead)
+@router.put("/{document_id}/content", response_model=DocumentRead, dependencies=[_limit_uploads])
 @_upload_body
 async def replace_document_content(
     document_id: UUID,

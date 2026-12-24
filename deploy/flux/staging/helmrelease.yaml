@@ -25,7 +25,9 @@ spec:
       retries: 3
       remediateLastFailure: true
   # Its own credentials Secret in tinycrm-staging — its own postgres password,
-  # JWT secret and object-storage key. See deploy/README.md.
+  # JWT secret and object-storage key. SOPS-encrypted in Niecke/infrastructure
+  # and applied by that repository's Flux — see deploy/README.md, "Changing a
+  # value in tinycrm-values".
   valuesFrom:
     - kind: Secret
       name: tinycrm-values
@@ -59,7 +61,7 @@ spec:
     backend:
       image:
         # Managed by .github/workflows/promote.yml — do not edit by hand.
-        tag: sha-099a51a
+        tag: sha-a3630a0
       resources:
         requests:
           cpu: 50m
@@ -78,7 +80,7 @@ spec:
           memory: 256Mi
     frontend:
       image:
-        tag: sha-099a51a
+        tag: sha-a3630a0
       resources:
         requests:
           cpu: 5m
@@ -93,4 +95,4 @@ spec:
     backup:
       enabled: false
       image:
-        tag: sha-099a51a
+        tag: sha-a3630a0

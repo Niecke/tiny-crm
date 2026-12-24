@@ -1,0 +1,110 @@
+{{- $password := include "tinycrm.redisPassword" . }}
+# The rate-limit counters (backend/app/ratelimit_store.py, #245), shared by the
+# backend's pods so that a limit holds across them and survives a redeploy.
+#
+# Ephemeral on purpose: no volume and no persistence. A restart forgets the
+# counters, which costs at most one window, and while it is down each backend
+# pod counts in its own memory.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "tinycrm.fullname" . }}-redis
+  labels:
+    {{- include "tinycrm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+type: Opaque
+stringData:
+  REDIS_PASSWORD: {{ $password | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "tinycrm.fullname" . }}-redis
+  labels:
+    {{- include "tinycrm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "tinycrm.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "tinycrm.fullname" . }}-redis
+  labels:
+    {{- include "tinycrm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+spec:
+  # One, always: two would each hold their own counters.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "tinycrm.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: redis
+  template:
+    metadata:
+      labels:
+        {{- include "tinycrm.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: redis
+      annotations:
+        # Helm does not roll pods when only a referenced Secret changes.
+        checksum/credentials: {{ $password | sha256sum }}
+    spec:
+      {{- include "tinycrm.podServiceAccount" (include "tinycrm.fullname" .) | nindent 6 }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: redis
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          image: {{ .Values.redis.image | quote }}
+          args:
+            - redis-server
+            # No snapshots and no append-only file: nothing is written to disk.
+            - --save
+            - ""
+            - --appendonly
+            - "no"
+            # Full, it drops the counters closest to expiring anyway.
+            - --maxmemory
+            - {{ .Values.redis.maxmemory | quote }}
+            - --maxmemory-policy
+            - volatile-ttl
+            - --requirepass
+            - $(REDIS_PASSWORD)
+          ports:
+            - name: redis
+              containerPort: 6379
+          envFrom:
+            - secretRef:
+                name: {{ include "tinycrm.fullname" . }}-redis
+          readinessProbe:
+            tcpSocket:
+              port: redis
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: redis
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.redis.resources | nindent 12 }}

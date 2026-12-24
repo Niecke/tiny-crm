@@ -1,19 +1,30 @@
-"""Filing a sent mail as an interaction (#463).
+"""Filing a mail as an interaction (#463, #602).
 
-The user puts their private inbox address (app/auth/mail_inbox.py) in BCC;
-Brevo's inbound parsing receives it and posts it to the webhook
-(app/routers/inbound_mail.py), which hands each mail to `file_mail`. The
-payload: https://developers.brevo.com/docs/inbound-parse-webhooks
+Mail reaches the user's private inbox address (app/auth/mail_inbox.py) by
+BCC (sent mail) or by Gmail forwarding (incoming mail); Brevo's inbound
+parsing receives it and posts it to the webhook (app/routers/inbound_mail.py),
+which hands each mail to `file_mail`. The payload:
+https://developers.brevo.com/docs/inbound-parse-webhooks
 
-Nothing here logs an address, a token, a subject or a body.
+Who sent it decides what happens:
+
+* Gmail's forwarding confirmation: its code and link are kept on the inbox
+  for the account page, nothing is filed;
+* one of the user's own addresses: filed as outbound;
+* a live contact of the user: filed as inbound, unless the mail says it is
+  automatic (out of office, newsletter, mailing list);
+* anyone else: dropped, nothing is stored.
+
+Nothing here logs an address, a token, a subject, a body, a code or a link.
 """
 
 import hashlib
 import json
 import logging
+import re
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from typing import Annotated
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, Field
@@ -35,6 +46,20 @@ logger = logging.getLogger(__name__)
 MAX_NOTES = 50_000
 TRUNCATED = "\n\n[truncated]"
 NO_SUBJECT = "(no subject)"
+
+# Who Gmail's "confirm forwarding" mail comes from, and what is read of it. Only
+# the confirm link (vf-) is matched, never the cancel link (uf-). A "](" ends
+# the link: there a Markdown link's text stops and its target starts.
+FORWARDING_SENDER = "forwarding-noreply@google.com"
+_SUBJECT_CODE = re.compile(r"\(#([0-9]{6,12})\)")
+_TEXT_CODE = re.compile(r"confirmation code:\s*([0-9]{6,12})(?![0-9])", re.IGNORECASE)
+_CONFIRM_LINK = re.compile(
+    r"https://(?:mail|mail-settings)\.google\.com/mail/vf-"
+    r"(?:(?!\]\()[A-Za-z0-9\-._~%!$&*+,;=:@/?#\[\]])+"
+)
+# A "." or ".." path segment, also percent-encoded: a browser resolves it, and
+# the link would open another page than it shows, such as the cancel link.
+_DOT_SEGMENT = re.compile(r"/\.|%2e", re.IGNORECASE)
 
 
 def _storable(value: str) -> str:
@@ -64,6 +89,8 @@ class BrevoItem(BaseModel):
     subject: Text | None = Field(default=None, alias="Subject")
     text_body: Text | None = Field(default=None, alias="RawTextBody")
     markdown_body: Text | None = Field(default=None, alias="ExtractedMarkdownMessage")
+    # Name to value, or to a list of values when a header repeats.
+    headers: dict[str, Any] | None = Field(default=None, alias="Headers")
 
 
 def _addresses(mailboxes: list[Mailbox] | None) -> list[str]:
@@ -153,12 +180,77 @@ async def _matching_contacts(
     return list(found)
 
 
+def _is_automatic(mail: BrevoItem) -> bool:
+    """Whether the headers name an auto-reply, a newsletter or a list mail,
+    which must not count as a reply from a contact."""
+    for name, value in (mail.headers or {}).items():
+        header = name.strip().lower()
+        if header in ("x-autoreply", "x-autorespond", "list-id"):
+            return True
+        values = value if isinstance(value, list) else [value]
+        words = [str(v).partition(";")[0].strip().lower() for v in values]
+        if header == "auto-submitted" and any(word != "no" for word in words):
+            return True
+        if header == "precedence" and {"auto_reply", "bulk", "list"} & set(words):
+            return True
+    return False
+
+
+def _confirmation(mail: BrevoItem) -> tuple[str | None, str | None]:
+    """The code and the confirm link of Gmail's forwarding confirmation."""
+    bodies = [mail.text_body or "", mail.markdown_body or ""]
+    code = _SUBJECT_CODE.search(mail.subject or "")
+    for body in bodies:
+        code = code or _TEXT_CODE.search(body)
+    link = None
+    for body in bodies:
+        if found := _CONFIRM_LINK.search(body):
+            link = found[0].rstrip(".,;:")
+            break
+    if link and (len(link) > MailInbox.forwarding_link.type.length or _DOT_SEGMENT.search(link)):
+        link = None
+    return code[1] if code else None, link
+
+
+async def _store_confirmation(session: AsyncSession, user_id: UUID, mail: BrevoItem) -> None:
+    """Keep the latest confirmation; a redelivery just writes it again."""
+    code, link = _confirmation(mail)
+    if code is None and link is None:
+        logger.warning("Forwarding confirmation for user %s not readable", user_id)
+        return
+    await session.execute(
+        update(MailInbox)
+        .where(MailInbox.user_id == user_id)
+        .values(forwarding_code=code, forwarding_link=link, forwarding_received_at=func.now())
+    )
+    logger.info("Forwarding confirmation stored for user %s", user_id)
+
+
 async def _file_for(session: AsyncSession, inbox: MailInbox, user: User, mail: BrevoItem) -> None:
     own = {normalize_email(user.email), *inbox.senders}
     sender = normalize_email(mail.sender.address or "")
-    if sender not in own:
-        logger.warning("Inbound mail for user %s skipped: not one of their senders", user.id)
+    if sender == FORWARDING_SENDER:
+        await _store_confirmation(session, user.id, mail)
         return
+    direction: Literal["inbound", "outbound"]
+    if sender in own:
+        direction = "outbound"
+        recipients = [
+            address
+            for address in dict.fromkeys(_addresses(mail.to) + _addresses(mail.cc))
+            if address not in own and not _on_inbox_domain(address)
+        ]
+        contact_ids = await _matching_contacts(session, user.id, recipients)
+    else:
+        # Dropped before anything is written: no trace of who sent it.
+        if _is_automatic(mail):
+            logger.info("Inbound mail for user %s skipped: automatic mail", user.id)
+            return
+        direction = "inbound"
+        contact_ids = await _matching_contacts(session, user.id, [sender]) if sender else []
+        if not contact_ids:
+            logger.info("Inbound mail for user %s skipped: unknown sender", user.id)
+            return
     await session.execute(
         update(MailInbox).where(MailInbox.user_id == user.id).values(last_used_at=func.now())
     )
@@ -173,22 +265,17 @@ async def _file_for(session: AsyncSession, inbox: MailInbox, user: User, mail: B
     if record_id is None:
         logger.info("Inbound mail for user %s skipped: already filed", user.id)
         return
-    recipients = [
-        address
-        for address in dict.fromkeys(_addresses(mail.to) + _addresses(mail.cc))
-        if address not in own and not _on_inbox_domain(address)
-    ]
     # The same shape and path as POST /interactions/ (#131).
     interaction = await apply_create(
         session,
         InteractionCreate(
             kind="email",
-            direction="outbound",
+            direction=direction,
             done=True,
             subject=(mail.subject or "").strip() or NO_SUBJECT,
             notes=_notes(mail),
             occurred_at=_occurred_at(mail.sent_at),
-            contact_ids=await _matching_contacts(session, user.id, recipients),
+            contact_ids=contact_ids,
         ),
         user,
     )

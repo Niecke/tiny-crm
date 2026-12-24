@@ -760,7 +760,7 @@ account page; see "Auth and hardening" for the token.
 
 ---
 
-**Filing by BCC** (#463). A user turns on a private inbox address
+**Filing by BCC, and incoming mail** (#463, #602). A user turns on a private inbox address
 (`<32 hex characters>@<INBOUND_MAIL_DOMAIN>`) in the *Email inbox* panel on the
 account page and puts it in BCC when writing from their mail client. Brevo's
 inbound parsing posts the message to `POST /inbound-mail/brevo`, which files it
@@ -770,9 +770,10 @@ the HTML; cut at 50,000 characters with `[truncated]`), `occurred_at` from the
 Date header (now when missing, unreadable or in the future). It goes through the
 same path as `POST /interactions/`, without follow-up task or deal links.
 
-- **Sender.** Only mail from the account email or one of the listed *Other
-  addresses I send from* (at most 10) is filed; anything else is dropped.
-- **Matching.** Every live contact of the user whose `email` or
+- **Sender.** Mail from the account email or one of the listed *Other
+  addresses I send from* (at most 10) is sent mail, filed as above. Mail from
+  anyone else is incoming mail (below).
+- **Matching** of sent mail. Every live contact of the user whose `email` or
   `email_secondary` equals a To or Cc address is linked, ignoring case and
   surrounding spaces; the user's own addresses are skipped. No contact is
   created. With no match the entry is filed unlinked, found under
@@ -780,7 +781,35 @@ same path as `POST /interactions/`, without follow-up task or deal links.
 - **Once.** A second delivery of the same message (by Message-ID, else sender,
   date, subject and recipients) files nothing, also after the entry was deleted.
 - **Attachments** are ignored.
-- **Size.** A mail whose webhook call is over 10 MiB is refused and not filed.
+- **Size.** A mail, sent or incoming, whose webhook call is over 10 MiB is
+  refused and not filed.
+
+**Incoming mail** (#602) reaches the same address by Gmail forwarding. It is
+filed with the same fields and limits as one done, **inbound** `email`
+interaction when `From` is the `email` or `email_secondary` of a live contact of
+the user, ignoring case and surrounding spaces. Every such contact is linked;
+other people in To or Cc are not. A user's own address counts as sent, also when
+a contact holds it. Like any inbound entry it ends a running sequence as
+replied.
+
+- **Dropped.** Mail from anyone else (unknown, an archived contact, another
+  user's contact) stores nothing, leaves *Last used* alone and is logged with
+  the user id only. So is a contact's automatic mail: `Auto-Submitted` other
+  than `no`, `X-Autoreply`, `X-Autorespond`, `Precedence` `auto_reply`, `bulk`
+  or `list`, or `List-Id`, so that out-of-office replies and newsletters never
+  end a sequence. This includes mail a contact sends through a mailing list.
+- **Once.** The same Message-ID is filed once, so a BCC'd mail that comes back
+  (reply-all, mailing list) is not filed again.
+- **Gmail's confirmation.** A mail from `forwarding-noreply@google.com` is not
+  filed. Its code and its confirm link (only
+  `https://mail.google.com/mail/vf-…` or
+  `https://mail-settings.google.com/mail/vf-…`, never the cancel link) are kept,
+  the latest one only, and shown in the panel for 24 hours.
+- **Gmail setup**, listed in the panel: Settings → See all settings →
+  Forwarding and POP/IMAP → Add a forwarding address; confirm with the code or
+  link; then a filter on the contacts' addresses or domains with *Forward it
+  to*. A filter is better than forwarding everything, since all forwarded mail
+  passes through Brevo.
 
 The webhook answers 503 unless configured, 401 without the right bearer token,
 204 when handled (skipped mails included) and 429 on an unexpected error, which
@@ -857,14 +886,16 @@ uploads the title, the date the document was filed, the tag `tinycrm`
 organization as correspondent, creating tag and correspondent as needed. A
 second job then waits, about ten minutes, until Paperless has consumed the
 file. The page shows "Sending to Paperless…", then "In Paperless" with a link
-(VPN only), or the error with "Try again".
+(VPN only), or the error with "Try again". A refused token and a missing
+permission of the Paperless user are named as such.
 
 **One copy.** Paperless accepts the same file twice, so tinyCRM guards it: a
 running or finished hand-over is not sent again, the worker looks the file's
-checksum up first (and links the document if Paperless already holds the same
+SHA-256 checksum up first (and links the document if Paperless already holds the same
 bytes), and an upload whose outcome is unknown is never repeated by itself.
 The limit: a file Paperless is still consuming is not found by checksum, so
-"Try again" right after an interrupted upload can make a second copy.
+"Try again" right after an interrupted upload can make a second copy. A copy the
+Paperless user may not see is not found either.
 
 The state lives in `paperless_handovers`, not on the document, so a hand-over
 changes neither `version` nor `updated_at`. Replacing the file afterwards is
@@ -1388,12 +1419,14 @@ token hashes, refresh sessions, and the Google connection (OAuth tokens and the
 sync's bookkeeping), and the AI research settings with their keys. They are credentials, not data about anyone, and a copy in
 a downloaded file is a copy that can leak. Earlier versions of a replaced
 document file are not exported either: the export is the current state plus
-the change history. Nor are the mail inbox (token hash and sender addresses)
-and the record of filed mails (hashes only).
+the change history. Nor are the mail inbox (token hash, sender addresses and
+Gmail's latest forwarding confirmation) and the record of filed mails (hashes
+only).
 
-**Mail filed by BCC** (#463) passes through Brevo, which receives and parses
-it, before it reaches the CRM. The filed text is an ordinary interaction:
-exported, archived and erased like any other.
+**Mail filed by BCC or forwarded** (#463, #602) passes through Brevo, which
+receives and parses it, before it reaches the CRM. The filed text is an ordinary
+interaction: exported, archived and erased like any other. Forwarded mail from
+people who are not contacts also reaches Brevo, but is not stored.
 
 **Erase.** Archive the record, then **Delete permanently** (`DELETE`). That
 removes the row and its change history (Change history, above). For a document
@@ -1967,30 +2000,35 @@ directly (`app/job_status.py`) — check them when upgrading it.
 - **Mail inbox token** (#463, `app/auth/mail_inbox.py`, table `mail_inboxes`):
   one per user, `secrets.token_hex(16)` as the local part of the inbox address,
   matched case-insensitively, stored as its SHA-256 only and shown once. It only
-  files mail, and only through the webhook, which has its own bearer token
+  files mail and stores Gmail's forwarding confirmation (#602; codes and links
+  are never logged), and only through the webhook, which has its own bearer token
   (`INBOUND_MAIL_SECRET`, compared in constant time; Brevo signs nothing).
   A sender address can be forged, so the random address is the real
-  credential. A password *reset* turns the inbox off; a password *change*
+  credential for mail sent to it directly. It does not protect mail forwarded
+  by Gmail: anyone who knows the user's Gmail address can write to it with a
+  contact's address in `From`, and if Gmail accepts and forwards the mail, it
+  is filed as inbound and ends a running sequence. Only Gmail's sender checks
+  stand against that; the CRM checks no SPF, DKIM or DMARC result. A password *reset* turns the inbox off; a password *change*
   leaves it. Addresses, tokens, subjects and bodies are never logged.
 - **Login throttle** (`app/ratelimit.py`): sliding window of *failed* logins per
   client address, `LOGIN_MAX_FAILURES` (10) per `LOGIN_FAILURE_WINDOW_SECONDS`
-  (300). Over budget → 429 with `Retry-After`. Counted in middleware, because a
-  dependency runs before the handler and cannot see whether the credentials were
-  accepted. Every failure logs at WARNING with the source address. Wrong
+  (300). Over budget → 429 with `Retry-After`. An attempt takes its place in
+  the window before the password or code is checked, so requests arriving
+  together get no more than the budget; middleware gives the place back unless
+  the answer is a failure. Every failure logs at WARNING with the source address. Wrong
   passwords on the password change, and wrong passwords or codes on the MFA
-  account endpoints, count too.
-  The budget is per backend pod, so production on Talos, with two, allows up to
-  twice `LOGIN_MAX_FAILURES` per address until #245.
+  account endpoints, count too. The budget is shared by all backend pods and
+  survives a redeploy (Redis, see "Rate-limit counters" below).
   **Requires `FORWARDED_ALLOW_IPS`** wherever Caddy fronts the API, or every
   user shares one bucket — which in turn requires the backend port not to be
   publicly reachable.
-- **Request body limit** (#603, `app/body_limit.py`): every route refuses a
-  body over 2 MiB with 413, before it is parsed or the caller authenticated,
+- **Request body limit** (#603, `app/body_limit.py`): every route that reads a
+  body refuses one over 2 MiB with 413, before it is parsed or the caller authenticated,
   whether the length is declared or the body chunked. Routes that take files
   accept more: document upload and replace 27 MiB (for a 25 MB file), the vCard
   and deal CSV imports 12 MiB (10 MB file), a card scan 12 MiB and a card import
   about 15.3 MiB (two 5 MB photos), Brevo's mail webhook 10 MiB.
-- **Per-account login backoff** (`app/auth/throttle.py`, table `auth_throttle`):
+- **Per-account login backoff** (`app/auth/throttle.py`):
   after `LOGIN_BACKOFF_FREE_FAILURES` (3) failed logins for one address, each
   further failure locks it for 2, 4, 8, … seconds up to
   `LOGIN_BACKOFF_MAX_SECONDS` (900). Locked → 429 with `Retry-After`, before
@@ -2004,6 +2042,21 @@ directly (`app/job_status.py`) — check them when upgrading it.
 - **Reset-mail cooldown:** at most one password-reset mail per account per
   `PASSWORD_RESET_COOLDOWN_SECONDS` (300), failed deliveries included. Inside
   the cooldown the request still answers 202 and sends nothing.
+- **Request limits** (`app/ratelimit.py`), answered with 429 and `Retry-After`:
+  30 document uploads or content replacements (`RATE_LIMIT_UPLOADS`) and 60 new
+  captures (`RATE_LIMIT_CAPTURES`) per user per 10 minutes, and a ceiling over
+  every request of 300 a minute per signed-in user
+  (`RATE_LIMIT_USER_PER_MINUTE`) or 120 per address without a valid token
+  (`RATE_LIMIT_IP_PER_MINUTE`). `/health`, `/version` and `/auth/jwt/refresh`
+  are never limited. The agent API falls under the same ceiling, charged once
+  its token is verified; a request there that never reaches the token check
+  (unknown path, wrong method, unreadable body) counts against the address.
+- **Rate-limit counters** (`app/ratelimit_store.py`): in Redis (`REDIS_URL`),
+  one ephemeral pod shared by the backend's pods. Without it, or while it is
+  unreachable, each pod counts in its own memory: every limit still applies, per
+  pod and from zero, and a lock held only in Redis does not apply. `/health`
+  does not depend on Redis, and `unlock` fails if it cannot reach it. The table
+  `auth_throttle` is no longer used and is dropped in the next release.
 - **Insecure-default guard.** `check_secure_defaults()` runs in the lifespan
   hook. Development warns per problem; **production logs each at ERROR and
   aborts startup with exit code 3**. Covers the placeholder JWT secret,
@@ -2034,6 +2087,9 @@ All via env or `backend/.env` (see `.env.example`).
 | `ACCESS_TOKEN_LIFETIME_SECONDS` | 15 min | what a leaked token is good for |
 | `REFRESH_TOKEN_LIFETIME_SECONDS` | 90 days | idle time: every refresh extends it |
 | `LOGIN_MAX_FAILURES` / `LOGIN_FAILURE_WINDOW_SECONDS` | 10 / 300 | failed logins only |
+| `REDIS_URL` | unset | rate-limit counters shared between pods; unset = in memory, per process. The chart and the full compose stack set it |
+| `RATE_LIMIT_USER_PER_MINUTE` / `RATE_LIMIT_IP_PER_MINUTE` | 300 / 120 | ceiling over all requests |
+| `RATE_LIMIT_UPLOADS` / `RATE_LIMIT_CAPTURES` / `RATE_LIMIT_WINDOW_SECONDS` | 30 / 60 / 600 | per user |
 | `S3_ENDPOINT_URL` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_BUCKET` / `S3_REGION` | Versity Gateway locally, Hetzner Object Storage in production | bucket versioning is checked at boot |
 | `SLACK_WEBHOOK_URL` | unset | for the users who chose Slack; without it a Slack delivery is a failed job, and a real `send_briefing.py` run exits 2 |
 | `SCHEDULED_BRIEFINGS_ENABLED` | `false` | whether the worker sends the briefing and the digest on schedule; the chart sets it from `briefing.enabled`. "Send now" ignores it |
@@ -2042,7 +2098,7 @@ All via env or `backend/.env` (see `.env.example`).
 | `SEND_NOW_COOLDOWN_SECONDS` | 60 | between two "Send now" per user and kind |
 | `BRIEFING_TIMEZONE` | `Europe/Berlin` | the zone of the schedules and of "today" |
 | `APP_URL` | unset | the links in the briefing and the mails |
-| `INBOUND_MAIL_DOMAIN` / `INBOUND_MAIL_SECRET` | unset | filing sent mail by BCC: the domain of the inbox addresses and the webhook's bearer token; without both the webhook and `POST /users/me/mail-inbox` answer 503 |
+| `INBOUND_MAIL_DOMAIN` / `INBOUND_MAIL_SECRET` | unset | filing sent mail by BCC and forwarded incoming mail: the domain of the inbox addresses and the webhook's bearer token; without both the webhook and `POST /users/me/mail-inbox` answer 503 |
 | `ANTHROPIC_API_KEY` | unset | reads scanned business cards; the API and the worker both need it, and without it scanning answers 503 |
 | `BUSINESS_CARD_MODEL` | `claude-opus-5-5` | the Claude model that reads the cards |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | unset | the Google OAuth client; without them (and the two below, and `APP_URL`) Google sync answers 503 |
@@ -2063,7 +2119,7 @@ the frontend polls it to prompt a reload after a deploy.
 
 ## Tests
 
-- **Backend: 2,409 tests** (`cd backend && uv run pytest`). A scratch Postgres
+- **Backend: 2,556 tests** (`cd backend && uv run pytest`). A scratch Postgres
   database per session with its schema built once from the models; every table emptied
   before each test, and the session fails if the tests changed the schema; two
   accounts (Alice and Bob) with sessions opened directly, skipping the password hash.
@@ -2083,7 +2139,8 @@ the frontend polls it to prompt a reload after a deploy.
 
 - **CI** (`.github/workflows/ci.yml`, on PR into `main`): backend tests +
   frontend tests → build and push `ci-<short-head-sha>` → integration test with
-  `compose.ci.yml` and `ci/smoke.sh`. A PR comment carries pass/fail counts,
+  `compose.ci.yml` and `ci/smoke.sh`, the application containers running with
+  the chart's hardening. A PR comment carries pass/fail counts,
   failing test names and coverage.
 - **Promote** (`.github/workflows/promote.yml`, on merge to `main`): re-tags
   the *same digest* that passed the integration test to `sha-<short-main-sha>`.

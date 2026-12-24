@@ -31,6 +31,16 @@ services:
       db:
         condition: service_healthy
 
+  # Rate-limit counters (backend/app/ratelimit_store.py), ephemeral as in the chart.
+  redis:
+    image: docker.io/library/redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "32mb", "--maxmemory-policy", "volatile-ttl", "--requirepass", "crm"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "crm", "--no-auth-warning", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   # The background worker (backend/app/worker.py): the backend image with a
   # different command. Runs what the API defers — the password-reset mail, once
   # BREVO_API_KEY, MAIL_FROM_ADDRESS and APP_URL are set on both. Its tables
@@ -59,6 +69,7 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://crm:crm@db:5432/crm
       S3_ENDPOINT_URL: http://s3:7070
+      REDIS_URL: redis://:crm@redis:6379/0
       # Caddy proxies /api/* to this service from the container network, so the
       # peer address is Caddy's, not the user's. Without this, uvicorn discards
       # X-Forwarded-For (it only trusts 127.0.0.1 by default) and the login
@@ -70,6 +81,8 @@ services:
       - "8000:8000"
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       # S3 fixture. Versity Gateway (Apache-2.0) in posix mode: one static binary
   # that stores objects as files and supports bucket versioning, so the backend's

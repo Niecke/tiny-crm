@@ -1,4 +1,4 @@
-"""The most a request body may be, on every route (#603).
+"""The most a request body may be, on every route that reads one (#603).
 
 The size checks on an `UploadFile` or a field come too late on their own: by the
 time they run, the whole body has been received and parsed, and the caller may

@@ -24,8 +24,9 @@ spec:
     remediation:
       retries: 3
       remediateLastFailure: true
-  # Credentials. This Secret is created once by hand and never lives in git —
-  # see deploy/README.md. It carries the same YAML that a local
+  # Credentials. This Secret is SOPS-encrypted in Niecke/infrastructure and
+  # applied by that repository's Flux — see deploy/README.md, "Changing a value
+  # in tinycrm-values". It carries the same YAML that a local
   # values-secrets.yaml would.
   valuesFrom:
     - kind: Secret
