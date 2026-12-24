@@ -50,6 +50,20 @@ starts.
 {{- end -}}
 
 {{/*
+Redis holds only rate-limit counters, but no other pod in the cluster should
+read or reset them. The password is derived from the JWT secret, so there is no
+further secret to manage; hex, so it needs no escaping in the URL.
+*/}}
+{{- define "tinycrm.redisPassword" -}}
+{{- $jwt := required "backend.jwtSecret is required — generate one with `openssl rand -hex 32`" .Values.backend.jwtSecret -}}
+{{- printf "tinycrm-redis:%s" $jwt | sha256sum -}}
+{{- end -}}
+
+{{- define "tinycrm.redisUrl" -}}
+{{- printf "redis://:%s@%s-redis:6379/0" (include "tinycrm.redisPassword" .) (include "tinycrm.fullname" .) -}}
+{{- end -}}
+
+{{/*
 Full image reference for one of the application images. The tag has no default:
 an unset tag fails the render instead of silently pulling whatever a floating
 tag happens to point at. Call with (list "backend" .Values.backend.image).

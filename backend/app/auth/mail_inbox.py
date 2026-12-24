@@ -1,4 +1,5 @@
-"""The mail inbox (#463): one private address per user to BCC sent mail to.
+"""The mail inbox (#463): one private address per user to BCC sent mail to,
+and to have Gmail forward incoming mail to (#602).
 
   <token>@<INBOUND_MAIL_DOMAIN>
 
@@ -9,7 +10,9 @@
 * accepted by the inbound webhook (app/inbound_mail.py) alone, where it
   names whose interactions a mail is filed under. It reads nothing;
 * lives until replaced. "Replace address" replaces it, "Turn off" deletes
-  it, and a password *reset* deletes it (app/auth/users.py).
+  it, and a password *reset* deletes it (app/auth/users.py);
+* also holds the latest Gmail forwarding confirmation, which goes with the
+  row when the address is replaced or turned off.
 """
 
 import hashlib
@@ -40,6 +43,10 @@ class MailInbox(Base):
     senders: Mapped[list[str]] = mapped_column(ARRAY(String), default=list, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Gmail's latest "confirm forwarding" mail; shown for a day.
+    forwarding_code: Mapped[str | None] = mapped_column(String(16))
+    forwarding_link: Mapped[str | None] = mapped_column(String(2048))
+    forwarding_received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class InboundMail(Base):

@@ -83,4 +83,47 @@ describe('MailInboxCard', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Enter a valid email address.')
     expect(field).toHaveValue('me@gmail')
   })
+
+  test('lists the Gmail steps only while the inbox is on', async () => {
+    setup(inbox({ enabled: false }))
+
+    const turnOn = await screen.findByRole('button', { name: 'Turn on email inbox' })
+    expect(screen.queryByRole('heading', { name: 'File incoming mail from Gmail' })).not.toBeInTheDocument()
+
+    await userEvent.click(turnOn)
+    expect(await screen.findByRole('heading', { name: 'File incoming mail from Gmail' })).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem').some((item) => item.textContent?.includes('Create filter'))).toBe(true)
+  })
+
+  test("shows Gmail's code and link while there is a confirmation", async () => {
+    const link = 'https://mail.google.com/mail/vf-abc'
+    setup(inbox({ forwarding: { code: '123456789', link, received_at: '2026-12-01T10:00:00Z' } }))
+
+    expect(await screen.findByText('123456789')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open confirmation in Gmail' })).toHaveAttribute('href', link)
+  })
+
+  test('shows a confirmation that arrived after the first request, on demand', async () => {
+    setup(inbox({ forwarding: null }))
+
+    const check = await screen.findByRole('button', { name: 'Check for confirmation' })
+    server.use(
+      http.get('/users/me/mail-inbox', ({ response }) =>
+        response(200).json(
+          inbox({ forwarding: { code: '123456789', link: null, received_at: '2026-12-01T10:00:00Z' } }),
+        ),
+      ),
+    )
+    await userEvent.click(check)
+
+    expect(await screen.findByText('123456789')).toBeInTheDocument()
+  })
+
+  test('shows no confirmation when there is none', async () => {
+    setup(inbox({ forwarding: null }))
+
+    expect(await screen.findByRole('heading', { name: 'File incoming mail from Gmail' })).toBeInTheDocument()
+    expect(screen.queryByText('Gmail asks to confirm forwarding')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Open confirmation in Gmail' })).not.toBeInTheDocument()
+  })
 })

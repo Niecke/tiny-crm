@@ -154,13 +154,11 @@ async def test_asking_again_cannot_stack_mails_for_one_account(
     outbox: Outbox,
     run_jobs: RunJobs,
     job_queue: InMemoryConnector,
-    session_factory: async_sessionmaker[AsyncSession],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The cooldown has run out, but the first mail is still waiting to be sent."""
     await client.post("/auth/forgot-password", json={"email": alice.email})
-    async with session_factory() as session:
-        await clear_reset_mail(session, alice.email)
+    await clear_reset_mail(alice.email)
 
     response = await client.post("/auth/forgot-password", json={"email": alice.email})
 

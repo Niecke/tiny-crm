@@ -81,7 +81,7 @@ class Settings(BaseSettings):
     # Only failed logins count, so a legitimate mistype costs almost nothing.
     login_max_failures: int = 10
     login_failure_window_seconds: int = 300
-    # Per-account backoff on top of it, kept in Postgres (app/auth/throttle.py).
+    # Per-account backoff on top of it (app/auth/throttle.py).
     # After the free failures, each further one locks the account for 2, 4, 8, …
     # seconds up to the cap; a quiet decay window starts the count afresh.
     login_backoff_free_failures: int = 3
@@ -89,6 +89,20 @@ class Settings(BaseSettings):
     login_backoff_decay_seconds: int = 60 * 60 * 24
     # At most one password-reset mail per account in this long.
     password_reset_cooldown_seconds: int = 60 * 5
+
+    # Where all rate-limit counters live, shared by the backend's pods
+    # (app/ratelimit_store.py). Unset = each process counts in its own memory,
+    # as it also does while Redis is unreachable.
+    redis_url: str | None = None
+    # Flood protection over every request (app/ratelimit.py): per signed-in
+    # user, and per address for everything without a valid token.
+    rate_limit_user_per_minute: int = 300
+    rate_limit_ip_per_minute: int = 120
+    # Expensive endpoints, per user and window: document uploads (stored and
+    # rendered) and new captures.
+    rate_limit_uploads: int = 30
+    rate_limit_captures: int = 60
+    rate_limit_window_seconds: int = 60 * 10
 
     # Git commit of the running build, injected at image build time via the
     # GIT_COMMIT build arg (git isn't available inside the build container).

@@ -2,7 +2,7 @@
 what it sends, and how Paperless' answers become errors the job can act on."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 import httpx2
@@ -233,6 +233,50 @@ async def test_a_failed_upload_says_whether_the_file_may_have_arrived(
 async def test_a_refused_file_is_named_as_such() -> None:
     with pytest.raises(PermanentPaperlessError, match="does not accept this file"):
         await _upload(_client(_answering(400)))
+
+
+CALLS: list[tuple[str, Callable[[HttpPaperlessClient], Awaitable[object]]]] = [
+    ("the duplicate check", lambda c: c.find_by_checksum("abc")),
+    ("the tag lookup", lambda c: c.ensure_tag("Acme")),
+    ("the correspondent lookup", lambda c: c.ensure_correspondent("Acme")),
+    ("the task lookup", lambda c: c.task("task-uuid")),
+    ("the upload", _upload),
+]
+
+
+@pytest.mark.parametrize(("name", "call"), CALLS, ids=[name for name, _ in CALLS])
+@pytest.mark.parametrize("status", [401, 403])
+async def test_a_refused_call_names_the_cause(
+    status: int, name: str, call: Callable[[HttpPaperlessClient], Awaitable[object]]
+) -> None:
+    expected = {
+        401: "Paperless refused the token (401)",
+        403: f"The Paperless user lacks a permission for {name} (403): "
+        "see deploy/README.md, Turning on Paperless",
+    }[status]
+
+    with pytest.raises(PermanentPaperlessError) as raised:
+        await call(_client(_answering(status)))
+
+    assert str(raised.value) == expected
+    assert TOKEN not in str(raised.value)
+
+
+async def test_a_refused_create_names_the_create() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.method == "GET":
+            return httpx2.Response(200, json={"results": []})
+        return httpx2.Response(403)
+
+    with pytest.raises(PermanentPaperlessError, match=r"for creating the tag \(403\)"):
+        await _client(handler).ensure_tag("Acme")
+
+
+async def test_another_refusal_names_the_call_and_the_status() -> None:
+    with pytest.raises(PermanentPaperlessError) as raised:
+        await _client(_answering(404)).find_by_checksum("abc")
+
+    assert str(raised.value) == "Paperless answered HTTP 404 to the duplicate check"
 
 
 def test_there_is_no_client_without_the_settings() -> None:

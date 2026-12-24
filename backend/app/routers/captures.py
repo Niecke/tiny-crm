@@ -17,6 +17,7 @@ from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.interaction import Interaction
 from app.models.organization import Organization
+from app.ratelimit import limit_per_user
 from app.routers import interactions
 from app.routers.contacts import with_default_interval
 from app.routers.deals import apply_stage
@@ -135,7 +136,12 @@ async def get_capture(
     return await _get_owned(session, capture_id, user)
 
 
-@router.post("/", response_model=CaptureRead, status_code=201)
+@router.post(
+    "/",
+    response_model=CaptureRead,
+    status_code=201,
+    dependencies=[Depends(limit_per_user("captures", "rate_limit_captures"))],
+)
 async def create_capture(
     body: CaptureCreate,
     session: AsyncSession = Depends(get_session),

@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
+from fakeredis import FakeAsyncRedis, FakeServer
 from fastapi_users.password import PasswordHelper
 from httpx2 import ASGITransport, AsyncClient, Response
 from procrastinate.testing import InMemoryConnector
@@ -38,7 +39,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from app import ratelimit
+from app import ratelimit_store
 from app.auth.sessions import open_session
 from app.auth.users import User, UserManager
 from app.config import settings
@@ -73,6 +74,9 @@ settings.paperless_api_url = None
 settings.paperless_api_token = None
 settings.paperless_public_url = None
 settings.paperless_tag = "tinycrm"
+# Nor a real Redis: rate limits are counted in memory, and the throttle tests
+# run a fake one beside it (`throttle_store`).
+settings.redis_url = None
 
 # Server to create the scratch database on. The database named here is only used
 # to issue CREATE DATABASE, so any existing one works.
@@ -225,12 +229,41 @@ async def session_factory(database_url: str) -> AsyncIterator[async_sessionmaker
 
 
 @pytest.fixture(autouse=True)
-def reset_login_throttle() -> Iterator[None]:
-    """The throttle's counters are module-global, so they outlive a test."""
-    ratelimit._failures.clear()
-    ratelimit._last_sweep = 0.0
-    yield
-    ratelimit._failures.clear()
+def fresh_rate_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The rate limits' counters are module-global, so they would outlive a test."""
+    monkeypatch.setattr(ratelimit_store, "_store", ratelimit_store.MemoryStore())
+
+
+def fake_redis_store(server: FakeServer | None = None) -> ratelimit_store.RedisStore:
+    """A RedisStore on fakeredis, which runs the Lua scripts for real."""
+    client = FakeAsyncRedis(server=server or FakeServer(), decode_responses=True)
+    return ratelimit_store.RedisStore(client)
+
+
+@pytest.fixture(params=["memory", "redis"])
+def throttle_store(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> ratelimit_store.Store:
+    """The store in use, once per implementation."""
+    store: ratelimit_store.Store = (
+        ratelimit_store.MemoryStore() if request.param == "memory" else fake_redis_store()
+    )
+    monkeypatch.setattr(ratelimit_store, "_store", store)
+    return store
+
+
+@pytest.fixture
+def later(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], None]:
+    """Move the store's clock forward. It does not move Redis's own TTLs."""
+    offset = 0.0
+    real = ratelimit_store._now
+
+    def advance(seconds: float) -> None:
+        nonlocal offset
+        offset += seconds
+        monkeypatch.setattr(ratelimit_store, "_now", lambda: real() + offset)
+
+    return advance
 
 
 @pytest.fixture

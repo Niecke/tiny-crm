@@ -255,12 +255,13 @@ unavailable Kyverno admits Pods unchecked instead of blocking them.
 |---|---|---|---|
 | `ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie` | `charts/tinycrm/values.yaml`, container `postgres` of the CNPG Pod | tag and digest; Renovate updates both | yes, cosign keyless |
 | `ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0` | not in this chart: the operator adds it as init container `bootstrap-controller`; version set in Niecke/infrastructure (`terraform/talos-addons/cnpg.tf`) | tag only | yes, cosign keyless |
+| `docker.io/library/redis:8.12.2-alpine` | `charts/tinycrm/values.yaml`, container `redis` of the `redis` Deployment (rate-limit counters) | tag and digest; Renovate updates both | not checked here |
 | `quay.io/jetstack/cert-manager-acmesolver` | k3s VM only: short-lived HTTP-01 solver Pods (Talos uses DNS-01) | set by the cert-manager install | yes, cosign with a fixed key; not checked here |
 
 Every other image in the chart is our own (`backend`, `frontend`, `backup`).
 Changing `postgres.image` makes CNPG recreate the database Pod, a short outage
 with `instances: 1`: merge Renovate updates of it when a restart is acceptable.
-`flux-render` in CI fails if the image has no digest.
+`flux-render` in CI fails if this image or `redis.image` has no digest.
 
 **Accepted risks.**
 
@@ -556,6 +557,24 @@ clears it, then reconcile.
 
 `flux resume` and `flux reconcile` block while watching. Ctrl-C only stops the
 watching — pass `--wait=false` to skip it.
+
+### Redis and the rate limits
+
+`tinycrm-redis` holds the rate-limit counters and nothing else: failed logins,
+account backoff, mail cooldowns and the request ceilings. It has no volume, so a
+restart or an upgrade starts them at zero. Its password is derived from
+`backend.jwtSecret`.
+
+While it is unreachable the CRM keeps working and each backend pod counts in its
+own memory: limits apply per pod and start at zero, and an account lock held
+only in Redis does not apply. `/health` stays 200. The backend logs one warning
+(`Redis unavailable`) when this starts and `Redis is back` when it ends.
+`admin-cli.sh … unlock` fails in that state rather than report success.
+
+```bash
+kubectl -n tinycrm get deploy tinycrm-redis
+kubectl -n tinycrm logs deploy/tinycrm-backend | grep Redis
+```
 
 ### Changing a value in `tinycrm-values`
 
@@ -917,10 +936,15 @@ hand.
 since the cluster does not enforce NetworkPolicy. Give it exactly these
 permissions, and no delete permission:
 
-- Document: view, add
+- Document: view, add (view is for the duplicate check; add alone is not enough,
+  and the first send then fails with a 403)
 - Tag: view, add
 - Correspondent: view, add
 - PaperlessTask: view
+
+The duplicate check only finds documents this user may see: its own, those
+without an owner and those shared with it. A copy uploaded by another user is not
+found, so a second one is made.
 
 Create its API token (the user's profile in Paperless).
 
@@ -940,7 +964,48 @@ backend:
 request, because Paperless refuses the Service's name. With a token set the
 worker also gets the object-store keys, to read the file it uploads.
 
-**3. Send one test document** and open the "In Paperless" link. A failure is
+**3. Check the token and the permissions** from the worker pod, which already has
+the URL, the token and the public host (its image has no `curl`):
+
+```bash
+kubectl -n tinycrm exec -i deploy/tinycrm-worker -- python - <<'EOF'
+import os, urllib.error, urllib.request
+from urllib.parse import urlsplit
+
+headers = {
+    "Authorization": "Token " + os.environ["PAPERLESS_API_TOKEN"].strip(),
+    "Accept": "application/json; version=10",
+    "Content-Type": "application/json",
+    "Host": urlsplit(os.environ["PAPERLESS_PUBLIC_URL"]).netloc,
+}
+for method, path in [
+    ("GET", "/api/documents/"),
+    ("GET", "/api/tags/"),
+    ("GET", "/api/correspondents/"),
+    ("GET", "/api/tasks/"),
+    ("POST", "/api/documents/post_document/"),
+    ("POST", "/api/tags/"),
+    ("POST", "/api/correspondents/"),
+]:
+    url = os.environ["PAPERLESS_API_URL"].rstrip("/") + path
+    body = b"{}" if method == "POST" else None
+    request = urllib.request.Request(url, body, headers, method=method)
+    try:
+        status = urllib.request.urlopen(request, timeout=10).status
+    except urllib.error.HTTPError as error:
+        status = error.code
+    print(status, method, path)
+EOF
+```
+
+Each GET must print 200. Each POST must print 400 or 415: the empty body is
+refused after the permission check, so nothing is created. Otherwise:
+
+- 401: Paperless refused the token.
+- 403: the user lacks view (GET) or add (POST) on that type.
+- 400 on a GET: `publicUrl` is not Paperless' own `PAPERLESS_URL`.
+
+**4. Send one test document** and open the "In Paperless" link. A failure is
 shown on the document's page and as a failed job on the System page.
 
 ### Turning on mail
@@ -1026,6 +1091,18 @@ Once per environment:
 6. Turn the inbox on under Account and send one real mail with the address in
    BCC. Do this on staging first: that Brevo lists a BCC'd address among the
    envelope recipients is what the filing depends on.
+7. Incoming mail (#602): on staging, set up a real Gmail forward as the *Email
+   inbox* panel describes, and check what neither Google nor Brevo documents
+   fully:
+   - the confirmation comes from `forwarding-noreply@google.com`, and the panel
+     shows its code or link;
+   - a forwarded mail from a contact is filed as inbound, so the copy keeps the
+     original `From`, and Brevo lists the inbox address in `Recipients`;
+   - a mail sent with the inbox in BCC and then received back is filed once, so
+     the Message-ID is unchanged;
+   - an out-of-office reply from a contact is not filed.
+
+   Google Workspace admins can turn automatic forwarding off for users.
 
 Brevo does not sign its payloads; the bearer token is the webhook's only
 credential. To rotate it, change the value in `tinycrm-values` (see

@@ -18,7 +18,8 @@ from app.db import get_session
 from app.jobs import jobs_app
 from app.letter_sender import seed_at_startup
 from app.logging_config import configure_logging
-from app.ratelimit import count_failed_logins
+from app.ratelimit import RequestCeilingMiddleware, count_failed_logins
+from app.ratelimit_store import shared_store
 from app.routers import (
     admin_company,
     admin_jobs,
@@ -102,7 +103,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     await seed_at_startup()
     # The job queue's own connections (app/jobs/). The API only defers; the
     # work is done by the worker, `python -m app.worker`.
-    async with jobs_app.open_async():
+    # The rate-limit counters (app/ratelimit_store.py). Not part of /health: a
+    # Redis outage must not take the pods out of the Service.
+    async with shared_store(), jobs_app.open_async():
         yield
 
 
@@ -133,6 +136,10 @@ app = FastAPI(
     lifespan=lifespan,
     **api_docs_urls(settings.environment),
 )
+
+# The ceiling over all requests. Added first, so it is the innermost layer: its
+# 429 passes through CORS and the access log, and preflights are not counted.
+app.add_middleware(RequestCeilingMiddleware)
 
 # CORS lets the browser-hosted frontend call this API.
 # allow_origins=["*"] during local dev; set CORS_ORIGINS env var in prod.

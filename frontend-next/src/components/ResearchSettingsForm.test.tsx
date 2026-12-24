@@ -97,6 +97,22 @@ describe('ResearchSettingsForm', () => {
     expect(screen.getByText('Failed')).toBeInTheDocument()
   })
 
+  test.each([
+    ['TEST_TOO_SOON', 'One test a minute. Try again shortly.'],
+    ['Too many requests. Try again in 12 seconds.', 'Too many requests. Try again in 12 seconds.'],
+  ])('explains a refused connection test (%s)', async (detail, shown) => {
+    server.use(
+      http.post('/research/settings/test', ({ response }) =>
+        response.untyped(Response.json({ detail }, { status: 429 })),
+      ),
+    )
+    show(saved)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Test connection' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(shown)
+  })
+
   test('cannot save when the server has no key to seal with', () => {
     show({ configured: false, has_api_key: false, search_provider: 'none', has_search_api_key: false })
 

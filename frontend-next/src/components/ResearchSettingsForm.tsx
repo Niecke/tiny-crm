@@ -93,7 +93,7 @@ export function ResearchSettingsForm({
     },
   })
 
-  const tooSoon = test.error instanceof ApiError && test.error.status === 429
+  const tooSoon = test.error instanceof ApiError && test.error.detail === 'TEST_TOO_SOON'
 
   return (
     <form className="panel form" onSubmit={handleSubmit((v) => save.mutate(v))} noValidate>

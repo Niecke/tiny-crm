@@ -39,6 +39,8 @@ dependencies = [
     "psycopg[binary]>=3.3.6",
     "typst==0.15.2",
     "markdown-it-py>=4.2.0",
+    # Rate-limit counters shared between the pods, app/ratelimit_store.py.
+    "redis>=8.2.1",
 ]
 
 [dependency-groups]
@@ -53,6 +55,8 @@ dev = [
     "pyyaml>=6.0.3",
     "types-pyyaml>=6.0.12.20261220",
     "pytest-split>=0.11.0",
+    # An in-process Redis, Lua scripts included, for the rate-limit tests.
+    "fakeredis[lua]>=2.42.0",
 ]
 
 [tool.uv]

@@ -5,6 +5,7 @@ itself arrives at app/routers/inbound_mail.py; the design is in
 app/auth/mail_inbox.py.
 """
 
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -18,9 +19,26 @@ from app.auth.users import User, current_session_id
 from app.config import settings
 from app.db import get_session
 from app.email_match import normalize_email
-from app.schemas.mail_inbox import MailInboxCreated, MailInboxStatus, MailInboxUpdate
+from app.schemas.mail_inbox import (
+    ForwardingConfirmation,
+    MailInboxCreated,
+    MailInboxStatus,
+    MailInboxUpdate,
+)
 
 router = APIRouter(prefix="/users/me/mail-inbox", tags=["users"])
+
+
+FORWARDING_SHOWN_FOR = timedelta(hours=24)
+
+
+def _forwarding(inbox: MailInbox) -> ForwardingConfirmation | None:
+    received = inbox.forwarding_received_at
+    if received is None or datetime.now(UTC) - received >= FORWARDING_SHOWN_FOR:
+        return None
+    return ForwardingConfirmation(
+        code=inbox.forwarding_code, link=inbox.forwarding_link, received_at=received
+    )
 
 
 def _status(inbox: MailInbox | None) -> MailInboxStatus:
@@ -33,6 +51,7 @@ def _status(inbox: MailInbox | None) -> MailInboxStatus:
         senders=inbox.senders,
         created_at=inbox.created_at,
         last_used_at=inbox.last_used_at,
+        forwarding=_forwarding(inbox),
     )
 
 
