@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.16.0](https://github.com/Niecke/tiny-crm/compare/v0.15.0...v0.16.0) (2026-12-24)
+
+
+### Features
+
+* file incoming mail from contacts forwarded by Gmail ([#613](https://github.com/Niecke/tiny-crm/issues/613)) ([c6f0a55](https://github.com/Niecke/tiny-crm/commit/c6f0a556d8bcfcec97d8c63e643a738db58c7fab))
+* **gdpr:** review and approve deletion of outreach data 2 years after the last contact ([#614](https://github.com/Niecke/tiny-crm/issues/614)) ([f078399](https://github.com/Niecke/tiny-crm/commit/f07839979b505077e372a6c870f560ca4609847c))
+* move rate limiting to Redis and limit API requests ([#609](https://github.com/Niecke/tiny-crm/issues/609)) ([28362dd](https://github.com/Niecke/tiny-crm/commit/28362dde17db53f9e1f9e7f0f48a37254f3ddda8))
+
+
+### Bug Fixes
+
+* **deps:** update docker.io/library/python:3.14-slim docker digest to 6d1ef73 ([#608](https://github.com/Niecke/tiny-crm/issues/608)) ([1d4a480](https://github.com/Niecke/tiny-crm/commit/1d4a480799eeb7ee578f4941dc3451b5d2063a5e))
+* **paperless:** name the cause of 401 and 403 errors and pin the SHA-256 duplicate check ([#611](https://github.com/Niecke/tiny-crm/issues/611)) ([97c2732](https://github.com/Niecke/tiny-crm/commit/97c2732832cacaf51c4896d2b03fc901c41ffb3d))
+* **security:** limit the request body size on every route ([#612](https://github.com/Niecke/tiny-crm/issues/612)) ([3b22859](https://github.com/Niecke/tiny-crm/commit/3b22859a4b0c93f7bbe927ed9296a58ccaa1760f))
+
 ## [0.15.0](https://github.com/Niecke/tiny-crm/compare/v0.14.0...v0.15.0) (2026-12-23)
 
 
