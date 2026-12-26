@@ -80,13 +80,16 @@ Agents read tinyCRM through the API tokens on the account page and the MCP serve
 [mcp/](mcp/README.md).
 
 ## Full stack (test)
-Containers are build each time to get latest code changes.
+Containers are build each time to get latest code changes. The commands need a podman-compose
+that honours `--no-deps` on `up`; they were run with 1.6.0
+(`uv tool install podman-compose==1.6.0`). The 1.0.6 that Ubuntu 24.04 packages does not.
 
 ```bash
 podman-compose -f compose.full.yml build backend && \
   podman-compose -f compose.full.yml build migrate && \
   podman-compose -f compose.full.yml build worker && \
   podman-compose -f compose.full.yml up -d db redis s3 && \
+  until podman-compose -f compose.full.yml exec -T db pg_isready -h 127.0.0.1 -U crm -d crm; do sleep 1; done && \
   podman-compose -f compose.full.yml run --rm s3-init && \
   podman-compose -f compose.full.yml run --rm migrate && \
   podman-compose -f compose.full.yml up -d --no-deps --force-recreate backend worker
@@ -98,7 +101,7 @@ stack also uses host ports 5432 and 9000, like `compose.yml`, so stop the dev st
 
 The `migrate` service runs `alembic upgrade head` once and exits; `backend`
 waits for it to succeed, and for `s3-init`, which creates the bucket. The two run in the
-foreground above, and `--no-deps` then starts `backend` and `worker` without them, because
+foreground above, `migrate` once Postgres accepts connections, and `--no-deps` then starts `backend` and `worker` without them, because
 Podman 4.9 cannot start a container that depends on an exited one-shot job. Migrations no
 longer run from the backend image's `CMD` — under a rolling update every starting replica
 would race the same migration — so the Helm chart runs them as a pre-upgrade hook and
@@ -267,8 +270,8 @@ Work happens on `feat/*` branches; `main` is what ships. The pipeline workflows:
    coverage, duration) via `ci/pr_report.py`, writes it to the job summary and keeps a single
    updated comment on the PR, so results are readable without opening the run. Runs even when
    a suite failed, and lists the failing test names.
-3. **Build backend** / **Build frontend** / **Build backup** — only if the test and check
-   jobs pass. The `frontend` image is built from `frontend-next/`. Images are pushed
+3. **Build backend** / **Build frontend** / **Build backup** — only if **Backend tests** and
+   **Frontend checks** pass; the MCP, Flux and Helm checks do not gate the builds. The `frontend` image is built from `frontend-next/`. Images are pushed
    as `ci-<short-sha-of-the-PR-head>`; the PR head sha, not the ephemeral merge commit, is
    also baked in as `GIT_COMMIT`.
 4. **Image scan** — Trivy on the three pushed images. It reports HIGH and CRITICAL findings

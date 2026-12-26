@@ -1575,7 +1575,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/documents` | Upload, pdf.js viewer, markdown render, replace content, attach anywhere. |
 | `/keep-in-touch` | Who to write to (#551), nav entry after Contacts. `GET /keep-in-touch/` (paged) lists the due contacts, longest without contact first: name, organization, days since the last contact, the last interaction's topic, open deals, the reason in words, and for a reactivation a "Reactivate" badge with the lost deal or finished project linked. **Logged contact** opens `/interactions/new?contactId=…` (plus `dealId` for a lost deal) and returns here after saving, which takes the contact off the list; **Snooze 30 days** acts at once; **Stop** asks first. "Nobody is due." when empty. The dashboard's Waiting panel counts the same list. |
 | `/interactions` | "Planned" vs. "Activity log". "Follow up" on a tile creates a task carrying the interaction and the person. A List / Calendar switch (`?view=calendar`) shows them by month (the dashboard's grid) or by week (`?span=week`, seven Monday-first columns). |
-| `/contacts` | Table of contacts with search over name and email, filters for status, relation, activity and tags, a sort and an Archived switch; Export vCards, import, Scan card and New contact. With a tag filter, "Keep in touch…" applies in bulk. |
+| `/contacts` | Table of contacts with search over name, job title and organization, filters for status, relation, activity and tags, a sort and an Archived switch; Export vCards, import, Scan card and New contact. With a tag filter, "Keep in touch…" applies in bulk. |
 | `/tasks` | Open tasks, soonest due first, with search, Show done, tags, a sort by due date or priority and Archived; tick them off in the list. Nav badge counts tasks due today or overdue. |
 | `/sequences` | Deals in a running outreach sequence, grouped by the step they are on, with the due date or "Late since"; links to `/account/sequences` to edit the sequences. |
 | `/approvals` | What agents propose, in tabs Pending / Approved / Rejected / Invalid; nothing is saved until approved (Agent API, below). Nav badge counts what is pending. |
@@ -2184,11 +2184,11 @@ the frontend polls it to prompt a reload after a deploy.
 
 ## Build and ship
 
-- **CI** (`.github/workflows/ci.yml`, on PR into `main`): backend, frontend and
-  MCP server checks, plus Flux entry point and Helm chart checks → build and push
-  `ci-<short-head-sha>` → image scan (reports only) and integration test with
-  `compose.ci.yml` and `ci/smoke.sh`, the application containers running with
-  the chart's hardening. A PR comment carries pass/fail counts, failing test
+- **CI** (`.github/workflows/ci.yml`, on PR into `main`): backend tests and
+  frontend checks → build and push `ci-<short-head-sha>` → image scan (reports
+  only) and integration test with `compose.ci.yml` and `ci/smoke.sh`, the
+  application containers running with the chart's hardening. MCP server, Flux
+  entry point and Helm chart checks run too, without gating the builds. A PR comment carries pass/fail counts, failing test
   names and coverage. Details in [README.md](README.md#cicd).
 - **Promote** (`.github/workflows/promote.yml`, on merge to `main`): re-tags
   the *same digest* that passed the integration test to `sha-<short-main-sha>`.
