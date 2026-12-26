@@ -283,6 +283,8 @@ class Findings:
     links: frozenset[str] = frozenset()
     # The hosts of those, and every host name the results' text holds.
     hosts: frozenset[str] = frozenset()
+    # False when the search found nothing, so the model was never called.
+    asked: bool = True
 
 
 def _links(results: list[SearchResult]) -> frozenset[str]:
@@ -312,7 +314,7 @@ async def research(provider: Provider, subject: Subject, focus: ResearchFocus) -
         results = list(found.values())
         if not results:
             # Nothing a value could be sourced from, so nothing to ask about.
-            return Findings({"fields": [], "people": []}, frozenset())
+            return Findings({"fields": [], "people": []}, frozenset(), asked=False)
     answer = await provider.client.complete_json(
         messages_for(subject, focus, results), answer_schema(subject.target_type)
     )

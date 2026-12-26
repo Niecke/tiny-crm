@@ -132,10 +132,13 @@ function Integration({ api, item, asOf }: { api: Api; item: IntegrationRead; asO
             ))}
           </p>
         )}
-        {item.last_failed_at && (
+        {(item.last_failed_at || item.last_error) && (
           <p className="small">
-            <span title={formatDateTime(item.last_failed_at)}>{formatTimeAgo(item.last_failed_at, now)}</span>
-            {item.last_error && <span className="muted">: {item.last_error}</span>}
+            {item.last_failed_at && (
+              <span title={formatDateTime(item.last_failed_at)}>{formatTimeAgo(item.last_failed_at, now)}</span>
+            )}
+            {item.last_failed_at && item.last_error && ': '}
+            <span className="muted">{item.last_error}</span>
           </p>
         )}
         {item.detail && <p className="muted small">{item.detail}</p>}

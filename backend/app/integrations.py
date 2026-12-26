@@ -2,7 +2,9 @@
 
 Outcomes are recorded where a call is made, not inside the clients. A record is
 written in a session of its own, so the caller's transaction is untouched, and
-writing it can never make the call fail.
+writing it can never make the call fail. That session comes from a pool of its
+own too: a request still holds its connection while it records (a download does
+until the last byte is sent), and enough of them would wait for each other.
 
 The worker also reports here what it is configured with: the API does not have
 all of its settings. Names of settings only, never a value.
@@ -20,9 +22,9 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, or_
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import WorkerPool, settings
-from app.db import _session_factory
 from app.models.integration import ERROR_LIMIT, IntegrationOutcome, WorkerPoolReport
 
 logger = logging.getLogger(__name__)
@@ -35,6 +37,18 @@ RECORD_TIMEOUT_SECONDS = 5
 REPORT_INTERVAL_SECONDS = 60
 # A report this old belongs to a pool that was renamed or removed.
 REPORT_KEEP = timedelta(days=1)
+
+# Connections per process for this module. A record is a few milliseconds.
+POOL_SIZE = 2
+
+
+def new_session_factory(url: str) -> async_sessionmaker[AsyncSession]:
+    """Sessions on a pool nothing else draws from."""
+    engine = create_async_engine(url, echo=settings.db_echo, pool_size=POOL_SIZE, max_overflow=0)
+    return async_sessionmaker(engine, expire_on_commit=False)
+
+
+_session_factory = new_session_factory(settings.database_url)
 
 
 def describe(exc: BaseException, *shown: type[BaseException]) -> str:

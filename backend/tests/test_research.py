@@ -441,15 +441,29 @@ async def test_without_search_the_reason_says_so(
 
 
 async def test_a_search_that_finds_nothing_does_not_ask_the_model(
-    client: AsyncClient, alice: Account, fake: FakeResearch, run_jobs: Any
+    client: AsyncClient,
+    alice: Account,
+    fake: FakeResearch,
+    run_jobs: Any,
+    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     contact_id = await contact(client, alice)
     fake.results = []
+    await set_up(client, alice)
+    async with session_factory() as session:
+        row = await session.get(ResearchSettings, alice.id)
+        assert row is not None
+        row.last_error = "The LLM provider refused the key"
+        await session.commit()
 
     run = await run_one(client, alice, run_jobs, "contact", contact_id)
 
     assert (run["status"], run["proposal_count"]) == ("succeeded", 0)
     assert fake.prompts == []
+    # The model was not asked, so nothing shows that it works again.
+    async with session_factory() as session:
+        row = await session.get(ResearchSettings, alice.id)
+        assert row is not None and row.last_error == "The LLM provider refused the key"
 
 
 async def test_search_results_are_marked_as_untrusted(

@@ -1976,8 +1976,9 @@ store and the background worker. It is refreshed every 30 seconds
 **States.** *Not set up* names what is missing and, where only one side lacks
 it, whether that is the API or the worker. *Set up*. *Last call failed* shows
 when and a short error; the next successful call, or a successful test, clears
-it. For the object store, a refused write or erase is cleared only by a later
-write or erase that works: neither a download nor the test proves that right.
+it. For the object store, a refused read, write or erase is cleared only by a
+later one that works: the test proves none of these rights. A queue served by no
+pool, and a Google sync that failed before this panel existed, show no time.
 A Google dry run clears a failure only while matching is unconfirmed, and
 deactivated accounts are not counted. *Unknown* means no worker has ever reported: it has settings the API does
 not, so every worker writes the **names** of what it lacks to the database at
@@ -1991,8 +1992,11 @@ to Slack, a scheduled briefing or digest (not "Send now"), a Paperless
 hand-over, reading a business card, rendering a letter, filing an incoming mail
 and every object-store call. A fault that is about one item — a photo that
 cannot be read, a file Paperless does not take or finds too large, a refused or
-oversized research answer, a missing object — is not one. Letter PDFs are the
-exception: every failed render counts, except that of a busy renderer. The
+oversized research answer, a missing object — is not one. There are two
+exceptions. Every failed letter render counts, except that of a busy renderer.
+And every mail Brevo refuses counts, including one refused for its recipient,
+until another mail or a test succeeds. A research run whose search finds nothing
+never asks the model, so it does not clear a failure. The
 briefing and the Slack webhook show a failure only while an active account uses
 that delivery, and the briefing needs the mail settings only if someone gets it
 by mail or Slack is not set up.
@@ -2009,8 +2013,8 @@ the bucket, and AI research tries the admin's own provider.
 
 A test can pass while real calls still fail, and it clears the failure all the
 same. Mail: nothing is sent, so a used-up quota is not noticed. Business cards:
-no card is read, so missing Anthropic credit is not noticed. Object store:
-nothing is written or erased.
+no card is read, so missing Anthropic credit, or a model that does not take the
+request, is not noticed. Object store: no object is read, written or erased.
 
 No value or part of a value of any setting is ever shown, and nobody else sees
 the panel.

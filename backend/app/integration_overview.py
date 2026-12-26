@@ -146,13 +146,16 @@ async def _accounts(
 ) -> tuple[_Outcome, str]:
     """The outcome kept per account, and how many accounts: never whose.
 
+    An account is failing when it has an error. A Google sync that failed before
+    `last_failed_at` existed, or in a pod of the previous release, has no time.
+
     Only those of `users`, the active ones: nobody else can clear a failure.
     """
     model = failed_at.class_
     active = model.user_id.in_(users)
     total, failing = (
         await session.execute(
-            select(func.count(), func.count(failed_at)).select_from(model).where(active)
+            select(func.count(), func.count(error)).select_from(model).where(active)
         )
     ).one()
     last_ok = (
@@ -166,8 +169,8 @@ async def _accounts(
     newest = (
         await session.execute(
             select(failed_at, error)
-            .where(failed_at.is_not(None), active)
-            .order_by(failed_at.desc())
+            .where(error.is_not(None), active)
+            .order_by(failed_at.desc().nulls_last())
             .limit(1)
         )
     ).one()
@@ -198,8 +201,13 @@ def _worker(reports: Sequence[WorkerPoolReport]) -> IntegrationRead:
     problems += [f"No pool serves the queue {q}" for q in QUEUES if q not in served]
     outcome = _Outcome()
     if problems:
+        # An unserved queue is a fault of the configuration: it has no time.
         silent = [p.reported_at for p in pools if p.stale]
-        outcome = _Outcome(None, max(silent, default=datetime.now(UTC)), "; ".join(problems)[:300])
+        outcome = _Outcome(
+            last_failed_at=max(silent, default=None),
+            last_error="; ".join(problems)[:300],
+            part_failing=True,
+        )
     return _entry("worker", outcome, pools=pools)
 
 
@@ -418,10 +426,6 @@ CHECKS: dict[str, Callable[[], Awaitable[None]]] = {
     "object_store": _check_object_store,
 }
 
-# What a good test proves, where that is more than its own key. HEAD on the
-# bucket says nothing about the right to write or erase.
-TEST_CLEARS = {"object_store": ("object_store", "object_store_read")}
-
 
 async def run_check(key: str) -> str | None:
     """Test `key` and record the outcome; the error, or None when it works."""
@@ -436,7 +440,7 @@ async def run_check(key: str) -> str | None:
         logger.warning("Test of %s failed unexpectedly: %s", key, type(exc).__name__)
         error = f"Failed unexpectedly ({type(exc).__name__})"
     else:
-        await record_ok(*TEST_CLEARS.get(key, (key,)))
+        await record_ok(key)
         return None
     await record_failure(key, error)
     return error

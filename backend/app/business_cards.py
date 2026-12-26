@@ -395,12 +395,22 @@ class ClaudeCardReader:
 
 
 def _about_the_setup(exc: anthropic.APIStatusError) -> bool:
-    """Whether a refusal is about the key, the account or the model. Anything
-    else, such as a 400 or 413 over one photo, is about that request only."""
+    """Whether a refusal is about the key, the account, the model or what we ask
+    of it. Anything else, such as a 400 or 413 over one photo, is about that
+    request only."""
     if exc.status_code in (401, 402, 403, 404):
         return True
+    if exc.status_code != 400:
+        return False
     reason = _api_error(exc).lower()
-    return exc.status_code == 400 and ("billing" in reason or "credit balance" in reason)
+    if "billing" in reason or "credit balance" in reason:
+        return True
+    # A fault in a photo is reported against the message that carries it.
+    return "messages." not in reason and any(word in reason for word in _SETUP_WORDS)
+
+
+# What a 400 names when BUSINESS_CARD_MODEL does not take the request.
+_SETUP_WORDS = ("model", "output_config", "effort", "beta", "fallback")
 
 
 def _api_error(exc: anthropic.APIStatusError) -> str:

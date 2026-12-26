@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import TYPE_CHECKING, BinaryIO, Literal
 
@@ -72,8 +72,14 @@ OUTCOME_KEYS = (
 
 
 @asynccontextmanager
-async def _client(operation: Literal["read", "write", "erase"]) -> AsyncIterator[S3Client]:
-    """A client whose use is recorded for the System page (app/integrations.py)."""
+async def _client(
+    operation: Literal["read", "write", "erase"], *, proven: Callable[[], bool] = lambda: True
+) -> AsyncIterator[S3Client]:
+    """A client whose use is recorded for the System page (app/integrations.py).
+
+    `proven` says whether a block that ends well really did the operation; if it
+    did not, only that the store answered is noted.
+    """
     key = f"object_store_{operation}"
     try:
         async with _open() as s3:
@@ -89,7 +95,7 @@ async def _client(operation: Literal["read", "write", "erase"]) -> AsyncIterator
     except StorageEraseError as exc:
         await record_failure(key, f"The object store answered {exc.code}")
         raise
-    await record_ok("object_store", key)
+    await record_ok(*(("object_store", key) if proven() else ("object_store",)))
 
 
 async def check_bucket() -> None:
@@ -180,8 +186,9 @@ async def delete_object_all_versions(key: str) -> None:
     way. Raises StorageEraseError if the store refuses any version, so the
     caller can keep its row and the erase can be retried.
     """
-    async with _client("erase") as s3:
-        targets: list[ObjectIdentifierTypeDef] = []
+    targets: list[ObjectIdentifierTypeDef] = []
+    # With nothing to delete, the right to delete was not tried.
+    async with _client("erase", proven=lambda: bool(targets)) as s3:
         paginator = s3.get_paginator("list_object_versions")
         async for page in paginator.paginate(Bucket=settings.s3_bucket, Prefix=key):
             for entry in [*page.get("Versions", []), *page.get("DeleteMarkers", [])]:

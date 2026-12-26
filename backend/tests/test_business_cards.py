@@ -1136,6 +1136,16 @@ async def test_an_outage_is_not_worded_as_a_rejection() -> None:
     [
         (400, "invalid_request_error", "Could not process image", False),
         (413, "request_too_large", "Request exceeds the maximum size", False),
+        (400, "invalid_request_error", "messages.0.content.1: too large for this model", False),
+        (400, "invalid_request_error", "This model does not support the effort parameter.", True),
+        (
+            400,
+            "invalid_request_error",
+            "output_config.format: Extra inputs are not permitted",
+            True,
+        ),
+        (400, "invalid_request_error", "Unexpected value for the anthropic-beta header", True),
+        (400, "invalid_request_error", "fallbacks: not available", True),
         (400, "invalid_request_error", "Your credit balance is too low", True),
         (401, "authentication_error", "invalid x-api-key", True),
         (403, "permission_error", "not allowed", True),

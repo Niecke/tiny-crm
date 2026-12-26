@@ -12,14 +12,17 @@ import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
 from cryptography.fernet import Fernet
 from httpx2 import AsyncClient
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app import integration_overview, integrations, storage
 from app.auth.users import User
 from app.config import WorkerPool, settings
+from app.db import get_session
+from app.main import app
 from app.models import (
     CompanySettings,
+    Document,
     GoogleAccount,
     IntegrationOutcome,
     ResearchSettings,
@@ -408,6 +411,14 @@ async def test_google_and_research_count_accounts_without_naming_them(
         assert body[key]["last_error"] == "Google answered HTTP 500"
     assert "alice@" not in response.text and "bob@" not in response.text
 
+    # An error from before the time was kept counts all the same.
+    async with session_factory() as session:
+        await session.execute(update(GoogleAccount).values(last_failed_at=None))
+        await session.commit()
+    google = (await read(client, root))["google"]
+    assert (google["state"], google["detail"]) == ("failing", "1 of 2 accounts failing")
+    assert google["last_failed_at"] is None
+
     # A deactivated account can no longer clear its failure.
     await choose(session_factory, alice, is_active=False)
     body = await read(client, root)
@@ -437,6 +448,7 @@ async def test_a_silent_pool_or_an_unserved_queue_fails_the_worker(
 
     assert worker["state"] == "failing"
     assert error in worker["last_error"]
+    assert (worker["last_failed_at"] is None) == error.startswith("No pool")
 
 
 async def test_the_worker_reports_its_pools_and_drops_old_ones(
@@ -574,7 +586,7 @@ async def test_a_download_or_a_test_does_not_hide_a_refused_write_or_erase(
     assert item["last_ok_at"] is not None
 
 
-async def test_a_good_test_clears_a_refused_read(
+async def test_a_good_test_does_not_clear_a_refused_read(
     client: AsyncClient, root: Account, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await integrations.record_failure("object_store_read", "The object store answered 403")
@@ -582,7 +594,82 @@ async def test_a_good_test_clears_a_refused_read(
 
     await run(client, root, "object_store")
 
+    # HEAD on the bucket does not prove the right to read an object.
+    assert (await read(client, root))["object_store"]["state"] == "failing"
+
+    assert [chunk async for chunk in storage.get_object_stream("key")] == [b"x"]
+
     assert (await read(client, root))["object_store"]["state"] == "set_up"
+
+
+@pytest.mark.parametrize(("versions", "state"), [([], "failing"), (["v1"], "set_up")])
+async def test_only_an_erase_that_deletes_clears_a_refused_erase(
+    client: AsyncClient,
+    root: Account,
+    monkeypatch: pytest.MonkeyPatch,
+    versions: list[str],
+    state: str,
+) -> None:
+    await integrations.record_failure("object_store_erase", "The object store answered 403")
+
+    class Pages:
+        async def paginate(self, **kwargs: Any) -> AsyncIterator[dict[str, Any]]:
+            yield {"Versions": [{"Key": "key", "VersionId": v} for v in versions]}
+
+    class Store(FakeS3):
+        def get_paginator(self, name: str) -> Pages:
+            return Pages()
+
+        async def delete_objects(self, **kwargs: Any) -> dict[str, Any]:
+            return {}
+
+    monkeypatch.setattr(storage._session, "client", lambda *args, **kwargs: Store(None))
+
+    await storage.delete_object_all_versions("key")
+
+    assert (await read(client, root))["object_store"]["state"] == state
+
+
+async def test_downloads_that_fill_the_request_pool_still_record(
+    client: AsyncClient,
+    root: Account,
+    database_url: str,
+    session_factory: Sessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Each request keeps its connection until its body is sent, and records
+    # before that: from the same pool, two such requests would block each other.
+    engine = create_async_engine(database_url, pool_size=2, max_overflow=0, pool_timeout=2)
+    requests = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def request_session() -> AsyncIterator[AsyncSession]:
+        async with requests() as session:
+            yield session
+
+    app.dependency_overrides[get_session] = request_session
+    outcomes = integrations.new_session_factory(database_url)
+    monkeypatch.setattr(integrations, "_session_factory", outcomes)
+    async with session_factory() as session:
+        document = Document(
+            user_id=root.id, title="d", tags=[], format="pdf", size=1, storage_key="key"
+        )
+        session.add(document)
+        await session.commit()
+    s3(monkeypatch)
+
+    try:
+        responses = await asyncio.gather(
+            *[
+                client.get(f"/documents/{document.id}/content", headers=root.headers)
+                for _ in range(6)
+            ],
+        )
+        assert [r.status_code for r in responses] == [200] * 6
+        row = await outcome(session_factory, "object_store_read")
+        assert row is not None and row.last_ok_at is not None
+    finally:
+        await engine.dispose()
+        await outcomes.kw["bind"].dispose()
 
 
 async def test_a_failure_keeps_the_time_of_the_last_success(

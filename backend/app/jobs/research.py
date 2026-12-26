@@ -102,7 +102,9 @@ async def _run(run_id: UUID) -> None:
         if not exc.about_one_run:
             await _note(user_id, str(exc))
         raise
-    await _note(user_id, None)
+    # Without a call to the model, its key has not been shown to work.
+    if findings.asked:
+        await _note(user_id, None)
 
     async with _session_factory() as session:
         run = await _locked_run(session, run_id)
