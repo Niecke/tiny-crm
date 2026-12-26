@@ -192,6 +192,15 @@ first, so drafts survive a closed tab. `DELETE` discards one in any state. The
 worker sweeps every 10 minutes: a scan still unread after an hour fails, and any
 scan is deleted 7 days after it was created.
 
+**Limits per user (#630).** A scan is a paid read, up to 10 MB of photos and a
+job on the `cards` queue, so each user has a budget of 30 scans and, counted
+separately, 30 imports per 10 minutes (Request limits, under Auth and
+hardening). On top, at most 20 scans of one user may wait to be read: only
+`pending` and `reading` count, so a scan that is read, fails or is discarded
+makes room. One more is a **429** that says so, and nothing is stored or queued;
+uploads arriving together cannot pass the cap. Superusers change all three
+numbers on the System page (below).
+
 **The scan stores the photos only until read.** They wait in the scan's row in
 Postgres, never in the job's arguments, and are cleared in the same statement
 that records the result or the final failure. The nightly dump holds no rows of
@@ -1962,6 +1971,16 @@ The API behind it, superusers only (403 for anyone else):
 (any job status; `limit` up to 200). The queries read procrastinate's tables
 directly (`app/job_status.py`) — check them when upgrading it.
 
+## Business card limits
+
+The System page also shows a superuser **Business card limits** (#630): card
+scans and card imports per user in one rate limit window (30 each, 1–1000) and
+the scans of one user that may wait to be read (20, 1–100). They hold for the
+whole installation and apply from the next request. Until the first save the
+defaults apply. `GET`/`PUT /admin/card-limits`, superusers only; a `PUT` replaces
+all three numbers. The window is `RATE_LIMIT_WINDOW_SECONDS` and is not set
+here.
+
 ---
 
 ## Auth and hardening
@@ -2084,13 +2103,17 @@ directly (`app/job_status.py`) — check them when upgrading it.
   the cooldown the request still answers 202 and sends nothing.
 - **Request limits** (`app/ratelimit.py`), answered with 429 and `Retry-After`:
   30 document uploads or content replacements (`RATE_LIMIT_UPLOADS`) and 60 new
-  captures (`RATE_LIMIT_CAPTURES`) per user per 10 minutes, and a ceiling over
+  captures (`RATE_LIMIT_CAPTURES`) per user per 10 minutes, 30 business-card
+  scans and 30 business-card imports, each counted on its own and set on the
+  System page (Business card limits), and a ceiling over
   every request of 300 a minute per signed-in user
   (`RATE_LIMIT_USER_PER_MINUTE`) or 120 per address without a valid token
   (`RATE_LIMIT_IP_PER_MINUTE`). `/health`, `/version` and `/auth/jwt/refresh`
   are never limited. The agent API falls under the same ceiling, charged once
   its token is verified; a request there that never reaches the token check
   (unknown path, wrong method, unreadable body) counts against the address.
+  The cap on business-card scans waiting to be read is a 429 **without**
+  `Retry-After`: when there is room again depends on the worker.
 - **Rate-limit counters** (`app/ratelimit_store.py`): in Redis (`REDIS_URL`),
   one ephemeral pod shared by the backend's pods. Without it, or while it is
   unreachable, each pod counts in its own memory: every limit still applies, per
