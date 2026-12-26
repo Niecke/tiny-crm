@@ -223,10 +223,16 @@ jobs:
           # operator), each for its own namespace.
           # None on the VM, which has no Kyverno: the apply would fail.
           expect_count k3s '.kind == "ImageValidatingPolicy"' 0
+          # All of them refuse Pods (#632) and skip updates that change no image;
+          # ours also pin the checked digest. A break-glass pull request back to
+          # [Audit] has to change the Deny check too.
           for pair in staging-talos:tinycrm-staging prod-talos:tinycrm; do
             env=${pair%%:*} ns=${pair#*:}
             expect_count $env '.kind == "ImageValidatingPolicy"' 3
             expect_count $env '.kind == "ImageValidatingPolicy" and .spec.matchConstraints.namespaceSelector.matchLabels["kubernetes.io/metadata.name"] == "'$ns'"' 3
+            expect_count $env '.kind == "ImageValidatingPolicy" and (.spec.validationActions | length) == 1 and .spec.validationActions[0] == "Deny"' 3
+            expect_count $env '.kind == "ImageValidatingPolicy" and .spec.matchConditions[0].name == "images-set-or-changed"' 3
+            expect_count $env '.kind == "ImageValidatingPolicy" and .spec.validationConfigurations.mutateDigest == true' 1
           done
 
           # The Postgres image is pinned by digest (#502); Renovate keeps it current.
