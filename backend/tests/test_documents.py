@@ -303,7 +303,7 @@ async def test_malformed_tags_are_refused_before_anything_is_stored(
     response = await client.post(
         "/documents/",
         data={"title": "Contract", "tags": tags},
-        files={"file": ("contract.pdf", PDF, "application/pdf")},
+        files={"file": ("notes.txt", b"hello", "text/plain")},
         headers=alice.headers,
     )
 
@@ -326,7 +326,7 @@ async def test_an_upload_without_tags_has_none(
     response = await client.post(
         "/documents/",
         data={"title": "Contract", **fields},
-        files={"file": ("contract.pdf", PDF, "application/pdf")},
+        files={"file": ("notes.txt", b"hello", "text/plain")},
         headers=alice.headers,
     )
 
