@@ -1376,8 +1376,8 @@ entered again. **Test connection** tries the saved settings, LLM and search
 separately, at most once a minute.
 
 The base URL must be https and resolve to public addresses only, unless
-`RESEARCH_ALLOW_PRIVATE_HOSTS` is set; redirects are not followed. An answer
-over 4 MB is given up on.
+`RESEARCH_ALLOW_PRIVATE_HOSTS` is set, and the server connects to the address
+it checked; redirects are not followed. An answer over 4 MB is given up on.
 
 **A run** has a focus: the full profile, phone and address (plus e-mail), or —
 organizations only — key executives. Sent out: the record's name, the fields
