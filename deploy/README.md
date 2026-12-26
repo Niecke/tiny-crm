@@ -830,6 +830,8 @@ the two pages.
 
 Staging's backend limit is 256 Mi: a render runs in a child process that needs
 about 50 MiB, so watch the pod's memory after the rollout.
+PDF previews also run in a child process: about 70 MiB for a normal page, up to
+about 200 MiB at its limit.
 
 ### Turning on Google Contacts sync
 

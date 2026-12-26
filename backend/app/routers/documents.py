@@ -35,6 +35,7 @@ from app.models.document import (
 from app.models.organization import Organization
 from app.models.paperless import RUNNING_STATUSES, PaperlessHandover
 from app.models.project import Project, project_documents
+from app.pdf_preview import render_preview
 from app.ratelimit import limit_per_user
 from app.schemas.document import DocumentRead, DocumentUpdate
 from app.schemas.page import Page
@@ -101,30 +102,14 @@ def _detect_format(filename: str, content_type: str) -> str | None:
 
 
 async def _render_preview(file: UploadFile, fmt: str) -> bytes | None:
-    """First page of a PDF as JPEG, or None for the other formats.
+    """First page of a PDF as JPEG, or None for the other formats and for a PDF
+    that cannot be rendered within the limits (app/pdf_preview.py).
 
-    pymupdf needs the whole document at once, so this is the single place the
-    body is materialised — and only after the size check has passed."""
+    pymupdf needs the whole document at once, so the body is materialised there,
+    after the size check has passed and one upload at a time."""
     if fmt != "pdf":
         return None
-    await file.seek(0)
-    return _generate_preview(await file.read())
-
-
-def _generate_preview(data: bytes) -> bytes | None:
-    try:
-        import pymupdf
-
-        doc = pymupdf.open(stream=data, filetype="pdf")
-        if not doc.page_count:
-            return None
-        pix = doc[0].get_pixmap(matrix=pymupdf.Matrix(1.5, 1.5))
-        # pymupdf is unannotated, so this would otherwise be an implicit Any.
-        jpeg: bytes = pix.tobytes("jpeg")
-        return jpeg
-    except Exception:
-        logger.exception("Failed to generate PDF preview")
-        return None
+    return await render_preview(file)
 
 
 def _content_type(fmt: str) -> str:
@@ -140,7 +125,7 @@ async def store_pdf(user_id: UUID, title: str, data: bytes, contacts: list[Conta
     doc_id = uuid4()
     key = f"{user_id}/{doc_id}"
     preview_key = f"{key}_preview"
-    preview_image = _generate_preview(data)
+    preview_image = await render_preview(data)
     try:
         await put_object(key, data, _content_type("pdf"))
         if preview_image:
