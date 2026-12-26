@@ -179,7 +179,7 @@ the models, when the worker starts; every test then begins with one
 `TRUNCATE … RESTART IDENTITY CASCADE` over all model tables. If the tests leave the
 schema different from how it started (a table, type, function, extension, constraint,
 trigger or column), the session fails and lists the difference. The full suite
-(2,556 tests) takes about 3 minutes with `-n 2` on a shared 4-vCPU server.
+takes about 3 minutes with `-n 2` on a shared 4-vCPU server.
 
 CI runs the same setup, in two parallel jobs (`backend-test-split`, group 1 and 2). Each has
 its own Postgres service container (data on a `tmpfs`, the "Tune Postgres for tests" step applies
@@ -252,13 +252,17 @@ Work happens on `feat/*` branches; `main` is what ships. The pipeline workflows:
 1. **Backend lint** (`ruff check`, `ruff format --check`, `mypy`) and **Backend test split 1/2**
    (`pytest -n auto` on half of the suite each, against an in-memory Postgres service
    container, see [Test database](#test-database)) run in parallel. **Backend tests** is the one
-   required check: it combines the two coverage files and JUnit reports, uploads them, and fails
+   required backend check: it combines the two coverage files and JUnit reports, uploads them, and fails
    unless lint and both splits passed. **Frontend checks** lints and
    type-checks the React client in `frontend-next/` (#122) with `npm run lint` and
    `npm run build`, and fails when its generated API types no longer match the backend's
    OpenAPI schema, and runs its Vitest unit tests. A backend test also fails when the
    committed CrowdSec allowlist (`charts/tinycrm/files/crowdsec-appsec-rules.yaml`) no longer
    matches the app's routes, the React routes or `frontend-next/public/`.
+   **MCP server checks** runs `ruff`, `mypy` and `pytest` in `mcp/`, alongside the backend
+   and frontend checks. **Flux entry points** (renders the entry points under `deploy/flux/`
+   and checks them) and **Helm chart** (lints, renders and checks `charts/tinycrm/`) run on
+   every pull request.
 2. **Test report** — renders the backend suite into a table (passed/failed/skipped, line
    coverage, duration) via `ci/pr_report.py`, writes it to the job summary and keeps a single
    updated comment on the PR, so results are readable without opening the run. Runs even when
@@ -267,7 +271,9 @@ Work happens on `feat/*` branches; `main` is what ships. The pipeline workflows:
    jobs pass. The `frontend` image is built from `frontend-next/`. Images are pushed
    as `ci-<short-sha-of-the-PR-head>`; the PR head sha, not the ephemeral merge commit, is
    also baked in as `GIT_COMMIT`.
-4. **Integration test** — starts those exact images with Postgres and the S3 fixture from
+4. **Image scan** — Trivy on the three pushed images. It reports HIGH and CRITICAL findings
+   that have a fix, in the job summary and a PR comment; findings never block the merge.
+5. **Integration test** — starts those exact images with Postgres and the S3 fixture from
    `compose.ci.yml` and runs `ci/smoke.sh`: health, matching versions across the backend
    and the frontend, the React bundle with its SPA fallback, a real 404 for missing assets
    and the redirect from the old `/next` paths, admin creation, login, a 401 for anonymous
@@ -280,11 +286,14 @@ Work happens on `feat/*` branches; `main` is what ships. The pipeline workflows:
    filesystem, no capabilities, no new privileges), so an image that cannot run that way
    fails here.
 
-Only `pull_request` triggers it. While a PR is open, every push to `dev` fires
-`synchronize` on the same commit, so adding a `push: dev` trigger would just run the whole
-pipeline twice per commit. Open the PR as a **draft** when work starts and dev commits are
-covered from the first push. `workflow_dispatch` runs the two test jobs on demand (a manual
-run has no PR head to tag images with, so it stops there).
+**Detect code changes** skips everything except Flux entry points and Helm chart when no
+application code changed; a skipped job satisfies its required check.
+
+Only `pull_request` and `workflow_dispatch` trigger it. While a PR is open, every push to its
+branch fires `synchronize`, so a `push` trigger would just run the whole pipeline twice per
+commit. Open the PR as a **draft** when work starts and its commits are covered from the
+first push. `workflow_dispatch` runs the tests and checks on demand (a manual run has no PR
+head to tag images with, so it stops there).
 
 **`.github/workflows/promote.yml`** — on merge to `main`, resolves the merged PR's head sha
 and re-tags the already-tested images with `sha-<short-main-sha>` via
@@ -320,13 +329,15 @@ hand; the files are listed in `release-please-config.json`.
 
 `main` is protected by the `protect_main` ruleset, kept in
 [`.github/ruleset/protect_main.json`](.github/ruleset/protect_main.json): squash merges
-only, linear history, no force pushes or deletion, and every job in `ci.yml` plus
-`commitlint` is a required check. Direct pushes are disallowed — a commit that never went
-through a PR has no image to promote. The one bypass is deploy keys: promote pushes
-its `Deploy <sha>` commit over SSH with the `DEPLOY_KEY` secret, because a personal
-repository cannot exempt the GitHub Actions app from a ruleset. Adding a job to `ci.yml` means adding it to that
-file, or it can go red without blocking a merge. The file is not applied automatically;
-after changing it:
+only, linear history, no force pushes or deletion, and the required checks listed there:
+Backend tests, Frontend checks, MCP server checks, Flux entry points, Helm chart, Test
+report, Build backend, Build frontend, Build backup, Integration test and `commitlint`.
+Lint and the test splits count through Backend tests; Image scan is not required. Direct
+pushes are disallowed — a commit that never went through a PR has no image to promote. The
+one bypass is deploy keys: promote pushes its `Deploy <sha>` commit over SSH with the
+`DEPLOY_KEY` secret, because a personal repository cannot exempt the GitHub Actions app from
+a ruleset. A job added to `ci.yml` that should block a merge has to be added to that file, or
+it can go red without blocking one. The file is not applied automatically; after changing it:
 
 ```bash
 gh api -X PUT repos/Niecke/tiny-crm/rulesets/22081158 --input .github/ruleset/protect_main.json
