@@ -8,7 +8,7 @@ import { clearCardUploads, keepUpload } from './cardUploads'
 import { routeTree } from './routeTree.gen'
 import { contact, me } from './test/fixtures'
 import { withQueryClient } from './test/query'
-import { http, server, testApi } from './test/server'
+import { http, server, testApi, useNodeFiles } from './test/server'
 
 let token: string | null = 'token'
 
@@ -88,6 +88,7 @@ describe('card scan page', () => {
   }, 20000)
 
   test('saving sends the photos the tab still holds, with the scan', async () => {
+    useNodeFiles()
     URL.createObjectURL = () => 'blob:card'
     URL.revokeObjectURL = () => undefined
     // jsdom cannot decode an image, so there is nothing to crop.
@@ -111,6 +112,7 @@ describe('card scan page', () => {
   }, 20000)
 
   test('a back that alone can be stored is sent as the back', async () => {
+    useNodeFiles()
     URL.createObjectURL = () => 'blob:card'
     URL.revokeObjectURL = () => undefined
     HTMLImageElement.prototype.decode = () => Promise.reject(new Error('no canvas'))

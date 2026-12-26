@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { canStore, cropRect, importCard } from './businessCards'
 import { NO_CHANNEL_BASIS } from './contacts'
 import { contact } from './test/fixtures'
-import { http, server, testApi } from './test/server'
+import { http, server, testApi, useNodeFiles } from './test/server'
 
 describe('cropRect', () => {
   test('widens the box by 2% of its size on each side', () => {
@@ -40,6 +40,7 @@ test.each([
   ['only the back', { front: null, back: 2 }],
   ['no photo', { front: null, back: null }],
 ])('importCard sends the checked card with %s', async (_, sizes) => {
+  useNodeFiles()
   let form: FormData | undefined
   server.use(
     http.post('/business-cards/import', async ({ request, response }) => {
