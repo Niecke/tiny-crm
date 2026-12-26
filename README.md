@@ -23,6 +23,30 @@ cp .env.example .env          # then edit secrets if needed
 uv sync                       # ← this is your "pip install"
 ```
 
+### Dependency cooldown
+
+uv ignores package versions published less than 2 days ago (`exclude-newer`
+under `[tool.uv]` in `backend/pyproject.toml` and `mcp/pyproject.toml`), so
+`uv lock`, `uv add` and `uv lock --upgrade` cannot pick up a release that
+is only hours old. Keep the value equal to `minimumReleaseAge` in
+`renovate.json`. Installing from the lock (`uv sync --frozen`, as CI and Docker
+do) resolves nothing and is not affected.
+
+For a security fix that cannot wait, exempt that one package in the project's
+`pyproject.toml`:
+
+```toml
+[tool.uv]
+exclude-newer-package = { <package> = false }
+```
+
+Add the line to the existing `[tool.uv]` table, run
+`uv lock --upgrade-package <package>` and commit `pyproject.toml` and `uv.lock`
+together. Once the release is more than 2 days old, remove the line and run
+`uv lock` again; removing it earlier downgrades the package. Use the setting,
+not the `--exclude-newer-package` command-line flag: the next plain `uv lock`
+undoes the flag.
+
 ### Run service
 
 Run the database server and the local S3 fixture (Versity Gateway)
