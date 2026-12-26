@@ -3003,9 +3003,9 @@
         "operationId": "import_business_card_business_cards_import_post",
         "requestBody": {
           "content": {
-            "application/json": {
+            "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/BusinessCardImport"
+                "$ref": "#/components/schemas/Body_import_business_card_business_cards_import_post"
               }
             }
           },
@@ -12495,6 +12495,50 @@
         ],
         "title": "AuditEventRead"
       },
+      "Body_import_business_card_business_cards_import_post": {
+        "properties": {
+          "card": {
+            "type": "string",
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "$ref": "#/components/schemas/BusinessCardImport"
+            },
+            "title": "Card",
+            "description": "The corrected card, as JSON"
+          },
+          "front": {
+            "anyOf": [
+              {
+                "type": "string",
+                "contentMediaType": "application/octet-stream"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Front",
+            "description": "The card's front, a JPEG"
+          },
+          "back": {
+            "anyOf": [
+              {
+                "type": "string",
+                "contentMediaType": "application/octet-stream"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Back",
+            "description": "The card's back, a JPEG"
+          }
+        },
+        "type": "object",
+        "required": [
+          "card"
+        ],
+        "title": "Body_import_business_card_business_cards_import_post"
+      },
       "Body_import_contacts_vcard_contacts_import_vcard_post": {
         "properties": {
           "file": {
@@ -13546,17 +13590,6 @@
               }
             ]
           },
-          "photos": {
-            "items": {
-              "type": "string",
-              "format": "base64",
-              "contentMediaType": "application/octet-stream"
-            },
-            "type": "array",
-            "maxItems": 2,
-            "title": "Photos",
-            "default": []
-          },
           "scan_id": {
             "anyOf": [
               {
@@ -13575,7 +13608,7 @@
           "contact"
         ],
         "title": "BusinessCardImport",
-        "description": "The corrected card, filed in one go.\n\nEither `organization` — a company to create and file the contact under —\nor `contact.organization_id` for one already on file, or neither. Never\nboth: that would be two answers to which company this is."
+        "description": "The corrected card, filed in one go.\n\nEither `organization` — a company to create and file the contact under —\nor `contact.organization_id` for one already on file, or neither. Never\nboth: that would be two answers to which company this is. The card's photos\nare not part of it: they are sent beside it, as files."
       },
       "BusinessCardScan": {
         "properties": {
