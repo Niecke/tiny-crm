@@ -4,6 +4,7 @@ import { type Api, unwrap } from './api/client'
 import type { TaskCreate, TaskRead, TaskSequenceRead, TaskUpdate } from './api/types'
 import { PAGE_SIZE, PICKER_LIMIT } from './contacts'
 import { invalidateSequences } from './sequences'
+import { invalidateTags } from './tags'
 
 // Priority is 0–2 on the model. Low is the default and says nothing, so only
 // Medium and High get a badge (PriorityBadge); the text is always there, since
@@ -139,7 +140,7 @@ export const invalidateTasks = (queryClient: QueryClient) =>
     queryClient.invalidateQueries({ queryKey: ['briefing'] }),
     queryClient.invalidateQueries({ queryKey: ['projects'] }),
     queryClient.invalidateQueries({ queryKey: ['contacts', 'timeline'] }),
-    queryClient.invalidateQueries({ queryKey: ['tags'] }),
+    invalidateTags(queryClient),
     // Completing a profile's review task stamps its "last reviewed" (#110).
     queryClient.invalidateQueries({ queryKey: ['profiles'] }),
   ])

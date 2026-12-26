@@ -8,7 +8,7 @@ import { formatDay } from './format'
 // marks it, and nothing is deleted until it is approved here.
 
 // How often the list is asked again while an approved entry is being erased.
-export const DELETING_POLL_MS = 3000
+const DELETING_POLL_MS = 3000
 
 export const isDeleting = (entry: RetentionEntry) => entry.approved_at !== null && entry.error === null
 
