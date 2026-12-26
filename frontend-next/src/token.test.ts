@@ -1,18 +1,32 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { fakeJwt } from './test/jwt'
-import { clearTokens, expiresSoon, getRefreshToken, getToken, setTokens } from './token'
+import { clearTokens, expiresSoon, getLegacyRefreshToken, getToken, setToken } from './token'
 
 describe('token storage', () => {
   afterEach(() => vi.restoreAllMocks())
 
-  test('stores, reads and clears both tokens', () => {
+  test('stores, reads and clears the access token', () => {
     expect(getToken()).toBeNull()
-    setTokens({ access_token: 'access', refresh_token: 'refresh' })
+    setToken({ access_token: 'access' })
     expect(getToken()).toBe('access')
-    expect(getRefreshToken()).toBe('refresh')
     clearTokens()
     expect(getToken()).toBeNull()
-    expect(getRefreshToken()).toBeNull()
+  })
+
+  test('a refresh token from before the cookie is read until a new login replaces it', () => {
+    localStorage.setItem('tinycrm.refresh', 'refresh')
+    expect(getLegacyRefreshToken()).toBe('refresh')
+    setToken({ access_token: 'access' })
+    expect(localStorage.getItem('tinycrm.refresh')).toBeNull()
+
+    localStorage.setItem('tinycrm.refresh', 'refresh')
+    clearTokens()
+    expect(localStorage.getItem('tinycrm.refresh')).toBeNull()
+  })
+
+  test('the "undefined" an old tab stores counts as no refresh token', () => {
+    localStorage.setItem('tinycrm.refresh', 'undefined')
+    expect(getLegacyRefreshToken()).toBeNull()
   })
 
   test('blocked storage reads as signed out and does not throw', () => {
@@ -21,7 +35,7 @@ describe('token storage', () => {
         throw new DOMException('blocked', 'SecurityError')
       })
     }
-    expect(() => setTokens({ access_token: 'access', refresh_token: 'refresh' })).not.toThrow()
+    expect(() => setToken({ access_token: 'access' })).not.toThrow()
     expect(getToken()).toBeNull()
     expect(() => clearTokens()).not.toThrow()
   })

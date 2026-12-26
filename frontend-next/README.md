@@ -20,7 +20,8 @@ npm test         # unit tests; test:watch while working, test:coverage for the r
 ```
 
 The API URL comes from `/config.json` at runtime. Without one (plain `npm run dev`) it falls back to
-`http://localhost:8000`, i.e. the backend from `compose.yml`.
+`/api` on the dev server's own origin, which `vite.config.ts` proxies to a backend on
+`http://localhost:8000` — as in production, so the refresh cookie works.
 
 ## API types
 
