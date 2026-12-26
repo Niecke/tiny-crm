@@ -242,7 +242,8 @@ project (#502). The k3s VM checks nothing.
 All are `ImageValidatingPolicy` objects (Kyverno 1.20 no longer runs
 `ClusterPolicy`) and check Pods only, so helm-controller sees no drift. All
 refuse a Pod that fails the check (`validationActions: [Deny]`). A Pod is
-checked when it is created, and on an update that changes an image.
+checked when it is created, and on an update that changes an image, including a
+container added by `kubectl debug`.
 
 What happens when the check cannot run:
 
@@ -251,8 +252,10 @@ What happens when the check cannot run:
   `KyvernoAdmissionDown` alert fires.
 - **Kyverno is up, but GHCR or Sigstore returns an error:** new Pods are
   **refused**, despite `failurePolicy: Ignore`. That covers deploys, the
-  migration Job, the CronJobs and a database Pod that has to be recreated. A
-  passed check is cached for an hour, in memory only. Running Pods are not
+  migration Job, the CronJobs and a database Pod that has to be recreated.
+  While GHCR is unreachable, that is every new Pod with a tinyCRM tag, because
+  the tag is resolved each time. Kyverno caches a passed check for an hour, in
+  memory only, and only for a reference with a digest. Running Pods are not
   affected. Retry once the service is back; if a release has used up its
   retries, see "Break glass".
 
@@ -343,9 +346,9 @@ Kyverno's webhooks and runs one replica. Our own images are pinned to the digest
 that was checked (`mutateDigest: true`), so the kubelet cannot pull something
 else under the same tag later. The CloudNativePG images are not rewritten: the
 Postgres image already has a digest, and the operator builds and compares its
-own Pods. `flux-render` in CI fails if a policy is not `[Deny]`, loses its
-`images-set-or-changed` match condition, or if one of our own policies loses
-`mutateDigest: true`.
+own Pods. `flux-render` in CI fails if a policy is not `[Deny]`, if its match
+conditions are anything but the one `images-set-or-changed` expression, or if
+`mutateDigest` changes on any policy.
 
 **Rolling back under `Deny`.** Images from before signing carry no signature and
 are refused; the first signed release is the oldest rollback target. They are

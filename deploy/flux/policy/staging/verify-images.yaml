@@ -32,7 +32,8 @@ spec:
       - apiGroups: [""]
         apiVersions: ["v1"]
         operations: ["CREATE", "UPDATE"]
-        resources: ["pods"]
+        # The subresource is kubectl debug: "pods" alone does not cover it.
+        resources: ["pods", "pods/ephemeralcontainers"]
   # An update that changes no image is not checked again. Otherwise a GHCR or
   # Sigstore outage would block label and finalizer changes on running Pods,
   # and mutateDigest would rewrite the image of a running Pod and restart it.
@@ -53,9 +54,8 @@ spec:
     - glob: ghcr.io/niecke/tiny-crm/*
   validationConfigurations:
     # The chart deploys tags. The admitted Pod is pinned to the digest that was
-    # checked: otherwise the kubelet pulls the tag again, and Kyverno caches a
-    # passed check for an hour, so a tag moved to an unsigned image would run.
-    # A digest is not required of the chart.
+    # checked: otherwise the kubelet pulls the tag again and could get another
+    # image than the checked one. A digest is not required of the chart.
     mutateDigest: true
     verifyDigest: false
     required: true

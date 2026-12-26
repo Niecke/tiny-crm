@@ -25,7 +25,8 @@ spec:
       - apiGroups: [""]
         apiVersions: ["v1"]
         operations: ["CREATE", "UPDATE"]
-        resources: ["pods"]
+        # The subresource is kubectl debug: "pods" alone does not cover it.
+        resources: ["pods", "pods/ephemeralcontainers"]
   # An update that changes no image is not checked again. Otherwise a GHCR or
   # Sigstore outage would block label and finalizer changes on running Pods.
   matchConditions:
@@ -86,7 +87,8 @@ spec:
       - apiGroups: [""]
         apiVersions: ["v1"]
         operations: ["CREATE", "UPDATE"]
-        resources: ["pods"]
+        # The subresource is kubectl debug: "pods" alone does not cover it.
+        resources: ["pods", "pods/ephemeralcontainers"]
   # An update that changes no image is not checked again. Otherwise a GHCR or
   # Sigstore outage would block label and finalizer changes on running Pods.
   matchConditions:
