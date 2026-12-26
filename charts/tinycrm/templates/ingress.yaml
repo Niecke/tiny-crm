@@ -16,7 +16,7 @@ spec:
       - /api
 ---
 # Neither Caddy nor uvicorn compresses, so this is the only place it happens —
-# for both Ingresses. Traefik skips anything that already carries a
+# for all the Ingresses. Traefik skips anything that already carries a
 # Content-Encoding and any body under minResponseBodyBytes, where the gzip
 # framing would cost more than it saves. Formats that are compressed already
 # (photos, document previews, woff2, archives) only burn CPU, so they are left
@@ -86,13 +86,14 @@ spec:
     removeHeader: true
 ---
 {{- end }}
-# Two Ingress objects, not one with two paths: Traefik's router.middlewares
-# annotation applies to every route in the Ingress it sits on, so a single
-# object would strip /api from the frontend's routes as well.
+# Three Ingress objects, not one with three paths: Traefik's router annotations
+# apply to every route in the Ingress they sit on, so a single object would
+# strip /api from the frontend's routes as well, and could not turn the access
+# log off for the calendar feed alone.
 #
 # This one owns the certificate — it carries the cert-manager annotation, and
-# the API Ingress below only references the Secret it produces. Annotating both
-# would have cert-manager reconcile two Certificates onto one Secret.
+# the API Ingresses below only reference the Secret it produces. Annotating more
+# than one would have cert-manager reconcile several Certificates onto one Secret.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -153,6 +154,41 @@ spec:
           # Traefik prioritises Ingress routers by rule length, so /api wins
           # over / without any explicit priority.
           - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullName }}-backend
+                port:
+                  number: 8000
+---
+# The calendar feed, /api/calendar/{token}.ics, carries its secret in the path.
+# Traefik's access log cannot filter by path, only be turned off per router, and
+# the annotation applies to every route of its Ingress — so the feed needs its
+# own. Same middlewares as /api above; the longer rule wins here too.
+# Needs Traefik v3.3 or later — deploy/README.md.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $fullName }}-api-calendar
+  labels:
+    {{- include "tinycrm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: {{ join "," $apiMiddlewares }}
+    traefik.ingress.kubernetes.io/router.observability.accesslogs: "false"
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ .Values.ingress.host | quote }}
+      secretName: {{ $tlsSecret }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          - path: /api/calendar
             pathType: Prefix
             backend:
               service:
