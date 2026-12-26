@@ -14,8 +14,8 @@ from app.schemas.contact import (
 from app.schemas.deal import DealRead
 from app.schemas.interaction import InteractionKind, InteractionRead
 
-# Mirrors CAPTURE_STATUSES in app/models/capture.py. One definition of the set
-# that the API can enforce, the same arrangement Deal.stage has.
+# The one definition of the set, enforced by the API — the same arrangement
+# Deal.stage has.
 CaptureStatus = Literal["new", "converted", "dismissed"]
 
 # The whole input contract of the quick-add box. Stripped, because a trailing

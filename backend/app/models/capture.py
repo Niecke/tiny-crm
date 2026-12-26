@@ -9,17 +9,6 @@ from app.db import Base
 from app.models.contact import Contact
 from app.models.deal import Deal
 
-# Where a capture stands. One enum, not a pair of booleans — the same choice as
-# Deal.stage, and for the same reason: two columns describing one state drift
-# apart, and then "is this still waiting?" has two answers.
-#
-# There is no stage between `new` and the two endings on purpose. A capture is
-# not a small pipeline; the pipeline is the Deal it becomes.
-CAPTURE_STATUSES = ("new", "converted", "dismissed")
-# Everything that still wants a decision. The inbox, the nav badge and the
-# morning briefing all ask this one question.
-OPEN_STATUSES = ("new",)
-
 
 class Capture(Record, Base):
     """A name or a link, parked in seconds, to be dealt with later.
@@ -60,6 +49,13 @@ class Capture(Record, Base):
     # convert, so one definition of the set rather than two that can drift.
     source: Mapped[str | None] = mapped_column(String)
 
+    # Where the capture stands, constrained to CaptureStatus by the schema. One
+    # enum, not a pair of booleans — the same choice as Deal.stage, and for the
+    # same reason: two columns describing one state drift apart, and then "is
+    # this still waiting?" has two answers.
+    #
+    # There is no stage between `new` and the two endings on purpose. A capture
+    # is not a small pipeline; the pipeline is the Deal it becomes.
     status: Mapped[str] = mapped_column(String, default="new", server_default="new", index=True)
     # When it stopped being `new`. Only a timestamp — `status` is what anything
     # actually branches on, exactly as Deal.closed_at sits beside Deal.stage.
@@ -93,11 +89,6 @@ class Capture(Record, Base):
     @property
     def deal_title(self) -> str | None:
         return self.deal.title if self.deal is not None else None
-
-    @property
-    def is_open(self) -> bool:
-        """Still waiting for a decision."""
-        return self.status in OPEN_STATUSES
 
     @property
     def display_name(self) -> str:
