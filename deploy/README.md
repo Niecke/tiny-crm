@@ -566,6 +566,15 @@ The app enforces them itself (`backend/app/body_limit.py`; the figures are in
 limit there would have to be the largest one. A limit added in front of the app
 must allow at least 27 MiB on `/api`, or document uploads stop working.
 
+As a backstop for memory, the backend image starts uvicorn with
+`--limit-concurrency 100`. It counts open connections, idle keep-alive ones
+included, and answers **503** at once above the limit, the health probes too.
+The log line to look for is `Exceeded concurrency limit.`:
+
+```bash
+kubectl -n tinycrm logs deploy/tinycrm-backend | grep "Exceeded concurrency limit"
+```
+
 ### Redis and the rate limits
 
 `tinycrm-redis` holds the rate-limit counters and nothing else: failed logins,
