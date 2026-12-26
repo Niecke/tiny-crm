@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, type LinkProps, useLocation, useRouteContext, useRouter } from '@tanstack/react-router'
+import { Link, useLocation, useRouteContext, useRouter } from '@tanstack/react-router'
 import { type ReactNode, useState } from 'react'
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components'
 import { logout, meQuery } from '../auth'
 import { releaseSession } from '../session'
 import { captureCountQuery } from '../captures'
+import { navPages } from '../nav'
 import { proposalCountQuery } from '../proposals'
 import { retentionCountQuery } from '../retention'
 import { dueCountQuery as dueTasksQuery } from '../tasks'
@@ -16,30 +17,6 @@ import { Button } from './ui/Button'
 // Baked in by the Dockerfile; unset on the dev server, where the footer shows
 // only the user.
 const appVersion = import.meta.env.VITE_APP_VERSION
-
-// Every screen of the app. Contacts and Tasks have entries of their own here;
-// the Flutter app reached them only from other screens.
-const nav: { label: string; to: LinkProps['to'] }[] = [
-  { label: 'Dashboard', to: '/' },
-  { label: 'Numbers', to: '/numbers' },
-  { label: 'Inbox', to: '/inbox' },
-  { label: 'Approvals', to: '/approvals' },
-  { label: 'Data retention', to: '/retention' },
-  { label: 'Leads', to: '/leads' },
-  { label: 'Organizations', to: '/organizations' },
-  { label: 'Contacts', to: '/contacts' },
-  { label: 'Keep in touch', to: '/keep-in-touch' },
-  { label: 'Tasks', to: '/tasks' },
-  { label: 'Deals', to: '/deals' },
-  { label: 'Sequences', to: '/sequences' },
-  { label: 'Projects', to: '/projects' },
-  { label: 'Interactions', to: '/interactions' },
-  { label: 'Documents', to: '/documents' },
-  { label: 'Watches', to: '/watches' },
-  { label: 'Profiles', to: '/profiles' },
-  { label: 'Account', to: '/account' },
-  { label: 'System', to: '/system' },
-]
 
 // A sidebar on a desktop. On a phone the sidebar is hidden and a slim top bar
 // takes its place: the brand and a menu button that opens the same nav as a
@@ -165,7 +142,7 @@ function NavLinks({
 }) {
   return (
     <nav className="nav" aria-label="Main">
-      {nav.map((item) => (
+      {navPages.map((item) => (
         // Active matching is by prefix, so / needs to be exact or it would
         // stay highlighted on every page.
         <Link
