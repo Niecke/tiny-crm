@@ -16,15 +16,21 @@ what stops that.
 **Everything else** falls under RequestCeilingMiddleware, a generous fixed
 window per user or, without a valid access token, per address. The agent API is
 charged in app/auth/agent.py, where its tokens are verified.
+
+**Unfinished requests** without a valid access token are capped per address by
+InFlightCeilingMiddleware: uvicorn counts connections for all clients together.
 """
 
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from collections.abc import Awaitable, Callable
+from ipaddress import IPv6Address, ip_address, ip_network
 
 from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -299,3 +305,76 @@ class RequestCeilingMiddleware:
                 await send(message)
 
         await self.app(scope, receive, charge)
+
+
+def _network(ip: str) -> str:
+    """What one client holds: an IPv4 address, or an IPv6 /64."""
+    try:
+        address = ip_address(ip)
+    except ValueError:
+        return ip
+    if not isinstance(address, IPv6Address):
+        return ip
+    if address.ipv4_mapped is not None:
+        return str(address.ipv4_mapped)
+    return str(ip_network((address, 64), strict=False))
+
+
+def _has_body(headers: Headers) -> bool:
+    return "transfer-encoding" in headers or headers.get("content-length", "0") != "0"
+
+
+class InFlightCeilingMiddleware:
+    """At most so many unfinished requests per address without a valid token (#628).
+
+    uvicorn's --limit-concurrency counts every client's connections together, and
+    a body that is never finished holds one, so without this one client could
+    fill it and have everyone else, the probes included, answered 503. No path is
+    exempt: any route that reads a body can be held open. Counted in this
+    process, as the connections are.
+
+    A refusal, and any answer given before the body has arrived, also closes the
+    connection, which the unsent rest would otherwise keep open.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+        self._open: Counter[str] = Counter()
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope)
+        if bearer_claims(request.headers.get("authorization", "")) is not None:
+            await self.app(scope, receive, send)
+            return
+
+        key = _network(_client_ip(request))
+        if self._open[key] >= settings.rate_limit_ip_in_flight:
+            refusal = _too_many_response(1)
+            refusal.headers["Connection"] = "close"
+            await refusal(scope, receive, send)
+            return
+
+        unread = _has_body(request.headers)
+
+        async def watched_receive() -> Message:
+            nonlocal unread
+            message = await receive()
+            if message["type"] == "http.request" and not message.get("more_body", False):
+                unread = False
+            return message
+
+        async def closing_send(message: Message) -> None:
+            if message["type"] == "http.response.start" and unread:
+                MutableHeaders(scope=message)["Connection"] = "close"
+            await send(message)
+
+        self._open[key] += 1
+        try:
+            await self.app(scope, watched_receive, closing_send)
+        finally:
+            self._open[key] -= 1
+            if not self._open[key]:
+                del self._open[key]

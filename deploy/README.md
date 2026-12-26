@@ -569,6 +569,14 @@ must allow at least 27 MiB on `/api`, or document uploads stop working.
 As a backstop for memory, the backend image starts uvicorn with
 `--limit-concurrency 100`. It counts open connections, idle keep-alive ones
 included, and answers **503** at once above the limit, the health probes too.
+Failing liveness probes make Kubernetes restart the pod. The figure is sized for
+production's 512Mi: staging's 256Mi can run out of memory before it is reached.
+
+So that one client cannot reach it, the app allows 20 unfinished requests without
+a valid access token per address (`RATE_LIMIT_IP_IN_FLIGHT`, an IPv6 /64 counting
+as one) and answers 429 above that. It goes by the client address Traefik reports
+(`backend.forwardedAllowIps`). Several addresses together can still fill the limit.
+
 The log line to look for is `Exceeded concurrency limit.`:
 
 ```bash

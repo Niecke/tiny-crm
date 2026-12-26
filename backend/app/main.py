@@ -19,7 +19,11 @@ from app.db import get_session
 from app.jobs import jobs_app
 from app.letter_sender import seed_at_startup
 from app.logging_config import configure_logging
-from app.ratelimit import RequestCeilingMiddleware, count_failed_logins
+from app.ratelimit import (
+    InFlightCeilingMiddleware,
+    RequestCeilingMiddleware,
+    count_failed_logins,
+)
 from app.ratelimit_store import shared_store
 from app.routers import (
     admin_company,
@@ -147,6 +151,11 @@ app.add_middleware(BodyLimitMiddleware)
 # counts too; inside CORS and the access log, which its 429 passes through, and
 # preflights are not counted.
 app.add_middleware(RequestCeilingMiddleware)
+
+# Caps one address's unfinished requests, so it cannot use up uvicorn's
+# connection limit. Outside the ceiling, so its closing of a connection with an
+# unsent body covers that 429 too; inside CORS and the access log.
+app.add_middleware(InFlightCeilingMiddleware)
 
 # CORS lets the browser-hosted frontend call this API.
 # allow_origins=["*"] during local dev; set CORS_ORIGINS env var in prod.
