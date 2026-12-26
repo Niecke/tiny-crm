@@ -40,7 +40,9 @@ def _check_bearer(request: Request) -> None:
 
 
 @router.post("/brevo", status_code=status.HTTP_204_NO_CONTENT)
-@max_body(MAX_WEBHOOK_BODY_BYTES)
+# Its bearer is the webhook secret, not an access token, and `_check_bearer`
+# runs before the body is read.
+@max_body(MAX_WEBHOOK_BODY_BYTES, needs_token=False)
 async def receive_brevo_mail(
     request: Request, session: AsyncSession = Depends(get_session)
 ) -> Response:

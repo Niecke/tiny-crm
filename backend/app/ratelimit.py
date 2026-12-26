@@ -29,7 +29,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.auth import current_active_user
-from app.auth.sessions import read_access_token
+from app.auth.sessions import bearer_claims
 from app.auth.users import User
 from app.config import settings
 from app.ratelimit_store import get_store
@@ -267,8 +267,7 @@ class RequestCeilingMiddleware:
             return
 
         request = Request(scope)
-        scheme, _, token = request.headers.get("authorization", "").partition(" ")
-        claims = read_access_token(token) if scheme.lower() == "bearer" else None
+        claims = bearer_claims(request.headers.get("authorization", ""))
         if claims is not None:
             wait = await user_ceiling(claims.user_id)
         else:
