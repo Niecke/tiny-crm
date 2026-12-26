@@ -1976,7 +1976,9 @@ directly (`app/job_status.py`) — check them when upgrading it.
   `/users/me/briefing/send` and `/users/me/digest/send` ("Send now", once a
   minute). There is still no `PATCH /users/me` (#150).
 - **Sessions** (#133, `app/auth/sessions.py`): a login opens a row in
-  `auth_sessions` and returns a 15-minute access token plus a refresh token.
+  `auth_sessions`, returns a 15-minute access token and sets a refresh token in
+  the cookie `__Host-tinycrm_refresh` (`HttpOnly`, `Secure`, `SameSite=Strict`;
+  #635) — no response body carries it.
   The access token names its session (`sid`), and every request checks that
   the session still exists, so ending one takes effect at once. Refresh tokens
   rotate on every use and are verified by HMAC, not stored; one replaced less
@@ -1984,10 +1986,14 @@ directly (`app/job_status.py`) — check them when upgrading it.
   request), anything older is treated as stolen and ends the session. The
   refresh lifetime is idle time — each refresh extends it.
   **Ended by:** sign-out (`/auth/jwt/logout`, takes the refresh token, always
-  204); a password change (every *other* session; the one that changed it
-  stays); a password reset (all of them). Both clients renew the access token
-  shortly before it expires and retry once on a 401, so a stale tab recovers
-  by itself.
+  204, deletes the cookie); a password change (every *other* session; the one
+  that changed it stays); a password reset (all of them). The client renews the
+  access token shortly before it expires and retries once on a 401, so a stale
+  tab recovers by itself. A refresh token in the JSON body is still accepted by
+  refresh and logout, for sessions from before the cookie.
+  **Same origin only:** all four `/auth/jwt/*` routes answer 403 when
+  `Sec-Fetch-Site` is present and neither `same-origin` nor `none`, and CORS
+  does not allow credentials.
 - **Two-factor sign-in** (#18, `app/auth/mfa.py`): TOTP from an authenticator
   app, turned on from the account page (`/users/me/mfa/setup` → scan →
   `/users/me/mfa/confirm` with the password and the first code). With it on, a correct password

@@ -250,44 +250,53 @@ TypeScript 5; this project is on TypeScript 6. `package.json` has an
 `overrides` entry pointing it at our TypeScript — the generator only uses the
 printer API, which 6 keeps. Drop the override once a release supports 6.
 
-### Token storage: `localStorage`, short-lived
+### Token storage: access token in `localStorage`, refresh token in a cookie
 
 **Decision.** A login is a pair (#133, `backend/app/auth/sessions.py`): a
-15-minute access token and a refresh token. Both are stored in `localStorage`
-under `tinycrm.token` and `tinycrm.refresh` (`src/token.ts`), so a login
-survives a closed tab, as it did in the Flutter app, and all tabs share one
-session.
+15-minute access token and a refresh token that lasts 90 idle days. The access
+token is in `localStorage` under `tinycrm.token` (`src/token.ts`): the route
+guards read it synchronously to decide "signed in", and all tabs share it. The
+refresh token is only ever in the cookie `__Host-tinycrm_refresh` — `HttpOnly`,
+`Secure`, `SameSite=Strict`, `Path=/`, no `Domain` — which no script can read
+(#635). No response body carries it.
+
+**Same origin, not credentialed CORS.** Production serves the API under
+`/api` on the app's origin, and `npm run dev` proxies `/api` to the backend
+(`vite.config.ts`), so the browser sends the cookie by itself. CORS does not
+allow credentials, and the `/auth/jwt/*` routes answer 403 to a request whose
+`Sec-Fetch-Site` names another origin: `SameSite` alone would not stop a
+foreign page from posting its own login form and planting its cookie. A
+frontend on another origin than the API therefore cannot sign in.
 
 **Renewal** lives in the API client's middleware (`src/api/client.ts`):
 
 - Before a request goes out, an access token within 30 s of its `exp` is
   renewed first. One refresh at a time per tab; requests that need one wait
-  for it.
+  for it. Without an access token nothing is renewed, cookie or not.
 - A 401 anyway (clock skew, rotated secret) gets one refresh and one retry of
   the request. Only if that fails too are the tokens dropped.
 - Tabs racing each other need no lock: the backend answers a refresh token
   rotated less than 60 s ago with the same new pair, so every tab ends up
-  storing the same one.
+  with the same one.
 - Refresh and sign-out go through a second client without the middleware, so
   a refresh never triggers a refresh.
 
-**Sign-out** (`logout()` in `src/auth.ts`) sends the refresh token to
-`/auth/jwt/logout`, which deletes the session: the tokens stop working at
-once, wherever a copy of them is. It drops the local tokens first, so an
-unreachable API still signs the browser out.
+**Sessions from before the cookie** still hold the refresh token in
+`localStorage` as `tinycrm.refresh`. Their next renewal sends it in the body,
+gets the cookie back and removes the key.
 
-**The risk, stated plainly.** Any script running on the origin can read
-`localStorage`, and the browser has no equivalent of Flutter's
-`flutter_secure_storage`. What an XSS steals is now a session, not a 9-month
-token: the access token dies in 15 minutes, the next refresh by either holder
-exposes a copied refresh token (the session ends for both), and signing out
-or changing the password ends it server-side.
+**Sign-out** (`logout()` in `src/auth.ts`) calls `/auth/jwt/logout`, which
+deletes the session — the tokens stop working at once, wherever a copy of them
+is — and the cookie. It drops the local access token first, so an unreachable
+API still signs the browser out. The cookie, which no script can delete, then
+stays until the next sign-in or sign-out (the same if sign-out is throttled
+with a 429); the app does not use it without an access token.
 
-**Not done: an `HttpOnly` cookie** for the refresh token. It would keep the
-refresh token out of script reach entirely, at the cost of cookie transport,
-CSRF protection and credentialed CORS on the API's origin. Still worth doing
-if the exposure above is ever not good enough; all storage access goes
-through `src/token.ts`, so this side of it touches one file. React escapes all
+**The remaining risk, stated plainly.** A script injected into the page can
+still read the access token and, while the page is open, call the API with it,
+`/auth/jwt/refresh` included (the browser adds the cookie). It can no longer
+take the long-lived session away with it: what it can copy dies within 15
+minutes. React escapes all
 rendered text, nothing uses `dangerouslySetInnerHTML`, and the Caddy image
 sends a strict Content-Security-Policy (#155): scripts, styles and fetches
 from the app's own origin only, no `eval`, no inline script or style. Two
@@ -410,7 +419,8 @@ The React app replaces Flutter at `/` when all of these hold:
 3. **Generated API client.** No hand-written response types remain — true
    since the client moved to `openapi-fetch`; CI keeps it true.
 4. **Token decision revisited** (see Token storage) — lifetime shortened to
-   15 minutes with refresh and server-side sign-out (#133).
+   15 minutes with refresh and server-side sign-out (#133), the refresh token
+   moved to an `HttpOnly` cookie (#635).
 5. **Stale-client reload.** An open tab picks up a new deploy by itself, as the
    Flutter app does via `version.json`.
 6. **CI.** The integration test drives a real workflow through the React build,
