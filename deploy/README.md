@@ -241,8 +241,20 @@ project (#502). The k3s VM checks nothing.
 
 All are `ImageValidatingPolicy` objects (Kyverno 1.20 no longer runs
 `ClusterPolicy`) and check Pods only, so helm-controller sees no drift. All
-only report (`validationActions: [Audit]`), and `failurePolicy: Ignore` means an
-unavailable Kyverno admits Pods unchecked instead of blocking them.
+refuse a Pod that fails the check (`validationActions: [Deny]`). A Pod is
+checked when it is created, and on an update that changes an image.
+
+What happens when the check cannot run:
+
+- **Kyverno is down, or does not answer within 30 s:** Pods are admitted
+  unchecked (`failurePolicy: Ignore`). If it stays down, the
+  `KyvernoAdmissionDown` alert fires.
+- **Kyverno is up, but GHCR or Sigstore returns an error:** new Pods are
+  **refused**, despite `failurePolicy: Ignore`. That covers deploys, the
+  migration Job, the CronJobs and a database Pod that has to be recreated. A
+  passed check is cached for an hour, in memory only. Running Pods are not
+  affected. Retry once the service is back; if a release has used up its
+  retries, see "Break glass".
 
 > [!IMPORTANT]
 > Kyverno is installed by Niecke/infrastructure (#327) and must be on the
@@ -269,10 +281,22 @@ with `instances: 1`: merge Renovate updates of it when a restart is acceptable.
   Only its signature is checked here.
 - The acmesolver image on the VM is neither pinned nor checked, and nothing is
   checked on the VM at all.
-- The Postgres policy names the exact workflow. If CNPG renames it, reports
-  fail until the policy follows.
+- The Postgres policy names the exact workflow. If CNPG renames it, new
+  database Pods are refused until the policy follows. Check the reports, or run
+  `cosign verify` (below), before merging a Postgres or operator update.
+- While Kyverno is down or slower than 30 s, unsigned images are admitted.
 
-**Results.** Failures show up as policy reports:
+**Results.** A refused Pod shows up as an event on the object that tried to
+create it (ReplicaSet, Job or CNPG Cluster), and a release that fails because of
+it in the HelmRelease's events:
+
+```bash
+kubectl -n tinycrm get events                                 # names the policy
+flux -n tinycrm events --for HelmRelease/tinycrm
+```
+
+Policy reports come from the background scan only (hourly by default), because
+Kyverno writes no admission report for a `Deny` policy:
 
 ```bash
 kubectl -n tinycrm get policyreport          # column FAIL
@@ -313,13 +337,15 @@ deploy/flux/policy/prod/verify-images.yaml --resource pod.yaml --registry -f
 values.yaml`, where `values.yaml` is a `cli.kyverno.io/v1alpha1` `Values` file
 that gives the namespace its `kubernetes.io/metadata.name` label.
 
-**Enforcing.** Once production runs a release and staging a `sha-<short>` that
-were signed when they were built, and the reports show no failure, change
-`validationActions: [Audit]` to `[Deny]` in a pull request. Revisit
-`failurePolicy` in the same one: with `Ignore`, a Kyverno that is down or slow
-lets unsigned images in. The CloudNativePG policies move to `[Deny]` separately,
-after their own reports pass: a wrong refusal there stops the database, not just
-a deploy.
+**Enforcement** (since #632). `failurePolicy` stays `Ignore`: `Fail` would have
+no effect, because Niecke/infrastructure sets `forceFailurePolicyIgnore` for
+Kyverno's webhooks and runs one replica. Our own images are pinned to the digest
+that was checked (`mutateDigest: true`), so the kubelet cannot pull something
+else under the same tag later. The CloudNativePG images are not rewritten: the
+Postgres image already has a digest, and the operator builds and compares its
+own Pods. `flux-render` in CI fails if a policy is not `[Deny]`, loses its
+`images-set-or-changed` match condition, or if one of our own policies loses
+`mutateDigest: true`.
 
 **Rolling back under `Deny`.** Images from before signing carry no signature and
 are refused; the first signed release is the oldest rollback target. They are
@@ -329,7 +355,9 @@ not re-signed. In staging the same holds for `sha-<short>` tags promoted before
 **Break glass.** If the policy refuses Pods that have to run:
 
 - The lasting way: a pull request that sets `validationActions` back to
-  `[Audit]`. It reaches the cluster without any tinyCRM Pod starting.
+  `[Audit]`. It has to change the `Deny` check of `flux-render` in
+  `.github/workflows/ci.yml` too. It reaches the cluster without any tinyCRM Pod
+  starting.
 - The immediate way: stop Flux from restoring the policy, then delete it.
 
   ```bash
@@ -342,6 +370,12 @@ not re-signed. In staging the same holds for `sha-<short>` tags promoted before
   ```
 
   While suspended, releases do not reach the cluster either.
+- After the policy is relaxed or deleted, a HelmRelease that has used up its
+  retries does not try again by itself:
+
+  ```bash
+  flux -n tinycrm reconcile helmrelease tinycrm --reset --force  # staging: -n tinycrm-staging
+  ```
 - If Kyverno itself is the problem, it is operated from Niecke/infrastructure:
   see its runbook.
 
