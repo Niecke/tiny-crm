@@ -2095,8 +2095,7 @@ directly (`app/job_status.py`) — check them when upgrading it.
   one ephemeral pod shared by the backend's pods. Without it, or while it is
   unreachable, each pod counts in its own memory: every limit still applies, per
   pod and from zero, and a lock held only in Redis does not apply. `/health`
-  does not depend on Redis, and `unlock` fails if it cannot reach it. The table
-  `auth_throttle` is no longer used and is dropped in the next release.
+  does not depend on Redis, and `unlock` fails if it cannot reach it.
 - **Insecure-default guard.** `check_secure_defaults()` runs in the lifespan
   hook. Development warns per problem; **production logs each at ERROR and
   aborts startup with exit code 3**. Covers the placeholder JWT secret,
