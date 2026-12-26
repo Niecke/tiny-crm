@@ -388,8 +388,9 @@ A new workload that uses the database or Redis needs a peer entry in the
 template, and in the lists of the "Helm chart" check
 (`.github/workflows/ci.yml`).
 
-On k3s the bundled Traefik runs in `kube-system`: set
-`networkPolicy.ingressNamespace` accordingly, or the API is unreachable there.
+On k3s the bundled Traefik runs in `kube-system`, so `deploy/flux/staging/` and
+`deploy/flux/prod/` set `networkPolicy.ingressNamespace` to it; the Talos patches
+override it. Another k3s install has to do the same, or its API is unreachable.
 
 A new pod may have no connectivity for a moment. The migrate Job and the backup
 retry, Google sync runs again after 15 minutes, and an admin CLI command may need

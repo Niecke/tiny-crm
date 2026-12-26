@@ -42,6 +42,10 @@ spec:
       noindex: true
       basicAuth:
         secretName: tinycrm-staging-basic-auth
+    networkPolicy:
+      # The k3s VM's bundled Traefik runs in kube-system. The Talos patches
+      # set their own.
+      ingressNamespace: kube-system
     # A separate bucket in a separate Hetzner project: Hetzner keys reach every
     # bucket in their project, so a staging key in the production project could
     # read and delete production documents.

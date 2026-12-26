@@ -157,6 +157,9 @@ jobs:
           kubectl kustomize deploy/flux/ > "$out/k3s.yaml"
           kubectl kustomize deploy/flux/staging-talos/ > "$out/staging-talos.yaml"
           kubectl kustomize deploy/flux/prod-talos/ > "$out/prod-talos.yaml"
+          # What the k3s VM's two Flux Kustomizations apply.
+          kubectl kustomize deploy/flux/staging/ > "$out/k3s-staging.yaml"
+          kubectl kustomize deploy/flux/prod/ > "$out/k3s-prod.yaml"
 
           # Each check runs yq in the job's own shell, never inside `[ "$(...)" ]`:
           # a failed command substitution there is ignored, so a yq error would
@@ -176,6 +179,11 @@ jobs:
           # The VM applies tinycrm-flux and never a Talos sync.
           expect_count k3s '.kind == "Kustomization" and .metadata.name == "tinycrm-flux"' 1
           expect_count k3s '.kind == "Kustomization" and (.metadata.name | test("-talos$"))' 0
+
+          # The k3s VM's Traefik is in kube-system, not the chart's default.
+          for env in k3s-staging k3s-prod; do
+            expect_value $env networkPolicy.ingressNamespace kube-system
+          done
 
           for env in staging-talos prod-talos; do
             # Not ../base: tinycrm-flux would apply all of deploy/flux/ on Talos.
