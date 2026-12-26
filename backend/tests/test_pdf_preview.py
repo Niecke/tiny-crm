@@ -6,8 +6,10 @@ regression would take the test machine down.
 """
 
 import asyncio
+import base64
 import io
 import struct
+import zlib
 from pathlib import Path
 
 import pymupdf
@@ -40,12 +42,28 @@ def oversized_image_pdf(side: int) -> bytes:
     frame = max(jpeg.find(marker) for marker in (b"\xff\xc0", b"\xff\xc1", b"\xff\xc2"))
     assert frame > 0
     jpeg[frame + 5 : frame + 9] = struct.pack(">HH", side, side)
+    return image_pdf(bytes(jpeg), side, "/DCTDecode")
+
+
+# A plain grey 7000×7000 JPEG 2000 codestream, zlib-compressed: Pillow, which
+# can write one, is not a dependency.
+HUGE_JPX = base64.b64decode(
+    "eNr77/8/kEGfAQikIyAYBtD4zOyMjBD0P4iBByjAyMDKwsLA+D+GQdjBwcMjABn9T2FQZWB0LkpNLElN"
+    "UUiqVPAvSM3zCnB1VyhLLSrOzM9TMNIz1TP5P4GBC2Q2yyOgOZM//3azzzgOIra/lfi7WH5L8rfueiDR"
+    "AyK66y7m39L97bo/Y4ZgQMj6//Uvm/97b4K6jbGlZf//evLE/9c/KHeACBtMmE6uKYPI9Jqa841XoYoP"
+    "OcWTIeqqcnFaA0iIR0X1f/1otIxGy2i0EBstDajg/00A79odUg=="
+)
+
+
+def image_pdf(stream: bytes, side: int, image_filter: str) -> bytes:
+    """A page filled with one RGB image, `stream` taken as already encoded."""
     with pymupdf.open() as doc:
         page = doc.new_page(width=200, height=200)
-        page.insert_image(page.rect, stream=small)
+        pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 16, 16))
+        page.insert_image(page.rect, pixmap=pix)
         xref = page.get_images()[0][0]
-        doc.update_stream(xref, bytes(jpeg), compress=False)
-        doc.xref_set_key(xref, "Filter", "/DCTDecode")
+        doc.update_stream(xref, stream, compress=False)
+        doc.xref_set_key(xref, "Filter", image_filter)
         doc.xref_set_key(xref, "Width", str(side))
         doc.xref_set_key(xref, "Height", str(side))
         pdf: bytes = doc.tobytes()
@@ -80,7 +98,15 @@ async def test_an_image_too_large_for_the_memory_limit_gives_no_preview(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     assert await render_preview(oversized_image_pdf(8000)) is None
-    assert "insufficient memory" in caplog.text
+    assert "image not decoded" in caplog.text
+
+
+async def test_a_jpeg_2000_image_too_large_for_the_memory_limit_gives_no_preview(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    pdf = image_pdf(zlib.decompress(HUGE_JPX), 7000, "/JPXDecode")
+    assert await render_preview(pdf) is None
+    assert "image not decoded" in caplog.text
 
 
 async def test_a_damaged_pdf_keeps_its_preview_and_the_jpeg_stays_clean() -> None:

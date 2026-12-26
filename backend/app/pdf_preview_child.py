@@ -22,6 +22,10 @@ ADDRESS_SPACE_BYTES = 256 * 1024**2
 ZOOM = 1.5
 MAX_SIDE_PX = 1500
 
+# What MuPDF warns when it skips an image instead of failing: libjpeg's words for
+# running out of memory, and its own for a JPEG 2000 image it could not decode.
+SKIPPED_IMAGE_WARNINGS = ("Insufficient memory", "Failed to decode JPX image")
+
 
 def main() -> int:
     resource.setrlimit(resource.RLIMIT_CPU, (CPU_SECONDS, CPU_SECONDS))
@@ -44,8 +48,9 @@ def main() -> int:
         # An image MuPDF has no memory for is skipped with only a warning, which
         # leaves a blank page. Other warnings are fine: a slightly damaged PDF
         # keeps its preview.
-        if "Insufficient memory" in pymupdf.TOOLS.mupdf_warnings():
-            sys.stderr.write("insufficient memory\n")
+        warnings = pymupdf.TOOLS.mupdf_warnings()
+        if any(warning in warnings for warning in SKIPPED_IMAGE_WARNINGS):
+            sys.stderr.write("image not decoded\n")
             return 1
     except Exception as error:
         # The type only: the parent logs this, and MuPDF's messages can quote

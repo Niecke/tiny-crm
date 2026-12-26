@@ -116,8 +116,13 @@ def _content_type(fmt: str) -> str:
     return {"pdf": "application/pdf", "markdown": "text/markdown", "txt": "text/plain"}[fmt]
 
 
-async def store_pdf(user_id: UUID, title: str, data: bytes, contacts: list[Contact]) -> Document:
+async def store_pdf(
+    user_id: UUID, title: str, data: bytes, preview_image: bytes | None, contacts: list[Contact]
+) -> Document:
     """Put a PDF the app made itself, and its preview, into the object store.
+
+    The caller renders the preview (app/pdf_preview.py), before it opens the
+    transaction: a render can take long, and must not hold a database connection.
 
     Returns the unsaved row: the caller adds and commits it together with what
     it belongs to. If a put fails, whatever did arrive is removed again.
@@ -125,7 +130,6 @@ async def store_pdf(user_id: UUID, title: str, data: bytes, contacts: list[Conta
     doc_id = uuid4()
     key = f"{user_id}/{doc_id}"
     preview_key = f"{key}_preview"
-    preview_image = await render_preview(data)
     try:
         await put_object(key, data, _content_type("pdf"))
         if preview_image:
@@ -241,6 +245,10 @@ async def upload_document(
     doc_id = uuid4()
     key = f"{user.id}/{doc_id}"
 
+    # Nothing is written yet. Ending the transaction returns the connection to
+    # the pool: uploads queuing for a render must not take all of them.
+    await session.commit()
+
     await file.seek(0)
     await put_object_stream(key, file.file, _content_type(fmt))
 
@@ -336,6 +344,8 @@ async def replace_document_content(
         raise HTTPException(status_code=422, detail="Unsupported file type — use pdf, md, or txt")
 
     before = snapshot(doc)
+    # As in upload_document: no database connection held during the render.
+    await session.commit()
     # Put under the same key — versioned bucket keeps the old version
     await file.seek(0)
     await put_object_stream(doc.storage_key, file.file, _content_type(fmt))

@@ -11,6 +11,8 @@ from typing import BinaryIO
 import pymupdf
 import pytest
 from httpx2 import AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.routers import documents
 from app.storage import StorageEraseError
@@ -359,3 +361,36 @@ async def test_the_tag_filter_keeps_documents_carrying_every_given_tag(
     assert both.json()["total"] == 1
     assert unknown.status_code == 200
     assert unknown.json()["total"] == 0
+
+
+async def transactions_left_open(session_factory: async_sessionmaker[AsyncSession]) -> int:
+    async with session_factory() as session:
+        count = await session.scalar(
+            text(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                "AND state LIKE 'idle in transaction%'"
+            )
+        )
+    return count or 0
+
+
+async def test_no_transaction_stays_open_while_a_preview_renders(
+    client: AsyncClient,
+    alice: Account,
+    object_store: FakeStore,
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    open_during_render: list[int] = []
+
+    async def render(source: object) -> bytes:
+        open_during_render.append(await transactions_left_open(session_factory))
+        return b"jpeg bytes"
+
+    monkeypatch.setattr(documents, "render_preview", render)
+    document = await _upload(
+        client, alice, filename="plan.pdf", content=b"%PDF-", content_type="application/pdf"
+    )
+    await _replace_with_pdf(client, alice, document, b"%PDF-")
+
+    assert open_during_render == [0, 0]

@@ -876,8 +876,9 @@ The preview is at 1.5× the page size, its longest side at most 1500 px. It is
 rendered in a child process (`app/pdf_preview.py`) with an empty environment,
 5 s CPU, 256 MiB address space and a 10 s wall-clock limit, one at a time per
 API process. A PDF over these limits (a very large scan, for example 600 dpi in
-colour), one that cannot be read, or one that waits 15 s for its turn is stored
-without a preview; uploading it again tries again.
+colour), one that cannot be read, one with a JPEG 2000 image that cannot be
+decoded, or one that waits 15 s for its turn is stored without a preview;
+uploading it again tries again. No database connection is held during a render.
 
 **Links are resolved before the body reaches S3.** The other order would leave
 an object in the bucket with no row that could ever delete it. Multipart has no
