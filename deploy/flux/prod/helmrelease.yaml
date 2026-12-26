@@ -40,10 +40,10 @@ spec:
       image:
         # Written by release.yml from a vX.Y.Z tag — a merge to main never
         # moves production. Rolling back is reverting that Deploy commit.
-        tag: 0.15.0
+        tag: 0.16.0
     frontend:
       image:
-        tag: 0.15.0
+        tag: 0.16.0
     backup:
       image:
-        tag: 0.15.0
+        tag: 0.16.0
