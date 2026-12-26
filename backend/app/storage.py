@@ -2,15 +2,18 @@ from __future__ import annotations
 
 import logging
 from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import TYPE_CHECKING, BinaryIO
 
 import aioboto3
 from aiobotocore.config import AioConfig
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from app.config import settings
+from app.integrations import record_failure, record_ok
 
 if TYPE_CHECKING:
+    from types_aiobotocore_s3 import S3Client
     from types_aiobotocore_s3.type_defs import ObjectIdentifierTypeDef
 
 logger = logging.getLogger(__name__)
@@ -32,16 +35,49 @@ _config = AioConfig(
 )
 
 
-# Every call below opens the client the same way. endpoint_url=None is what
+# Every call below opens the client through _open(). endpoint_url=None is what
 # "use AWS" means to botocore, so one spelling covers MinIO and real S3 — and
 # passing the arguments explicitly instead of splatting a dict is what keeps
 # the typed overloads in types-aioboto3 resolvable.
+def _open() -> AbstractAsyncContextManager[S3Client]:
+    return _session.client("s3", endpoint_url=settings.s3_endpoint_url, config=_config)
+
+
+def describe_error(exc: ClientError | BotoCoreError) -> str:
+    """What the System page keeps of a failure: the error code only, never the
+    key or the store's answer."""
+    if isinstance(exc, ClientError):
+        return f"The object store answered {exc.response['Error']['Code']}"
+    return f"The object store could not be reached ({type(exc).__name__})"
+
+
+@asynccontextmanager
+async def _client() -> AsyncIterator[S3Client]:
+    """A client whose use is recorded for the System page (app/integrations.py)."""
+    try:
+        async with _open() as s3:
+            yield s3
+    except ClientError as exc:
+        # A missing object says nothing about the store.
+        if exc.response["Error"]["Code"] not in ("NoSuchKey", "404"):
+            await record_failure("object_store", describe_error(exc))
+        raise
+    except BotoCoreError as exc:
+        await record_failure("object_store", describe_error(exc))
+        raise
+    await record_ok("object_store")
+
+
+async def check_bucket() -> None:
+    """HEAD the bucket, raising as botocore does: the System page's test."""
+    async with _open() as s3:
+        await s3.head_bucket(Bucket=settings.s3_bucket)
 
 
 async def check_storage() -> None:
     """Called once at startup. Verifies bucket exists and versioning is enabled;
     logs a warning if not."""
-    async with _session.client("s3", endpoint_url=settings.s3_endpoint_url, config=_config) as s3:
+    async with _open() as s3:
         try:
             await s3.head_bucket(Bucket=settings.s3_bucket)
         except ClientError as exc:
@@ -71,7 +107,7 @@ async def check_storage() -> None:
 
 
 async def put_object(key: str, data: bytes, content_type: str) -> None:
-    async with _session.client("s3", endpoint_url=settings.s3_endpoint_url, config=_config) as s3:
+    async with _client() as s3:
         await s3.put_object(
             Bucket=settings.s3_bucket,
             Key=key,
@@ -87,7 +123,7 @@ async def put_object_stream(key: str, fileobj: BinaryIO, content_type: str) -> N
     8 MB, so the body never has to exist in memory as one blob the way
     put_object's `bytes` argument does. The caller keeps the file positioned at
     the start."""
-    async with _session.client("s3", endpoint_url=settings.s3_endpoint_url, config=_config) as s3:
+    async with _client() as s3:
         await s3.upload_fileobj(
             fileobj,
             settings.s3_bucket,
@@ -97,7 +133,7 @@ async def put_object_stream(key: str, fileobj: BinaryIO, content_type: str) -> N
 
 
 async def get_object_stream(key: str) -> AsyncIterator[bytes]:
-    async with _session.client("s3", endpoint_url=settings.s3_endpoint_url, config=_config) as s3:
+    async with _client() as s3:
         response = await s3.get_object(Bucket=settings.s3_bucket, Key=key)
         async for chunk in response["Body"]:
             yield chunk
@@ -124,7 +160,7 @@ async def delete_object_all_versions(key: str) -> None:
     way. Raises StorageEraseError if the store refuses any version, so the
     caller can keep its row and the erase can be retried.
     """
-    async with _session.client("s3", endpoint_url=settings.s3_endpoint_url, config=_config) as s3:
+    async with _client() as s3:
         targets: list[ObjectIdentifierTypeDef] = []
         paginator = s3.get_paginator("list_object_versions")
         async for page in paginator.paginate(Bucket=settings.s3_bucket, Prefix=key):

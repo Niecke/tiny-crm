@@ -42,6 +42,8 @@ class GoogleAccount(Base):
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Why the last run failed, without any contact data; NULL after a good run.
     last_error: Mapped[str | None] = mapped_column(String)
+    # When `last_error` was set (#605).
+    last_failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Set once the owner has seen a dry run and confirmed it. No sync writes
     # anything before that.
     matching_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

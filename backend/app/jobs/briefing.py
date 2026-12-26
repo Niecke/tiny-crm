@@ -29,6 +29,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -46,6 +48,7 @@ from app.auth.users import User
 from app.briefing import (
     DayWindow,
     PermanentSlackError,
+    SlackDeliveryError,
     TransientSlackError,
     briefing_mail,
     gather_briefing,
@@ -55,9 +58,15 @@ from app.briefing import (
 from app.config import settings
 from app.db import _session_factory
 from app.digest import MAX_DUE_LISTED, weekly_digest_mail
+from app.integrations import describe, record_failure, record_ok, recording
 from app.jobs import MAIL_QUEUE, jobs_app
 from app.keep_in_touch import load_due
-from app.mail import MailNotConfiguredError, TransientMailError, get_mail_sender
+from app.mail import (
+    MailDeliveryError,
+    MailNotConfiguredError,
+    TransientMailError,
+    get_mail_sender,
+)
 from app.metrics import outreach_metrics
 
 logger = logging.getLogger(__name__)
@@ -209,6 +218,23 @@ def _too_old(kind: str, user_id: str, slot: str) -> bool:
     return False
 
 
+@asynccontextmanager
+async def _delivery(key: str, *, manual: bool) -> AsyncIterator[None]:
+    """Record that a scheduled delivery failed. A "Send now" says nothing about
+    the schedule, so it records nothing under `key`."""
+    try:
+        yield
+    except Exception as exc:
+        if not manual:
+            await record_failure(key, describe(exc, MailDeliveryError, SlackDeliveryError))
+        raise
+
+
+async def _delivered(key: str, *, manual: bool) -> None:
+    if not manual:
+        await record_ok(key)
+
+
 def _app_url() -> str:
     # `missing_mail_settings` names APP_URL; the sender check ran first.
     assert settings.app_url is not None
@@ -225,24 +251,29 @@ async def send_briefing_mail(*, user_id: str, slot: str, manual: bool = False) -
     """
     if _too_old("Briefing mail", user_id, slot):
         return
-    sender = get_mail_sender()
-    if sender is None:
-        raise MailNotConfiguredError(
-            "mail is not configured in the worker; set "
-            + ", ".join(settings.missing_mail_settings())
-        )
-    async with _session_factory() as session:
-        user = await session.get(User, UUID(user_id))
-        if user is None or not user.is_active:
-            logger.info("Briefing mail for user %s dropped: no such active account", user_id)
-            return
-        if user.briefing_channel not in ("email", "both") or not (manual or user.briefing_enabled):
-            logger.info("Briefing mail for user %s dropped: not wanted any more", user_id)
-            return
-        window = DayWindow.containing(datetime.fromisoformat(slot), _tz())
-        mail = briefing_mail(await gather_briefing(session, user, window), _app_url())
-    await sender.send(mail)
-    logger.info("Briefing mail sent to user %s", user_id)
+    async with _delivery("briefing_mail", manual=manual):
+        sender = get_mail_sender()
+        if sender is None:
+            raise MailNotConfiguredError(
+                "mail is not configured in the worker; set "
+                + ", ".join(settings.missing_mail_settings())
+            )
+        async with _session_factory() as session:
+            user = await session.get(User, UUID(user_id))
+            if user is None or not user.is_active:
+                logger.info("Briefing mail for user %s dropped: no such active account", user_id)
+                return
+            if user.briefing_channel not in ("email", "both") or not (
+                manual or user.briefing_enabled
+            ):
+                logger.info("Briefing mail for user %s dropped: not wanted any more", user_id)
+                return
+            window = DayWindow.containing(datetime.fromisoformat(slot), _tz())
+            mail = briefing_mail(await gather_briefing(session, user, window), _app_url())
+        async with recording("mail", MailDeliveryError):
+            await sender.send(mail)
+        await _delivered("briefing_mail", manual=manual)
+        logger.info("Briefing mail sent to user %s", user_id)
 
 
 @jobs_app.task(name="send_briefing_slack", queue=MAIL_QUEUE, retry=DELIVERY_RETRY)
@@ -250,24 +281,31 @@ async def send_briefing_slack(*, user_id: str, slot: str, manual: bool = False) 
     """Post `user_id`'s briefing for the day of `slot` to Slack. As the mail."""
     if _too_old("Briefing in Slack", user_id, slot):
         return
-    webhook = settings.slack_webhook_url
-    if not webhook:
-        raise PermanentSlackError("SLACK_WEBHOOK_URL is not set in the worker")
-    async with _session_factory() as session:
-        user = await session.get(User, UUID(user_id))
-        if user is None or not user.is_active:
-            logger.info("Briefing in Slack for user %s dropped: no such active account", user_id)
-            return
-        if user.briefing_channel not in ("slack", "both") or not (manual or user.briefing_enabled):
-            logger.info("Briefing in Slack for user %s dropped: not wanted any more", user_id)
-            return
-        window = DayWindow.containing(datetime.fromisoformat(slot), _tz())
-        payload = render_slack(
-            await gather_briefing(session, user, window), app_url=settings.app_url
-        )
-    # urllib blocks; keep the loop free for the other pool slots.
-    await asyncio.to_thread(post_to_slack, webhook, payload)
-    logger.info("Briefing posted to Slack for user %s", user_id)
+    async with _delivery("briefing_slack", manual=manual):
+        webhook = settings.slack_webhook_url
+        if not webhook:
+            raise PermanentSlackError("SLACK_WEBHOOK_URL is not set in the worker")
+        async with _session_factory() as session:
+            user = await session.get(User, UUID(user_id))
+            if user is None or not user.is_active:
+                logger.info(
+                    "Briefing in Slack for user %s dropped: no such active account", user_id
+                )
+                return
+            if user.briefing_channel not in ("slack", "both") or not (
+                manual or user.briefing_enabled
+            ):
+                logger.info("Briefing in Slack for user %s dropped: not wanted any more", user_id)
+                return
+            window = DayWindow.containing(datetime.fromisoformat(slot), _tz())
+            payload = render_slack(
+                await gather_briefing(session, user, window), app_url=settings.app_url
+            )
+        # urllib blocks; keep the loop free for the other pool slots.
+        async with recording("slack", SlackDeliveryError):
+            await asyncio.to_thread(post_to_slack, webhook, payload)
+        await _delivered("briefing_slack", manual=manual)
+        logger.info("Briefing posted to Slack for user %s", user_id)
 
 
 @jobs_app.task(name="send_weekly_digest", queue=MAIL_QUEUE, retry=DELIVERY_RETRY)
@@ -276,25 +314,28 @@ async def send_weekly_digest(*, user_id: str, slot: str, manual: bool = False) -
     briefing goes to."""
     if _too_old("Weekly digest", user_id, slot):
         return
-    sender = get_mail_sender()
-    if sender is None:
-        raise MailNotConfiguredError(
-            "mail is not configured in the worker; set "
-            + ", ".join(settings.missing_mail_settings())
-        )
-    async with _session_factory() as session:
-        user = await session.get(User, UUID(user_id))
-        if user is None or not user.is_active:
-            logger.info("Weekly digest for user %s dropped: no such active account", user_id)
-            return
-        if not (manual or user.weekly_digest_enabled):
-            logger.info("Weekly digest for user %s dropped: not wanted any more", user_id)
-            return
-        moment = datetime.fromisoformat(slot)
-        outreach = await outreach_metrics(session, user.id, moment, _tz())
-        due = await load_due(
-            session, user.id, DayWindow.containing(moment, _tz()), limit=MAX_DUE_LISTED
-        )
-        mail = weekly_digest_mail(user, outreach, _app_url(), due)
-    await sender.send(mail)
-    logger.info("Weekly digest sent to user %s", user_id)
+    async with _delivery("weekly_digest", manual=manual):
+        sender = get_mail_sender()
+        if sender is None:
+            raise MailNotConfiguredError(
+                "mail is not configured in the worker; set "
+                + ", ".join(settings.missing_mail_settings())
+            )
+        async with _session_factory() as session:
+            user = await session.get(User, UUID(user_id))
+            if user is None or not user.is_active:
+                logger.info("Weekly digest for user %s dropped: no such active account", user_id)
+                return
+            if not (manual or user.weekly_digest_enabled):
+                logger.info("Weekly digest for user %s dropped: not wanted any more", user_id)
+                return
+            moment = datetime.fromisoformat(slot)
+            outreach = await outreach_metrics(session, user.id, moment, _tz())
+            due = await load_due(
+                session, user.id, DayWindow.containing(moment, _tz()), limit=MAX_DUE_LISTED
+            )
+            mail = weekly_digest_mail(user, outreach, _app_url(), due)
+        async with recording("mail", MailDeliveryError):
+            await sender.send(mail)
+        await _delivered("weekly_digest", manual=manual)
+        logger.info("Weekly digest sent to user %s", user_id)

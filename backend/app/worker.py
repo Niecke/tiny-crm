@@ -31,6 +31,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from app.config import DEFAULT_JWT_SECRET, Environment, WorkerPool, settings
+from app.integrations import keep_reporting
 from app.jobs import jobs_app
 from app.logging_config import configure_logging
 
@@ -118,12 +119,18 @@ async def run(
     """
     async with jobs_app.open_async():
         alive = asyncio.create_task(_keep_alive_file(alive_file, alive_interval))
+        report: asyncio.Task[None] | None = None
         try:
             if not await _wait_for_schema(stop, interval=schema_poll_interval):
                 return 0
+            # What the System page says about the worker (app/integrations.py).
+            report = asyncio.create_task(keep_reporting(pools))
             return await _run_pools(pools, stop)
         finally:
             alive.cancel()
+            if report is not None:
+                report.cancel()
+                await asyncio.gather(report, return_exceptions=True)
 
 
 async def _run_pools(pools: Sequence[WorkerPool], stop: asyncio.Event) -> int:

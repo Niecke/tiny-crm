@@ -577,8 +577,16 @@ async def test_an_expired_sync_token_falls_back_to_a_full_pull(
     assert [arg for call, arg in google.calls if call == "list"] == ["incremental"]
 
 
+async def _last_failed_at(factory: async_sessionmaker[AsyncSession]) -> datetime | None:
+    async with factory() as session:
+        return await session.scalar(select(GoogleAccount.last_failed_at))
+
+
 async def test_a_revoked_grant_shows_on_the_status(
-    client: AsyncClient, alice: Account, google: FakeGoogle
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     await connect_and_confirm(client, alice)
     google.refresh_error = invalid_grant()
@@ -590,11 +598,13 @@ async def test_a_revoked_grant_shows_on_the_status(
     status = await _status(client, alice)
     assert "reconnect Google" in status["last_error"]
     assert status["last_synced_at"] is None
+    assert await _last_failed_at(session_factory) is not None
 
     # A good run clears it.
     google.refresh_error = None
     await _synced(client, alice)
     assert (await _status(client, alice))["last_error"] is None
+    assert await _last_failed_at(session_factory) is None
 
 
 async def test_an_organization_from_google_links_only_to_one_on_file(

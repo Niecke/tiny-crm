@@ -18,6 +18,7 @@ from app import inbound_mail
 from app.auth.mail_inbox import InboundMail, MailInbox
 from app.auth.users import User
 from app.config import settings
+from app.models import IntegrationOutcome
 from app.models.interaction import Interaction
 from app.routers.inbound_mail import MAX_WEBHOOK_BODY_BYTES
 from tests.conftest import Account, create_resource, erase
@@ -739,3 +740,19 @@ async def test_a_body_over_the_webhook_limit_is_refused(
     )
 
     assert response.status_code == status, response.text
+
+
+async def test_a_wrong_token_records_nothing(
+    client: AsyncClient, inbox: str, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    """Anyone on the internet can send one, and must not turn the entry red."""
+    response = await client.post(WEBHOOK, json={"items": []}, headers={})
+    assert response.status_code == 401
+
+    async with session_factory() as session:
+        assert await session.get(IntegrationOutcome, "inbound_mail") is None
+
+    assert (await deliver(client, mail(inbox))).status_code == 204
+    async with session_factory() as session:
+        row = await session.get(IntegrationOutcome, "inbound_mail")
+    assert row is not None and row.last_ok_at is not None

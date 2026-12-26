@@ -1,5 +1,6 @@
 """AI research runs (#322): what they stage, and that they change nothing else."""
 
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -15,13 +16,14 @@ from app.audit import AuditEvent
 from app.jobs import RESEARCH_QUEUE
 from app.jobs.research import run_research
 from app.models import Contact
-from app.models.research import ResearchRun
+from app.models.research import ResearchRun, ResearchSettings
 from app.research_client import ResearchError, SearchResult
 from tests.conftest import Account, create_resource
 from tests.fake_research import SOURCE, FakeResearch, fake_research, research_key, set_up
 
 __all__ = ["fake_research", "research_key"]
 
+RunJobs = Callable[[], Awaitable[None]]
 RUNS = "/research/runs"
 INBOX = "/proposals/"
 
@@ -626,3 +628,28 @@ async def test_what_cannot_be_started(
     await client.post(f"/contacts/{contact_id}/archive", headers=alice.headers)
     assert (await start(client, alice, "contact", contact_id)).status_code == 409
     assert await latest(client, alice, "contact", contact_id) is None
+
+
+async def test_a_provider_that_fails_a_run_is_kept_until_one_works(
+    client: AsyncClient,
+    alice: Account,
+    fake: FakeResearch,
+    run_jobs: RunJobs,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    organization_id = await organization(client, alice)
+    body = {"target_type": "organization", "target_id": organization_id, "focus": "full"}
+
+    async def research_once() -> tuple[bool, str | None]:
+        response = await client.post(RUNS, json=body, headers=alice.headers)
+        assert response.status_code == 202, response.text
+        await run_jobs()
+        async with session_factory() as session:
+            row = await session.get(ResearchSettings, alice.id)
+            assert row is not None
+            return row.last_failed_at is not None, row.last_error
+
+    fake.llm_error = ResearchError("The LLM provider did not answer in time")
+    assert await research_once() == (True, "The LLM provider did not answer in time")
+    fake.llm_error = None
+    assert await research_once() == (False, None)

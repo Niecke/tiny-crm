@@ -281,3 +281,34 @@ async def test_another_refusal_names_the_call_and_the_status() -> None:
 
 def test_there_is_no_client_without_the_settings() -> None:
     assert get_paperless_client() is None
+
+
+async def test_check_sends_nothing_that_creates_and_passes_with_every_permission() -> None:
+    seen: list[tuple[str, str, bytes]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append((request.method, request.url.path, request.content))
+        return httpx2.Response(200 if request.method == "GET" else 415, json={})
+
+    await _client(handler).check()
+
+    assert len(seen) == 7
+    assert {body for method, _, body in seen if method == "POST"} == {b"{}"}
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "permission"),
+    [
+        ("GET", "/api/documents/", "view Document"),
+        ("POST", "/api/documents/post_document/", "add Document"),
+        ("POST", "/api/correspondents/", "add Correspondent"),
+    ],
+)
+async def test_check_names_the_missing_permission(method: str, path: str, permission: str) -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if (request.method, request.url.path) == (method, path):
+            return httpx2.Response(403)
+        return httpx2.Response(200 if request.method == "GET" else 400, json={})
+
+    with pytest.raises(PermanentPaperlessError, match=f"no permission to {permission}$"):
+        await _client(handler).check()

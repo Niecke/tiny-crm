@@ -19,6 +19,7 @@ import pytest
 from httpx2 import AsyncClient
 from procrastinate.exceptions import ProcrastinateException
 from procrastinate.testing import InMemoryConnector
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auth.users import User
@@ -32,7 +33,7 @@ from app.jobs.briefing import (
     send_briefing_mail,
     send_weekly_digest,
 )
-from app.models import Contact, Task
+from app.models import Contact, IntegrationOutcome, Task
 from tests.conftest import Account, Outbox
 
 RunJobs = Callable[[], Awaitable[None]]
@@ -673,3 +674,47 @@ def test_the_slots_stay_at_seven_local_across_both_dst_switches(
     assert {(s.hour, s.minute) for s in seen} == {(7, 0)}
     # The offset changes in between, so the UTC hour does too: that is the point.
     assert len({s.utcoffset() for s in seen}) == 2
+
+
+async def _outcomes(sessions: Sessions) -> dict[str, bool]:
+    """Each recorded key, and whether its last call failed."""
+    async with sessions() as session:
+        rows = await session.scalars(select(IntegrationOutcome))
+        return {row.key: row.last_failed_at is not None for row in rows}
+
+
+async def test_a_failed_slack_post_marks_slack_and_the_briefing_not_mail(
+    session_factory: Sessions,
+    alice: Account,
+    outbox: Outbox,
+    slack: Slack,
+    scheduled: None,
+    run_jobs: RunJobs,
+) -> None:
+    await _choose(session_factory, alice, briefing_channel="both")
+    slack.error = PermanentSlackError("Slack refused the message: HTTP 403")
+
+    await _morning(run_jobs)
+
+    assert await _outcomes(session_factory) == {
+        "mail": False,
+        "briefing_mail": False,
+        "slack": True,
+        "briefing_slack": True,
+    }
+
+
+async def test_a_send_now_says_nothing_about_the_schedule(
+    session_factory: Sessions,
+    alice: Account,
+    outbox: Outbox,
+    run_jobs: RunJobs,
+) -> None:
+    outbox.fail = True
+
+    await send_briefing_mail.defer_async(
+        user_id=str(alice.id), slot=datetime.now(UTC).isoformat(), manual=True
+    )
+    await run_jobs()
+
+    assert await _outcomes(session_factory) == {"mail": True}

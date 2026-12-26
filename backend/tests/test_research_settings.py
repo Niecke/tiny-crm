@@ -2,6 +2,7 @@
 
 import asyncio
 import socket
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -280,3 +281,33 @@ async def test_the_test_is_throttled(
 
     assert again.status_code == 429
     assert int(again.headers["Retry-After"]) > 0
+
+
+async def test_the_time_of_a_failed_test_is_kept_until_a_good_one_or_a_save(
+    client: AsyncClient,
+    alice: Account,
+    fake_research: FakeResearch,
+    session_factory: async_sessionmaker[AsyncSession],
+    later: Callable[[float], None],
+) -> None:
+    async def kept() -> tuple[bool, str | None]:
+        async with session_factory() as session:
+            row = await session.get(ResearchSettings, alice.id)
+            assert row is not None
+            return row.last_failed_at is not None, row.last_error
+
+    await set_up(client, alice)
+    fake_research.llm_error = ResearchError("refused the API key")
+    await client.post(TEST, headers=alice.headers)
+    assert await kept() == (True, "refused the API key")
+
+    fake_research.llm_error = None
+    later(61)
+    await client.post(TEST, headers=alice.headers)
+    assert await kept() == (False, None)
+
+    fake_research.llm_error = ResearchError("refused the API key")
+    later(61)
+    await client.post(TEST, headers=alice.headers)
+    await set_up(client, alice)
+    assert await kept() == (False, None)

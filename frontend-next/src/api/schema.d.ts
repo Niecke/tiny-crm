@@ -2400,6 +2400,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/integrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Integrations
+         * @description Every integration with its state. Names of settings, never values; no
+         *     call to the outside.
+         */
+        get: operations["get_integrations_admin_integrations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/integrations/{key}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Integration
+         * @description Try `mail`, `paperless`, `cards` or `object_store` now, without sending
+         *     or storing anything. At most one test of each a minute.
+         */
+        post: operations["test_integration_admin_integrations__key__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/company": {
         parameters: {
             query?: never;
@@ -5174,6 +5216,40 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** IntegrationRead */
+        IntegrationRead: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "mail" | "inbox" | "paperless" | "research" | "cards" | "letter_pdf" | "google" | "briefing" | "slack" | "object_store" | "worker";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "not_set_up" | "set_up" | "failing" | "unknown";
+            /** Missing */
+            missing: components["schemas"]["MissingSetting"][];
+            /** Last Ok At */
+            last_ok_at: string | null;
+            /** Last Failed At */
+            last_failed_at: string | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Testable */
+            testable: boolean;
+            /** Detail */
+            detail: string | null;
+            /** Pools */
+            pools: components["schemas"]["PoolRead"][];
+        };
+        /** IntegrationTestResult */
+        IntegrationTestResult: {
+            /** Ok */
+            ok: boolean;
+            /** Error */
+            error: string | null;
+        };
         /** InteractionCreate */
         InteractionCreate: {
             /**
@@ -5958,6 +6034,16 @@ export interface components {
             /** Code */
             code: string;
         };
+        /** MissingSetting */
+        MissingSetting: {
+            /** Name */
+            name: string;
+            /**
+             * Where
+             * @enum {string}
+             */
+            where: "api" | "worker" | "both" | "app";
+        };
         /** MoneyByCurrency */
         MoneyByCurrency: {
             /** Currency */
@@ -6529,6 +6615,22 @@ export interface components {
             committed: components["schemas"]["MoneyByCurrency"][];
             /** Weighted */
             weighted: components["schemas"]["WeightedMoney"][];
+        };
+        /** PoolRead */
+        PoolRead: {
+            /** Pool */
+            pool: string;
+            /** Queues */
+            queues: string[];
+            /** Concurrency */
+            concurrency: number;
+            /**
+             * Reported At
+             * Format: date-time
+             */
+            reported_at: string;
+            /** Stale */
+            stale: boolean;
         };
         /** ProfileCreate */
         ProfileCreate: {
@@ -13223,6 +13325,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_integrations_admin_integrations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationRead"][];
+                };
+            };
+        };
+    };
+    test_integration_admin_integrations__key__test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationTestResult"];
                 };
             };
             /** @description Validation Error */

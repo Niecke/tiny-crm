@@ -35,6 +35,7 @@ from sqlalchemy import update
 import app.models  # noqa: F401
 from app.config import settings
 from app.db import _session_factory
+from app.integrations import record_failure, record_ok
 from app.jobs import DEFAULT_QUEUE, jobs_app
 from app.models.document import EXTENSIONS, Document
 from app.models.paperless import RUNNING_STATUSES, PaperlessHandover
@@ -149,7 +150,12 @@ async def _recording_failure(
     """Run `work`; before an exception that no retry follows, write `failed` to
     the handover. The exception goes on, so the job shows on the System page."""
     try:
-        await work
+        try:
+            await work
+        except PaperlessError as exc:
+            if not exc.about_one_file:
+                await record_failure("paperless", str(exc))
+            raise
     except retried as exc:
         if last_attempt:
             if isinstance(exc, StillProcessing):
@@ -211,6 +217,7 @@ async def _send(document_id: UUID) -> None:
     content = b"".join([chunk async for chunk in get_object_stream(doc.storage_key)])
     existing = await client.find_by_checksum(hashlib.sha256(content).hexdigest())
     if existing is not None:
+        await record_ok("paperless")
         await _set(
             document_id, ("queued",), status="done", paperless_document_id=existing, error=None
         )
@@ -243,6 +250,7 @@ async def _send(document_id: UUID) -> None:
         # The file certainly did not arrive, so a retry may POST again.
         await _set(document_id, ("uploading",), status="queued")
         raise
+    await record_ok("paperless")
     if await _set(
         document_id,
         ("uploading",),
@@ -275,6 +283,7 @@ async def _check(document_id: UUID) -> None:
     task_id = doc.paperless.task_id
     assert task_id is not None, "processing is only set together with the task id"
     task = await _client().task(task_id)
+    await record_ok("paperless")
     if task is not None and task.status == "success" and task.document_id is not None:
         await _set(
             document_id,

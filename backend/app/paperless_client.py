@@ -35,6 +35,9 @@ MATCH_NONE = 0
 class PaperlessError(RuntimeError):
     """Paperless did not do what was asked. The text is safe to log and show."""
 
+    # True when it is about the one file, and says nothing about the setup.
+    about_one_file = False
+
 
 class TransientPaperlessError(PaperlessError):
     """Not reachable or not able to answer; the same request may work later.
@@ -81,6 +84,18 @@ class PaperlessClient(Protocol):
         ...
 
     async def task(self, task_id: str) -> PaperlessTask | None: ...
+
+
+# What the hand-over calls, and the permission each one needs.
+_CHECKS = (
+    ("GET", "/api/documents/", "view Document"),
+    ("GET", "/api/tags/", "view Tag"),
+    ("GET", "/api/correspondents/", "view Correspondent"),
+    ("GET", "/api/tasks/", "view PaperlessTask"),
+    ("POST", "/api/documents/post_document/", "add Document"),
+    ("POST", "/api/tags/", "add Tag"),
+    ("POST", "/api/correspondents/", "add Correspondent"),
+)
 
 
 def _unreadable(call: str) -> PermanentPaperlessError:
@@ -145,6 +160,40 @@ class HttpPaperlessClient:
         if not isinstance(results, list):
             raise _unreadable(call)
         return results
+
+    async def check(self) -> None:
+        """Whether the token holds every permission the hand-over needs: the
+        requests of deploy/README.md, Turning on Paperless, step 3. An empty
+        POST is refused after the permission check, so nothing is created.
+
+        Raises PaperlessError naming every missing permission.
+        """
+        problems: list[str] = []
+        for method, path, permission in _CHECKS:
+            expected = (200,) if method == "GET" else (400, 415)
+            try:
+                response = await self._request(
+                    method, path, **({} if method == "GET" else {"json": {}})
+                )
+            except httpx2.HTTPError as exc:
+                raise TransientPaperlessError(
+                    f"Could not reach Paperless: {type(exc).__name__}"
+                ) from None
+            status = response.status_code
+            if status in expected:
+                continue
+            if status == 401:
+                raise _refused(status, path)
+            if status == 403:
+                problems.append(f"no permission to {permission}")
+            elif status == 400:
+                raise PermanentPaperlessError(
+                    "Paperless answered HTTP 400: PAPERLESS_PUBLIC_URL may not be its own URL"
+                )
+            else:
+                problems.append(f"HTTP {status} to {method} {path}")
+        if problems:
+            raise PermanentPaperlessError(f"Paperless: {', '.join(problems)}")
 
     async def find_by_checksum(self, sha256: str) -> int | None:
         # Paperless 3.0 and later stores the SHA-256 of the original (2.x: MD5),
@@ -214,7 +263,9 @@ class HttpPaperlessClient:
         if status >= 500:
             raise UncertainUploadError(f"Paperless answered HTTP {status} to the upload")
         if status == 400:
-            raise PermanentPaperlessError("Paperless does not accept this file (HTTP 400)")
+            refused = PermanentPaperlessError("Paperless does not accept this file (HTTP 400)")
+            refused.about_one_file = True
+            raise refused
         if not response.is_success:
             raise _refused(status, "the upload")
         try:

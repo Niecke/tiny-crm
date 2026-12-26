@@ -18,9 +18,11 @@ from app.business_cards import (
     CardReadError,
     CardReading,
     CardReadUsage,
+    CardServiceError,
     TransientCardReadError,
 )
 from app.jobs import business_cards as card_jobs
+from app.models import IntegrationOutcome
 from app.models.business_card import BusinessCardScanRow
 from tests.conftest import Account
 
@@ -210,3 +212,28 @@ async def test_the_sweep_gives_up_unread_scans_and_deletes_old_ones(
     assert row is not None
     assert row.status == "ready"
     assert await load(session_factory, old) is None
+
+
+@pytest.mark.parametrize(
+    ("error", "recorded"),
+    [
+        (CardServiceError("The card reader refused the request."), True),
+        (CardReadError("The card reader declined to read these photos."), False),
+    ],
+)
+async def test_only_a_fault_of_the_service_is_recorded(
+    session_factory: Sessions,
+    alice: Account,
+    monkeypatch: pytest.MonkeyPatch,
+    run_jobs: RunJobs,
+    job_queue: InMemoryConnector,
+    error: CardReadError,
+    recorded: bool,
+) -> None:
+    use_reader(monkeypatch, FailingReader(error))
+    scan_id = await add_scan(session_factory, alice)
+    await read(scan_id, run_jobs, job_queue)
+
+    async with session_factory() as session:
+        row = await session.get(IntegrationOutcome, "cards")
+    assert (row is not None) is recorded

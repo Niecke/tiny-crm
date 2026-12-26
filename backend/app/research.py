@@ -22,7 +22,7 @@ from uuid import UUID
 
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import research_client
@@ -114,6 +114,22 @@ def provider_for(
         llm_timeout=llm_timeout,
     )
     return Provider(client, searches)
+
+
+async def note_outcome(session: AsyncSession, user_id: UUID, error: str | None) -> None:
+    """Keep on the user's settings whether their provider just worked, for the
+    System page (app/integration_overview.py). `error` must be safe to show.
+    The caller commits."""
+    await session.execute(
+        update(ResearchSettings)
+        .where(ResearchSettings.user_id == user_id)
+        .values(
+            last_failed_at=None if error is None else func.now(),
+            last_error=error,
+            # Unchanged: the settings themselves were not saved.
+            updated_at=ResearchSettings.updated_at,
+        )
+    )
 
 
 # --- What is sent out ---------------------------------------------------------

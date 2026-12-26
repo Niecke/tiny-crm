@@ -255,6 +255,11 @@ class TransientCardReadError(CardReadError):
     """A failure that waiting can cure: the same photos are worth another try."""
 
 
+class CardServiceError(CardReadError):
+    """Anthropic refused the request: a bad key or model, no credit. Unlike a
+    photo that cannot be read, it says something about the setup."""
+
+
 class CardReadUsage(BaseModel):
     """What one read cost: the model that answered and the tokens it billed.
 
@@ -358,7 +363,7 @@ class ClaudeCardReader:
                 raise TransientCardReadError(
                     "The card reader is temporarily unavailable — try again later."
                 ) from None
-            raise CardReadError("The card reader refused the request.") from None
+            raise CardServiceError("The card reader refused the request.") from None
         except ValidationError:
             # A refusal or a cut-off answer is not the JSON the schema asks
             # for, and the SDK's parser gives up on it before returning.

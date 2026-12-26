@@ -233,6 +233,7 @@ async def connect(session: AsyncSession, user_id: UUID, client: PeopleClient, co
     account.refresh_token_sealed = seal(granted.refresh_token)
     account.label_resource_name = label
     account.last_error = None
+    account.last_failed_at = None
     await session.commit()
 
 
@@ -804,6 +805,7 @@ async def sync_user(
         failed = await session.get(GoogleAccount, account_id)
         if failed is not None:
             failed.last_error = describe(exc)
+            failed.last_failed_at = datetime.now(UTC)
         await session.commit()
         logger.warning("Google sync of user %s failed: %s", user_id, describe(exc))
         raise
@@ -813,6 +815,7 @@ async def sync_user(
     else:
         account.last_synced_at = datetime.now(UTC)
         account.last_error = None
+        account.last_failed_at = None
         await session.commit()
     logger.info(
         "Google sync of user %s%s: %d matched, %d ambiguous, %d created in Google, "

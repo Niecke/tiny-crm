@@ -28,6 +28,7 @@ from app.models.contact import Contact
 from app.models.deal import Deal, DealStageEvent
 from app.models.document import Document
 from app.models.google import GoogleAccount, GoogleContactLink, GooglePendingDelete
+from app.models.integration import IntegrationOutcome, WorkerPoolReport
 from app.models.interaction import Interaction
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.letter import Letter
@@ -63,6 +64,7 @@ __all__ = [
     "GoogleContactLink",
     "GooglePendingDelete",
     "InboundMail",
+    "IntegrationOutcome",
     "Interaction",
     "LeadBlock",
     "LeadCandidate",
@@ -84,4 +86,5 @@ __all__ = [
     "UserLetterSender",
     "Watch",
     "WatchCheck",
+    "WorkerPoolReport",
 ]
