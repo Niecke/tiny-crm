@@ -2424,6 +2424,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/card-limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Card Limits
+         * @description The limits in force: the saved ones, else the defaults.
+         */
+        get: operations["read_card_limits_admin_card_limits_get"];
+        /**
+         * Put Card Limits
+         * @description Replace the limits. They apply from the next request. The last save wins.
+         */
+        put: operations["put_card_limits_admin_card_limits_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tags": {
         parameters: {
             query?: never;
@@ -4333,6 +4357,26 @@ export interface components {
             country?: string | null;
             /** Notes */
             notes?: string | null;
+        };
+        /** CardLimitsRead */
+        CardLimitsRead: {
+            /** Scans Per Window */
+            scans_per_window: number;
+            /** Imports Per Window */
+            imports_per_window: number;
+            /** Max Waiting Scans */
+            max_waiting_scans: number;
+            /** Window Seconds */
+            window_seconds: number;
+        };
+        /** CardLimitsUpdate */
+        CardLimitsUpdate: {
+            /** Scans Per Window */
+            scans_per_window: number;
+            /** Imports Per Window */
+            imports_per_window: number;
+            /** Max Waiting Scans */
+            max_waiting_scans: number;
         };
         /**
          * CardOrganizationDraft
@@ -13276,6 +13320,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CompanySettingsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_card_limits_admin_card_limits_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardLimitsRead"];
+                };
+            };
+        };
+    };
+    put_card_limits_admin_card_limits_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CardLimitsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardLimitsRead"];
                 };
             };
             /** @description Validation Error */
