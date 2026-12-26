@@ -530,7 +530,8 @@ helm pull oci://ghcr.io/niecke/tiny-crm/charts/tinycrm --version X.Y.Z --untar
   without false positives. Expect hits for `/favicon.ico`,
   `/apple-touch-icon.png` and `/.well-known/…`, which the app has no file for.
   Once blocking, a mistyped frontend URL gets the WAF's 403 instead of the app's page.
-- The bouncer middleware must come **before** `strip-api` on the ingress, because the
+- The bouncer middleware must come **before** `strip-api` on both API Ingresses
+  (`-api` and `-api-calendar`; on `-api` alone it would skip the feed), because the
   rules match the public path (`/api/…`). Traefik applies middlewares
   [in declaration order](https://doc.traefik.io/traefik/v3.1/routing/routers/).
 - Deploy the rule file together with, or before, the app version it belongs to;
@@ -565,6 +566,40 @@ The app enforces them itself (`backend/app/body_limit.py`; the figures are in
 `buffering` middleware reads the whole request before forwarding it, and one
 limit there would have to be the largest one. A limit added in front of the app
 must allow at least 27 MiB on `/api`, or document uploads stop working.
+
+### The calendar feed and Traefik's access log
+
+The calendar feed's URL, `/api/calendar/{token}.ics`, contains its secret. The
+app masks it in its own log (`backend/app/access_log.py`), but Traefik's access
+log would hold the full path. The chart therefore gives `/api/calendar` its own
+Ingress, `tinycrm-api-calendar`, with the access log off. Metrics are not
+affected. This needs Traefik v3.3 or later.
+
+- Traefik cannot filter its access log by path, so do not merge this Ingress
+  back into the `/api` one. Anything else in front of the app that logs URLs
+  (another proxy, a CDN, a WAF) needs its own exception.
+- The exception covers the HTTPS router. If port 80 redirects at the entrypoint,
+  a feed URL typed as `http://` can be logged by the redirect, and it also
+  crosses the network unencrypted. Use the `https://` link as the account page
+  shows it.
+
+Check it with a made-up token, so no real one is used:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://<host>/api/calendar/log-check.ics   # 404, from the app
+curl -s -o /dev/null https://<host>/api/health
+kubectl -n <traefik namespace> logs deploy/<traefik> --since=5m | grep -c log-check     # 0
+kubectl -n <traefik namespace> logs deploy/<traefik> --since=5m | grep -c /api/health   # 1 or more if the access log is on
+```
+
+If the last count is 0, the access log is off or goes elsewhere, and the `0`
+above it proves nothing. `logs deploy/…` reads one pod only: if Traefik has more
+than one, check all of them.
+
+Links used before the chart did this may be in old Traefik logs and wherever
+those are collected. After the upgrade, and once the check passes, each user with
+a feed should use **Reset link** on the account page; the old link stops working
+at once. A password *change* does not reset the link.
 
 ### Redis and the rate limits
 
