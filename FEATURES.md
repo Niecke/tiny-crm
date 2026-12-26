@@ -1276,6 +1276,12 @@ two characters: one matches most of every table and no index helps it look.
 In the app, the box sits above every page. Typing lists the top hits per type;
 picking one opens it, and Enter (or "See all results") opens `/search?q=`.
 
+**Command palette (#627).** Ctrl+K (Cmd+K on macOS) opens a palette on any
+signed-in page. It lists the sidebar's pages, filtered as you type, and from two
+characters on up to five contacts, organizations and deals each; Enter opens the
+highlighted row, and "See all results" leads to the full search. On a phone the
+same field sits at the top of the menu.
+
 ---
 
 ## Archive instead of delete

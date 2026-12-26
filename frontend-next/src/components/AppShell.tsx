@@ -10,6 +10,7 @@ import { proposalCountQuery } from '../proposals'
 import { retentionCountQuery } from '../retention'
 import { dueCountQuery as dueTasksQuery } from '../tasks'
 import { dueCountQuery } from '../watches'
+import { CommandPalette, CommandSearch } from './CommandPalette'
 import { GlobalSearch } from './GlobalSearch'
 import { QuickCaptureButton } from './QuickCapture'
 import { Button } from './ui/Button'
@@ -90,18 +91,24 @@ export function AppShell({ children }: { children: ReactNode }) {
                 ×
               </Button>
             </div>
-            <NavLinks
-              waiting={waiting}
-              approvals={approvals}
-              deletions={deletions}
-              due={due}
-              dueTasks={dueTasks}
-              onNavigate={() => setMenuOpen(false)}
-            />
+            {/* The phone's way into the command palette: typing swaps the
+                nav for results. */}
+            <CommandSearch onDone={() => setMenuOpen(false)}>
+              <NavLinks
+                waiting={waiting}
+                approvals={approvals}
+                deletions={deletions}
+                due={due}
+                dueTasks={dueTasks}
+                onNavigate={() => setMenuOpen(false)}
+              />
+            </CommandSearch>
             <Account />
           </Dialog>
         </Modal>
       </ModalOverlay>
+
+      <CommandPalette />
 
       <QuickCaptureButton className="quick-note-fab" />
       <main className="main">
