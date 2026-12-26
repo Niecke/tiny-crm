@@ -1,4 +1,5 @@
 import logging
+from urllib.parse import urlsplit
 
 from fastapi import (
     APIRouter,
@@ -39,12 +40,24 @@ from app.schemas.auth import AccessToken, MfaChallenge, MfaVerifyBody, RefreshTo
 # SameSite=Strict keeps the cookie off other sites' requests, but not their
 # requests off these routes: a foreign page could post the login form with its
 # own credentials and plant its cookie, and the victim's next renewal would
-# silently switch accounts. Browsers say where a request comes from; a client
-# that does not (curl, the tests) is no browser another page can steer.
+# silently switch accounts. Browsers say where a request comes from, in
+# `Sec-Fetch-Site`. Those too old for that (Safari before 16.4) still name the
+# other page in `Origin` or `Referer`, whose host must then be the one the
+# request was sent to; the scheme is not compared, TLS ends at the ingress. A
+# client that sends none of the three (curl) is no browser to be steered.
 def refuse_other_origins(
     sec_fetch_site: str | None = Header(default=None, include_in_schema=False),
+    origin: str | None = Header(default=None, include_in_schema=False),
+    referer: str | None = Header(default=None, include_in_schema=False),
+    host: str | None = Header(default=None, include_in_schema=False),
 ) -> None:
-    if sec_fetch_site not in (None, "same-origin", "none"):
+    if sec_fetch_site is not None:
+        refused = sec_fetch_site not in ("same-origin", "none")
+    else:
+        source = origin if origin is not None else referer
+        # `Origin: null` (a sandboxed frame) has no host and is refused too.
+        refused = source is not None and urlsplit(source).netloc != host
+    if refused:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="CROSS_ORIGIN_REQUEST")
 
 

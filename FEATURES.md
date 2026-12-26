@@ -1992,8 +1992,9 @@ directly (`app/job_status.py`) — check them when upgrading it.
   tab recovers by itself. A refresh token in the JSON body is still accepted by
   refresh and logout, for sessions from before the cookie.
   **Same origin only:** all four `/auth/jwt/*` routes answer 403 when
-  `Sec-Fetch-Site` is present and neither `same-origin` nor `none`, and CORS
-  does not allow credentials.
+  `Sec-Fetch-Site` is present and neither `same-origin` nor `none`. Without
+  that header (older browsers), the host in `Origin`, else `Referer`, must be
+  the request's own. CORS does not allow credentials.
 - **Two-factor sign-in** (#18, `app/auth/mfa.py`): TOTP from an authenticator
   app, turned on from the account page (`/users/me/mfa/setup` → scan →
   `/users/me/mfa/confirm` with the password and the first code). With it on, a correct password

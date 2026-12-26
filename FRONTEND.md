@@ -265,7 +265,9 @@ refresh token is only ever in the cookie `__Host-tinycrm_refresh` — `HttpOnly`
 (`vite.config.ts`), so the browser sends the cookie by itself. CORS does not
 allow credentials, and the `/auth/jwt/*` routes answer 403 to a request whose
 `Sec-Fetch-Site` names another origin: `SameSite` alone would not stop a
-foreign page from posting its own login form and planting its cookie. A
+foreign page from posting its own login form and planting its cookie. Browsers
+too old to send that header are judged by the host in `Origin`, else
+`Referer`. A
 frontend on another origin than the API therefore cannot sign in.
 
 **Renewal** lives in the API client's middleware (`src/api/client.ts`):

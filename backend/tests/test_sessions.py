@@ -406,3 +406,31 @@ async def test_the_auth_routes_answer_only_their_own_origin(
     else:
         expected = {"login": 200, "mfa": 401, "refresh": 200, "logout": 204}
         assert response.status_code == expected[route]
+
+
+@pytest.mark.parametrize(
+    ("headers", "refused"),
+    [
+        ({"Origin": "https://evil.example"}, True),
+        ({"Origin": "null"}, True),
+        ({"Origin": "http://test.evil.example"}, True),
+        ({"Referer": "https://evil.example/form"}, True),
+        ({"Origin": "https://evil.example", "Referer": "http://test/"}, True),
+        # TLS ends at the ingress, so the scheme is not compared.
+        ({"Origin": "https://test"}, False),
+        ({"Referer": "http://test/login"}, False),
+        # Fetch metadata, where sent, is the answer.
+        ({"Sec-Fetch-Site": "same-origin", "Origin": "https://evil.example"}, False),
+    ],
+)
+async def test_without_fetch_metadata_the_origin_decides(
+    client: AsyncClient, alice: Account, headers: dict[str, str], refused: bool
+) -> None:
+    response = await client.post(
+        "/auth/jwt/login",
+        data={"username": alice.email, "password": alice.password},
+        headers=headers,
+    )
+
+    assert response.status_code == (403 if refused else 200)
+    assert ("set-cookie" in response.headers) is not refused

@@ -22,6 +22,8 @@ npm test         # unit tests; test:watch while working, test:coverage for the r
 The API URL comes from `/config.json` at runtime. Without one (plain `npm run dev`) it falls back to
 `/api` on the dev server's own origin, which `vite.config.ts` proxies to a backend on
 `http://localhost:8000` — as in production, so the refresh cookie works.
+Open the dev server as `localhost` (or over HTTPS): the cookie is `Secure`, so on plain HTTP at
+another address the browser drops it.
 
 ## API types
 
