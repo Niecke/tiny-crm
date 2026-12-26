@@ -1,10 +1,19 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, type LinkProps, useLocation, useRouteContext, useRouter } from '@tanstack/react-router'
 import { type ReactNode, useState } from 'react'
-import { Dialog, Modal, ModalOverlay } from 'react-aria-components'
+import {
+  Button as AriaButton,
+  Dialog,
+  Disclosure,
+  DisclosurePanel,
+  Heading,
+  Modal,
+  ModalOverlay,
+} from 'react-aria-components'
 import { logout, meQuery } from '../auth'
 import { releaseSession } from '../session'
 import { captureCountQuery } from '../captures'
+import { navGroups, useCollapsedGroups } from '../nav'
 import { proposalCountQuery } from '../proposals'
 import { retentionCountQuery } from '../retention'
 import { dueCountQuery as dueTasksQuery } from '../tasks'
@@ -16,30 +25,6 @@ import { Button } from './ui/Button'
 // Baked in by the Dockerfile; unset on the dev server, where the footer shows
 // only the user.
 const appVersion = import.meta.env.VITE_APP_VERSION
-
-// Every screen of the app. Contacts and Tasks have entries of their own here;
-// the Flutter app reached them only from other screens.
-const nav: { label: string; to: LinkProps['to'] }[] = [
-  { label: 'Dashboard', to: '/' },
-  { label: 'Numbers', to: '/numbers' },
-  { label: 'Inbox', to: '/inbox' },
-  { label: 'Approvals', to: '/approvals' },
-  { label: 'Data retention', to: '/retention' },
-  { label: 'Leads', to: '/leads' },
-  { label: 'Organizations', to: '/organizations' },
-  { label: 'Contacts', to: '/contacts' },
-  { label: 'Keep in touch', to: '/keep-in-touch' },
-  { label: 'Tasks', to: '/tasks' },
-  { label: 'Deals', to: '/deals' },
-  { label: 'Sequences', to: '/sequences' },
-  { label: 'Projects', to: '/projects' },
-  { label: 'Interactions', to: '/interactions' },
-  { label: 'Documents', to: '/documents' },
-  { label: 'Watches', to: '/watches' },
-  { label: 'Profiles', to: '/profiles' },
-  { label: 'Account', to: '/account' },
-  { label: 'System', to: '/system' },
-]
 
 // A sidebar on a desktop. On a phone the sidebar is hidden and a slim top bar
 // takes its place: the brand and a menu button that opens the same nav as a
@@ -73,6 +58,19 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [openedOn, setOpenedOn] = useState<string | null>(null)
   const menuOpen = openedOn === entry
   const setMenuOpen = (open: boolean) => setOpenedOn(open ? entry : null)
+  // Held here rather than in NavLinks: the sidebar stays mounted on a phone,
+  // and it and the menu must not drift apart.
+  const [collapsed, setCollapsed] = useCollapsedGroups()
+  // What is waiting, by the entry it is shown on. A collapsed group adds up
+  // its own.
+  const counts: Counts = {
+    '/tasks': { count: dueTasks, label: `${dueTasks} due` },
+    '/approvals': { count: approvals, label: `${approvals} pending` },
+    '/inbox': { count: waiting, label: `${waiting} waiting` },
+    '/watches': { count: due, label: `${due} due` },
+    '/retention': { count: deletions, label: `${deletions} due for deletion` },
+  }
+  const navProps = { counts, collapsed, onCollapsedChange: setCollapsed }
 
   return (
     <div className="shell">
@@ -98,7 +96,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside className="sidebar">
         <div className="brand">tinyCRM</div>
         <QuickCaptureButton className="quick-note-sidebar" />
-        <NavLinks waiting={waiting} approvals={approvals} deletions={deletions} due={due} dueTasks={dueTasks} />
+        <NavLinks {...navProps} />
         <Account />
       </aside>
 
@@ -113,14 +111,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 ×
               </Button>
             </div>
-            <NavLinks
-              waiting={waiting}
-              approvals={approvals}
-              deletions={deletions}
-              due={due}
-              dueTasks={dueTasks}
-              onNavigate={() => setMenuOpen(false)}
-            />
+            <NavLinks {...navProps} onNavigate={() => setMenuOpen(false)} />
             <Account />
           </Dialog>
         </Modal>
@@ -148,63 +139,74 @@ function menuLabel(waiting: number, approvals: number, deletions: number): strin
   return parts.length ? `Menu, ${parts.join(', ')}` : 'Menu'
 }
 
+type Counts = Partial<Record<NonNullable<LinkProps['to']>, { count: number; label: string }>>
+
 function NavLinks({
-  waiting,
-  approvals,
-  deletions,
-  due,
-  dueTasks,
+  counts,
+  collapsed,
+  onCollapsedChange,
   onNavigate,
 }: {
-  waiting: number
-  approvals: number
-  deletions: number
-  due: number
-  dueTasks: number
+  counts: Counts
+  collapsed: string[]
+  onCollapsedChange: (id: string, collapsed: boolean) => void
   onNavigate?: () => void
 }) {
   return (
     <nav className="nav" aria-label="Main">
-      {nav.map((item) => (
-        // Active matching is by prefix, so / needs to be exact or it would
-        // stay highlighted on every page.
-        <Link
-          key={item.label}
-          to={item.to}
-          activeOptions={{ exact: item.to === '/' }}
-          className="nav-link"
-          // Also closes the menu when the link is the page already open,
-          // which changes no pathname.
-          onClick={onNavigate}
-        >
-          {item.label}
-          {item.to === '/inbox' && waiting > 0 && (
-            <span className="nav-count" aria-label={`${waiting} waiting`}>
-              {waiting}
-            </span>
-          )}
-          {item.to === '/approvals' && approvals > 0 && (
-            <span className="nav-count" aria-label={`${approvals} pending`}>
-              {approvals}
-            </span>
-          )}
-          {item.to === '/retention' && deletions > 0 && (
-            <span className="nav-count" aria-label={`${deletions} due for deletion`}>
-              {deletions}
-            </span>
-          )}
-          {item.to === '/tasks' && dueTasks > 0 && (
-            <span className="nav-count" aria-label={`${dueTasks} due`}>
-              {dueTasks}
-            </span>
-          )}
-          {item.to === '/watches' && due > 0 && (
-            <span className="nav-count" aria-label={`${due} due`}>
-              {due}
-            </span>
-          )}
-        </Link>
-      ))}
+      {navGroups.map((group) => {
+        const isExpanded = !collapsed.includes(group.id)
+        const sum = group.items.reduce((total, item) => total + (counts[item.to!]?.count ?? 0), 0)
+        return (
+          <Disclosure
+            key={group.id}
+            className={`nav-group nav-group-${group.id}`}
+            isExpanded={isExpanded}
+            onExpandedChange={(expanded) => onCollapsedChange(group.id, !expanded)}
+          >
+            <Heading level={2}>
+              <AriaButton slot="trigger" className="nav-group-trigger">
+                <span className="nav-group-chevron" aria-hidden="true" />
+                <span className="nav-group-label">{group.label}</span>
+                {!isExpanded && sum > 0 && (
+                  <span className="nav-count" aria-label={`${sum} open`}>
+                    {sum}
+                  </span>
+                )}
+              </AriaButton>
+            </Heading>
+            <DisclosurePanel>
+              {/* The layout is on this wrapper: a `display` on the panel would
+                  override the `hidden` attribute that closes it. */}
+              <div className="nav-group-links">
+                {group.items.map((item) => {
+                  const badge = counts[item.to!]
+                  return (
+                    // Active matching is by prefix, so / needs to be exact or
+                    // it would stay highlighted on every page.
+                    <Link
+                      key={item.label}
+                      to={item.to}
+                      activeOptions={{ exact: item.to === '/' }}
+                      className="nav-link"
+                      // Also closes the menu when the link is the page already
+                      // open, which changes no pathname.
+                      onClick={onNavigate}
+                    >
+                      {item.label}
+                      {badge && badge.count > 0 && (
+                        <span className="nav-count" aria-label={badge.label}>
+                          {badge.count}
+                        </span>
+                      )}
+                    </Link>
+                  )
+                })}
+              </div>
+            </DisclosurePanel>
+          </Disclosure>
+        )
+      })}
     </nav>
   )
 }
