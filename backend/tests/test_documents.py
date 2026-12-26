@@ -270,6 +270,70 @@ async def test_an_unsupported_file_type_is_refused(
     assert object_store == {}
 
 
+@pytest.mark.parametrize(
+    "tags",
+    [
+        "not json",
+        "[",
+        '{"a": 1}',
+        '"abc"',
+        "5",
+        "null",
+        "[1]",
+        "[null]",
+        '[["a"]]',
+        "[" * 100_000,
+    ],
+    ids=[
+        "not-json",
+        "unclosed",
+        "object",
+        "string",
+        "number",
+        "null",
+        "number-element",
+        "null-element",
+        "array-element",
+        "deeply-nested",
+    ],
+)
+async def test_malformed_tags_are_refused_before_anything_is_stored(
+    client: AsyncClient, alice: Account, object_store: dict[str, bytes], tags: str
+) -> None:
+    response = await client.post(
+        "/documents/",
+        data={"title": "Contract", "tags": tags},
+        files={"file": ("contract.pdf", PDF, "application/pdf")},
+        headers=alice.headers,
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Malformed tags: expected a JSON array of strings"}
+    assert object_store == {}
+
+    listing = await client.get("/documents/", headers=alice.headers)
+    assert listing.status_code == 200
+    assert listing.json()["total"] == 0
+
+
+@pytest.mark.parametrize("fields", [{"tags": ""}, {}], ids=["empty", "missing"])
+async def test_an_upload_without_tags_has_none(
+    client: AsyncClient,
+    alice: Account,
+    object_store: dict[str, bytes],
+    fields: dict[str, str],
+) -> None:
+    response = await client.post(
+        "/documents/",
+        data={"title": "Contract", **fields},
+        files={"file": ("contract.pdf", PDF, "application/pdf")},
+        headers=alice.headers,
+    )
+
+    assert response.status_code == 201
+    assert response.json()["tags"] == []
+
+
 async def test_a_missing_preview_is_a_404(
     client: AsyncClient, alice: Account, object_store: dict[str, bytes]
 ) -> None:

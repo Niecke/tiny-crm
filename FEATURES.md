@@ -874,8 +874,8 @@ cap.
 
 **Links are resolved before the body reaches S3.** The other order would leave
 an object in the bucket with no row that could ever delete it. Multipart has no
-list type, so link lists arrive as JSON arrays in form fields like `tags`; a
-malformed one is a 422.
+list type, so `tags` and the link lists arrive as JSON arrays in form fields; a
+malformed one is a 422, before anything is stored.
 
 Attaches many-to-many to **contacts, organizations, deals and projects** — one
 framework agreement covers two deals, and the same NDA is filed against both
