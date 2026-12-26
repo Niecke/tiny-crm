@@ -11,6 +11,7 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 import anthropic
 import httpx2
@@ -36,6 +37,7 @@ from app.schemas.integrations import (
     MissingSetting,
     PoolRead,
 )
+from app.storage import OUTCOME_KEYS as OBJECT_STORE_KEYS
 from app.storage import check_bucket, describe_error
 
 logger = logging.getLogger(__name__)
@@ -62,11 +64,14 @@ class _Outcome:
     last_ok_at: datetime | None = None
     last_failed_at: datetime | None = None
     last_error: str | None = None
+    # Set for a combined outcome, where `last_ok_at` may be another call's.
+    part_failing: bool = False
 
     @property
     def failing(self) -> bool:
-        return self.last_failed_at is not None and (
-            self.last_ok_at is None or self.last_failed_at > self.last_ok_at
+        return self.part_failing or (
+            self.last_failed_at is not None
+            and (self.last_ok_at is None or self.last_failed_at > self.last_ok_at)
         )
 
 
@@ -78,7 +83,7 @@ def _combine(outcomes: Sequence[_Outcome]) -> _Outcome:
         return _Outcome(last_ok_at=ok)
     newest = max(failed, key=lambda o: o.last_failed_at or datetime.min.replace(tzinfo=UTC))
     # The error outlives a later success of another key.
-    return _Outcome(None, newest.last_failed_at, newest.last_error)
+    return _Outcome(ok, newest.last_failed_at, newest.last_error, part_failing=True)
 
 
 def _missing(api: Sequence[str], worker: Sequence[str]) -> list[MissingSetting]:
@@ -134,14 +139,25 @@ def api_missing(key: str) -> list[str]:
 
 async def _accounts(
     session: AsyncSession,
+    users: Sequence[UUID],
     failed_at: InstrumentedAttribute[datetime | None],
     error: InstrumentedAttribute[str | None],
     ok_at: InstrumentedAttribute[datetime | None] | None = None,
 ) -> tuple[_Outcome, str]:
-    """The outcome kept per account, and how many accounts: never whose."""
-    total = await session.scalar(select(func.count()).select_from(failed_at.class_)) or 0
-    failing = await session.scalar(select(func.count(failed_at)).select_from(failed_at.class_)) or 0
-    last_ok = await session.scalar(select(func.max(ok_at))) if ok_at is not None else None
+    """The outcome kept per account, and how many accounts: never whose.
+
+    Only those of `users`, the active ones: nobody else can clear a failure.
+    """
+    model = failed_at.class_
+    active = model.user_id.in_(users)
+    total, failing = (
+        await session.execute(
+            select(func.count(), func.count(failed_at)).select_from(model).where(active)
+        )
+    ).one()
+    last_ok = (
+        await session.scalar(select(func.max(ok_at)).where(active)) if ok_at is not None else None
+    )
     if total == 0:
         return _Outcome(), "No account connected"
     noun = "account" if total == 1 else "accounts"
@@ -150,12 +166,13 @@ async def _accounts(
     newest = (
         await session.execute(
             select(failed_at, error)
-            .where(failed_at.is_not(None))
+            .where(failed_at.is_not(None), active)
             .order_by(failed_at.desc())
             .limit(1)
         )
     ).one()
-    return _Outcome(None, newest[0], newest[1]), f"{failing} of {total} {noun} failing"
+    outcome = _Outcome(last_ok, newest[0], newest[1], part_failing=True)
+    return outcome, f"{failing} of {total} {noun} failing"
 
 
 def _worker(reports: Sequence[WorkerPoolReport]) -> IntegrationRead:
@@ -219,14 +236,18 @@ async def overview(session: AsyncSession, user: User) -> list[IntegrationRead]:
     def from_api(names: list[str]) -> list[MissingSetting]:
         return [MissingSetting(name=name, where="api") for name in names]
 
+    users = [user for user in await session.scalars(select(User)) if user.is_active]
+    active_ids = [user.id for user in users]
+
     google_outcome, google_detail = await _accounts(
         session,
+        active_ids,
         GoogleAccount.last_failed_at,
         GoogleAccount.last_error,
         GoogleAccount.last_synced_at,
     )
     research_outcome, research_detail = await _accounts(
-        session, ResearchSettings.last_failed_at, ResearchSettings.last_error
+        session, active_ids, ResearchSettings.last_failed_at, ResearchSettings.last_error
     )
     research_api = settings.missing_research_settings()
     research = from_both("research", research_api)
@@ -244,7 +265,6 @@ async def overview(session: AsyncSession, user: User) -> list[IntegrationRead]:
 
     # A delivery nobody uses any more has no later success to clear its failure,
     # so its outcome counts only while an active account uses it.
-    users = [user for user in await session.scalars(select(User)) if user.is_active]
     by_mail = any(u.briefing_enabled and u.briefing_channel in ("email", "both") for u in users)
     by_slack = any(u.briefing_enabled and u.briefing_channel in ("slack", "both") for u in users)
     digest = any(u.weekly_digest_enabled for u in users)
@@ -301,7 +321,7 @@ async def overview(session: AsyncSession, user: User) -> list[IntegrationRead]:
             missing=[MissingSetting(name=n, where="worker") for n in worker.get("slack", [])],
             unknown=no_report,
         ),
-        _entry("object_store", outcome("object_store"), testable=True),
+        _entry("object_store", outcome(*OBJECT_STORE_KEYS), testable=True),
         _worker(reports),
     ]
 
@@ -398,6 +418,10 @@ CHECKS: dict[str, Callable[[], Awaitable[None]]] = {
     "object_store": _check_object_store,
 }
 
+# What a good test proves, where that is more than its own key. HEAD on the
+# bucket says nothing about the right to write or erase.
+TEST_CLEARS = {"object_store": ("object_store", "object_store_read")}
+
 
 async def run_check(key: str) -> str | None:
     """Test `key` and record the outcome; the error, or None when it works."""
@@ -412,7 +436,7 @@ async def run_check(key: str) -> str | None:
         logger.warning("Test of %s failed unexpectedly: %s", key, type(exc).__name__)
         error = f"Failed unexpectedly ({type(exc).__name__})"
     else:
-        await record_ok(key)
+        await record_ok(*TEST_CLEARS.get(key, (key,)))
         return None
     await record_failure(key, error)
     return error

@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 from httpx2 import AsyncClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import google_sync
@@ -607,22 +607,28 @@ async def test_a_revoked_grant_shows_on_the_status(
     assert await _last_failed_at(session_factory) is None
 
 
-async def test_a_good_dry_run_clears_a_failed_one(
+@pytest.mark.parametrize("confirmed", [False, True])
+async def test_a_good_dry_run_clears_a_failure_only_before_confirmation(
     client: AsyncClient,
     alice: Account,
     google: FakeGoogle,
     session_factory: async_sessionmaker[AsyncSession],
+    confirmed: bool,
 ) -> None:
     await connect_and_confirm(client, alice)
+    if not confirmed:
+        async with session_factory() as session:
+            await session.execute(update(GoogleAccount).values(matching_confirmed_at=None))
+            await session.commit()
     google.refresh_error = invalid_grant()
-    assert (await _sync(client, alice)).status_code == 502
+    assert (await _sync(client, alice, dry_run=True)).status_code == 502
     google.refresh_error = None
 
     async with session_factory() as session:
         await sync_user(session, alice.id, google, dry_run=True)
 
-    assert await _last_failed_at(session_factory) is None
-    assert (await _status(client, alice))["last_error"] is None
+    assert (await _last_failed_at(session_factory) is not None) == confirmed
+    assert ((await _status(client, alice))["last_error"] is not None) == confirmed
 
 
 async def test_an_organization_from_google_links_only_to_one_on_file(

@@ -1976,11 +1976,15 @@ store and the background worker. It is refreshed every 30 seconds
 **States.** *Not set up* names what is missing and, where only one side lacks
 it, whether that is the API or the worker. *Set up*. *Last call failed* shows
 when and a short error; the next successful call, or a successful test, clears
-it. *Unknown* means no worker has ever reported: it has settings the API does
+it. For the object store, a refused write or erase is cleared only by a later
+write or erase that works: neither a download nor the test proves that right.
+A Google dry run clears a failure only while matching is unconfirmed, and
+deactivated accounts are not counted. *Unknown* means no worker has ever reported: it has settings the API does
 not, so every worker writes the **names** of what it lacks to the database at
 start and then every minute. The worker entry lists each pool with its queues
 and slots, and is failing when a pool has been silent for more than 3 minutes
-or a queue is served by no pool.
+or a queue is served by no pool. A pool renamed or removed in `WORKER_POOLS`
+counts as silent until its report is deleted a day later.
 
 **What is recorded** is the outcome of the real calls: sending a mail, posting
 to Slack, a scheduled briefing or digest (not "Send now"), a Paperless
@@ -2002,6 +2006,11 @@ stores nothing: mail asks Brevo for its senders (the key, and that the
 from-address is not inactive), Paperless checks every permission with requests
 that create nothing, business cards looks the model up, the object store checks
 the bucket, and AI research tries the admin's own provider.
+
+A test can pass while real calls still fail, and it clears the failure all the
+same. Mail: nothing is sent, so a used-up quota is not noticed. Business cards:
+no card is read, so missing Anthropic credit is not noticed. Object store:
+nothing is written or erased.
 
 No value or part of a value of any setting is ever shown, and nobody else sees
 the panel.

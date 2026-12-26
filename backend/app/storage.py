@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, BinaryIO, Literal
 
 import aioboto3
 from aiobotocore.config import AioConfig
@@ -60,24 +60,36 @@ class StorageEraseError(RuntimeError):
         self.code = code
 
 
+# What the System page combines into its one object-store entry. The first is
+# whether the store can be reached; the others are what it refused, kept apart so
+# that a download that works does not hide an erase that is refused.
+OUTCOME_KEYS = (
+    "object_store",
+    "object_store_read",
+    "object_store_write",
+    "object_store_erase",
+)
+
+
 @asynccontextmanager
-async def _client() -> AsyncIterator[S3Client]:
+async def _client(operation: Literal["read", "write", "erase"]) -> AsyncIterator[S3Client]:
     """A client whose use is recorded for the System page (app/integrations.py)."""
+    key = f"object_store_{operation}"
     try:
         async with _open() as s3:
             yield s3
     except ClientError as exc:
         # A missing object says nothing about the store.
         if exc.response["Error"]["Code"] not in ("NoSuchKey", "404"):
-            await record_failure("object_store", describe_error(exc))
+            await record_failure(key, describe_error(exc))
         raise
     except BotoCoreError as exc:
         await record_failure("object_store", describe_error(exc))
         raise
     except StorageEraseError as exc:
-        await record_failure("object_store", f"The object store answered {exc.code}")
+        await record_failure(key, f"The object store answered {exc.code}")
         raise
-    await record_ok("object_store")
+    await record_ok("object_store", key)
 
 
 async def check_bucket() -> None:
@@ -119,7 +131,7 @@ async def check_storage() -> None:
 
 
 async def put_object(key: str, data: bytes, content_type: str) -> None:
-    async with _client() as s3:
+    async with _client("write") as s3:
         await s3.put_object(
             Bucket=settings.s3_bucket,
             Key=key,
@@ -135,7 +147,7 @@ async def put_object_stream(key: str, fileobj: BinaryIO, content_type: str) -> N
     8 MB, so the body never has to exist in memory as one blob the way
     put_object's `bytes` argument does. The caller keeps the file positioned at
     the start."""
-    async with _client() as s3:
+    async with _client("write") as s3:
         await s3.upload_fileobj(
             fileobj,
             settings.s3_bucket,
@@ -145,7 +157,7 @@ async def put_object_stream(key: str, fileobj: BinaryIO, content_type: str) -> N
 
 
 async def get_object_stream(key: str) -> AsyncIterator[bytes]:
-    async with _client() as s3:
+    async with _client("read") as s3:
         response = await s3.get_object(Bucket=settings.s3_bucket, Key=key)
         async for chunk in response["Body"]:
             yield chunk
@@ -168,7 +180,7 @@ async def delete_object_all_versions(key: str) -> None:
     way. Raises StorageEraseError if the store refuses any version, so the
     caller can keep its row and the erase can be retried.
     """
-    async with _client() as s3:
+    async with _client("erase") as s3:
         targets: list[ObjectIdentifierTypeDef] = []
         paginator = s3.get_paginator("list_object_versions")
         async for page in paginator.paginate(Bucket=settings.s3_bucket, Prefix=key):

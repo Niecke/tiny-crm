@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -408,6 +408,13 @@ async def test_google_and_research_count_accounts_without_naming_them(
         assert body[key]["last_error"] == "Google answered HTTP 500"
     assert "alice@" not in response.text and "bob@" not in response.text
 
+    # A deactivated account can no longer clear its failure.
+    await choose(session_factory, alice, is_active=False)
+    body = await read(client, root)
+
+    for key in ("google", "research"):
+        assert (body[key]["state"], body[key]["detail"]) == ("set_up", "1 account connected")
+
 
 @pytest.mark.parametrize(
     ("pools", "error"),
@@ -480,6 +487,15 @@ class FakeS3:
         if self.error:
             raise self.error
 
+    async def get_object(self, **kwargs: Any) -> dict[str, Any]:
+        if self.error:
+            raise self.error
+
+        async def body() -> AsyncIterator[bytes]:
+            yield b"x"
+
+        return {"Body": body()}
+
 
 def s3(monkeypatch: pytest.MonkeyPatch, error: Exception | None = None) -> None:
     monkeypatch.setattr(storage._session, "client", lambda *args, **kwargs: FakeS3(error))
@@ -516,7 +532,9 @@ async def test_a_storage_call_is_recorded_without_the_stores_answer(
     else:
         await storage.put_object("key", b"x", "text/plain")
 
-    row = await outcome(session_factory, "object_store")
+    # Refusals are kept per operation, whether the store is there is not.
+    name = "object_store_write" if isinstance(error, ClientError) else "object_store"
+    row = await outcome(session_factory, name)
     if kept:
         assert row is not None and row.last_error == kept
     elif error:
@@ -531,11 +549,53 @@ async def test_a_refused_erase_is_recorded_without_the_key(
     s3(monkeypatch)
 
     with pytest.raises(storage.StorageEraseError):
-        async with storage._client():
+        async with storage._client("erase"):
             raise storage.StorageEraseError("Could not erase 'secret-key'", "AccessDenied")
 
-    row = await outcome(session_factory, "object_store")
+    row = await outcome(session_factory, "object_store_erase")
     assert row is not None and row.last_error == "The object store answered AccessDenied"
+
+
+@pytest.mark.parametrize("key", ["object_store_write", "object_store_erase"])
+async def test_a_download_or_a_test_does_not_hide_a_refused_write_or_erase(
+    client: AsyncClient, root: Account, monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    await integrations.record_failure(key, "The object store answered AccessDenied")
+    s3(monkeypatch)
+
+    assert [chunk async for chunk in storage.get_object_stream("key")] == [b"x"]
+    await run(client, root, "object_store")
+
+    item = (await read(client, root))["object_store"]
+    assert (item["state"], item["last_error"]) == (
+        "failing",
+        "The object store answered AccessDenied",
+    )
+    assert item["last_ok_at"] is not None
+
+
+async def test_a_good_test_clears_a_refused_read(
+    client: AsyncClient, root: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await integrations.record_failure("object_store_read", "The object store answered 403")
+    s3(monkeypatch)
+
+    await run(client, root, "object_store")
+
+    assert (await read(client, root))["object_store"]["state"] == "set_up"
+
+
+async def test_a_failure_keeps_the_time_of_the_last_success(
+    client: AsyncClient, root: Account, configured: None
+) -> None:
+    await integrations.record_ok("inbound_mail")
+    handled = (await read(client, root))["inbox"]["last_ok_at"]
+
+    await integrations.record_failure("inbound_mail", "A mail could not be filed (ValueError)")
+
+    item = (await read(client, root))["inbox"]
+    assert (item["state"], item["last_ok_at"]) == ("failing", handled)
+    assert handled is not None
 
 
 # --- the tests ------------------------------------------------------------------

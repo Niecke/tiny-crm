@@ -812,11 +812,16 @@ async def sync_user(
 
     if dry_run:
         await session.rollback()
-        # It got through, so an earlier failure is over. An account that has not
-        # confirmed matching has no other sync that would clear it.
+        # An account that has not confirmed matching has no other sync that
+        # would clear an earlier failure. A confirmed one keeps it: a dry run
+        # writes nothing, so it does not show that writing works again.
         await session.execute(
             update(GoogleAccount)
-            .where(GoogleAccount.id == account_id, GoogleAccount.last_failed_at.is_not(None))
+            .where(
+                GoogleAccount.id == account_id,
+                GoogleAccount.matching_confirmed_at.is_(None),
+                GoogleAccount.last_failed_at.is_not(None),
+            )
             .values(last_error=None, last_failed_at=None)
         )
         await session.commit()
