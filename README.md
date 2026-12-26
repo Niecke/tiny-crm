@@ -83,18 +83,26 @@ Agents read tinyCRM through the API tokens on the account page and the MCP serve
 Containers are build each time to get latest code changes.
 
 ```bash
-podman-compose -f compose.full.yml build frontend && \
-  podman-compose -f compose.full.yml build backend && \
+podman-compose -f compose.full.yml build backend && \
   podman-compose -f compose.full.yml build migrate && \
   podman-compose -f compose.full.yml build worker && \
-  podman-compose -f compose.full.yml up -d --force-recreate frontend backend worker
+  podman-compose -f compose.full.yml up -d db redis s3 && \
+  podman-compose -f compose.full.yml run --rm s3-init && \
+  podman-compose -f compose.full.yml run --rm migrate && \
+  podman-compose -f compose.full.yml up -d --no-deps --force-recreate backend worker
 ```
 
+The stack has no client. Run it with `npm run dev` in `frontend-next/`, which falls back to
+`http://localhost:8000` (`frontend-next/src/config.ts`), the port this stack publishes. The
+stack also uses host ports 5432 and 9000, like `compose.yml`, so stop the dev stack first.
+
 The `migrate` service runs `alembic upgrade head` once and exits; `backend`
-waits for it to succeed. Migrations no longer run from the backend image's
-`CMD` — under a rolling update every starting replica would race the same
-migration — so the Helm chart runs them as a pre-upgrade hook and compose runs
-them as this one-shot service.
+waits for it to succeed, and for `s3-init`, which creates the bucket. The two run in the
+foreground above, and `--no-deps` then starts `backend` and `worker` without them, because
+Podman 4.9 cannot start a container that depends on an exited one-shot job. Migrations no
+longer run from the backend image's `CMD` — under a rolling update every starting replica
+would race the same migration — so the Helm chart runs them as a pre-upgrade hook and
+compose runs them as this one-shot service.
 
 The `worker` service is the same backend image started as `python -m app.worker`:
 it runs what the API defers instead of doing in the request, the password-reset
