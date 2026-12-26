@@ -312,3 +312,20 @@ async def test_check_names_the_missing_permission(method: str, path: str, permis
 
     with pytest.raises(PermanentPaperlessError, match=f"no permission to {permission}$"):
         await _client(handler).check()
+
+
+async def test_a_file_too_large_is_about_that_file() -> None:
+    client = _client(lambda request: httpx2.Response(413))
+
+    with pytest.raises(PermanentPaperlessError) as caught:
+        await client.upload(
+            content=b"x",
+            filename="a.pdf",
+            content_type="application/pdf",
+            title="a",
+            created=datetime(2026, 1, 1, tzinfo=UTC),
+            correspondent=None,
+            tags=[],
+        )
+
+    assert caught.value.about_one_file

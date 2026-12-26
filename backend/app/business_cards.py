@@ -363,7 +363,10 @@ class ClaudeCardReader:
                 raise TransientCardReadError(
                     "The card reader is temporarily unavailable — try again later."
                 ) from None
-            raise CardServiceError("The card reader refused the request.") from None
+            refused = "The card reader refused the request."
+            if _about_the_setup(exc):
+                raise CardServiceError(refused) from None
+            raise CardReadError(refused) from None
         except ValidationError:
             # A refusal or a cut-off answer is not the JSON the schema asks
             # for, and the SDK's parser gives up on it before returning.
@@ -389,6 +392,15 @@ class ClaudeCardReader:
             usage.output_tokens,
         )
         return CardRead(reading, usage)
+
+
+def _about_the_setup(exc: anthropic.APIStatusError) -> bool:
+    """Whether a refusal is about the key, the account or the model. Anything
+    else, such as a 400 or 413 over one photo, is about that request only."""
+    if exc.status_code in (401, 402, 403, 404):
+        return True
+    reason = _api_error(exc).lower()
+    return exc.status_code == 400 and ("billing" in reason or "credit balance" in reason)
 
 
 def _api_error(exc: anthropic.APIStatusError) -> str:

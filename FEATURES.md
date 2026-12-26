@@ -1986,7 +1986,12 @@ or a queue is served by no pool.
 to Slack, a scheduled briefing or digest (not "Send now"), a Paperless
 hand-over, reading a business card, rendering a letter, filing an incoming mail
 and every object-store call. A fault that is about one item — a photo that
-cannot be read, a file Paperless does not take, a missing object — is not one.
+cannot be read, a file Paperless does not take or finds too large, a refused or
+oversized research answer, a missing object — is not one. Letter PDFs are the
+exception: every failed render counts, except that of a busy renderer. The
+briefing and the Slack webhook show a failure only while an active account uses
+that delivery, and the briefing needs the mail settings only if someone gets it
+by mail or Slack is not set up.
 A request with a wrong webhook token is not recorded either. Google Contacts
 and AI research are set up per user, so their outcome is kept **per account**,
 and the panel shows counts only, never whose. Recording never makes the call it

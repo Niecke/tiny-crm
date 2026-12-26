@@ -718,3 +718,20 @@ async def test_a_send_now_says_nothing_about_the_schedule(
     await run_jobs()
 
     assert await _outcomes(session_factory) == {"mail": True}
+
+
+async def test_unconfigured_mail_is_named_in_the_outcome(
+    session_factory: Sessions,
+    alice: Account,
+    scheduled: None,
+    run_jobs: RunJobs,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(briefing_jobs, "get_mail_sender", lambda: None)
+
+    await _morning(run_jobs)
+
+    async with session_factory() as session:
+        row = await session.get(IntegrationOutcome, "briefing_mail")
+    assert row is not None and row.last_error is not None
+    assert row.last_error.startswith("mail is not configured in the worker")

@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import integration_overview, integrations, storage
+from app.auth.users import User
 from app.config import WorkerPool, settings
 from app.models import (
     CompanySettings,
@@ -111,6 +112,15 @@ async def report(
                 reported_at=datetime.now(UTC) - age,
             )
         )
+        await session.commit()
+
+
+async def choose(sessions: Sessions, account: Account, **fields: Any) -> None:
+    async with sessions() as session:
+        user = await session.get(User, account.id)
+        assert user is not None
+        for name, value in fields.items():
+            setattr(user, name, value)
         await session.commit()
 
 
@@ -280,12 +290,80 @@ async def test_the_briefing_fails_when_one_of_its_deliveries_does(
     client: AsyncClient, root: Account, session_factory: Sessions, configured: None
 ) -> None:
     await report(session_factory)
+    await choose(session_factory, root, briefing_channel="both", briefing_enabled=True)
     await integrations.record_failure("briefing_slack", "could not reach Slack")
     await integrations.record_ok("briefing_mail", "weekly_digest")
 
     item = (await read(client, root))["briefing"]
 
     assert (item["state"], item["last_error"]) == ("failing", "could not reach Slack")
+
+
+@pytest.mark.parametrize(
+    ("key", "choices"),
+    [
+        ("briefing_mail", {"briefing_channel": "slack"}),
+        ("briefing_slack", {"briefing_channel": "email"}),
+        ("weekly_digest", {"weekly_digest_enabled": False}),
+    ],
+)
+async def test_a_delivery_nobody_uses_no_longer_fails_the_briefing(
+    client: AsyncClient,
+    root: Account,
+    session_factory: Sessions,
+    configured: None,
+    key: str,
+    choices: dict[str, Any],
+) -> None:
+    await report(session_factory)
+    await choose(
+        session_factory,
+        root,
+        **{"briefing_channel": "both", "briefing_enabled": True, "weekly_digest_enabled": True},
+    )
+    await integrations.record_failure(key, "it broke")
+    assert (await read(client, root))["briefing"]["state"] == "failing"
+
+    await choose(session_factory, root, **choices)
+
+    assert (await read(client, root))["briefing"]["state"] == "set_up"
+
+
+async def test_slack_fails_only_while_somebody_posts_there(
+    client: AsyncClient, root: Account, session_factory: Sessions, configured: None
+) -> None:
+    await report(session_factory)
+    await integrations.record_failure("slack", "could not reach Slack")
+    # "Send now" posts even with the briefing switched off.
+    await choose(session_factory, root, briefing_channel="slack", briefing_enabled=False)
+    assert (await read(client, root))["slack"]["state"] == "failing"
+
+    await choose(session_factory, root, briefing_channel="email")
+
+    assert (await read(client, root))["slack"]["state"] == "set_up"
+
+
+async def test_a_slack_only_briefing_needs_no_mail(
+    client: AsyncClient,
+    root: Account,
+    session_factory: Sessions,
+    configured: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "brevo_api_key", None)
+    await report(session_factory, missing={"mail": ["BREVO_API_KEY"]})
+    await choose(
+        session_factory,
+        root,
+        briefing_channel="slack",
+        briefing_enabled=True,
+        weekly_digest_enabled=False,
+    )
+    assert (await read(client, root))["briefing"]["state"] == "set_up"
+
+    await choose(session_factory, root, weekly_digest_enabled=True)
+
+    assert (await read(client, root))["briefing"]["state"] == "not_set_up"
 
 
 async def test_google_and_research_count_accounts_without_naming_them(
@@ -445,6 +523,19 @@ async def test_a_storage_call_is_recorded_without_the_stores_answer(
         assert row is None
     else:
         assert row is not None and row.last_ok_at is not None
+
+
+async def test_a_refused_erase_is_recorded_without_the_key(
+    client: AsyncClient, session_factory: Sessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s3(monkeypatch)
+
+    with pytest.raises(storage.StorageEraseError):
+        async with storage._client():
+            raise storage.StorageEraseError("Could not erase 'secret-key'", "AccessDenied")
+
+    row = await outcome(session_factory, "object_store")
+    assert row is not None and row.last_error == "The object store answered AccessDenied"
 
 
 # --- the tests ------------------------------------------------------------------

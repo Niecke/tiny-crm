@@ -653,3 +653,32 @@ async def test_a_provider_that_fails_a_run_is_kept_until_one_works(
     assert await research_once() == (True, "The LLM provider did not answer in time")
     fake.llm_error = None
     assert await research_once() == (False, None)
+    # A refusal is about what was asked, not about the provider.
+    fake.llm_error = ResearchError("The model refused to answer", about_one_run=True)
+    assert await research_once() == (False, None)
+
+
+async def test_a_key_the_worker_cannot_read_is_noted(
+    client: AsyncClient,
+    alice: Account,
+    fake: FakeResearch,
+    run_jobs: RunJobs,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    organization_id = await organization(client, alice)
+    await set_up(client, alice)
+    async with session_factory() as session:
+        row = await session.get(ResearchSettings, alice.id)
+        assert row is not None
+        row.api_key_sealed = "sealed with another key"
+        await session.commit()
+    body = {"target_type": "organization", "target_id": organization_id, "focus": "full"}
+
+    response = await client.post(RUNS, json=body, headers=alice.headers)
+    assert response.status_code == 202, response.text
+    await run_jobs()
+
+    async with session_factory() as session:
+        row = await session.get(ResearchSettings, alice.id)
+        assert row is not None
+        assert row.last_error == "A stored API key cannot be read; enter it again"

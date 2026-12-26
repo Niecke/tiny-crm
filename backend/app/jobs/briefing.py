@@ -226,7 +226,8 @@ async def _delivery(key: str, *, manual: bool) -> AsyncIterator[None]:
         yield
     except Exception as exc:
         if not manual:
-            await record_failure(key, describe(exc, MailDeliveryError, SlackDeliveryError))
+            shown = (MailDeliveryError, MailNotConfiguredError, SlackDeliveryError)
+            await record_failure(key, describe(exc, *shown))
         raise
 
 

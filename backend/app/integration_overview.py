@@ -242,9 +242,29 @@ async def overview(session: AsyncSession, user: User) -> list[IntegrationRead]:
 
     company = await session.get(CompanySettings, 1)
 
-    # The briefing and the digest are mails: they need mail as well.
-    mail_missing = _missing(settings.missing_mail_settings(), worker.get("mail", []))
-    briefing_missing = _missing([], worker.get("briefing", [])) + mail_missing
+    # A delivery nobody uses any more has no later success to clear its failure,
+    # so its outcome counts only while an active account uses it.
+    users = [user for user in await session.scalars(select(User)) if user.is_active]
+    by_mail = any(u.briefing_enabled and u.briefing_channel in ("email", "both") for u in users)
+    by_slack = any(u.briefing_enabled and u.briefing_channel in ("slack", "both") for u in users)
+    digest = any(u.weekly_digest_enabled for u in users)
+    briefing_keys = [
+        key
+        for key, used in (
+            ("briefing_mail", by_mail),
+            ("briefing_slack", by_slack),
+            ("weekly_digest", digest),
+        )
+        if used
+    ]
+    # "Send now" posts with the briefing switched off, so the channel alone counts.
+    slack_keys = ["slack"] if any(u.briefing_channel in ("slack", "both") for u in users) else []
+
+    # Mail is needed by whoever gets the briefing or digest by mail, and by an
+    # installation that has no Slack to send it to instead.
+    briefing_missing = _missing([], worker.get("briefing", []))
+    if by_mail or digest or worker.get("slack"):
+        briefing_missing += _missing(settings.missing_mail_settings(), worker.get("mail", []))
 
     return [
         from_both("mail", settings.missing_mail_settings(), testable=True),
@@ -271,13 +291,13 @@ async def overview(session: AsyncSession, user: User) -> list[IntegrationRead]:
         ),
         _entry(
             "briefing",
-            outcome("briefing_mail", "briefing_slack", "weekly_digest"),
+            outcome(*briefing_keys),
             missing=briefing_missing,
             unknown=no_report,
         ),
         _entry(
             "slack",
-            outcome("slack"),
+            outcome(*slack_keys),
             missing=[MissingSetting(name=n, where="worker") for n in worker.get("slack", [])],
             unknown=no_report,
         ),

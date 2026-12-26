@@ -82,15 +82,25 @@ async def _run(run_id: UUID) -> None:
         row = await load_target(session, target_type, target_id, user)
         require_live(row, entity_label(target_type))
         subject = await subject_of(session, target_type, row)
-        provider = provider_for(settings_row)
-        run.status = "running"
         user_id = run.user_id
-        await session.commit()
+        try:
+            provider = provider_for(settings_row)
+        except ResearchError as exc:
+            # A key this worker cannot read. Noted below, once the lock is gone.
+            unusable: ResearchError | None = exc
+        else:
+            unusable = None
+            run.status = "running"
+            await session.commit()
+    if unusable is not None:
+        await _note(user_id, str(unusable))
+        raise unusable
 
     try:
         findings = await research(provider, subject, focus)
     except ResearchError as exc:
-        await _note(user_id, str(exc))
+        if not exc.about_one_run:
+            await _note(user_id, str(exc))
         raise
     await _note(user_id, None)
 

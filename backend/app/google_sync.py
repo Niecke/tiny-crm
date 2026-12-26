@@ -57,7 +57,7 @@ from uuid import UUID, uuid4
 import jwt
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi_users.jwt import decode_jwt, generate_jwt
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.archive import live
@@ -812,6 +812,14 @@ async def sync_user(
 
     if dry_run:
         await session.rollback()
+        # It got through, so an earlier failure is over. An account that has not
+        # confirmed matching has no other sync that would clear it.
+        await session.execute(
+            update(GoogleAccount)
+            .where(GoogleAccount.id == account_id, GoogleAccount.last_failed_at.is_not(None))
+            .values(last_error=None, last_failed_at=None)
+        )
+        await session.commit()
     else:
         account.last_synced_at = datetime.now(UTC)
         account.last_error = None

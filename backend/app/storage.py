@@ -51,6 +51,15 @@ def describe_error(exc: ClientError | BotoCoreError) -> str:
     return f"The object store could not be reached ({type(exc).__name__})"
 
 
+class StorageEraseError(RuntimeError):
+    """Some versions of an object could not be deleted."""
+
+    def __init__(self, message: str, code: str = "?") -> None:
+        super().__init__(message)
+        # The store's error code; unlike the message, it is safe to show.
+        self.code = code
+
+
 @asynccontextmanager
 async def _client() -> AsyncIterator[S3Client]:
     """A client whose use is recorded for the System page (app/integrations.py)."""
@@ -64,6 +73,9 @@ async def _client() -> AsyncIterator[S3Client]:
         raise
     except BotoCoreError as exc:
         await record_failure("object_store", describe_error(exc))
+        raise
+    except StorageEraseError as exc:
+        await record_failure("object_store", f"The object store answered {exc.code}")
         raise
     await record_ok("object_store")
 
@@ -143,10 +155,6 @@ async def get_object_stream(key: str) -> AsyncIterator[bytes]:
 _DELETE_BATCH = 1000
 
 
-class StorageEraseError(RuntimeError):
-    """Some versions of an object could not be deleted."""
-
-
 async def delete_object_all_versions(key: str) -> None:
     """Erase `key` for good: every version and every delete marker.
 
@@ -179,5 +187,6 @@ async def delete_object_all_versions(key: str) -> None:
                 first = errors[0]
                 raise StorageEraseError(
                     f"Could not erase {len(errors)} version(s) of '{key}': "
-                    f"{first.get('Code', '?')} {first.get('Message', '')}".rstrip()
+                    f"{first.get('Code', '?')} {first.get('Message', '')}".rstrip(),
+                    first.get("Code", "?"),
                 )

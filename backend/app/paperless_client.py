@@ -14,6 +14,7 @@ is the interface the job talks to, so the tests put a fake in its place.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
@@ -168,17 +169,21 @@ class HttpPaperlessClient:
 
         Raises PaperlessError naming every missing permission.
         """
-        problems: list[str] = []
-        for method, path, permission in _CHECKS:
-            expected = (200,) if method == "GET" else (400, 415)
-            try:
-                response = await self._request(
-                    method, path, **({} if method == "GET" else {"json": {}})
+        # At once, so that a slow Paperless stays within the test's time limit.
+        try:
+            responses = await asyncio.gather(
+                *(
+                    self._request(method, path, **({} if method == "GET" else {"json": {}}))
+                    for method, path, _ in _CHECKS
                 )
-            except httpx2.HTTPError as exc:
-                raise TransientPaperlessError(
-                    f"Could not reach Paperless: {type(exc).__name__}"
-                ) from None
+            )
+        except httpx2.HTTPError as exc:
+            raise TransientPaperlessError(
+                f"Could not reach Paperless: {type(exc).__name__}"
+            ) from None
+        problems: list[str] = []
+        for (method, path, permission), response in zip(_CHECKS, responses, strict=True):
+            expected = (200,) if method == "GET" else (400, 415)
             status = response.status_code
             if status in expected:
                 continue
@@ -262,8 +267,10 @@ class HttpPaperlessClient:
             raise TransientPaperlessError("Paperless answered HTTP 429 to the upload")
         if status >= 500:
             raise UncertainUploadError(f"Paperless answered HTTP {status} to the upload")
-        if status == 400:
-            refused = PermanentPaperlessError("Paperless does not accept this file (HTTP 400)")
+        if status in (400, 413):
+            refused = PermanentPaperlessError(
+                f"Paperless does not accept this file (HTTP {status})"
+            )
             refused.about_one_file = True
             raise refused
         if not response.is_success:

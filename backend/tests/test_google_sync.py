@@ -607,6 +607,24 @@ async def test_a_revoked_grant_shows_on_the_status(
     assert await _last_failed_at(session_factory) is None
 
 
+async def test_a_good_dry_run_clears_a_failed_one(
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await connect_and_confirm(client, alice)
+    google.refresh_error = invalid_grant()
+    assert (await _sync(client, alice)).status_code == 502
+    google.refresh_error = None
+
+    async with session_factory() as session:
+        await sync_user(session, alice.id, google, dry_run=True)
+
+    assert await _last_failed_at(session_factory) is None
+    assert (await _status(client, alice))["last_error"] is None
+
+
 async def test_an_organization_from_google_links_only_to_one_on_file(
     client: AsyncClient,
     alice: Account,
