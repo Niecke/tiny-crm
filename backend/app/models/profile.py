@@ -12,22 +12,6 @@ from app.models.contact import Contact
 from app.models.organization import Organization
 from app.recurrence import RecurrenceRule, advance
 
-# What kind of listing this is. Free-form column constrained to the known set by
-# the Pydantic schema — same choice as Watch.kind and Deal.stage.
-PROFILE_TYPES = ("agency", "job_board", "directory", "social", "partner_program")
-
-# Where the listing stands on the platform. "deleted" records that the profile
-# was removed *there*; erasing the CRM record is a separate, archive-first act.
-PROFILE_STATUSES = (
-    "registered",
-    "cv_submitted",
-    "framework_contract",
-    "active_in_project",
-    "paused",
-    "outdated",
-    "deleted",
-)
-
 
 class Profile(Record, Base):
     """A profile on a platform or a listing with an agency (#110).
@@ -43,9 +27,12 @@ class Profile(Record, Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), index=True)
     name: Mapped[str]
-    # One of PROFILE_TYPES.
+    # What kind of listing this is. Free-form column constrained to ProfileType
+    # by the Pydantic schema — same choice as Watch.kind and Deal.stage.
     type: Mapped[str] = mapped_column(String, default="agency", server_default="agency", index=True)
-    # One of PROFILE_STATUSES.
+    # Where the listing stands on the platform, one of ProfileStatus. "deleted"
+    # records that the profile was removed *there*; erasing the CRM record is a
+    # separate, archive-first act.
     status: Mapped[str] = mapped_column(
         String, default="registered", server_default="registered", index=True
     )

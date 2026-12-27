@@ -13,6 +13,14 @@ export default defineConfig({
     tanstackRouter({ target: 'react', autoCodeSplitting: true }),
     react(),
   ],
+  // In production the API is under /api on the app's own origin (the ingress
+  // strips the prefix), and the refresh cookie only works that way. `npm run
+  // dev` gets the same shape by proxying to a local backend.
+  server: {
+    proxy: {
+      '^/api/': { target: 'http://localhost:8000', rewrite: (path) => path.replace(/^\/api/, '') },
+    },
+  },
   // Unit tests (FRONTEND.md, "Tests"). Dates and numbers are formatted in the
   // browser's timezone and locale, so both are pinned: the same run gives the
   // same strings on a laptop in Vienna and on a CI runner in UTC. The zone is

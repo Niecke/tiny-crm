@@ -79,7 +79,7 @@ async def test_a_request_is_logged_once_with_its_fields(caplog: pytest.LogCaptur
     assert line["source_port"] == 38084
     assert line["http_method"] == "GET"
     assert line["http_path"] == "/ok"
-    assert line["http_query"] == "search=acme"
+    assert line["http_query"] == "search"
     assert line["http_version"] == "1.1"
     assert line["http_status"] == 200
     assert line["http_user_agent"] == "kube-probe/1.33"
@@ -93,9 +93,55 @@ async def test_a_request_without_a_query_has_no_query_field(
     caplog.set_level(logging.INFO, logger="app.access")
     async with _client(_make_app()) as client:
         await client.get("/ok")
+        await client.get("/ok?&&")
+
+    lines = _access_lines(caplog)
+    assert len(lines) == 2
+    assert all("http_query" not in line for line in lines)
+
+
+@pytest.mark.parametrize(
+    ("query", "logged"),
+    [
+        (b"search=Anna%20Berger&limit=5", "search&limit"),
+        (b"tag=a&tag=b", "tag"),
+        (b"search=", "search"),
+        (b"q=a=b", "q"),
+        (b"q=a;b=c", "q"),
+        (b"anna@example.com", "***"),
+        (b"Anna+Berger=1", "***"),
+        (b"%63ode=secret", "***"),
+        (b"\xff\xfe=1", "***"),
+    ],
+)
+def test_only_the_names_of_the_query_parameters_are_logged(query: bytes, logged: str) -> None:
+    assert access_log._loggable_query(query) == logged
+
+
+async def test_no_query_value_reaches_the_line(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="app.access")
+    async with _client(_make_app()) as client:
+        await client.get("/ok?search=Anna%20Berger")
 
     [line] = _access_lines(caplog)
-    assert "http_query" not in line
+    rendered = json.dumps(line)
+    assert "Anna" not in rendered
+    assert "Berger" not in rendered
+
+
+def test_every_query_parameter_of_the_api_is_logged_by_name() -> None:
+    """A parameter spelled another way would be logged as *** without anyone
+    noticing."""
+    names = {
+        parameter["name"]
+        for path in main_app.openapi()["paths"].values()
+        for operation in path.values()
+        for parameter in operation.get("parameters", [])
+        if parameter["in"] == "query"
+    }
+
+    assert names
+    assert not [n for n in names if not access_log._PARAMETER_NAME.fullmatch(n.encode())]
 
 
 async def test_a_request_without_a_user_agent_has_no_user_agent_field(

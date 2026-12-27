@@ -51,6 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - id: filter
@@ -101,6 +102,7 @@ jobs:
       # pull request that is the version it is about to tag.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           sparse-checkout: version.txt
           sparse-checkout-cone-mode: false
@@ -139,6 +141,8 @@ jobs:
       HELM_VERSION: v4.3.3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
@@ -157,6 +161,9 @@ jobs:
           kubectl kustomize deploy/flux/ > "$out/k3s.yaml"
           kubectl kustomize deploy/flux/staging-talos/ > "$out/staging-talos.yaml"
           kubectl kustomize deploy/flux/prod-talos/ > "$out/prod-talos.yaml"
+          # What the k3s VM's two Flux Kustomizations apply.
+          kubectl kustomize deploy/flux/staging/ > "$out/k3s-staging.yaml"
+          kubectl kustomize deploy/flux/prod/ > "$out/k3s-prod.yaml"
 
           # Each check runs yq in the job's own shell, never inside `[ "$(...)" ]`:
           # a failed command substitution there is ignored, so a yq error would
@@ -176,6 +183,11 @@ jobs:
           # The VM applies tinycrm-flux and never a Talos sync.
           expect_count k3s '.kind == "Kustomization" and .metadata.name == "tinycrm-flux"' 1
           expect_count k3s '.kind == "Kustomization" and (.metadata.name | test("-talos$"))' 0
+
+          # The k3s VM's Traefik is in kube-system, not the chart's default.
+          for env in k3s-staging k3s-prod; do
+            expect_value $env networkPolicy.ingressNamespace kube-system
+          done
 
           for env in staging-talos prod-talos; do
             # Not ../base: tinycrm-flux would apply all of deploy/flux/ on Talos.
@@ -204,6 +216,7 @@ jobs:
           # GitRepository: Flux must never prune them.
           expect_count staging-talos '(.kind == "Namespace" or .kind == "GitRepository") and .metadata.name == "tinycrm" and .metadata.annotations["kustomize.toolkit.fluxcd.io/prune"] == "disabled"' 2
           expect_value staging-talos ingress.className traefik
+          expect_value staging-talos networkPolicy.ingressNamespace traefik
           expect_value staging-talos ingress.basicAuth.secretName ""
           expect_value staging-talos priorityClassName tinycrm-staging
 
@@ -218,15 +231,30 @@ jobs:
           expect_count prod-talos '.kind == "Namespace" or .kind == "GitRepository"' 0
           expect_count prod-talos '.kind == "Kustomization" and (.spec | has("dependsOn"))' 0
           expect_value prod-talos ingress.className traefik-public
+          expect_value prod-talos networkPolicy.ingressNamespace traefik-public
 
           # Three image policies per Talos entry point (ours, CNPG Postgres, CNPG
           # operator), each for its own namespace.
           # None on the VM, which has no Kyverno: the apply would fail.
           expect_count k3s '.kind == "ImageValidatingPolicy"' 0
+          # All of them refuse Pods (#632) and skip updates that change no image;
+          # ours also pin the checked digest, CNPG's are never rewritten (an
+          # omitted mutateDigest is true). A break-glass pull request back to
+          # [Audit] has to change the Deny check too.
+          # The one match condition, as yq reads it: another condition, or
+          # another expression, can switch a policy off.
+          changed="request.operation != 'UPDATE'"
+          changed+=" || object.spec.containers.map(c, c.image) != oldObject.spec.containers.map(c, c.image)"
+          changed+=" || object.spec.?initContainers.orValue([]).map(c, c.image) != oldObject.spec.?initContainers.orValue([]).map(c, c.image)"
+          changed+=" || object.spec.?ephemeralContainers.orValue([]).map(c, c.image) != oldObject.spec.?ephemeralContainers.orValue([]).map(c, c.image)"
           for pair in staging-talos:tinycrm-staging prod-talos:tinycrm; do
             env=${pair%%:*} ns=${pair#*:}
             expect_count $env '.kind == "ImageValidatingPolicy"' 3
             expect_count $env '.kind == "ImageValidatingPolicy" and .spec.matchConstraints.namespaceSelector.matchLabels["kubernetes.io/metadata.name"] == "'$ns'"' 3
+            expect_count $env '.kind == "ImageValidatingPolicy" and (.spec.validationActions | length) == 1 and .spec.validationActions[0] == "Deny"' 3
+            expect_count $env '.kind == "ImageValidatingPolicy" and (.spec.matchConditions | length) == 1 and .spec.matchConditions[0].name == "images-set-or-changed" and .spec.matchConditions[0].expression == "'"$changed"'"' 3
+            expect_count $env '.kind == "ImageValidatingPolicy" and .spec.validationConfigurations.mutateDigest == true' 1
+            expect_count $env '.kind == "ImageValidatingPolicy" and .spec.validationConfigurations.mutateDigest == false' 2
           done
 
           # The Postgres image is pinned by digest (#502); Renovate keeps it current.
@@ -347,6 +375,8 @@ jobs:
       HELM_VERSION: v4.3.3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
@@ -359,6 +389,7 @@ jobs:
           trap 'echo "::error::helm-lint stopped at line $LINENO: $BASH_COMMAND" >&2' ERR
           # Preinstalled on ubuntu-latest, not pinned by us: fail loudly if gone.
           yq --version
+          jq --version
 
           out="$RUNNER_TEMP"
           # Throwaway values: enough to render all seven pod templates.
@@ -408,6 +439,104 @@ jobs:
             expect_count $r '.kind == "Role" or .kind == "RoleBinding" or .kind == "ClusterRole" or .kind == "ClusterRoleBinding"' 0
           done
 
+          # NetworkPolicies (#634). The peers are compared as exact lists, so a
+          # new client of the database or of Redis is added on purpose.
+          render() {  # name of the render, further helm arguments
+            local name=$1
+            shift
+            helm template tinycrm charts/tinycrm "${values[@]}" "$@" > "$out/$name.yaml"
+          }
+          paperless=(--set backend.paperless.apiUrl=http://paperless.paperless.svc:8000)
+          render paperless "${paperless[@]}"
+          render private-llm --set backend.research.allowPrivateHosts=true
+          render no-policies --set networkPolicy.enabled=false
+          # The briefing needs the worker, so it goes off with it.
+          render no-worker --set worker.enabled=false --set briefing.enabled=false
+          render no-ingress --set ingress.enabled=false
+
+          expect() {  # render, expression, its result
+            q "$1" "$2"
+            [ "$R" = "$3" ] || fail "$1: $2 is '$R', want '$3'"
+          }
+          policy() {  # component
+            echo "select(.kind == \"NetworkPolicy\" and .metadata.name == \"tinycrm-$1\")"
+          }
+          # One line per rule: its peers, then its ports. A peer is dns,
+          # pod:<component>, cnpg:<cluster>, ns:<namespace> or cidr:<range>, and
+          # its raw JSON when it selects anything else.
+          describe='
+            def name: .matchLabels["kubernetes.io/metadata.name"];
+            def peer:
+              . as $p
+              | if .ipBlock then "cidr:" + .ipBlock.cidr
+                elif .namespaceSelector and .podSelector then
+                  if (.namespaceSelector | name) == "kube-system" and .podSelector.matchLabels == {"k8s-app": "kube-dns"}
+                  then "dns" else $p | tojson end
+                elif .namespaceSelector then "ns:" + (.namespaceSelector | name)
+                else (.podSelector.matchLabels // {})
+                  | if keys == ["cnpg.io/cluster"] then "cnpg:" + .["cnpg.io/cluster"]
+                    elif del(.["app.kubernetes.io/component"]) == {"app.kubernetes.io/name": "tinycrm", "app.kubernetes.io/instance": "tinycrm"}
+                    then "pod:" + .["app.kubernetes.io/component"]
+                    else $p | tojson end
+                end;
+            .[] | [((.from // .to)[] | peer), (.ports[] | .protocol + "/" + (.port // "any" | tostring))] | join(" ")'
+          rules() {  # render, component, ingress or egress, expected lines
+            local json
+            json=$(yq ea -o=json "$(policy "$2") | .spec.$3" "$out/$1.yaml") || fail "yq failed on $1: $2 $3"
+            R=$(jq -r "$describe" <<< "$json") || fail "jq failed on $1: $2 $3"
+            [ "$R" = "$4" ] || fail "$1: $3 of tinycrm-$2 is '$R', want '$4'"
+          }
+
+          dns='dns UDP/53 TCP/53'
+          db='cnpg:tinycrm-postgres TCP/5432'
+          internet='cidr:0.0.0.0/0 TCP/any'
+          backend_egress=$(printf '%s\n' "$dns" "$db" "$internet" 'pod:redis TCP/6379')
+          worker_egress=$(printf '%s\n' "$dns" "$db" "$internet")
+          postgres_ingress=$(printf '%s\n' \
+            'pod:backend pod:worker pod:migrate pod:google-sync pod:backup pod:admin-cli TCP/5432' \
+            'cnpg:tinycrm-postgres ns:cnpg-system TCP/5432 TCP/8000' \
+            'ns:monitoring TCP/9187')
+
+          for r in install upgrade; do
+            expect $r '[select(.kind == "NetworkPolicy") | .metadata.name] | sort | join(" ")' \
+              "tinycrm-backend tinycrm-postgres tinycrm-redis tinycrm-worker"
+            # Never hooks, or an upgrade would leave them behind.
+            expect_count $r '.kind == "NetworkPolicy" and (.metadata | has("annotations"))' 0
+            for c in backend worker redis; do
+              expect $r "$(policy $c) | .spec.podSelector.matchLabels | to_json(0)" \
+                "{\"app.kubernetes.io/name\":\"tinycrm\",\"app.kubernetes.io/instance\":\"tinycrm\",\"app.kubernetes.io/component\":\"$c\"}"
+              expect $r "$(policy $c) | .spec.policyTypes | join(\" \")" "Ingress Egress"
+            done
+            expect $r "$(policy postgres) | .spec.podSelector.matchLabels | to_json(0)" \
+              '{"cnpg.io/cluster":"tinycrm-postgres"}'
+            expect $r "$(policy postgres) | .spec.policyTypes | join(\" \")" "Ingress"
+
+            rules $r postgres ingress "$postgres_ingress"
+            rules $r redis ingress 'pod:backend pod:admin-cli TCP/6379'
+            expect $r "$(policy redis) | .spec.egress | length" 0
+            rules $r backend ingress 'ns:traefik TCP/8000'
+            expect $r "$(policy worker) | .spec.ingress | length" 0
+            rules $r backend egress "$backend_egress"
+            rules $r worker egress "$worker_egress"
+            for c in backend worker; do
+              expect $r "$(policy $c) | .spec.egress[].to[] | select(has(\"ipBlock\")) | .ipBlock.except | join(\" \")" \
+                "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16"
+            done
+          done
+
+          for c in backend worker; do
+            expect private-llm "$(policy $c) | .spec.egress[].to[] | select(has(\"ipBlock\")) | .ipBlock | has(\"except\")" false
+          done
+          # Paperless is the worker's alone, and only when apiUrl is set (the
+          # exact lists above have no such rule).
+          rules paperless worker egress "$(printf '%s\n' "$worker_egress" 'ns:paperless TCP/8000')"
+          rules paperless backend egress "$backend_egress"
+
+          expect_count no-policies '.kind == "NetworkPolicy"' 0
+          expect no-worker '[select(.kind == "NetworkPolicy") | .metadata.name] | sort | join(" ")' \
+            "tinycrm-backend tinycrm-postgres tinycrm-redis"
+          expect no-ingress "$(policy backend) | .spec.ingress | length" 0
+
   # Lint and types run next to the tests, not before them: mypy takes ~20 s and
   # should not delay the test legs.
   backend-lint:
@@ -418,6 +547,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -476,6 +607,8 @@ jobs:
           --shm-size=256m
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -540,6 +673,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -604,6 +739,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -641,6 +778,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -713,6 +852,8 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # A suite that died before writing a report leaves nothing to download;
       # the summary says so rather than the job failing here. Each artifact
@@ -767,6 +908,8 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
@@ -811,6 +954,8 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
@@ -849,6 +994,8 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
@@ -909,6 +1056,7 @@ jobs:
       # script that renders the report.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           sparse-checkout: |
             .trivyignore.yaml
             ci/scan_report.py
@@ -1000,6 +1148,8 @@ jobs:
       packages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:

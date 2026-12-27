@@ -5,10 +5,10 @@ import { PICKER_LIMIT } from './contacts'
 
 // The API caps a page at 200. A list this long is past scanning anyway, so the
 // screen says how many it is not showing instead of paging through the rest.
-export const LIST_LIMIT = 100
+const LIST_LIMIT = 100
 // Per tab on the detail page: enough to see what is going on with a company,
 // and the total says when there is more.
-export const DETAIL_LIMIT = 20
+const DETAIL_LIMIT = 20
 
 export const organizationsQuery = (api: Api, search: string, archived = false) =>
   queryOptions({

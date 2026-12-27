@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest'
 import { deal } from '../test/fixtures'
 import { fakeJwt } from '../test/jwt'
 import { http, server, testApi } from '../test/server'
-import { getRefreshToken, getToken, setTokens } from '../token'
+import { getLegacyRefreshToken, getToken, setToken } from '../token'
 import { ApiError, unwrap } from './client'
 
 const user = {
@@ -18,9 +18,8 @@ const user = {
   weekly_digest_enabled: true,
 }
 
-const pair = (access_token: string, refresh_token: string) => ({
+const renewed = (access_token: string) => ({
   access_token,
-  refresh_token,
   token_type: 'bearer' as const,
   expires_in: 900,
 })
@@ -38,13 +37,13 @@ function me(accepted: string) {
   return { handler, seen }
 }
 
-// POST /auth/jwt/refresh, answering with `answer` and counting the calls.
-function refresh(answer: (refreshToken: string) => Response | Promise<Response>) {
+// POST /auth/jwt/refresh, answering with `answer` and recording each call's
+// body — empty unless a refresh token from before the cookie is sent.
+function refresh(answer: () => Response | Promise<Response>) {
   const calls: string[] = []
   const handler = http.post('/auth/jwt/refresh', async ({ request, response }) => {
-    const { refresh_token } = await request.json()
-    calls.push(refresh_token)
-    return response.untyped(await answer(refresh_token))
+    calls.push(await request.text())
+    return response.untyped(await answer())
   })
   return { handler, calls }
 }
@@ -52,7 +51,7 @@ function refresh(answer: (refreshToken: string) => Response | Promise<Response>)
 describe('auth middleware', () => {
   test('sends the stored token', async () => {
     const token = fakeJwt(900)
-    setTokens({ access_token: token, refresh_token: 'r1' })
+    setToken({ access_token: token })
     const backend = me(token)
     server.use(backend.handler)
 
@@ -70,22 +69,41 @@ describe('auth middleware', () => {
 
   test('renews a token about to expire before the request leaves', async () => {
     const fresh = fakeJwt(900)
-    setTokens({ access_token: fakeJwt(10), refresh_token: 'r1' })
-    const renewal = refresh(() => HttpResponse.json(pair(fresh, 'r2')))
+    setToken({ access_token: fakeJwt(10) })
+    const renewal = refresh(() => HttpResponse.json(renewed(fresh)))
     const backend = me(fresh)
     server.use(renewal.handler, backend.handler)
 
     await expect(unwrap(testApi().GET('/users/me'))).resolves.toEqual(user)
-    expect(renewal.calls).toEqual(['r1'])
+    expect(renewal.calls).toEqual([''])
     expect(backend.seen).toEqual([`Bearer ${fresh}`])
     expect(getToken()).toBe(fresh)
-    expect(getRefreshToken()).toBe('r2')
+  })
+
+  test('a refresh token from before the cookie is sent once and then removed', async () => {
+    const fresh = fakeJwt(900)
+    setToken({ access_token: fakeJwt(10) })
+    localStorage.setItem('tinycrm.refresh', 'r1')
+    const renewal = refresh(() => HttpResponse.json(renewed(fresh)))
+    server.use(renewal.handler, me(fresh).handler)
+
+    await unwrap(testApi().GET('/users/me'))
+    expect(renewal.calls).toEqual([JSON.stringify({ refresh_token: 'r1' })])
+    expect(getLegacyRefreshToken()).toBeNull()
+  })
+
+  test('signed out, a refused request is not renewed by the cookie', async () => {
+    const renewal = refresh(() => HttpResponse.json(renewed(fakeJwt(900))))
+    server.use(renewal.handler, me('nothing is accepted').handler)
+
+    await expect(unwrap(testApi().GET('/users/me'))).rejects.toMatchObject({ status: 401 })
+    expect(renewal.calls).toEqual([])
   })
 
   test('requests that need a renewal at the same time share one', async () => {
     const fresh = fakeJwt(900)
-    setTokens({ access_token: fakeJwt(10), refresh_token: 'r1' })
-    const renewal = refresh(() => HttpResponse.json(pair(fresh, 'r2')))
+    setToken({ access_token: fakeJwt(10) })
+    const renewal = refresh(() => HttpResponse.json(renewed(fresh)))
     const backend = me(fresh)
     server.use(renewal.handler, backend.handler)
 
@@ -98,8 +116,8 @@ describe('auth middleware', () => {
   test('a refused token is renewed and the request sent again, body and all', async () => {
     const rejected = fakeJwt(900, { v: 1 })
     const fresh = fakeJwt(900, { v: 2 })
-    setTokens({ access_token: rejected, refresh_token: 'r1' })
-    const renewal = refresh(() => HttpResponse.json(pair(fresh, 'r2')))
+    setToken({ access_token: rejected })
+    const renewal = refresh(() => HttpResponse.json(renewed(fresh)))
     const bodies: unknown[] = []
     server.use(
       renewal.handler,
@@ -115,33 +133,32 @@ describe('auth middleware', () => {
       testApi().POST('/deals/{deal_id}/stage', { params: { path: { deal_id: 'deal-1' } }, body: { stage: 'won' } }),
     )
     expect(moved.stage).toBe('won')
-    expect(renewal.calls).toEqual(['r1'])
+    expect(renewal.calls).toEqual([''])
     expect(bodies).toEqual([{ stage: 'won' }, { stage: 'won' }])
   })
 
   test('tries only once more: a second refusal ends the session', async () => {
-    setTokens({ access_token: fakeJwt(900, { v: 1 }), refresh_token: 'r1' })
-    const renewal = refresh(() => HttpResponse.json(pair(fakeJwt(900, { v: 2 }), 'r2')))
+    setToken({ access_token: fakeJwt(900, { v: 1 }) })
+    const renewal = refresh(() => HttpResponse.json(renewed(fakeJwt(900, { v: 2 }))))
     const backend = me('nothing is accepted')
     server.use(renewal.handler, backend.handler)
 
     await expect(unwrap(testApi().GET('/users/me'))).rejects.toBeInstanceOf(ApiError)
     expect(backend.seen).toHaveLength(2)
     expect(getToken()).toBeNull()
-    expect(getRefreshToken()).toBeNull()
   })
 
   test('a token another request renewed meanwhile is used without renewing again', async () => {
     const old = fakeJwt(900, { v: 1 })
     const newer = fakeJwt(900, { v: 2 })
-    setTokens({ access_token: old, refresh_token: 'r1' })
-    const renewal = refresh(() => HttpResponse.json(pair(fakeJwt(900, { v: 3 }), 'r3')))
+    setToken({ access_token: old })
+    const renewal = refresh(() => HttpResponse.json(renewed(fakeJwt(900, { v: 3 }))))
     server.use(
       renewal.handler,
       http.get('/users/me', ({ request, response }) => {
         if (request.headers.get('Authorization') === `Bearer ${newer}`) return response(200).json(user)
         // While this one was on its way, another tab renewed the session.
-        setTokens({ access_token: newer, refresh_token: 'r2' })
+        setToken({ access_token: newer })
         return response.untyped(HttpResponse.json({ detail: 'Unauthorized' }, { status: 401 }))
       }),
     )
@@ -151,28 +168,27 @@ describe('auth middleware', () => {
   })
 
   test('a refused renewal ends the session', async () => {
-    setTokens({ access_token: fakeJwt(10), refresh_token: 'r1' })
+    setToken({ access_token: fakeJwt(10) })
     const renewal = refresh(() => HttpResponse.json({ detail: 'Unauthorized' }, { status: 401 }))
     const backend = me('nothing is accepted')
     server.use(renewal.handler, backend.handler)
 
     await expect(unwrap(testApi().GET('/users/me'))).rejects.toMatchObject({ status: 401 })
     expect(getToken()).toBeNull()
-    expect(getRefreshToken()).toBeNull()
     expect(backend.seen).toEqual([null])
   })
 
-  test('a renewal refused after another tab rotated the pair keeps the newer pair', async () => {
-    setTokens({ access_token: fakeJwt(10), refresh_token: 'r1' })
+  test('a renewal refused after another tab rotated the pair keeps the newer access token', async () => {
+    setToken({ access_token: fakeJwt(10) })
     const newer = fakeJwt(900)
     const renewal = refresh(() => {
-      setTokens({ access_token: newer, refresh_token: 'r2' })
+      setToken({ access_token: newer })
       return HttpResponse.json({ detail: 'Unauthorized' }, { status: 401 })
     })
     server.use(renewal.handler, me(newer).handler)
 
     await expect(unwrap(testApi().GET('/users/me'))).resolves.toEqual(user)
-    expect(getRefreshToken()).toBe('r2')
+    expect(getToken()).toBe(newer)
   })
 
   test.each([
@@ -180,14 +196,15 @@ describe('auth middleware', () => {
     ['being offline', () => HttpResponse.error()],
   ])('%s during a renewal keeps the tokens for the next try', async (_, answer) => {
     const expiring = fakeJwt(10)
-    setTokens({ access_token: expiring, refresh_token: 'r1' })
+    setToken({ access_token: expiring })
+    localStorage.setItem('tinycrm.refresh', 'r1')
     const backend = me(expiring)
     server.use(refresh(answer).handler, backend.handler)
 
     await expect(unwrap(testApi().GET('/users/me'))).resolves.toEqual(user)
     expect(backend.seen).toEqual([`Bearer ${expiring}`])
     expect(getToken()).toBe(expiring)
-    expect(getRefreshToken()).toBe('r1')
+    expect(getLegacyRefreshToken()).toBe('r1')
   })
 })
 
