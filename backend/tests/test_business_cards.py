@@ -18,6 +18,7 @@ from botocore.exceptions import ClientError, EndpointConnectionError
 from httpx2 import AsyncClient
 from procrastinate.exceptions import ConnectorException
 from procrastinate.testing import InMemoryConnector
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.business_cards import (
     MAX_PHOTO_SCANS,
@@ -27,6 +28,7 @@ from app.business_cards import (
     CardReadError,
     CardReading,
     CardReadUsage,
+    CardServiceError,
     ClaudeCardReader,
     TransientCardReadError,
     card_pdf,
@@ -38,9 +40,9 @@ from app.business_cards import (
 )
 from app.config import settings
 from app.jobs import business_cards as card_jobs
-from app.routers import documents
+from app.routers import business_cards, documents
 from app.routers.business_cards import (
-    MAX_IMPORT_BODY_BYTES,
+    MAX_PHOTOS_BODY_BYTES,
     company_domain,
     normalise_domain,
     to_drafts,
@@ -428,16 +430,31 @@ async def test_scanning_needs_a_login(client: AsyncClient, reader: FakeReader) -
 # --- Importing ---------------------------------------------------------------
 
 
+async def _post_import(
+    client: AsyncClient,
+    card: dict[str, Any],
+    headers: dict[str, str],
+    front: bytes | None = None,
+    back: bytes | None = None,
+) -> Any:
+    """The import as the screen sends it: multipart, also without photos."""
+    parts: dict[str, Any] = {"card": (None, json.dumps(card))}
+    for side, data in (("front", front), ("back", back)):
+        if data is not None:
+            parts[side] = (f"{side}.jpg", data, "image/jpeg")
+    return await client.post("/business-cards/import", files=parts, headers=headers)
+
+
 async def test_import_files_a_new_company_and_the_contact_under_it(
     client: AsyncClient, alice: Account
 ) -> None:
-    response = await client.post(
-        "/business-cards/import",
-        json={
+    response = await _post_import(
+        client,
+        {
             "contact": {"name": "Ada Lovelace", "email": "ada@acme.example", "country": "at"},
             "organization": {"name": "ACME GmbH", "domain": "acme.example"},
         },
-        headers=alice.headers,
+        alice.headers,
     )
     assert response.status_code == 201, response.text
     contact = response.json()
@@ -452,10 +469,8 @@ async def test_import_files_the_contact_under_a_company_on_file(
     client: AsyncClient, alice: Account
 ) -> None:
     org = await create_resource(client, alice, "/organizations/", {"name": "ACME GmbH"})
-    response = await client.post(
-        "/business-cards/import",
-        json={"contact": {"name": "Ada Lovelace", "organization_id": org["id"]}},
-        headers=alice.headers,
+    response = await _post_import(
+        client, {"contact": {"name": "Ada Lovelace", "organization_id": org["id"]}}, alice.headers
     )
     assert response.status_code == 201, response.text
     assert response.json()["organization_id"] == org["id"]
@@ -467,13 +482,13 @@ async def test_import_refuses_two_answers_to_which_company(
     client: AsyncClient, alice: Account
 ) -> None:
     org = await create_resource(client, alice, "/organizations/", {"name": "ACME GmbH"})
-    response = await client.post(
-        "/business-cards/import",
-        json={
+    response = await _post_import(
+        client,
+        {
             "contact": {"name": "Ada Lovelace", "organization_id": org["id"]},
             "organization": {"name": "Another GmbH"},
         },
-        headers=alice.headers,
+        alice.headers,
     )
     assert response.status_code == 422
 
@@ -482,10 +497,8 @@ async def test_import_cannot_file_under_another_users_company(
     client: AsyncClient, alice: Account, bob: Account
 ) -> None:
     org = await create_resource(client, bob, "/organizations/", {"name": "Bob's GmbH"})
-    response = await client.post(
-        "/business-cards/import",
-        json={"contact": {"name": "Ada Lovelace", "organization_id": org["id"]}},
-        headers=alice.headers,
+    response = await _post_import(
+        client, {"contact": {"name": "Ada Lovelace", "organization_id": org["id"]}}, alice.headers
     )
     assert response.status_code == 404
 
@@ -495,13 +508,13 @@ async def test_a_refused_import_leaves_no_company_behind(
 ) -> None:
     # Half a rate is refused — and the new company must not be filed without
     # the person it was created for.
-    response = await client.post(
-        "/business-cards/import",
-        json={
+    response = await _post_import(
+        client,
+        {
             "contact": {"name": "Ada Lovelace", "known_day_rate": "800"},
             "organization": {"name": "ACME GmbH"},
         },
-        headers=alice.headers,
+        alice.headers,
     )
     assert response.status_code == 422
     organizations = await client.get("/organizations/", headers=alice.headers)
@@ -509,9 +522,7 @@ async def test_a_refused_import_leaves_no_company_behind(
 
 
 async def test_import_needs_a_login(client: AsyncClient) -> None:
-    response = await client.post(
-        "/business-cards/import", json={"contact": {"name": "Ada Lovelace"}}
-    )
+    response = await _post_import(client, {"contact": {"name": "Ada Lovelace"}}, {})
     assert response.status_code == 401
 
 
@@ -643,16 +654,11 @@ async def test_without_a_back_there_is_no_back_box(
     assert body["back_box"] is None
 
 
-async def _import(client: AsyncClient, account: Account, *photos: bytes) -> Any:
-    return await client.post(
-        "/business-cards/import",
-        json={
-            "contact": {"name": "Ada Lovelace"},
-            "organization": {"name": "ACME GmbH"},
-            "photos": [base64.b64encode(p).decode("ascii") for p in photos],
-        },
-        headers=account.headers,
-    )
+async def _import(
+    client: AsyncClient, account: Account, front: bytes | None = None, back: bytes | None = None
+) -> Any:
+    card = {"contact": {"name": "Ada Lovelace"}, "organization": {"name": "ACME GmbH"}}
+    return await _post_import(client, card, account.headers, front, back)
 
 
 async def _total(client: AsyncClient, account: Account, path: str) -> int:
@@ -690,6 +696,26 @@ async def test_import_keeps_the_photos_as_one_pdf_on_the_contact(
     assert len(object_store) == 2
 
 
+async def test_import_holds_no_transaction_while_the_preview_renders(
+    client: AsyncClient,
+    alice: Account,
+    object_store: FakeStore,
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    open_during_render: list[int] = []
+
+    async def render(source: object) -> bytes:
+        open_during_render.append(await test_documents.transactions_left_open(session_factory))
+        return b"jpeg bytes"
+
+    monkeypatch.setattr(business_cards, "render_preview", render)
+    response = await _import(client, alice, FRONT)
+
+    assert response.status_code == 201, response.text
+    assert open_during_render == [0]
+
+
 async def test_import_without_photos_makes_no_document(
     client: AsyncClient, alice: Account, object_store: FakeStore
 ) -> None:
@@ -718,7 +744,6 @@ async def test_another_user_cannot_see_the_cards_document(
         ([_jpeg(MAX_PHOTO_SIDE + 1, 8)], 413),
         ([FRONT, _jpeg(8, MAX_PHOTO_SIDE + 1)], 413),
         ([JPEG], 422),
-        ([FRONT, BACK, FRONT], 422),
         ([TOO_MANY_SCANS], 422),
         ([FRONT, TOO_MANY_SCANS], 422),
         *(([data], 413) for data in DISGUISED.values()),
@@ -730,7 +755,6 @@ async def test_another_user_cannot_see_the_cards_document(
         "too-wide",
         "too-tall",
         "undecodable",
-        "three",
         "too-many-scans",
         "too-many-scans-at-the-back",
         *DISGUISED,
@@ -749,12 +773,61 @@ async def test_a_bad_photo_files_and_stores_nothing(
     assert object_store.versions == {}
 
 
+async def test_a_back_alone_is_a_document_of_one_page(
+    client: AsyncClient, alice: Account, object_store: FakeStore
+) -> None:
+    response = await _import(client, alice, back=BACK)
+    assert response.status_code == 201, response.text
+    [document] = (await client.get("/documents/", headers=alice.headers)).json()["items"]
+    content = await client.get(f"/documents/{document['id']}/content", headers=alice.headers)
+    with pymupdf.open(stream=content.content, filetype="pdf") as pdf:
+        assert pdf.page_count == 1
+
+
+async def test_a_bad_back_alone_is_named_as_the_back(
+    client: AsyncClient, alice: Account, object_store: FakeStore
+) -> None:
+    response = await _import(client, alice, back=PNG)
+    assert response.status_code == 415, response.text
+    assert "back" in response.json()["detail"]
+    await _assert_nothing_filed(client, alice)
+
+
+async def test_a_json_import_is_refused(client: AsyncClient, alice: Account) -> None:
+    response = await client.post(
+        "/business-cards/import",
+        json={"contact": {"name": "Ada Lovelace"}},
+        headers=alice.headers,
+    )
+    assert response.status_code == 422, response.text
+    await _assert_nothing_filed(client, alice)
+
+
+async def test_a_card_that_is_not_json_is_refused(client: AsyncClient, alice: Account) -> None:
+    response = await client.post(
+        "/business-cards/import", files={"card": (None, "{not json")}, headers=alice.headers
+    )
+    assert response.status_code == 422, response.text
+    await _assert_nothing_filed(client, alice)
+
+
+async def test_a_card_over_1_mb_is_refused(client: AsyncClient, alice: Account) -> None:
+    card = {"contact": {"name": "Ada", "notes": "x" * (1024 * 1024)}}
+    response = await _post_import(client, card, alice.headers)
+    assert response.status_code == 400, response.text
+    await _assert_nothing_filed(client, alice)
+
+
 @pytest.mark.parametrize("chunked", [False, True], ids=["declared", "chunked"])
 async def test_an_oversized_import_body_is_refused_before_it_is_parsed(
     client: AsyncClient, alice: Account, object_store: FakeStore, chunked: bool
 ) -> None:
-    # Not JSON: parsing it would answer 422.
-    body = b"x" * (MAX_IMPORT_BODY_BYTES + 1)
+    # No card at all: parsing it would answer 422.
+    body = (
+        b'--b\r\nContent-Disposition: form-data; name="front"; filename="f"\r\n\r\n'
+        + b"x" * MAX_PHOTOS_BODY_BYTES
+        + b"\r\n--b--\r\n"
+    )
 
     async def chunks() -> AsyncIterator[bytes]:
         for start in range(0, len(body), 1024 * 1024):
@@ -763,7 +836,7 @@ async def test_an_oversized_import_body_is_refused_before_it_is_parsed(
     response = await client.post(
         "/business-cards/import",
         content=chunks() if chunked else body,
-        headers={**alice.headers, "Content-Type": "application/json"},
+        headers={**alice.headers, "Content-Type": "multipart/form-data; boundary=b"},
     )
     assert response.status_code == 413, response.text
     await _assert_nothing_filed(client, alice)
@@ -813,14 +886,8 @@ async def test_a_store_failure_keeps_the_scan_for_another_try(
 
     monkeypatch.setattr(documents, "put_object", put_object)
     scan_id = (await scan_card(alice))["id"]
-    response = await client.post(
-        "/business-cards/import",
-        json={
-            "contact": {"name": "Ada Lovelace"},
-            "photos": [base64.b64encode(FRONT).decode("ascii")],
-            "scan_id": scan_id,
-        },
-        headers=alice.headers,
+    response = await _post_import(
+        client, {"contact": {"name": "Ada Lovelace"}, "scan_id": scan_id}, alice.headers, FRONT
     )
     assert response.status_code == 502, response.text
     assert [item["id"] for item in await _listed(client, alice)] == [scan_id]
@@ -830,10 +897,8 @@ async def test_import_closes_the_scan_it_came_from(
     client: AsyncClient, alice: Account, reader: FakeReader, scan_card: ScanCard
 ) -> None:
     scan_id = (await scan_card(alice))["id"]
-    response = await client.post(
-        "/business-cards/import",
-        json={"contact": {"name": "Ada Lovelace"}, "scan_id": scan_id},
-        headers=alice.headers,
+    response = await _post_import(
+        client, {"contact": {"name": "Ada Lovelace"}, "scan_id": scan_id}, alice.headers
     )
     assert response.status_code == 201, response.text
     assert await _listed(client, alice) == []
@@ -843,10 +908,10 @@ async def test_a_refused_import_keeps_the_scan(
     client: AsyncClient, alice: Account, reader: FakeReader, scan_card: ScanCard
 ) -> None:
     scan_id = (await scan_card(alice))["id"]
-    response = await client.post(
-        "/business-cards/import",
-        json={"contact": {"name": "Ada", "known_day_rate": "800"}, "scan_id": scan_id},
-        headers=alice.headers,
+    response = await _post_import(
+        client,
+        {"contact": {"name": "Ada", "known_day_rate": "800"}, "scan_id": scan_id},
+        alice.headers,
     )
     assert response.status_code == 422
     assert [item["id"] for item in await _listed(client, alice)] == [scan_id]
@@ -855,10 +920,10 @@ async def test_a_refused_import_keeps_the_scan(
 async def test_import_still_files_a_card_whose_scan_has_expired(
     client: AsyncClient, alice: Account
 ) -> None:
-    response = await client.post(
-        "/business-cards/import",
-        json={"contact": {"name": "Ada"}, "scan_id": "00000000-0000-0000-0000-000000000001"},
-        headers=alice.headers,
+    response = await _post_import(
+        client,
+        {"contact": {"name": "Ada"}, "scan_id": "00000000-0000-0000-0000-000000000001"},
+        alice.headers,
     )
     assert response.status_code == 201, response.text
 
@@ -1095,25 +1160,21 @@ async def test_every_failed_read_is_logged(
 async def test_import_gives_a_customer_ninety_days_unless_the_card_says_otherwise(
     client: AsyncClient, alice: Account
 ) -> None:
-    customer = await client.post(
-        "/business-cards/import",
-        json={"contact": {"name": "Ada Lovelace", "relation_type": "customer"}},
-        headers=alice.headers,
+    customer = await _post_import(
+        client, {"contact": {"name": "Ada Lovelace", "relation_type": "customer"}}, alice.headers
     )
-    off = await client.post(
-        "/business-cards/import",
-        json={
+    off = await _post_import(
+        client,
+        {
             "contact": {
                 "name": "Grace Hopper",
                 "relation_type": "customer",
                 "keep_in_touch_days": None,
             }
         },
-        headers=alice.headers,
+        alice.headers,
     )
-    plain = await client.post(
-        "/business-cards/import", json={"contact": {"name": "Alan"}}, headers=alice.headers
-    )
+    plain = await _post_import(client, {"contact": {"name": "Alan"}}, alice.headers)
 
     assert customer.json()["keep_in_touch_days"] == 90
     assert off.json()["keep_in_touch_days"] is None
@@ -1128,3 +1189,41 @@ async def test_an_outage_is_not_worded_as_a_rejection() -> None:
 
     with pytest.raises(TransientCardReadError, match="temporarily unavailable"):
         await _claude(handler).read([CardImage(JPEG, "image/jpeg")])
+
+
+@pytest.mark.parametrize(
+    ("status", "kind", "message", "about_the_setup"),
+    [
+        (400, "invalid_request_error", "Could not process image", False),
+        (413, "request_too_large", "Request exceeds the maximum size", False),
+        (400, "invalid_request_error", "messages.0.content.1: too large for this model", False),
+        (400, "invalid_request_error", "This model does not support the effort parameter.", True),
+        (
+            400,
+            "invalid_request_error",
+            "output_config.format: Extra inputs are not permitted",
+            True,
+        ),
+        (400, "invalid_request_error", "Unexpected value for the anthropic-beta header", True),
+        (400, "invalid_request_error", "fallbacks: not available", True),
+        (400, "invalid_request_error", "Your credit balance is too low", True),
+        (401, "authentication_error", "invalid x-api-key", True),
+        (403, "permission_error", "not allowed", True),
+        (404, "not_found_error", "model", True),
+    ],
+)
+async def test_the_claude_reader_tells_a_bad_photo_from_a_bad_setup(
+    status: int, kind: str, message: str, about_the_setup: bool
+) -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            status, json={"type": "error", "error": {"type": kind, "message": message}}
+        )
+
+    with pytest.raises(CardReadError) as caught:
+        await _claude(handler).read([CardImage(JPEG, "image/jpeg")])
+
+    assert isinstance(caught.value, CardServiceError) is about_the_setup
+    if isinstance(caught.value, CardServiceError):
+        assert f"(HTTP {status}): " in caught.value.summary
+        assert message not in caught.value.summary or message == "model"

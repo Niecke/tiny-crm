@@ -197,12 +197,14 @@ Postgres, never in the job's arguments, and are cleared in the same statement
 that records the result or the final failure. The nightly dump holds no rows of
 this table; a Hetzner server snapshot taken while a photo waits does.
 
-**The card is kept.** `import` also takes `photos`: up to two base64 JPEGs, front
-first, 5 MB each. They become one PDF, a page per side, filed on the new contact
-as the document `Business card – <name>`. A photo that is too large (413), not a
-JPEG (415), over 3000 pixels a side (413), with more than 100 scans (422),
-undecodable (422) or a third one (422) is refused before anything is written; if the object store refuses the file, the answer is **502** and no
-contact, company or document is filed. Without `photos` no document is made.
+**The card is kept.** `import` is multipart: `card`, the corrected card as JSON
+(at most 1 MiB, else 400), and the files `front` and `back`, both optional JPEGs
+of at most 5 MB. They become one PDF, a page per side, front first, filed on the
+new contact as the document `Business card – <name>`. A photo that is too large
+(413), not a JPEG (415), over 3000 pixels a side (413), with more than 100 scans
+(422) or undecodable (422) is refused before anything is written; if the object
+store refuses the file, the answer is **502** and no contact, company or document
+is filed. Without photos no document is made.
 
 The server has deleted its copy by the time of the review, so the screen sends
 the photos it still holds in the tab. After a reload, on another device or after
@@ -872,10 +874,18 @@ never one blob in memory. PDFs get a JPEG first-page preview — the one place
 the whole file is materialised, because pymupdf needs it, and bounded by the
 cap.
 
+The preview is at 1.5× the page size, its longest side at most 1500 px. It is
+rendered in a child process (`app/pdf_preview.py`) with an empty environment,
+5 s CPU, 256 MiB address space and a 10 s wall-clock limit, one at a time per
+API process. A PDF over these limits (a very large scan, for example 600 dpi in
+colour), one that cannot be read, one with a JPEG 2000 image that cannot be
+decoded, or one that waits 15 s for its turn is stored without a preview;
+uploading it again tries again. No database connection is held during a render.
+
 **Links are resolved before the body reaches S3.** The other order would leave
 an object in the bucket with no row that could ever delete it. Multipart has no
-list type, so link lists arrive as JSON arrays in form fields like `tags`; a
-malformed one is a 422.
+list type, so `tags` and the link lists arrive as JSON arrays in form fields; a
+malformed one is a 422, before anything is stored.
 
 Attaches many-to-many to **contacts, organizations, deals and projects** — one
 framework agreement covers two deals, and the same NDA is filed against both
@@ -1276,6 +1286,12 @@ two characters: one matches most of every table and no index helps it look.
 In the app, the box sits above every page. Typing lists the top hits per type;
 picking one opens it, and Enter (or "See all results") opens `/search?q=`.
 
+**Command palette (#627).** Ctrl+K (Cmd+K on macOS) opens a palette on any
+signed-in page. It lists the sidebar's pages, filtered as you type, and from two
+characters on up to five contacts, organizations and deals each; Enter opens the
+highlighted row, and "See all results" leads to the full search. On a phone the
+same field sits at the top of the menu.
+
 ---
 
 ## Archive instead of delete
@@ -1376,8 +1392,8 @@ entered again. **Test connection** tries the saved settings, LLM and search
 separately, at most once a minute.
 
 The base URL must be https and resolve to public addresses only, unless
-`RESEARCH_ALLOW_PRIVATE_HOSTS` is set; redirects are not followed. An answer
-over 4 MB is given up on.
+`RESEARCH_ALLOW_PRIVATE_HOSTS` is set, and the server connects to the address
+it checked; redirects are not followed. An answer over 4 MB is given up on.
 
 **A run** has a focus: the full profile, phone and address (plus e-mail), or —
 organizations only — key executives. Sent out: the record's name, the fields
@@ -1561,7 +1577,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | Route | What it does |
 |---|---|
 | `/` | Dashboard: four headline numbers from `GET /metrics/dashboard` (open pipeline and committed work per currency with their open-ended counts, deals won this quarter, stalled and overdue deals), each linking to the page that explains it, above today's tasks and plans from `GET /briefing` and the waiting queues, with a month calendar under the queues (Monday first, previous / next / Today; a solid dot on days with logged interactions, a ring on days with planned ones, the neighbouring months' days in the grid shown muted with their dots, and a day opens a popover listing its interactions with time (in the briefing's timezone, like today's list), kind, subject and links to the contacts and organizations); new deals per week for the last ten weeks run across the full width between the two. Task titles and interaction subjects link to their pages. The numbers fail on their own: today's list never waits for them. |
-| `/retention` | Data retention: outreach data marked for deletion, oldest last contact first, with Delete, Keep and Delete all (Personal data, above). Nav entry after Approvals with a count. |
+| `/retention` | Data retention: outreach data marked for deletion, oldest last contact first, with Delete, Keep and Delete all (Personal data, above). Nav entry under Admin with a count. |
 | `/numbers` | The dashboard's aggregates from `GET /metrics/dashboard`, with a Week / Month / Quarter / Year switch (`?period=`). One panel per question in DASHBOARD.md, each marked "Now" or the period. Attention counts link to the list behind them (`/deals` scoped "No next step", "Past expected close" or "Due for a revisit", `/contacts` awaiting a reply or untouched, the inbox, today's briefing). "Did it come off" lists why deals were lost and the results by source; "Am I doing the work" shows interactions by direction; **Delivery** shows running and completed projects with their value and links the quiet ones to `/projects?quiet=true`. The **Outreach** panel (`#outreach`, so `/numbers#outreach` scrolls to it) follows "Am I doing the work": last week and last 90 days side by side, open offers per currency, overdue tasks, new conversations by source and the four rates as "25% · 3 of 12" (a dash when there is nothing to divide by). It also shows sequences stopped by a reply and the sequence steps due by Sunday. It ignores the period switch and says so; keep-in-touch contacts due (linking to `/keep-in-touch`) and active partnerships ("1 of 3 · goal 1–2") are figures, and the LinkedIn figures are a `Pending` placeholder naming #550. Anything not measurable yet is a dashed skeleton naming the issue it waits on, never a zero. |
 | `/search` | Every type's hits for `?q=`, ten each, with "Show all" paging through one type. |
 | `/inbox` | The inbox: captures oldest-first beside a triage panel. **Open link** opens the profile in a new tab; one form files the person, opens a deal at stage Lead and logs that you wrote to them, then advances to the next capture. Filing a new person warns about contacts with the same email or a similar name, with **Use this contact** to file under one of them instead. Nav badge counts what is waiting. |
@@ -1573,9 +1589,23 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/organizations` | List beside detail: contacts at the company, add-someone-here, attached documents and interactions. |
 | `/projects` | Project list and detail with its contacts, tasks, documents and interactions. |
 | `/documents` | Upload, pdf.js viewer, markdown render, replace content, attach anywhere. |
-| `/keep-in-touch` | Who to write to (#551), nav entry after Contacts. `GET /keep-in-touch/` (paged) lists the due contacts, longest without contact first: name, organization, days since the last contact, the last interaction's topic, open deals, the reason in words, and for a reactivation a "Reactivate" badge with the lost deal or finished project linked. **Logged contact** opens `/interactions/new?contactId=…` (plus `dealId` for a lost deal) and returns here after saving, which takes the contact off the list; **Snooze 30 days** acts at once; **Stop** asks first. "Nobody is due." when empty. The dashboard's Waiting panel counts the same list. |
+| `/keep-in-touch` | Who to write to (#551), nav entry under Today. `GET /keep-in-touch/` (paged) lists the due contacts, longest without contact first: name, organization, days since the last contact, the last interaction's topic, open deals, the reason in words, and for a reactivation a "Reactivate" badge with the lost deal or finished project linked. **Logged contact** opens `/interactions/new?contactId=…` (plus `dealId` for a lost deal) and returns here after saving, which takes the contact off the list; **Snooze 30 days** acts at once; **Stop** asks first. "Nobody is due." when empty. The dashboard's Waiting panel counts the same list. |
 | `/interactions` | "Planned" vs. "Activity log". "Follow up" on a tile creates a task carrying the interaction and the person. A List / Calendar switch (`?view=calendar`) shows them by month (the dashboard's grid) or by week (`?span=week`, seven Monday-first columns). |
-| `/account`, `/account/password`, `/account/stage-probabilities`, `/account/letter-sender`, `/account/company`, `/health`, `/login` | The letter sender of the signed-in user and, for superusers, the company data (see Letters). Profile with the Appearance switch (Classic / New, see below), a *Notifications* panel (`#notifications`: the morning briefing on/off with an Email / Slack / Both switch, the Monday digest on/off, each saved at once, and a "Send now" button for each that queues the send and shows "Queued" or the error), password change, the default win probability per stage in play, health, sign-in. The account page's *Calendar feed* panel turns the private `.ics` link on, shows it once with a copy button, resets it or turns it off (both with a confirm), and shows when it was made and last fetched. |
+| `/contacts` | Table of contacts with search over name, job title and organization, filters for status, relation, activity and tags, a sort and an Archived switch; Export vCards, import, Scan card and New contact. With a tag filter, "Keep in touch…" applies in bulk. |
+| `/tasks` | Open tasks, soonest due first, with search, Show done, tags, a sort by due date or priority and Archived; tick them off in the list. Nav badge counts tasks due today or overdue. |
+| `/sequences` | Deals in a running outreach sequence, grouped by the step they are on, with the due date or "Late since"; links to `/account/sequences` to edit the sequences. |
+| `/approvals` | What agents propose, in tabs Pending / Approved / Rejected / Invalid; nothing is saved until approved (Agent API, below). Nav badge counts what is pending. |
+| `/system` | The running frontend and backend builds and the health of API and database (from `GET /health` and `GET /version`), with a Recheck button; superusers also see Worker and jobs (Worker and job status, below). |
+| `/account`, `/account/password`, `/account/stage-probabilities`, `/account/letter-sender`, `/account/company`, `/account/mfa`, `/account/api-tokens`, `/account/ai-research`, `/account/blocked-companies`, `/account/sequences`, `/forgot-password`, `/reset-password`, `/login` | The letter sender of the signed-in user and, for superusers, the company data (see Letters). Profile with the Appearance switch (Classic / New, see below), a *Notifications* panel (`#notifications`: the morning briefing on/off with an Email / Slack / Both switch, the Monday digest on/off, each saved at once, and a "Send now" button for each that queues the send and shows "Queued" or the error), password change, the default win probability per stage in play, two-factor sign-in, API tokens for agents, your own AI provider for research, the blocked companies, the outreach sequences, sign-in, and asking for and using a password-reset link. The account page's *Calendar feed* panel turns the private `.ics` link on, shows it once with a copy button, resets it or turns it off (both with a confirm), and shows when it was made and last fetched. |
+
+The sidebar groups the pages: **Today** (Dashboard, Tasks, Keep in touch,
+Approvals, Inbox), **Sales** (Leads, Deals, Sequences, Numbers),
+**Relationships** (Organizations, Contacts, Interactions, Documents),
+**Business** (Projects, Profiles & listings, Watches) and, smaller and at the
+bottom, **Admin** (Data retention, Account, System). Every group can be
+collapsed; the browser remembers which ones are, and a collapsed group shows the
+sum of its entries' counts on its heading. The phone's slide-in menu has the
+same groups and the same collapsed state.
 
 **Two looks** (#462). *Classic*, the warm beige design, is every account's
 default; *New* has cool neutral surfaces, an indigo accent and the Inter
@@ -1922,7 +1952,7 @@ proposals they stage for approval, #321.
 
 ## Worker and job status
 
-The System page (`/next/system`, #207) shows a superuser a **Worker and jobs**
+The System page (`/system`, #207) shows a superuser a **Worker and jobs**
 section, refreshed every 10 seconds: each worker with its last heartbeat (stale
 after 30 s without one, "No worker running" when none is live), per queue the
 jobs waiting, running and failed, those that succeeded in the last 24 hours and
@@ -1964,6 +1994,66 @@ directly (`app/job_status.py`) — check them when upgrading it.
 
 ---
 
+## Integrations
+
+The System page shows a superuser an **Integrations** panel (#605) above Worker
+and jobs: mail sending, the email inbox (filing by BCC and incoming mail),
+Paperless, AI research, business card scanning, letter PDFs, Google Contacts
+sync, the morning briefing and weekly digest, the Slack webhook, the object
+store and the background worker. It is refreshed every 30 seconds
+(`GET /admin/integrations`, which makes no call to the outside).
+
+**States.** *Not set up* names what is missing and, where only one side lacks
+it, whether that is the API or the worker. *Set up*. *Last call failed* shows
+when and a short error; the next successful call, or a successful test, clears
+it. For the object store, a refused read, write or erase is cleared only by a
+later one that works: the test proves none of these rights. Wrong credentials, a
+server error or throttling are about the store itself, so the test or any
+successful call clears them. Paperless is cleared only by an accepted upload or a
+test: asking about an earlier upload proves no right to add. A queue served by no
+pool, and a Google sync that failed before this panel existed, show no time.
+A Google dry run clears a failure only while matching is unconfirmed, and
+deactivated accounts are not counted. *Unknown* means no worker has ever reported: it has settings the API does
+not, so every worker writes the **names** of what it lacks to the database at
+start and then every minute. The worker entry lists each pool with its queues
+and slots, and is failing when a pool has been silent for more than 3 minutes
+or a queue is served by no pool. A pool renamed or removed in `WORKER_POOLS`
+counts as silent until its report is deleted a day later.
+
+**What is recorded** is the outcome of the real calls: sending a mail, posting
+to Slack, a scheduled briefing or digest (not "Send now"), a Paperless
+hand-over, reading a business card, rendering a letter, filing an incoming mail
+and every object-store call. A fault that is about one item — a photo that
+cannot be read, a file Paperless does not take or finds too large, a refused or
+oversized research answer, a missing object — is not one. There are two
+exceptions. Every failed letter render counts, except that of a busy renderer.
+And every mail Brevo refuses counts, including one refused for its recipient,
+until another mail or a test succeeds. A research run whose search finds nothing
+never asks the model, so it does not clear a failure. The
+briefing and the Slack webhook show a failure only while an active account uses
+that delivery, and the briefing needs the mail settings only if someone gets it
+by mail or Slack is not set up.
+A request with a wrong webhook token is not recorded either. Google Contacts
+and AI research are set up per user, so their outcome is kept **per account**,
+and the panel shows counts only, never whose. Recording never makes the call it
+is about fail.
+
+**Test** tries an integration at once, at most once a minute each, and sends or
+stores nothing: mail asks Brevo for its senders (the key, and that the
+from-address is not inactive), Paperless checks every permission with requests
+that create nothing, business cards looks the model up, the object store checks
+the bucket, and AI research tries the admin's own provider.
+
+A test can pass while real calls still fail, and it clears the failure all the
+same. Mail: nothing is sent, so a used-up quota is not noticed. Business cards:
+no card is read, so missing Anthropic credit, or a model that does not take the
+request, is not noticed. Object store: no object is read, written or erased.
+
+No value or part of a value of any setting is ever shown, and nobody else sees
+the panel.
+
+---
+
 ## Auth and hardening
 
 - **JWT bearer** via fastapi-users. No register router; accounts come from
@@ -1976,7 +2066,9 @@ directly (`app/job_status.py`) — check them when upgrading it.
   `/users/me/briefing/send` and `/users/me/digest/send` ("Send now", once a
   minute). There is still no `PATCH /users/me` (#150).
 - **Sessions** (#133, `app/auth/sessions.py`): a login opens a row in
-  `auth_sessions` and returns a 15-minute access token plus a refresh token.
+  `auth_sessions`, returns a 15-minute access token and sets a refresh token in
+  the cookie `__Host-tinycrm_refresh` (`HttpOnly`, `Secure`, `SameSite=Strict`;
+  #635) — no response body carries it.
   The access token names its session (`sid`), and every request checks that
   the session still exists, so ending one takes effect at once. Refresh tokens
   rotate on every use and are verified by HMAC, not stored; one replaced less
@@ -1984,10 +2076,15 @@ directly (`app/job_status.py`) — check them when upgrading it.
   request), anything older is treated as stolen and ends the session. The
   refresh lifetime is idle time — each refresh extends it.
   **Ended by:** sign-out (`/auth/jwt/logout`, takes the refresh token, always
-  204); a password change (every *other* session; the one that changed it
-  stays); a password reset (all of them). Both clients renew the access token
-  shortly before it expires and retry once on a 401, so a stale tab recovers
-  by itself.
+  204, deletes the cookie); a password change (every *other* session; the one
+  that changed it stays); a password reset (all of them). The client renews the
+  access token shortly before it expires and retries once on a 401, so a stale
+  tab recovers by itself. A refresh token in the JSON body is still accepted by
+  refresh and logout, for sessions from before the cookie.
+  **Same origin only:** all four `/auth/jwt/*` routes answer 403 when
+  `Sec-Fetch-Site` is present and neither `same-origin` nor `none`. Without
+  that header (older browsers), the host in `Origin`, else `Referer`, must be
+  the request's own. CORS does not allow credentials.
 - **Two-factor sign-in** (#18, `app/auth/mfa.py`): TOTP from an authenticator
   app, turned on from the account page (`/users/me/mfa/setup` → scan →
   `/users/me/mfa/confirm` with the password and the first code). With it on, a correct password
@@ -2013,8 +2110,8 @@ directly (`app/job_status.py`) — check them when upgrading it.
   mail leaves. A network error, a 5xx or a 429 from Brevo is retried four times
   over six minutes; a refused key or sender fails the job at once; a mail still
   queued after 30 minutes (`MAIL_MAX_AGE_SECONDS`) is dropped. The pages are
-  frontend-next only: `/next/forgot-password` (linked from sign-in) and
-  `/next/reset-password#token=…` — the token in the fragment, so it never
+  `/forgot-password` (linked from sign-in) and
+  `/reset-password#token=…` — the token in the fragment, so it never
   reaches a server log. Invites use the same
   token. Links are single-use and expire after 12 hours
   (`PASSWORD_TOKEN_LIFETIME_SECONDS`). Redeeming one marks the address verified;
@@ -2036,7 +2133,9 @@ directly (`app/job_status.py`) — check them when upgrading it.
   token or replaces it (the old URL is dead at once), `DELETE` turns the feed off.
   A password *reset* deletes it; a password *change* leaves it. `last_used_at`
   is written at most once a minute. The access log writes the path as
-  `/calendar/***`; a reverse proxy in front logs its own copy unless told not to.
+  `/calendar/***`, and the chart turns Traefik's access log off for
+  `/api/calendar`; any other proxy logs its own copy unless told not to
+  ([deploy/README.md](deploy/README.md#the-calendar-feed-and-traefiks-access-log)).
 - **Mail inbox token** (#463, `app/auth/mail_inbox.py`, table `mail_inboxes`):
   one per user, `secrets.token_hex(16)` as the local part of the inbox address,
   matched case-insensitively, stored as its SHA-256 only and shown once. It only
@@ -2066,8 +2165,11 @@ directly (`app/job_status.py`) — check them when upgrading it.
   body refuses one over 2 MiB with 413, before it is parsed or the caller authenticated,
   whether the length is declared or the body chunked. Routes that take files
   accept more: document upload and replace 27 MiB (for a 25 MB file), the vCard
-  and deal CSV imports 12 MiB (10 MB file), a card scan 12 MiB and a card import
-  about 15.3 MiB (two 5 MB photos), Brevo's mail webhook 10 MiB.
+  and deal CSV imports 12 MiB (10 MB file), a card scan and a card import 12 MiB
+  (two 5 MB photos), Brevo's mail webhook 10 MiB. The larger limits need a valid
+  access token (#628): without one such a route answers 401 above 2 MiB, so an
+  anonymous caller cannot make the API read more. The webhook is the exception:
+  it checks its own bearer secret before it reads the body.
 - **Per-account login backoff** (`app/auth/throttle.py`):
   after `LOGIN_BACKOFF_FREE_FAILURES` (3) failed logins for one address, each
   further failure locks it for 2, 4, 8, … seconds up to
@@ -2091,12 +2193,16 @@ directly (`app/job_status.py`) — check them when upgrading it.
   are never limited. The agent API falls under the same ceiling, charged once
   its token is verified; a request there that never reaches the token check
   (unknown path, wrong method, unreadable body) counts against the address.
+- **Unfinished requests** (#628): without a valid access token one address (an
+  IPv6 /64) may have 20 requests in progress (`RATE_LIMIT_IP_IN_FLIGHT`), a
+  signed-in user 40 (`RATE_LIMIT_USER_IN_FLIGHT`), no path exempt, counted per
+  pod; above that 429. Such a 429, and any answer given before the request's body
+  has arrived, closes the connection.
 - **Rate-limit counters** (`app/ratelimit_store.py`): in Redis (`REDIS_URL`),
   one ephemeral pod shared by the backend's pods. Without it, or while it is
   unreachable, each pod counts in its own memory: every limit still applies, per
   pod and from zero, and a lock held only in Redis does not apply. `/health`
-  does not depend on Redis, and `unlock` fails if it cannot reach it. The table
-  `auth_throttle` is no longer used and is dropped in the next release.
+  does not depend on Redis, and `unlock` fails if it cannot reach it.
 - **Insecure-default guard.** `check_secure_defaults()` runs in the lifespan
   hook. Development warns per problem; **production logs each at ERROR and
   aborts startup with exit code 3**. Covers the placeholder JWT secret,
@@ -2104,6 +2210,10 @@ directly (`app/job_status.py`) — check them when upgrading it.
   The guard is inert unless `ENVIRONMENT=production` is set.
 - **SQL echo is off by default** — `echo=True` logs every statement with its
   bound parameters, i.e. contact names, emails and notes.
+- **The access log names query parameters, never their values** (#631,
+  `app/access_log.py`): they hold search terms with names and addresses, and the
+  OAuth `code` and `state` of `/google/callback`. A reverse proxy in front logs
+  its own copy unless told not to.
 - **CrowdSec AppSec allowlist** (#485, `backend/scripts/export_appsec_rules.py`):
   a rule file generated from the app's routes, the React routes and
   `frontend-next/public/` that flags any request to another path, or with
@@ -2129,6 +2239,8 @@ All via env or `backend/.env` (see `.env.example`).
 | `LOGIN_MAX_FAILURES` / `LOGIN_FAILURE_WINDOW_SECONDS` | 10 / 300 | failed logins only |
 | `REDIS_URL` | unset | rate-limit counters shared between pods; unset = in memory, per process. The chart and the full compose stack set it |
 | `RATE_LIMIT_USER_PER_MINUTE` / `RATE_LIMIT_IP_PER_MINUTE` | 300 / 120 | ceiling over all requests |
+| `RATE_LIMIT_IP_IN_FLIGHT` | 20 | unfinished requests per address without a valid token, per process |
+| `RATE_LIMIT_USER_IN_FLIGHT` | 40 | unfinished requests per signed-in user, per process |
 | `RATE_LIMIT_UPLOADS` / `RATE_LIMIT_CAPTURES` / `RATE_LIMIT_WINDOW_SECONDS` | 30 / 60 / 600 | per user |
 | `S3_ENDPOINT_URL` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_BUCKET` / `S3_REGION` | Versity Gateway locally, Hetzner Object Storage in production | bucket versioning is checked at boot |
 | `SLACK_WEBHOOK_URL` | unset | for the users who chose Slack; without it a Slack delivery is a failed job, and a real `send_briefing.py` run exits 2 |
@@ -2159,15 +2271,17 @@ the frontend polls it to prompt a reload after a deploy.
 
 ## Tests
 
-- **Backend: 2,556 tests** (`cd backend && uv run pytest`). A scratch Postgres
+- **Backend** (`cd backend && uv run pytest`). A scratch Postgres
   database per session with its schema built once from the models; every table emptied
   before each test, and the session fails if the tests changed the schema; two
   accounts (Alice and Bob) with sessions opened directly, skipping the password hash.
   S3 is faked in memory for document tests. `uv run mypy app tests` is clean and
   gated in CI; `ruff check` and `ruff format --check` too.
-- **Frontend: 16 test files** (`cd frontend-next && npm test`, Vitest) covering
-  date and money formatting and labels, the API client's token renewal, and the
-  hooks that change the cache, with the API faked from its schema by MSW.
+- **Frontend** (`cd frontend-next && npm test`, Vitest) covering the pure logic
+  (dates, money, labels, search and filter helpers), the API client's token
+  renewal, the hooks that change the cache, and components and whole pages (forms,
+  dialogs, pickers, password reset, two-factor sign-in, card scan, data
+  retention), with the API faked from its schema by MSW.
 - **`ci/smoke.sh`** drives the real built images against Postgres and the S3 fixture:
   health, matching versions, the React bundle and its SPA fallback, admin
   creation, login, a 401 for anonymous requests, contact / document / deal /
@@ -2177,11 +2291,12 @@ the frontend polls it to prompt a reload after a deploy.
 
 ## Build and ship
 
-- **CI** (`.github/workflows/ci.yml`, on PR into `main`): backend tests +
-  frontend tests → build and push `ci-<short-head-sha>` → integration test with
-  `compose.ci.yml` and `ci/smoke.sh`, the application containers running with
-  the chart's hardening. A PR comment carries pass/fail counts,
-  failing test names and coverage.
+- **CI** (`.github/workflows/ci.yml`, on PR into `main`): backend tests and
+  frontend checks → build and push `ci-<short-head-sha>` → image scan (reports
+  only) and integration test with `compose.ci.yml` and `ci/smoke.sh`, the
+  application containers running with the chart's hardening. MCP server, Flux
+  entry point and Helm chart checks run too, without gating the builds. A PR comment carries pass/fail counts, failing test
+  names and coverage. Details in [README.md](README.md#cicd).
 - **Promote** (`.github/workflows/promote.yml`, on merge to `main`): re-tags
   the *same digest* that passed the integration test to `sha-<short-main-sha>`.
   Nothing is rebuilt, so nothing can drift between test and release. There is
@@ -2196,7 +2311,10 @@ the frontend polls it to prompt a reload after a deploy.
   The Talos cluster has its own entry points, `deploy/flux/staging-talos/` and
   `deploy/flux/prod-talos/`, bootstrapped by hand at the cutover; the k3s VM
   never applies them. Production on Talos runs two backend and two frontend
-  pods, spread across nodes and protected by PodDisruptionBudgets.
+  pods, spread across nodes and protected by PodDisruptionBudgets. The chart
+  ships NetworkPolicies for the backend, worker, Postgres and Redis, which take
+  effect only on a cluster that enforces them (`deploy/README.md`, "Network
+  policies").
 - **Migrations** run as a Helm pre-upgrade hook (and a one-shot `migrate`
   service in compose), never from the backend image's `CMD` — under a rolling
   update every starting replica would race the same migration.

@@ -73,4 +73,4 @@ messages and code comments still resolve.
 | Scheduling | Kubernetes CronJobs on the backup image; periodic tasks in the worker | Off-site backup is a CronJob. The weekday briefing and the Monday outreach digest are worker tasks (a failed delivery is a failed job), as are the queue's own housekeeping, the nightly lead-data deletion (`app/jobs/leads.py`) and the sweep of business card scans (`app/jobs/business_cards.py`). No scheduler inside the API |
 | CI/CD | GitHub Actions → GHCR, Renovate | Test → build → integration test → promote-by-digest. Versioning is #114 |
 | Deploy | Flux (pull-based), Helm chart in `charts/tinycrm/` | Merging to `main` deploys staging; production follows release tags (#114) |
-| Serving | Caddy inside the frontend image, Podman/Docker Compose | `compose.full.yml` = db + s3 + backend + worker + frontend |
+| Serving | Caddy inside the frontend image, Podman/Docker Compose | `compose.full.yml` = db + redis + s3 + migrate + backend + worker |

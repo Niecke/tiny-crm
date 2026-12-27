@@ -48,7 +48,7 @@ export const stageLabel = (stage: string) => stageOptions.find((o) => o.value ==
 export const IN_PLAY: Stage[] = ['lead', 'qualified', 'proposal', 'negotiation']
 const OPEN: Stage[] = ['draft', ...IN_PLAY]
 const WON: Stage[] = ['won', 'running', 'completed']
-export const DECIDED: Stage[] = [...WON, 'lost']
+const DECIDED: Stage[] = [...WON, 'lost']
 export const isDecided = (stage: string) => DECIDED.includes(stage as Stage)
 
 // Won, or the work under way, and still in use: the moment to open the

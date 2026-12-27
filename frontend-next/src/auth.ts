@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import { type Api, unwrap } from './api/client'
 import type { components } from './api/schema'
-import { clearTokens, getRefreshToken, type Tokens } from './token'
+import { clearTokens, getLegacyRefreshToken } from './token'
 
 // The backend's rule (MIN_PASSWORD_LENGTH in app/schemas/user.py), checked here
 // first so the common mistake never needs a round trip.
@@ -19,6 +19,7 @@ export const meQuery = (api: Api) =>
 // What a correct password gets when the account has two-factor sign-in on
 // (backend/app/auth/mfa.py): no session yet, a short-lived token to trade at
 // verifyMfa() together with a code.
+export type Tokens = components['schemas']['AccessToken']
 export type MfaChallenge = components['schemas']['MfaChallenge']
 
 export function isMfaChallenge(result: Tokens | MfaChallenge): result is MfaChallenge {
@@ -43,16 +44,16 @@ export function verifyMfa(api: Api, mfa_token: string, code: string): Promise<To
   return unwrap(api.POST('/auth/jwt/mfa', { body: { mfa_token, code } }))
 }
 
-// Ends the session server-side, so the tokens stop working on the spot —
-// not just in this browser. Takes the refresh token, which works even when
-// the access token has already expired. Best effort: offline, the tokens are
-// still dropped here, and the session runs out on its own.
+// Ends the session server-side, so the tokens stop working on the spot — not
+// just in this browser — and has the API delete the refresh cookie, which no
+// script can. Works even when the access token has already expired. Best
+// effort: offline, the access token is still dropped here, and the session runs
+// out on its own.
 export async function logout(api: Api): Promise<void> {
-  const refresh_token = getRefreshToken()
+  const refresh_token = getLegacyRefreshToken()
   clearTokens()
-  if (!refresh_token) return
   try {
-    await api.POST('/auth/jwt/logout', { body: { refresh_token } })
+    await api.POST('/auth/jwt/logout', refresh_token ? { body: { refresh_token } } : {})
   } catch {
     // Unreachable API; nothing more to do from here.
   }

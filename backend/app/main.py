@@ -19,10 +19,15 @@ from app.db import get_session
 from app.jobs import jobs_app
 from app.letter_sender import seed_at_startup
 from app.logging_config import configure_logging
-from app.ratelimit import RequestCeilingMiddleware, count_failed_logins
+from app.ratelimit import (
+    InFlightCeilingMiddleware,
+    RequestCeilingMiddleware,
+    count_failed_logins,
+)
 from app.ratelimit_store import shared_store
 from app.routers import (
     admin_company,
+    admin_integrations,
     admin_jobs,
     agent,
     api_tokens,
@@ -150,12 +155,21 @@ app.add_middleware(RequestCeilingMiddleware)
 
 # CORS lets the browser-hosted frontend call this API.
 # allow_origins=["*"] during local dev; set CORS_ORIGINS env var in prod.
+# No allow_credentials, on purpose: the refresh cookie is for the app's own
+# origin (production serves this API under it, `npm run dev` proxies to it), and
+# no other origin may make a browser send it and read the answer.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Caps one client's unfinished requests, so it cannot use up uvicorn's
+# connection limit. Outside the ceiling, so its closing of a connection with an
+# unsent body covers that 429 too, and outside CORS, which answers a preflight
+# itself and would leave it uncounted. So its 429 carries no CORS headers.
+app.add_middleware(InFlightCeilingMiddleware)
 
 # Records failed logins for the throttle below. Registered as middleware rather
 # than a dependency because only the response reveals whether the credentials
@@ -209,6 +223,7 @@ app.include_router(briefing.router)
 app.include_router(keep_in_touch.router)
 app.include_router(metrics.router)
 app.include_router(admin_jobs.router)
+app.include_router(admin_integrations.router)
 app.include_router(admin_company.router)
 app.include_router(tags.router)
 # /auth/jwt/login, /refresh and /logout. The throttle covers logout as well as

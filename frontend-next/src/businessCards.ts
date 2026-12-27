@@ -5,7 +5,7 @@ import type { BusinessCardImport } from './api/types'
 // Longest edge a card photo is sent at. Plenty for the small print on a card,
 // and a phone's 12-megapixel photo shrinks from several MB to a few hundred KB —
 // well under the backend's 5 MB a side.
-export const MAX_EDGE = 1600
+const MAX_EDGE = 1600
 
 const toJpeg = (canvas: HTMLCanvasElement) =>
   new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85))
@@ -102,14 +102,6 @@ export async function cropPhoto(blob: Blob, box: number[] | null | undefined): P
   }
 }
 
-// A blob's bytes as base64, without the `data:…;base64,` prefix.
-export async function toBase64(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer())
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return btoa(binary)
-}
-
 // How often the list asks while the worker still has a card to read.
 export const SCAN_POLL_MS = 2_000
 
@@ -134,4 +126,17 @@ export const cardScanQuery = (api: Api, id: string) =>
 export const discardScan = (api: Api, id: string) =>
   unwrap(api.DELETE('/business-cards/scans/{scan_id}', { params: { path: { scan_id: id } } }))
 
-export const importCard = (api: Api, body: BusinessCardImport) => unwrap(api.POST('/business-cards/import', { body }))
+// The checked card as one JSON field, its photos beside it as files.
+export function importCard(api: Api, card: BusinessCardImport, photos: { front: Blob | null; back: Blob | null }) {
+  const form = new FormData()
+  form.append('card', JSON.stringify(card))
+  if (photos.front) form.append('front', photos.front, 'front.jpg')
+  if (photos.back) form.append('back', photos.back, 'back.jpg')
+  return unwrap(
+    api.POST('/business-cards/import', {
+      // As for the scan: the body is the FormData, not what the schema types.
+      body: {} as never,
+      bodySerializer: () => form,
+    }),
+  )
+}

@@ -3,7 +3,6 @@ import { type Api, unwrap } from './api/client'
 import type { components } from './api/schema'
 
 // Two-way sync with Google Contacts (backend/app/google_sync.py).
-export type GoogleStatus = components['schemas']['GoogleStatus']
 export type SyncReport = components['schemas']['SyncReport']
 
 // What the sync tags a CRM contact with when its Google contact is deleted or

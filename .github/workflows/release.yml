@@ -201,6 +201,7 @@ jobs:
         id: chart
         env:
           GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
           VERSION: ${{ steps.release.outputs.version }}
           COMMIT: ${{ steps.release.outputs.commit }}
         run: |
@@ -227,7 +228,7 @@ jobs:
           fi
 
           echo "$GH_TOKEN" | helm registry login "$REGISTRY_HOST" \
-            --username "${{ github.actor }}" --password-stdin
+            --username "$ACTOR" --password-stdin
 
           ref="oci://$CHART_REGISTRY/tinycrm"
           if helm show chart "$ref" --version "$VERSION" >/dev/null 2>&1; then

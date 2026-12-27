@@ -42,6 +42,10 @@ spec:
       noindex: true
       basicAuth:
         secretName: tinycrm-staging-basic-auth
+    networkPolicy:
+      # The k3s VM's bundled Traefik runs in kube-system. The Talos patches
+      # set their own.
+      ingressNamespace: kube-system
     # A separate bucket in a separate Hetzner project: Hetzner keys reach every
     # bucket in their project, so a staging key in the production project could
     # read and delete production documents.
@@ -61,7 +65,7 @@ spec:
     backend:
       image:
         # Managed by .github/workflows/promote.yml — do not edit by hand.
-        tag: sha-4eb5b8b
+        tag: sha-cc930fb
       resources:
         requests:
           cpu: 50m
@@ -80,7 +84,7 @@ spec:
           memory: 256Mi
     frontend:
       image:
-        tag: sha-4eb5b8b
+        tag: sha-cc930fb
       resources:
         requests:
           cpu: 5m
@@ -95,4 +99,4 @@ spec:
     backup:
       enabled: false
       image:
-        tag: sha-4eb5b8b
+        tag: sha-cc930fb

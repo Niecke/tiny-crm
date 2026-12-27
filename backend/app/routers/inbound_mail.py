@@ -17,6 +17,7 @@ from app.body_limit import max_body
 from app.config import settings
 from app.db import get_session
 from app.inbound_mail import BrevoItem, file_mail
+from app.integrations import record_failure, record_ok
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +41,9 @@ def _check_bearer(request: Request) -> None:
 
 
 @router.post("/brevo", status_code=status.HTTP_204_NO_CONTENT)
-@max_body(MAX_WEBHOOK_BODY_BYTES)
+# Its bearer is the webhook secret, not an access token, and `_check_bearer`
+# runs before the body is read.
+@max_body(MAX_WEBHOOK_BODY_BYTES, needs_token=False)
 async def receive_brevo_mail(
     request: Request, session: AsyncSession = Depends(get_session)
 ) -> Response:
@@ -60,7 +63,8 @@ async def receive_brevo_mail(
         logger.warning("Inbound mail request refused: no list of items")
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST)
 
-    failed = False
+    failed: str | None = None
+    handled = False
     for index, item in enumerate(items):
         try:
             mail = BrevoItem.model_validate(item)
@@ -72,16 +76,21 @@ async def receive_brevo_mail(
         try:
             await file_mail(session, mail)
             await session.commit()
+            handled = True
         except Exception as exc:
             # Only the type: a database error's message quotes its parameters.
             logger.error("Inbound mail item %d not filed: %s", index, type(exc).__name__)
             with contextlib.suppress(Exception):
                 await session.rollback()
-            failed = True
+            failed = type(exc).__name__
+    # Only past the token check: anyone on the internet can reach a 401.
     if failed:
+        await record_failure("inbound_mail", f"A mail could not be filed ({failed})")
         # 429, not 500: Brevo retries it, but discards the event on any 5xx and
         # on any other 4xx, so a 500 would lose the mail
         # (https://developers.brevo.com/docs/retry-mechanism). Items already
         # filed are recognised on the retry and not filed twice.
         return Response(status_code=status.HTTP_429_TOO_MANY_REQUESTS)
+    if handled:
+        await record_ok("inbound_mail")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
