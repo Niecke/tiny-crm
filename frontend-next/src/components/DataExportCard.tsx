@@ -29,9 +29,11 @@ export function DataExportCard({ api }: { api: Api }) {
       <div className="panel-body">
         <p className="muted">Everything you have stored, archived records and documents included, as a ZIP.</p>
         {error && <p className="form-error">{error}</p>}
-        <Button onPress={() => void handleExport()} isDisabled={busy}>
-          {busy ? 'Preparing export…' : 'Export all data'}
-        </Button>
+        <div className="form-actions">
+          <Button onPress={() => void handleExport()} isDisabled={busy}>
+            {busy ? 'Preparing export…' : 'Export all data'}
+          </Button>
+        </div>
       </div>
     </section>
   )
