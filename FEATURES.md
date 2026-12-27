@@ -2208,7 +2208,10 @@ the frontend polls it to prompt a reload after a deploy.
   The Talos cluster has its own entry points, `deploy/flux/staging-talos/` and
   `deploy/flux/prod-talos/`, bootstrapped by hand at the cutover; the k3s VM
   never applies them. Production on Talos runs two backend and two frontend
-  pods, spread across nodes and protected by PodDisruptionBudgets.
+  pods, spread across nodes and protected by PodDisruptionBudgets. The chart
+  ships NetworkPolicies for the backend, worker, Postgres and Redis, which take
+  effect only on a cluster that enforces them (`deploy/README.md`, "Network
+  policies").
 - **Migrations** run as a Helm pre-upgrade hook (and a one-shot `migrate`
   service in compose), never from the backend image's `CMD` — under a rolling
   update every starting replica would race the same migration.
