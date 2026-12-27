@@ -34,6 +34,7 @@ from app.models import (
     LeadCandidate,
     Letter,
     Organization,
+    PaperlessHandover,
     Project,
     ResearchRun,
     RetentionMark,
@@ -323,6 +324,76 @@ async def test_shared_and_project_records_stay_without_the_erased_link(
         assert (await session.get_one(Document, in_project.id)).contacts == []
         assert (await session.get_one(Deal, sale.id)).anonymized_at is not None
         assert (await session.get_one(Deal, shared_deal.id)).anonymized_at is None
+
+
+async def test_project_tasks_and_tasks_of_two_parties_stay(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    async with session_factory() as session:
+        gone = await contact(session, alice, "gone", source="outbound")
+        other = await contact(session, alice, "other")
+        call = await interaction(session, alice, contacts=[other])
+        in_project = await add(session, Task(user_id=alice.id, title="p", contact_id=gone.id))
+        shared = await add(
+            session,
+            Task(user_id=alice.id, title="s", contact_id=gone.id, interaction_id=call.id),
+        )
+        await add(
+            session,
+            Project(user_id=alice.id, name="p", start_date=date(2020, 1, 1), tasks=[in_project]),
+        )
+        await session.commit()
+    await _nightly(run_jobs)
+    [entry] = await _entries(client, alice)
+    assert entry["counts"]["tasks"] == 0
+
+    await _approve(client, alice, entry["id"])
+    await run_jobs()
+
+    async with session_factory() as session:
+        assert (await session.get_one(Task, in_project.id)).contact_id is None
+        assert (await session.get_one(Task, shared.id)).contact_id is None
+
+
+@pytest.mark.parametrize(
+    ("status", "paperless_id", "copies"),
+    [
+        ("done", 7, 1),
+        ("uploading", None, 1),
+        ("processing", None, 1),
+        ("queued", None, 0),
+        ("failed", None, 0),
+    ],
+)
+async def test_a_copy_in_paperless_is_counted(
+    client: AsyncClient,
+    session_factory: Sessions,
+    alice: Account,
+    run_jobs: RunJobs,
+    status: str,
+    paperless_id: int | None,
+    copies: int,
+) -> None:
+    acme = await seed_acme(session_factory, alice)
+    async with session_factory() as session:
+        await add(
+            session,
+            PaperlessHandover(
+                document_id=acme.ids["document"],
+                status=status,
+                paperless_document_id=paperless_id,
+            ),
+        )
+        await session.commit()
+    await _nightly(run_jobs)
+
+    [entry] = await _entries(client, alice)
+    party: retention.Party = ("organization", acme.ids["organization"])
+    async with session_factory() as session:
+        plan = (await retention.plan_erasure(session, alice.id, [party]))[party]
+
+    assert entry["paperless_copies"] == plan.paperless_copies == copies
+    assert plan.paperless_ids == ([] if paperless_id is None else [paperless_id])
 
 
 async def test_records_that_stay_are_taken_off_the_masked_deal(

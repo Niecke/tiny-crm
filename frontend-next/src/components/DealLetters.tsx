@@ -1,5 +1,12 @@
-import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  useIsMutating,
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
+import { useState } from 'react'
 import type { Api } from '../api/client'
 import type { DealRead } from '../api/types'
 import { formatDay, localDay } from '../format'
@@ -11,8 +18,9 @@ export function DealLetters({ api, dealId, deal }: { api: Api; dealId: string; d
   const navigate = useNavigate()
   const letters = useQuery({ ...dealLettersQuery(api, dealId), refetchOnMount: false })
   const queryClient = useQueryClient()
-  // The tab unmounts when another is chosen, so whether a letter is being
-  // created is read from the mutation cache: it must not be asked for twice.
+  // The tab unmounts when another is chosen, so a create and its failure are
+  // read from the mutation cache: the letter must not be asked for twice, and
+  // whoever is back and waiting must hear that it was refused.
   const mutationKey = ['letters', 'create', deal.id]
   const creating = useIsMutating({ mutationKey }) > 0
   const newLetter = useMutation({
@@ -23,6 +31,15 @@ export function DealLetters({ api, dealId, deal }: { api: Api; dealId: string; d
       await navigate({ to: '/deals/$dealId/letters/$letterId', params: { dealId: deal.id, letterId: created.id } })
     },
   })
+  // What had already failed when the tab was opened is not shown again.
+  const [oldErrors] = useState(() =>
+    queryClient.getMutationCache().findAll({ mutationKey }).map((m) => m.state.error),
+  )
+  const latestError = useMutationState({
+    filters: { mutationKey },
+    select: (mutation) => mutation.state.error,
+  }).at(-1)
+  const createError = latestError && !oldErrors.includes(latestError) ? latestError : null
 
   return (
     <>
@@ -35,9 +52,9 @@ export function DealLetters({ api, dealId, deal }: { api: Api; dealId: string; d
           </Button>
         </div>
       )}
-      {newLetter.error && (
+      {createError && (
         <p className="form-error" role="alert">
-          {newLetter.error.message}
+          {createError.message}
         </p>
       )}
       {letters.isPending ? (

@@ -9,7 +9,9 @@ from __future__ import annotations
 import csv
 import io
 import sys
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -90,6 +92,117 @@ def _nothing_imported(errors: list[str], total_rows: int = 0) -> DealImportSumma
     )
 
 
+class _Companies:
+    """The user's organizations by name and by domain, and which already have a deal."""
+
+    def __init__(self, organizations: Iterable[Organization], with_deal: set[UUID]) -> None:
+        # Archived first: where two share a name, the live one wins the key.
+        ordered = sorted(organizations, key=lambda o: o.archived_at is None)
+        self.by_name = {o.name.lower(): o for o in ordered}
+        self.by_domain = {o.domain.lower(): o for o in ordered if o.domain}
+        self.with_deal = with_deal
+        self.created = 0
+
+    def find(self, company: str, domain: str) -> Organization | None:
+        org = self.by_name.get(company.lower())
+        if org is None and domain:
+            org = self.by_domain.get(domain.lower())
+        return org
+
+    def remember(self, company: str, org: Organization) -> None:
+        """Both keys, every time: a later row may name this company by the
+        spelling or the domain that only this row brought along."""
+        self.by_name.setdefault(company.lower(), org)
+        if org.domain:
+            self.by_domain.setdefault(org.domain.lower(), org)
+
+
+async def _load_companies(session: AsyncSession, user: User) -> _Companies:
+    # Archived ones included, so a company that was put away is recognised
+    # rather than created again.
+    orgs = await session.execute(select(Organization).where(Organization.user_id == user.id))
+    # Archived deals count too: archiving a lead is a decision about it, and a
+    # re-import must not undo that by creating it afresh.
+    with_deal = await session.execute(
+        select(Deal.organization_id)
+        .where(Deal.user_id == user.id, Deal.organization_id.is_not(None))
+        .distinct()
+    )
+    return _Companies(
+        orgs.scalars().all(), {org_id for org_id in with_deal.scalars() if org_id is not None}
+    )
+
+
+def _header_error(reader: csv.DictReader[str]) -> str | None:
+    """Why the file cannot be imported at all, or None."""
+    try:
+        fieldnames = reader.fieldnames
+    except csv.Error as exc:
+        return f"CSV format error: {exc}"
+    if not fieldnames:
+        return "Empty or invalid CSV file."
+    headers = {h.strip().lower() for h in fieldnames if h}
+    if headers.isdisjoint(("company", "company_name")):
+        return "Missing required 'company' column in CSV."
+    return None
+
+
+def _company_name(row: dict[str, str]) -> str:
+    return row.get("company") or row.get("company_name", "")
+
+
+def _new_organization(row: dict[str, str], domain: str, user: User) -> Organization:
+    labels = (("Firmenbuch", "fn"), ("Rechtsform", "legal_form"), ("PLZ", "plz"))
+    notes = " | ".join(f"{label}: {row[key]}" for label, key in labels if row.get(key))
+    return Organization(
+        name=_company_name(row), domain=domain or None, notes=notes or None, user_id=user.id
+    )
+
+
+async def _resolve_organization(
+    session: AsyncSession, user: User, row: dict[str, str], companies: _Companies
+) -> Organization | None:
+    """The organization a row is about, created if new. None if it was archived."""
+    company = _company_name(row)
+    domain = row.get("domain") or row.get("website", "")
+    org = companies.find(company, domain)
+
+    if org is None:
+        org = _new_organization(row, domain, user)
+        session.add(org)
+        await session.flush()
+        companies.created += 1
+    elif org.archived_at is not None:
+        return None
+    elif domain and not org.domain:
+        # An edit like any other, so it gets its history entry: a form
+        # opened before the import is refused as stale, and the history
+        # has to be able to say why.
+        before = snapshot(org)
+        org.domain = domain
+        record_update(session, user, org, before)
+
+    companies.remember(company, org)
+    return org
+
+
+def _new_deal(row: dict[str, str], org: Organization, user: User) -> Deal:
+    from app.routers.deals import apply_stage
+
+    title = row.get("entry_angle") or f"{_company_name(row)} Consulting"
+    if row.get("entry_angle") and len(title) > 160:
+        title = title[:157] + "..."
+    deal = Deal(
+        title=title,
+        organization_id=org.id,
+        notes=_format_deal_notes(row),
+        user_id=user.id,
+        value_type="fixed",
+    )
+    apply_stage(deal, "lead", None)
+    return deal
+
+
 async def import_lead_generation_deals(
     session: AsyncSession,
     user: User,
@@ -103,48 +216,20 @@ async def import_lead_generation_deals(
     between runs, so the deal title cannot say whether a lead was imported
     before; the company can.
     """
-    from app.routers.deals import apply_stage
-
     # newline="" leaves line endings to the csv module, as its documentation
     # asks: a file with bare CRs (old Mac, some Excel exports) is then rows, not
     # one line with "new-line character seen in unquoted field".
     reader = csv.DictReader(io.StringIO(csv_text, newline=""))
-    try:
-        fieldnames = reader.fieldnames
-    except csv.Error as exc:
-        return _nothing_imported([f"CSV format error: {exc}"])
-    if not fieldnames:
-        return _nothing_imported(["Empty or invalid CSV file."])
-
-    # Normalize header mapping
-    headers = {h.strip().lower(): h for h in fieldnames if h}
-    if not any(k in headers for k in ("company", "company_name")):
-        return _nothing_imported(["Missing required 'company' column in CSV."])
+    if error := _header_error(reader):
+        return _nothing_imported([error])
 
     # The same file sent from two tabs would otherwise pass each other's
     # duplicate check: both read "not there yet" before either commits.
     await one_at_a_time(session, f"import:{user.id}")
 
-    # Cache existing organizations to minimize queries. Archived ones included,
-    # so a company that was put away is recognised rather than created again.
-    # Sorted archived-first: where two share a name, the live one wins the key.
-    org_res = await session.execute(select(Organization).where(Organization.user_id == user.id))
-    existing_orgs = sorted(org_res.scalars().all(), key=lambda o: o.archived_at is None)
-    orgs_by_name = {o.name.lower(): o for o in existing_orgs}
-    orgs_by_domain = {o.domain.lower(): o for o in existing_orgs if o.domain}
-
-    # Archived deals count too: archiving a lead is a decision about it, and a
-    # re-import must not undo that by creating it afresh.
-    deal_res = await session.execute(
-        select(Deal.organization_id)
-        .where(Deal.user_id == user.id, Deal.organization_id.is_not(None))
-        .distinct()
-    )
-    orgs_with_deal = set(deal_res.scalars().all())
-
+    companies = await _load_companies(session, user)
     total_rows = 0
     imported_deals = 0
-    created_organizations = 0
     skipped_duplicates = 0
     errors: list[str] = []
 
@@ -154,82 +239,19 @@ async def import_lead_generation_deals(
                 continue
 
             row = {k.strip().lower(): _clean(v) for k, v in raw_row.items() if k}
-            company = row.get("company") or row.get("company_name", "")
-            if not company:
+            if not _company_name(row):
                 errors.append(f"Row {row_idx}: Missing required company name.")
                 continue
 
             total_rows += 1
-            domain = row.get("domain") or row.get("website", "")
-            fn = row.get("fn", "")
-            legal_form = row.get("legal_form", "")
-            plz = row.get("plz", "")
-
-            # 1. Resolve or create Organization
-            org = orgs_by_name.get(company.lower())
-            if org is None and domain:
-                org = orgs_by_domain.get(domain.lower())
-
-            if org is not None and org.archived_at is not None:
+            org = await _resolve_organization(session, user, row, companies)
+            # One deal per company, and none for one that was put away.
+            if org is None or org.id in companies.with_deal:
                 skipped_duplicates += 1
                 continue
 
-            if org is None:
-                notes_parts = []
-                if fn:
-                    notes_parts.append(f"Firmenbuch: {fn}")
-                if legal_form:
-                    notes_parts.append(f"Rechtsform: {legal_form}")
-                if plz:
-                    notes_parts.append(f"PLZ: {plz}")
-
-                org = Organization(
-                    name=company,
-                    domain=domain or None,
-                    notes=" | ".join(notes_parts) if notes_parts else None,
-                    user_id=user.id,
-                )
-                session.add(org)
-                await session.flush()
-                created_organizations += 1
-            elif domain and not org.domain:
-                # An edit like any other, so it gets its history entry: a form
-                # opened before the import is refused as stale, and the history
-                # has to be able to say why.
-                before = snapshot(org)
-                org.domain = domain
-                record_update(session, user, org, before)
-
-            # Both keys, every time: a later row may name this company by the
-            # spelling or the domain that only this row brought along.
-            orgs_by_name.setdefault(company.lower(), org)
-            if org.domain:
-                orgs_by_domain.setdefault(org.domain.lower(), org)
-
-            # 2. One deal per company
-            if org.id in orgs_with_deal:
-                skipped_duplicates += 1
-                continue
-
-            # 3. Derive Deal title
-            entry_angle = row.get("entry_angle", "")
-            if entry_angle:
-                deal_title = entry_angle if len(entry_angle) <= 160 else entry_angle[:157] + "..."
-            else:
-                deal_title = f"{company} Consulting"
-
-            # 4. Create new Deal in 'lead' stage
-            notes = _format_deal_notes(row)
-            deal = Deal(
-                title=deal_title,
-                organization_id=org.id,
-                notes=notes,
-                user_id=user.id,
-                value_type="fixed",
-            )
-            apply_stage(deal, "lead", None)
-            session.add(deal)
-            orgs_with_deal.add(org.id)
+            session.add(_new_deal(row, org, user))
+            companies.with_deal.add(org.id)
             imported_deals += 1
 
         await session.commit()
@@ -245,7 +267,7 @@ async def import_lead_generation_deals(
         format="lead_generation",
         total_rows=total_rows,
         imported_deals=imported_deals,
-        created_organizations=created_organizations,
+        created_organizations=companies.created,
         skipped_duplicates=skipped_duplicates,
         errors=errors,
     )

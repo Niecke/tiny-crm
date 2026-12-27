@@ -160,6 +160,20 @@ describe('sidebar', () => {
     expect(heading(sidebar, 'Sales')).toHaveAttribute('aria-expanded', 'true')
   }, 20000)
 
+  test('opens the group of the current page, which can still be closed by hand', async () => {
+    localStorage.setItem('tinycrm.nav-collapsed', '["admin"]')
+    const sidebar = await open()
+    const admin = heading(sidebar, 'Admin')
+    expect(admin).toHaveAttribute('aria-expanded', 'true')
+    expect(localStorage.getItem('tinycrm.nav-collapsed')).toBe('["admin"]')
+
+    admin.focus()
+    await userEvent.keyboard('{Enter}')
+    expect(admin).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.keyboard(' ')
+    expect(admin).toHaveAttribute('aria-expanded', 'true')
+  }, 20000)
+
   test('shows the same groups and state in the phone menu', async () => {
     const sidebar = await open()
     await userEvent.click(heading(sidebar, 'Sales'))

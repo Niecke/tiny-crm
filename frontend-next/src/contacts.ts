@@ -317,3 +317,7 @@ export const invalidateContacts = (queryClient: QueryClient) =>
     // The interval, the archive and the do-not-contact flag decide who is due.
     queryClient.invalidateQueries({ queryKey: ['keep-in-touch'] }),
   ])
+
+// The tabs of the contact page; the open one is in its URL as `?tab=`.
+export const contactTabs = ['timeline', 'tasks', 'interactions', 'deals', 'documents'] as const
+export type ContactTab = (typeof contactTabs)[number]

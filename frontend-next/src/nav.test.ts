@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { matchPages, navPages, useCollapsedGroups } from './nav'
+import { groupOf, matchPages, navPages, useCollapsedGroups } from './nav'
 
 const labels = (text: string) => matchPages(text).map((p) => p.label)
 
@@ -25,7 +25,10 @@ describe('matchPages', () => {
 })
 
 const KEY = 'tinycrm.nav-collapsed'
-const hook = () => renderHook(() => useCollapsedGroups()).result
+// A page in Relationships, a group the cases below do not collapse.
+const hook = () => renderHook(() => useCollapsedGroups('/contacts')).result
+const hookOn = (pathname: string) =>
+  renderHook((path: string) => useCollapsedGroups(path), { initialProps: pathname })
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -63,5 +66,51 @@ describe('useCollapsedGroups', () => {
     expect(result.current[0]).toEqual([])
     act(() => result.current[1]('admin', true))
     expect(result.current[0]).toEqual(['admin'])
+  })
+
+  test('shows the group of the current page open, without storing that', () => {
+    localStorage.setItem(KEY, '["sales","admin"]')
+    const write = vi.spyOn(Storage.prototype, 'setItem')
+    expect(hookOn('/leads/5').result.current[0]).toEqual(['admin'])
+    expect(write).not.toHaveBeenCalled()
+    expect(localStorage.getItem(KEY)).toBe('["sales","admin"]')
+  })
+
+  test('collapses it again on a page of another group', () => {
+    localStorage.setItem(KEY, '["sales"]')
+    const { result, rerender } = hookOn('/leads')
+    expect(result.current[0]).toEqual([])
+    rerender('/')
+    expect(result.current[0]).toEqual(['sales'])
+  })
+
+  test('closes the current group until the next page', () => {
+    const { result, rerender } = hookOn('/leads')
+    act(() => result.current[1]('sales', true))
+    expect(result.current[0]).toEqual(['sales'])
+    expect(localStorage.getItem(KEY)).toBe('["sales"]')
+    rerender('/deals')
+    expect(result.current[0]).toEqual([])
+    expect(localStorage.getItem(KEY)).toBe('["sales"]')
+  })
+
+  test('keeps the current group stored as collapsed when another is toggled', () => {
+    localStorage.setItem(KEY, '["sales"]')
+    const { result } = hookOn('/leads')
+    act(() => result.current[1]('admin', true))
+    expect(result.current[0]).toEqual(['admin'])
+    expect(localStorage.getItem(KEY)).toBe('["sales","admin"]')
+  })
+})
+
+describe('groupOf', () => {
+  test.each([
+    ['/', 'today'],
+    ['/leads/5', 'sales'],
+    ['/account/sequences', 'admin'],
+    ['/search', undefined],
+    ['/leadsx', undefined],
+  ])('puts %s in %s', (pathname, group) => {
+    expect(groupOf(pathname)).toBe(group)
   })
 })

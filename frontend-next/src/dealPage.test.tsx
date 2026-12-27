@@ -377,6 +377,34 @@ describe('deal page', () => {
     TIMEOUT,
   )
 
+  test(
+    'a letter refused while another tab was open says why, once',
+    async () => {
+      fakeApi(deal())
+      let refuse = () => {}
+      const refused = new Promise<void>((resolve) => (refuse = resolve))
+      server.use(
+        http.post('/letters/', async ({ response }) => {
+          await refused
+          return response.untyped(HttpResponse.json({ detail: 'This deal is closed' }, { status: 409 }))
+        }),
+      )
+      renderDealPage('?tab=letters')
+      await loaded()
+      await userEvent.click(screen.getByRole('button', { name: 'New letter' }))
+      await openTab('Tasks')
+      await openTab('Letters')
+      expect(screen.getByRole('button', { name: 'Creating…' })).toBeDisabled()
+      refuse()
+      expect(await screen.findByRole('alert', undefined, wait)).toHaveTextContent('This deal is closed')
+
+      await openTab('Tasks')
+      await openTab('Letters')
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    },
+    TIMEOUT,
+  )
+
   test.each([
     ['an archived', { archived_at: '2026-09-03T08:00:00Z' }],
     ['a closed', { stage: 'lost', is_open: false }],
