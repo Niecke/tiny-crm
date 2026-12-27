@@ -663,10 +663,14 @@ affected. This needs Traefik v3.3 or later.
 - Traefik cannot filter its access log by path, so do not merge this Ingress
   back into the `/api` one. Anything else in front of the app that logs URLs
   (another proxy, a CDN, a WAF) needs its own exception.
-- The exception covers the HTTPS router. If port 80 redirects at the entrypoint,
-  a feed URL typed as `http://` can be logged by the redirect, and it also
+- The exception covers the HTTPS router only. A feed URL requested as plain
+  `http://` can be logged by Traefik, whether port 80 redirects or not, and it
   crosses the network unencrypted. Use the `https://` link as the account page
-  shows it.
+  shows it; if a calendar app was given the `http://` form, use **Reset link**
+  and subscribe again with the new one.
+- Traefik's tracing is a separate switch, and its spans carry the URL path. If
+  you turn tracing on, turn it off for this Ingress too:
+  `traefik.ingress.kubernetes.io/router.observability.tracing: "false"`.
 
 Check it with a made-up token, so no real one is used:
 
