@@ -6,12 +6,14 @@ single reverse-chronological feed with filtering, pagination and tenant isolatio
 
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
-from typing import BinaryIO
+from typing import BinaryIO, get_args
 
 import pytest
 from httpx2 import AsyncClient
 
 from app.routers import documents
+from app.routers.contacts import _TIMELINE_BUILDERS
+from app.schemas.timeline import TimelineItemType
 from tests.conftest import Account, create_resource
 
 
@@ -246,3 +248,150 @@ async def test_timeline_archived_filter(client: AsyncClient, alice: Account) -> 
     )
     assert arc_res.status_code == 200
     assert arc_res.json()["total"] == 1
+
+
+ALL_TYPES = ("interaction", "task", "deal", "document", "change")
+
+
+async def _contact_with_one_of_each(
+    client: AsyncClient, account: Account
+) -> tuple[str, dict[str, str]]:
+    """A contact with one item of each timeline type, and the path of each record."""
+    contact = await create_resource(client, account, "/contacts/", {"name": "Barbara Liskov"})
+    contact_id: str = contact["id"]
+
+    interaction = await create_resource(
+        client,
+        account,
+        "/interactions/",
+        {
+            "kind": "call",
+            "subject": "Kickoff call",
+            "notes": "Talked about scope",
+            "occurred_at": datetime.now(UTC).isoformat(),
+            "contact_ids": [contact_id],
+        },
+    )
+    task = await create_resource(
+        client,
+        account,
+        "/tasks/",
+        {"title": "Send offer", "description": "With rates", "contact_id": contact_id},
+    )
+    deal = await create_resource(
+        client,
+        account,
+        "/deals/",
+        {"title": "Review", "stage": "lead", "notes": "Two weeks", "contact_id": contact_id},
+    )
+    doc_res = await client.post(
+        "/documents/",
+        data={
+            "title": "Contract",
+            "description": "Signed copy",
+            "contact_ids": f'["{contact_id}"]',
+        },
+        files={"file": ("contract.pdf", b"%PDF-1.4 mock", "application/pdf")},
+        headers=account.headers,
+    )
+    assert doc_res.status_code == 201, doc_res.text
+    patch_res = await client.patch(
+        f"/contacts/{contact_id}", json={"notes": "Met in Vienna"}, headers=account.headers
+    )
+    assert patch_res.status_code == 200, patch_res.text
+
+    return contact_id, {
+        "interaction": f"/interactions/{interaction['id']}",
+        "task": f"/tasks/{task['id']}",
+        "deal": f"/deals/{deal['id']}",
+        "document": f"/documents/{doc_res.json()['id']}",
+    }
+
+
+async def test_timeline_content_of_each_type(
+    client: AsyncClient, alice: Account, fake_storage: dict[str, bytes]
+) -> None:
+    contact_id, _ = await _contact_with_one_of_each(client, alice)
+
+    res = await client.get(f"/contacts/{contact_id}/timeline", headers=alice.headers)
+    assert res.status_code == 200
+    items = {item["item_type"]: item for item in res.json()["items"]}
+
+    assert {
+        item_type: (item["title"], item["description"], set(item["metadata"]))
+        for item_type, item in items.items()
+    } == {
+        "interaction": (
+            "Kickoff call",
+            "Talked about scope",
+            {"kind", "direction", "done", "duration_minutes", "tags"},
+        ),
+        "task": (
+            "Send offer",
+            "With rates",
+            {"done", "priority", "due_date", "completed_at", "tags"},
+        ),
+        "deal": ("Review", "Two weeks", {"stage", "expected_value", "currency", "probability"}),
+        "document": ("Contract", "Signed copy", {"format", "size", "preview_key", "tags"}),
+        "change": ("Contact updated", None, {"action", "actor_id", "changes"}),
+    }
+
+
+async def test_timeline_each_type_alone(
+    client: AsyncClient, alice: Account, fake_storage: dict[str, bytes]
+) -> None:
+    contact_id, _ = await _contact_with_one_of_each(client, alice)
+
+    for item_type in ALL_TYPES:
+        res = await client.get(
+            f"/contacts/{contact_id}/timeline?types={item_type}", headers=alice.headers
+        )
+        assert res.status_code == 200
+        assert res.json()["total"] == 1
+        assert [item["item_type"] for item in res.json()["items"]] == [item_type]
+
+
+async def test_timeline_repeated_type_returns_each_item_once(
+    client: AsyncClient, alice: Account
+) -> None:
+    contact = await create_resource(client, alice, "/contacts/", {"name": "Edsger Dijkstra"})
+    contact_id = contact["id"]
+    await create_resource(
+        client, alice, "/tasks/", {"title": "Call back", "contact_id": contact_id}
+    )
+
+    res = await client.get(
+        f"/contacts/{contact_id}/timeline?types=task&types=task", headers=alice.headers
+    )
+    assert res.status_code == 200
+    assert res.json()["total"] == 1
+    assert len(res.json()["items"]) == 1
+
+
+async def test_timeline_unknown_type_is_refused(client: AsyncClient, alice: Account) -> None:
+    contact = await create_resource(client, alice, "/contacts/", {"name": "Donald Knuth"})
+
+    res = await client.get(f"/contacts/{contact['id']}/timeline?types=bogus", headers=alice.headers)
+    assert res.status_code == 422
+
+
+async def test_timeline_archived_applies_to_every_record_type(
+    client: AsyncClient, alice: Account, fake_storage: dict[str, bytes]
+) -> None:
+    contact_id, records = await _contact_with_one_of_each(client, alice)
+    for path in records.values():
+        res = await client.post(f"{path}/archive", headers=alice.headers)
+        assert res.status_code == 200, res.text
+
+    live_res = await client.get(f"/contacts/{contact_id}/timeline", headers=alice.headers)
+    assert [item["item_type"] for item in live_res.json()["items"]] == ["change"]
+
+    # History is never archived, so the change entry is in both feeds.
+    arc_res = await client.get(
+        f"/contacts/{contact_id}/timeline?archived=true", headers=alice.headers
+    )
+    assert sorted(item["item_type"] for item in arc_res.json()["items"]) == sorted(ALL_TYPES)
+
+
+def test_timeline_has_a_builder_for_every_item_type() -> None:
+    assert set(_TIMELINE_BUILDERS) == set(get_args(TimelineItemType))

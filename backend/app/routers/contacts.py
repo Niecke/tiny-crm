@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -9,6 +10,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from sqlalchemy import (
     ColumnElement,
     DateTime,
+    Select,
     String,
     case,
     cast,
@@ -435,6 +437,155 @@ async def get_contact(
     return await _get_owned(session, contact_id, user)
 
 
+# One per timeline item type: (contact_id, user_id, archived) -> that type's rows.
+TimelineBuilder = Callable[[UUID, UUID, bool], Select[Any]]
+
+
+def _timeline_interactions(contact_id: UUID, user_id: UUID, archived: bool) -> Select[Any]:
+    return (
+        select(
+            Interaction.id.label("id"),
+            literal("interaction").label("item_type"),
+            Interaction.occurred_at.label("timestamp"),
+            Interaction.subject.label("title"),
+            Interaction.notes.label("description"),
+            func.jsonb_build_object(
+                "kind",
+                Interaction.kind,
+                "direction",
+                Interaction.direction,
+                "done",
+                Interaction.done,
+                "duration_minutes",
+                Interaction.duration_minutes,
+                "tags",
+                Interaction.tags,
+            ).label("metadata"),
+        )
+        .join(interaction_contacts, interaction_contacts.c.interaction_id == Interaction.id)
+        .where(
+            interaction_contacts.c.contact_id == contact_id,
+            Interaction.user_id == user_id,
+            archived_is(Interaction, archived),
+        )
+    )
+
+
+def _timeline_tasks(contact_id: UUID, user_id: UUID, archived: bool) -> Select[Any]:
+    return select(
+        Task.id.label("id"),
+        literal("task").label("item_type"),
+        func.coalesce(Task.completed_at, Task.due_date, Task.created).label("timestamp"),
+        Task.title.label("title"),
+        Task.description.label("description"),
+        func.jsonb_build_object(
+            "done",
+            Task.done,
+            "priority",
+            Task.priority,
+            "due_date",
+            Task.due_date,
+            "completed_at",
+            Task.completed_at,
+            "tags",
+            Task.tags,
+        ).label("metadata"),
+    ).where(
+        Task.contact_id == contact_id,
+        Task.user_id == user_id,
+        archived_is(Task, archived),
+    )
+
+
+def _timeline_deals(contact_id: UUID, user_id: UUID, archived: bool) -> Select[Any]:
+    return select(
+        Deal.id.label("id"),
+        literal("deal").label("item_type"),
+        func.coalesce(Deal.stage_changed_at, Deal.created_at).label("timestamp"),
+        Deal.title.label("title"),
+        Deal.notes.label("description"),
+        func.jsonb_build_object(
+            "stage",
+            Deal.stage,
+            "expected_value",
+            Deal.expected_value,
+            "currency",
+            Deal.currency,
+            "probability",
+            Deal.probability,
+        ).label("metadata"),
+    ).where(
+        Deal.contact_id == contact_id,
+        Deal.user_id == user_id,
+        archived_is(Deal, archived),
+    )
+
+
+def _timeline_documents(contact_id: UUID, user_id: UUID, archived: bool) -> Select[Any]:
+    return (
+        select(
+            Document.id.label("id"),
+            literal("document").label("item_type"),
+            cast(Document.created_at, DateTime(timezone=True)).label("timestamp"),
+            Document.title.label("title"),
+            Document.description.label("description"),
+            func.jsonb_build_object(
+                "format",
+                Document.format,
+                "size",
+                Document.size,
+                "preview_key",
+                Document.preview_key,
+                "tags",
+                Document.tags,
+            ).label("metadata"),
+        )
+        .join(document_contacts, document_contacts.c.document_id == Document.id)
+        .where(
+            document_contacts.c.contact_id == contact_id,
+            Document.user_id == user_id,
+            archived_is(Document, archived),
+        )
+    )
+
+
+def _timeline_changes(contact_id: UUID, user_id: UUID, archived: bool) -> Select[Any]:
+    # History is never archived, so `archived` does not filter it.
+    return select(
+        AuditEvent.id.label("id"),
+        literal("change").label("item_type"),
+        AuditEvent.created_at.label("timestamp"),
+        case(
+            (AuditEvent.action == "update", "Contact updated"),
+            (AuditEvent.action == "archive", "Contact archived"),
+            (AuditEvent.action == "restore", "Contact restored"),
+            else_=AuditEvent.action,
+        ).label("title"),
+        cast(None, String).label("description"),
+        func.jsonb_build_object(
+            "action",
+            AuditEvent.action,
+            "actor_id",
+            AuditEvent.actor_id,
+            "changes",
+            AuditEvent.changes,
+        ).label("metadata"),
+    ).where(
+        AuditEvent.entity_type == "contact",
+        AuditEvent.entity_id == contact_id,
+        AuditEvent.user_id == user_id,
+    )
+
+
+_TIMELINE_BUILDERS: dict[TimelineItemType, TimelineBuilder] = {
+    "interaction": _timeline_interactions,
+    "task": _timeline_tasks,
+    "deal": _timeline_deals,
+    "document": _timeline_documents,
+    "change": _timeline_changes,
+}
+
+
 @router.get("/{contact_id}/timeline", response_model=Page[TimelineItemRead])
 async def get_contact_timeline(
     contact_id: UUID,
@@ -452,147 +603,11 @@ async def get_contact_timeline(
     """
     await _get_owned(session, contact_id, user)
 
-    parsed_types = set(types) if types else set()
-
-    subqueries = []
-
-    if not parsed_types or "interaction" in parsed_types:
-        q_interactions = (
-            select(
-                Interaction.id.label("id"),
-                literal("interaction").label("item_type"),
-                Interaction.occurred_at.label("timestamp"),
-                Interaction.subject.label("title"),
-                Interaction.notes.label("description"),
-                func.jsonb_build_object(
-                    "kind",
-                    Interaction.kind,
-                    "direction",
-                    Interaction.direction,
-                    "done",
-                    Interaction.done,
-                    "duration_minutes",
-                    Interaction.duration_minutes,
-                    "tags",
-                    Interaction.tags,
-                ).label("metadata"),
-            )
-            .join(interaction_contacts, interaction_contacts.c.interaction_id == Interaction.id)
-            .where(
-                interaction_contacts.c.contact_id == contact_id,
-                Interaction.user_id == user.id,
-                archived_is(Interaction, archived),
-            )
-        )
-        subqueries.append(q_interactions)
-
-    if not parsed_types or "task" in parsed_types:
-        q_tasks = select(
-            Task.id.label("id"),
-            literal("task").label("item_type"),
-            func.coalesce(Task.completed_at, Task.due_date, Task.created).label("timestamp"),
-            Task.title.label("title"),
-            Task.description.label("description"),
-            func.jsonb_build_object(
-                "done",
-                Task.done,
-                "priority",
-                Task.priority,
-                "due_date",
-                Task.due_date,
-                "completed_at",
-                Task.completed_at,
-                "tags",
-                Task.tags,
-            ).label("metadata"),
-        ).where(
-            Task.contact_id == contact_id,
-            Task.user_id == user.id,
-            archived_is(Task, archived),
-        )
-        subqueries.append(q_tasks)
-
-    if not parsed_types or "deal" in parsed_types:
-        q_deals = select(
-            Deal.id.label("id"),
-            literal("deal").label("item_type"),
-            func.coalesce(Deal.stage_changed_at, Deal.created_at).label("timestamp"),
-            Deal.title.label("title"),
-            Deal.notes.label("description"),
-            func.jsonb_build_object(
-                "stage",
-                Deal.stage,
-                "expected_value",
-                Deal.expected_value,
-                "currency",
-                Deal.currency,
-                "probability",
-                Deal.probability,
-            ).label("metadata"),
-        ).where(
-            Deal.contact_id == contact_id,
-            Deal.user_id == user.id,
-            archived_is(Deal, archived),
-        )
-        subqueries.append(q_deals)
-
-    if not parsed_types or "document" in parsed_types:
-        q_documents = (
-            select(
-                Document.id.label("id"),
-                literal("document").label("item_type"),
-                cast(Document.created_at, DateTime(timezone=True)).label("timestamp"),
-                Document.title.label("title"),
-                Document.description.label("description"),
-                func.jsonb_build_object(
-                    "format",
-                    Document.format,
-                    "size",
-                    Document.size,
-                    "preview_key",
-                    Document.preview_key,
-                    "tags",
-                    Document.tags,
-                ).label("metadata"),
-            )
-            .join(document_contacts, document_contacts.c.document_id == Document.id)
-            .where(
-                document_contacts.c.contact_id == contact_id,
-                Document.user_id == user.id,
-                archived_is(Document, archived),
-            )
-        )
-        subqueries.append(q_documents)
-
-    if not parsed_types or "change" in parsed_types:
-        q_changes = select(
-            AuditEvent.id.label("id"),
-            literal("change").label("item_type"),
-            AuditEvent.created_at.label("timestamp"),
-            case(
-                (AuditEvent.action == "update", "Contact updated"),
-                (AuditEvent.action == "archive", "Contact archived"),
-                (AuditEvent.action == "restore", "Contact restored"),
-                else_=AuditEvent.action,
-            ).label("title"),
-            cast(None, String).label("description"),
-            func.jsonb_build_object(
-                "action",
-                AuditEvent.action,
-                "actor_id",
-                AuditEvent.actor_id,
-                "changes",
-                AuditEvent.changes,
-            ).label("metadata"),
-        ).where(
-            AuditEvent.entity_type == "contact",
-            AuditEvent.entity_id == contact_id,
-            AuditEvent.user_id == user.id,
-        )
-        subqueries.append(q_changes)
-
-    if not subqueries:
-        return Page[TimelineItemRead](items=[], total=0, skip=skip, limit=limit)
+    subqueries = [
+        build(contact_id, user.id, archived)
+        for item_type, build in _TIMELINE_BUILDERS.items()
+        if not types or item_type in types
+    ]
 
     u = union_all(*subqueries).subquery("timeline")
     count_q = select(func.count()).select_from(u)
