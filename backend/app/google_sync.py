@@ -261,11 +261,12 @@ async def disconnect(session: AsyncSession, user_id: UUID, client: PeopleClient 
 
 
 MatchedOn = Literal["email", "phone"]
+Pair = tuple[Contact, Person, MatchedOn]
 
 
 @dataclass
 class Matching:
-    pairs: list[tuple[Contact, Person, MatchedOn]] = field(default_factory=list)
+    pairs: list[Pair] = field(default_factory=list)
     ambiguous: list[tuple[Contact, list[Person]]] = field(default_factory=list)
     crm_only: list[Contact] = field(default_factory=list)
     google_only: list[Person] = field(default_factory=list)
@@ -601,14 +602,30 @@ class _Run:
         labelled = [p for p in matching.google_only if in_group(p, self.label)]
         # A Google contact labelled again after it was unlabelled (or deleted
         # and restored) finds its old CRM contact, which loses the tag.
-        relabelled = match(tagged, labelled)
-        relinked = {p["resourceName"] for _, p, _ in relabelled.pairs}
+        relabelled = match(tagged, labelled).pairs
+        relinked = {p["resourceName"] for _, p, _ in relabelled}
         labelled = [p for p in labelled if p["resourceName"] not in relinked]
 
+        self._report_preview(matching, relabelled, labelled)
+        if self.dry_run:
+            for contact, person, _ in [*matching.pairs, *relabelled]:
+                self._merge_pair(_dry_link(contact, person), contact, person, None)
+            return
+
+        # Created in Google first, so the CRM never links to a contact that
+        # does not exist. The label is set on creation and again explicitly.
+        created = await self._create_in_google(matching.crm_only)
+        pairs = await self._label_in_google(created, matching.pairs)
+        self._link_pairs(pairs, relabelled)
+        await self._create_in_crm(labelled)
+
+    def _report_preview(
+        self, matching: Matching, relabelled: list[Pair], labelled: list[Person]
+    ) -> None:
         report = self.report
         report.matches = [
             SyncMatch(contact=_contact_ref(c), google=_google_ref(p), matched_on=on)
-            for c, p, on in [*matching.pairs, *relabelled.pairs]
+            for c, p, on in [*matching.pairs, *relabelled]
         ]
         report.ambiguous = [
             SyncAmbiguous(contact=_contact_ref(c), candidates=[_google_ref(p) for p in people])
@@ -617,17 +634,14 @@ class _Run:
         report.create_in_google = [_contact_ref(c) for c in matching.crm_only]
         report.create_in_crm = [_google_ref(p) for p in labelled]
 
-        if self.dry_run:
-            for contact, person, _ in [*matching.pairs, *relabelled.pairs]:
-                self._merge_pair(_dry_link(contact, person), contact, person, None)
-            return
+    async def _create_in_google(self, contacts: list[Contact]) -> list[str]:
+        """Create these contacts in Google and return their resource names.
 
-        # Created in Google first, so the CRM never links to a contact that
-        # does not exist. The label is set on creation and again explicitly.
-        # Each batch is linked and committed as soon as Google answers: what
-        # Google holds is never forgotten, whatever fails after it.
+        Each batch is linked and committed as soon as Google answers: what
+        Google holds is never forgotten, whatever fails after it.
+        """
         created: list[Person] = []
-        for chunk in _chunks(matching.crm_only, BATCH_LIMIT):
+        for chunk in _chunks(contacts, BATCH_LIMIT):
             bodies = [
                 {
                     **new_person(contact_to_fields(c)),
@@ -648,33 +662,35 @@ class _Run:
                 self._settle(link, contact, person)
             created.extend(made)
             await self._checkpoint()
+        return [p["resourceName"] for p in created]
 
-        unlabelled = [
-            p["resourceName"] for _, p, _ in matching.pairs if not in_group(p, self.label)
-        ]
-        to_label = [p["resourceName"] for p in created]
-        pairs = matching.pairs
-        if to_label or unlabelled:
-            await self.client.add_to_group(self.access, self.label, to_label + unlabelled)
+    async def _label_in_google(self, created: list[str], pairs: list[Pair]) -> list[Pair]:
+        """Put the label on what was created and matched; return the pairs to link."""
+        unlabelled = [p["resourceName"] for _, p, _ in pairs if not in_group(p, self.label)]
+        if created or unlabelled:
+            await self.client.add_to_group(self.access, self.label, created + unlabelled)
         if unlabelled:
             # Joining the label gave them new etags; an update needs those.
             fresh = {
                 p["resourceName"]: p for p in await self.client.get_people(self.access, unlabelled)
             }
             pairs = [(c, fresh.get(p["resourceName"], p), on) for c, p, on in pairs]
+        return pairs
 
+    def _link_pairs(self, pairs: list[Pair], relabelled: list[Pair]) -> None:
         for contact, person, _ in pairs:
             link = self._new_link(contact, person["resourceName"])
             self._merge_pair(link, contact, person, None)
 
-        for contact, person, _ in relabelled.pairs:
+        for contact, person, _ in relabelled:
             before = snapshot(contact)
             contact.tags = [t for t in contact.tags if t != DELETED_TAG]
             record_update(self.session, self.user, contact, before)
             link = self._new_link(contact, person["resourceName"])
             self._merge_pair(link, contact, person, None)
 
-        for person in labelled:
+    async def _create_in_crm(self, people: list[Person]) -> None:
+        for person in people:
             fields = person_to_fields(person)
             # A new record, so no history entry: like any other create.
             contact = Contact(id=uuid4(), user_id=self.user.id, name=_name_for(fields), tags=[])
