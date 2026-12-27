@@ -6,8 +6,7 @@ from pydantic import BaseModel, StringConstraints, field_validator, model_valida
 
 from app.schemas.page import Page
 
-# Mirror ENTITY_TYPES, ACTIONS and STATUSES in app/models/proposal.py: one
-# definition of each set that the API can enforce.
+# The one definition of each set, enforced by the API.
 EntityType = Literal[
     "contact",
     "organization",

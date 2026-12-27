@@ -66,19 +66,7 @@ export function targetRecord(queryClient: QueryClient, api: Api, type: ProposalE
   }
 }
 
-// Which lists change when a proposal is applied, so the pages behind the
-// inbox are not left showing the old state.
-export const entityKeys: Record<ProposalEntity, string> = {
-  contact: 'contacts',
-  organization: 'organizations',
-  deal: 'deals',
-  task: 'tasks',
-  interaction: 'interactions',
-  lead_candidate: 'leads',
-  sequence_enrollment: 'sequences',
-}
-
-export const entityLabels: Record<ProposalEntity, string> = {
+const entityLabels: Record<ProposalEntity, string> = {
   contact: 'contact',
   organization: 'organization',
   deal: 'deal',

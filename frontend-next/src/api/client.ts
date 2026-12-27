@@ -1,5 +1,5 @@
 import createClient, { type Client, type Middleware } from 'openapi-fetch'
-import { clearTokens, expiresSoon, getRefreshToken, getToken, setTokens } from '../token'
+import { clearTokens, expiresSoon, getLegacyRefreshToken, getToken, setToken } from '../token'
 import type { paths } from './schema'
 
 // The API client, typed end to end from the backend's OpenAPI schema
@@ -19,20 +19,25 @@ export class ApiError extends Error {
   }
 }
 
-// Trades the refresh token for a new pair. A refusal (401) means the session
-// is over — signed out, revoked by a password change, or idle too long — and
-// the tokens go. Anything else (offline, a 5xx) leaves them for the next try.
+// Trades the refresh token for a new pair. The browser holds it in an HttpOnly
+// cookie and sends it along; only a session from before the cookie still has
+// one to put in the body. A refusal (401) means the session is over — signed
+// out, revoked by a password change, or idle too long — and the tokens go.
+// Anything else (offline, a 5xx) leaves them for the next try.
 async function renew(refresher: Api): Promise<boolean> {
-  const refresh_token = getRefreshToken()
-  if (!refresh_token) return false
+  // Signed out here. The cookie may outlive that (an unreachable API cannot
+  // delete it), and must not sign anyone back in.
+  const before = getToken()
+  if (!before) return false
+  const refresh_token = getLegacyRefreshToken()
   try {
-    const { data, response } = await refresher.POST('/auth/jwt/refresh', { body: { refresh_token } })
+    const { data, response } = await refresher.POST('/auth/jwt/refresh', refresh_token ? { body: { refresh_token } } : {})
     if (data) {
-      setTokens(data)
+      setToken(data)
       return true
     }
     // Unless another tab stored a newer pair while this one was on the way.
-    if (response.status === 401 && getRefreshToken() === refresh_token) clearTokens()
+    if (response.status === 401 && getToken() === before) clearTokens()
     return false
   } catch {
     return false

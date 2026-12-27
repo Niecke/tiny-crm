@@ -9,6 +9,12 @@ valid for ACCESS_TOKEN_LIFETIME_SECONDS. Every authenticated request also checks
 that the session still exists — one primary-key lookup — so a signed-out token
 stops working immediately rather than when it expires.
 
+**Where they travel.** The access token is in the response body, and the client
+sends it back as a bearer token. The refresh token is only ever set as an
+HttpOnly cookie (app/routers/auth.py): it lives for months, so a script injected
+into the page must not be able to read it. A request body may still carry one,
+from a client signed in before the cookie.
+
 **Refresh token.** `<sid>.<generation>.<mac>`, where the MAC is an HMAC of the
 first two parts under JWT_SECRET. Nothing secret is stored: the row keeps only
 the current generation, and the token is recomputed to check it. Each refresh
@@ -58,7 +64,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.config import settings
 from app.db import Base
-from app.schemas.auth import TokenPair
 
 logger = logging.getLogger(__name__)
 
@@ -90,9 +95,14 @@ class AccessClaims(NamedTuple):
     session_id: UUID
 
 
+class IssuedTokens(NamedTuple):
+    access_token: str
+    refresh_token: str
+
+
 class Rotated(NamedTuple):
     user_id: UUID
-    tokens: TokenPair
+    tokens: IssuedTokens
 
 
 def _mac(session_id: UUID, generation: int) -> bytes:
@@ -120,17 +130,18 @@ def _parse_refresh_token(token: str) -> tuple[UUID, int] | None:
     return session_id, generation
 
 
-def _tokens(user_id: UUID, session_id: UUID, generation: int) -> TokenPair:
+def is_genuine_refresh_token(token: str) -> bool:
+    """Whether this server signed the token; says nothing about its session."""
+    return _parse_refresh_token(token) is not None
+
+
+def _tokens(user_id: UUID, session_id: UUID, generation: int) -> IssuedTokens:
     access = generate_jwt(
         {"sub": str(user_id), "sid": str(session_id), "aud": ACCESS_TOKEN_AUDIENCE},
         settings.jwt_secret,
         settings.access_token_lifetime_seconds,
     )
-    return TokenPair(
-        access_token=access,
-        expires_in=settings.access_token_lifetime_seconds,
-        refresh_token=_refresh_token(session_id, generation),
-    )
+    return IssuedTokens(access, _refresh_token(session_id, generation))
 
 
 def read_access_token(token: str) -> AccessClaims | None:
@@ -145,6 +156,12 @@ def read_access_token(token: str) -> AccessClaims | None:
         return AccessClaims(UUID(data["sub"]), UUID(data["sid"]))
     except (jwt.PyJWTError, KeyError, TypeError, ValueError):
         return None
+
+
+def bearer_claims(authorization: str) -> AccessClaims | None:
+    """`read_access_token` for the value of an `Authorization` header."""
+    scheme, _, token = authorization.partition(" ")
+    return read_access_token(token) if scheme.lower() == "bearer" else None
 
 
 async def session_is_open(db: AsyncSession, claims: AccessClaims) -> bool:
@@ -178,7 +195,7 @@ async def lock_open_session(db: AsyncSession, session_id: UUID, user_id: UUID) -
     return found is not None
 
 
-async def open_session(db: AsyncSession, user_id: UUID) -> TokenPair:
+async def open_session(db: AsyncSession, user_id: UUID) -> IssuedTokens:
     now = datetime.now(UTC)
     # Nothing else deletes a session that simply ran out, so a login sweeps
     # the user's own.

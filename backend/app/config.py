@@ -98,6 +98,10 @@ class Settings(BaseSettings):
     # user, and per address for everything without a valid token.
     rate_limit_user_per_minute: int = 300
     rate_limit_ip_per_minute: int = 120
+    # Unfinished requests without a valid token, per address and pod (#628).
+    # Keep it well below uvicorn's --limit-concurrency (Dockerfile).
+    rate_limit_ip_in_flight: int = 20
+    rate_limit_user_in_flight: int = 40
     # Expensive endpoints, per user and window: document uploads (stored and
     # rendered) and new captures.
     rate_limit_uploads: int = 30
@@ -310,6 +314,24 @@ class Settings(BaseSettings):
             "PAPERLESS_PUBLIC_URL": self.paperless_public_url,
         }
         return [name for name, value in required.items() if not value]
+
+    def missing_research_settings(self) -> list[str]:
+        """Env vars that must be set before AI research works; a key that is not
+        a Fernet key counts as not set."""
+        return [] if self.research_configured() else ["RESEARCH_ENCRYPTION_KEY"]
+
+    def missing_card_settings(self) -> list[str]:
+        """Env vars that must be set before a business card can be read."""
+        return [] if self.anthropic_api_key else ["ANTHROPIC_API_KEY"]
+
+    def missing_slack_settings(self) -> list[str]:
+        """Env vars that must be set before anything can be posted to Slack."""
+        return [] if self.slack_webhook_url else ["SLACK_WEBHOOK_URL"]
+
+    def missing_briefing_settings(self) -> list[str]:
+        """Env vars that must be set before the worker sends the briefing and the
+        digest on schedule. Sending them also needs mail."""
+        return [] if self.scheduled_briefings_enabled else ["SCHEDULED_BRIEFINGS_ENABLED"]
 
     def insecure_defaults(self) -> list[str]:
         """Env vars still sitting on a built-in default that is unsafe to deploy.

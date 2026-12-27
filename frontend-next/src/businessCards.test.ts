@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest'
-import { canStore, cropRect, importCard, toBase64 } from './businessCards'
+import { canStore, cropRect, importCard } from './businessCards'
 import { NO_CHANNEL_BASIS } from './contacts'
 import { contact } from './test/fixtures'
-import { http, server, testApi } from './test/server'
+import { http, server, testApi, useNodeFiles } from './test/server'
 
 describe('cropRect', () => {
   test('widens the box by 2% of its size on each side', () => {
@@ -35,21 +35,28 @@ test('only a redrawn JPEG can be stored, never the original file', () => {
   expect(canStore(new Blob(['other'], { type: 'image/heic' }), original)).toBe(false)
 })
 
-test('toBase64 encodes the bytes, without a data: prefix', async () => {
-  expect(await toBase64(new Blob([new Uint8Array([0xff, 0xd8, 0xff])]))).toBe('/9j/')
-})
-
-test('importCard sends the photos with the checked card', async () => {
-  let sent: unknown
+test.each([
+  ['both sides', { front: 3, back: 2 }],
+  ['only the back', { front: null, back: 2 }],
+  ['no photo', { front: null, back: null }],
+])('importCard sends the checked card with %s', async (_, sizes) => {
+  useNodeFiles()
+  let form: FormData | undefined
   server.use(
     http.post('/business-cards/import', async ({ request, response }) => {
-      sent = await request.json()
+      form = await request.formData()
       return response(201).json(contact())
     }),
   )
-  await importCard(testApi(), {
-    contact: { name: 'Ada Lovelace', tags: [], ...NO_CHANNEL_BASIS },
-    photos: ['/9j/'],
-  })
-  expect(sent).toMatchObject({ contact: { name: 'Ada Lovelace' }, photos: ['/9j/'] })
+  const photo = (size: number | null) => (size ? new Blob([new Uint8Array(size)], { type: 'image/jpeg' }) : null)
+  await importCard(
+    testApi(),
+    { contact: { name: 'Ada Lovelace', tags: [], ...NO_CHANNEL_BASIS } },
+    { front: photo(sizes.front), back: photo(sizes.back) },
+  )
+  expect(JSON.parse(form?.get('card') as string)).toMatchObject({ contact: { name: 'Ada Lovelace' } })
+  for (const side of ['front', 'back'] as const) {
+    const file = form?.get(side) as File | null
+    expect(file && [file.size, file.type]).toEqual(sizes[side] && [sizes[side], 'image/jpeg'])
+  }
 })

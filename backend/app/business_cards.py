@@ -255,6 +255,16 @@ class TransientCardReadError(CardReadError):
     """A failure that waiting can cure: the same photos are worth another try."""
 
 
+class CardServiceError(CardReadError):
+    """Anthropic refused the request: a bad key or model, no credit. Unlike a
+    photo that cannot be read, it says something about the setup."""
+
+    def __init__(self, message: str, *, summary: str) -> None:
+        super().__init__(message)
+        # For the System page: the status and a fixed reason, no reply text.
+        self.summary = summary
+
+
 class CardReadUsage(BaseModel):
     """What one read cost: the model that answered and the tokens it billed.
 
@@ -358,7 +368,10 @@ class ClaudeCardReader:
                 raise TransientCardReadError(
                     "The card reader is temporarily unavailable — try again later."
                 ) from None
-            raise CardReadError("The card reader refused the request.") from None
+            refused = "The card reader refused the request."
+            if _about_the_setup(exc):
+                raise CardServiceError(refused, summary=_setup_summary(exc)) from None
+            raise CardReadError(refused) from None
         except ValidationError:
             # A refusal or a cut-off answer is not the JSON the schema asks
             # for, and the SDK's parser gives up on it before returning.
@@ -384,6 +397,43 @@ class ClaudeCardReader:
             usage.output_tokens,
         )
         return CardRead(reading, usage)
+
+
+def _about_the_setup(exc: anthropic.APIStatusError) -> bool:
+    """Whether a refusal is about the key, the account, the model or what we ask
+    of it. Anything else, such as a 400 or 413 over one photo, is about that
+    request only."""
+    if exc.status_code in (401, 402, 403, 404):
+        return True
+    if exc.status_code != 400:
+        return False
+    reason = _api_error(exc).lower()
+    if "billing" in reason or "credit balance" in reason:
+        return True
+    # A fault in a photo is reported against the message that carries it.
+    return "messages." not in reason and any(word in reason for word in _SETUP_WORDS)
+
+
+def _setup_summary(exc: anthropic.APIStatusError) -> str:
+    """Why the setup was refused, in words of our own."""
+    reason = {
+        401: "the API key was refused",
+        402: "the account cannot be billed",
+        403: "the API key has no permission for this",
+        404: "no such model as BUSINESS_CARD_MODEL",
+    }.get(exc.status_code)
+    if reason is None:
+        text = _api_error(exc).lower()
+        reason = (
+            "the account cannot be billed"
+            if "billing" in text or "credit balance" in text
+            else "BUSINESS_CARD_MODEL does not take the request"
+        )
+    return f"The card reader refused the request (HTTP {exc.status_code}): {reason}"
+
+
+# What a 400 names when BUSINESS_CARD_MODEL does not take the request.
+_SETUP_WORDS = ("model", "output_config", "effort", "beta", "fallback")
 
 
 def _api_error(exc: anthropic.APIStatusError) -> str:

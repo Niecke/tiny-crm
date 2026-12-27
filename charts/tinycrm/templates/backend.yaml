@@ -160,6 +160,9 @@ spec:
             {{- end }}
             - name: MAIL_FROM_NAME
               value: {{ .Values.backend.mail.fromName | quote }}
+            # The System page's card test looks up the model the worker uses.
+            - name: BUSINESS_CARD_MODEL
+              value: {{ .Values.backend.businessCards.model | quote }}
             # Which LLM URLs a user's research settings may point at.
             - name: RESEARCH_ALLOW_PRIVATE_HOSTS
               value: {{ .Values.backend.research.allowPrivateHosts | quote }}

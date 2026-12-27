@@ -23,11 +23,13 @@ from app.business_cards import (
     CardImage,
     CardRead,
     CardReadError,
+    CardServiceError,
     TransientCardReadError,
     get_card_reader,
     sniff_image_type,
 )
 from app.db import _session_factory
+from app.integrations import recording
 from app.jobs import CARDS_QUEUE, DEFAULT_QUEUE, jobs_app
 from app.models.business_card import BusinessCardScanRow
 
@@ -100,7 +102,8 @@ async def _read(photos: list[bytes]) -> CardRead:
     async with get_card_reader() as reader:
         if reader is None:
             raise CardReadError(NOT_CONFIGURED)
-        read = await reader.read(images)
+        async with recording("cards", CardServiceError, TransientCardReadError):
+            read = await reader.read(images)
     if not read.reading.names_someone:
         raise CardReadError(NOTHING_READ)
     if len(images) == 1:

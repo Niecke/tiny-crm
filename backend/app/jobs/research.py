@@ -29,7 +29,7 @@ from app.db import _session_factory
 from app.jobs import RESEARCH_QUEUE, jobs_app
 from app.models.research import ACTIVE_STATUSES, ResearchRun, ResearchSettings
 from app.proposals import entity_label, load_target
-from app.research import provider_for, research, stage_findings, subject_of
+from app.research import note_outcome, provider_for, research, stage_findings, subject_of
 from app.research_client import ResearchError
 from app.schemas.research import ResearchFocus, ResearchTarget
 
@@ -55,6 +55,16 @@ async def _fail(run_id: UUID, error: str) -> None:
         await session.commit()
 
 
+async def _note(user_id: UUID, error: str | None) -> None:
+    """`note_outcome` in a transaction of its own; it never fails the run."""
+    try:
+        async with _session_factory() as session:
+            await note_outcome(session, user_id, error)
+            await session.commit()
+    except Exception as exc:
+        logger.warning("Outcome of AI research not recorded: %s", type(exc).__name__)
+
+
 async def _run(run_id: UUID) -> None:
     async with _session_factory() as session:
         run = await _locked_run(session, run_id)
@@ -72,11 +82,29 @@ async def _run(run_id: UUID) -> None:
         row = await load_target(session, target_type, target_id, user)
         require_live(row, entity_label(target_type))
         subject = await subject_of(session, target_type, row)
-        provider = provider_for(settings_row)
-        run.status = "running"
-        await session.commit()
+        user_id = run.user_id
+        try:
+            provider = provider_for(settings_row)
+        except ResearchError as exc:
+            # A key this worker cannot read. Noted below, once the lock is gone.
+            unusable: ResearchError | None = exc
+        else:
+            unusable = None
+            run.status = "running"
+            await session.commit()
+    if unusable is not None:
+        await _note(user_id, str(unusable))
+        raise unusable
 
-    findings = await research(provider, subject, focus)
+    try:
+        findings = await research(provider, subject, focus)
+    except ResearchError as exc:
+        if not exc.about_one_run:
+            await _note(user_id, str(exc))
+        raise
+    # Without a call to the model, its key has not been shown to work.
+    if findings.asked:
+        await _note(user_id, None)
 
     async with _session_factory() as session:
         run = await _locked_run(session, run_id)

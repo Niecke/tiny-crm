@@ -8,7 +8,7 @@ import { clearCardUploads, keepUpload } from './cardUploads'
 import { routeTree } from './routeTree.gen'
 import { contact, me } from './test/fixtures'
 import { withQueryClient } from './test/query'
-import { http, server, testApi } from './test/server'
+import { http, server, testApi, useNodeFiles } from './test/server'
 
 let token: string | null = 'token'
 
@@ -17,7 +17,7 @@ vi.mock('./theme', async (importOriginal) => ({ ...(await importOriginal<object>
 vi.mock('./token', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   getToken: () => token,
-  setTokens: () => {
+  setToken: () => {
     token = 'token'
   },
 }))
@@ -88,22 +88,49 @@ describe('card scan page', () => {
   }, 20000)
 
   test('saving sends the photos the tab still holds, with the scan', async () => {
+    useNodeFiles()
     URL.createObjectURL = () => 'blob:card'
     URL.revokeObjectURL = () => undefined
     // jsdom cannot decode an image, so there is nothing to crop.
     HTMLImageElement.prototype.decode = () => Promise.reject(new Error('no canvas'))
     const sent = new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: 'image/jpeg' })
     keepUpload(scan.id, { front: new File(['original'], 'front.heic'), back: null }, { front: sent, back: null })
-    let body: unknown
+    let form: FormData | undefined
     server.use(
       http.post('/business-cards/import', async ({ request, response }) => {
-        body = await request.json()
+        form = await request.formData()
         return response(201).json(contact())
       }),
     )
     open(`/contacts/scan?scan=${scan.id}`, ready)
     await userEvent.click(await screen.findByRole('button', { name: 'Save contact' }, { timeout: 5000 }))
-    await vi.waitFor(() => expect(body).toMatchObject({ scan_id: scan.id, photos: ['/9j/'] }))
+    await vi.waitFor(() => expect(form).toBeDefined())
+    expect(JSON.parse(form?.get('card') as string)).toMatchObject({ scan_id: scan.id })
+    const front = form?.get('front') as File
+    expect([front.size, front.type]).toEqual([3, 'image/jpeg'])
+    expect(form?.has('back')).toBe(false)
+  }, 20000)
+
+  test('a back that alone can be stored is sent as the back', async () => {
+    useNodeFiles()
+    URL.createObjectURL = () => 'blob:card'
+    URL.revokeObjectURL = () => undefined
+    HTMLImageElement.prototype.decode = () => Promise.reject(new Error('no canvas'))
+    // The front could not be redrawn, so it is still the original file.
+    const front = new File(['original'], 'front.heic')
+    const back = new Blob([new Uint8Array([0xff, 0xd8])], { type: 'image/jpeg' })
+    keepUpload(scan.id, { front, back: new File(['original'], 'back.heic') }, { front, back })
+    let form: FormData | undefined
+    server.use(
+      http.post('/business-cards/import', async ({ request, response }) => {
+        form = await request.formData()
+        return response(201).json(contact())
+      }),
+    )
+    open(`/contacts/scan?scan=${scan.id}`, ready)
+    await userEvent.click(await screen.findByRole('button', { name: 'Save contact' }, { timeout: 5000 }))
+    await vi.waitFor(() => expect((form?.get('back') as File | null)?.size).toBe(2))
+    expect(form?.has('front')).toBe(false)
   }, 20000)
 
   test('a review without the photos says they will not be kept', async () => {
@@ -115,7 +142,7 @@ describe('card scan page', () => {
     token = null
     server.use(
       http.post('/auth/jwt/login', ({ response }) =>
-        response.untyped(Response.json({ access_token: 'a', refresh_token: 'r', token_type: 'bearer' })),
+        response.untyped(Response.json({ access_token: 'a', token_type: 'bearer' })),
       ),
     )
     const { queryClient } = open('/login?redirect=%2Fcontacts%2Fscan')

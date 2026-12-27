@@ -42,7 +42,7 @@ export const isOverdue = (p: Pick<ProfileRead, 'review_due_on'>, today: string) 
 export const todayIso = (now: Date = new Date()) =>
   `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 
-export type ProfileSort = 'last_reviewed' | '-last_reviewed'
+type ProfileSort = 'last_reviewed' | '-last_reviewed'
 
 export type ProfileFilters = {
   q?: string

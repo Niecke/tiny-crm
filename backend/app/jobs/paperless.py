@@ -35,6 +35,7 @@ from sqlalchemy import update
 import app.models  # noqa: F401
 from app.config import settings
 from app.db import _session_factory
+from app.integrations import record_failure, record_ok
 from app.jobs import DEFAULT_QUEUE, jobs_app
 from app.models.document import EXTENSIONS, Document
 from app.models.paperless import RUNNING_STATUSES, PaperlessHandover
@@ -149,7 +150,12 @@ async def _recording_failure(
     """Run `work`; before an exception that no retry follows, write `failed` to
     the handover. The exception goes on, so the job shows on the System page."""
     try:
-        await work
+        try:
+            await work
+        except PaperlessError as exc:
+            if not exc.about_one_file:
+                await record_failure("paperless", str(exc))
+            raise
     except retried as exc:
         if last_attempt:
             if isinstance(exc, StillProcessing):
@@ -243,6 +249,8 @@ async def _send(document_id: UUID) -> None:
         # The file certainly did not arrive, so a retry may POST again.
         await _set(document_id, ("uploading",), status="queued")
         raise
+    # Only an accepted upload: a read that works says nothing about the right to add.
+    await record_ok("paperless")
     if await _set(
         document_id,
         ("uploading",),
