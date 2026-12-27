@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, type LinkProps, useRouteContext, useRouter } from '@tanstack/react-router'
+import { Link, type LinkProps, useLocation, useRouteContext, useRouter } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import {
   Button as AriaButton,
@@ -55,7 +55,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [menuOpen, setMenuOpen] = useOpenOnEntry()
   // Held here rather than in NavLinks: the sidebar stays mounted on a phone,
   // and it and the menu must not drift apart.
-  const [collapsed, setCollapsed] = useCollapsedGroups()
+  const pathname = useLocation({ select: (l) => l.pathname })
+  const [collapsed, setCollapsed] = useCollapsedGroups(pathname)
   // What is waiting, by the entry it is shown on. A collapsed group adds up
   // its own.
   const counts: Counts = {
@@ -167,13 +168,15 @@ function NavLinks({
           >
             <Heading level={2}>
               <AriaButton slot="trigger" className="nav-group-trigger">
-                <span className="nav-group-chevron" aria-hidden="true" />
                 <span className="nav-group-label">{group.label}</span>
                 {!isExpanded && sum > 0 && (
                   <span className="nav-count" aria-label={`${sum} open`}>
                     {sum}
                   </span>
                 )}
+                <svg className="nav-group-chevron" aria-hidden="true" viewBox="0 0 16 16">
+                  <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth={2} />
+                </svg>
               </AriaButton>
             </Heading>
             <DisclosurePanel>
