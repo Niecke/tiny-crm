@@ -23,7 +23,7 @@ const some: Counts = { tasks: 1, approvals: 2, inbox: 3, watches: 4, retention: 
 const none: Counts = { tasks: 0, approvals: 0, inbox: 0, watches: 0, retention: 0 }
 
 // Opens the data retention page, the simplest there is, inside the real shell,
-// and returns the desktop sidebar once it is there.
+// and returns the desktop sidebar once it is there, with the router.
 async function open(counts: Counts = some) {
   const page = (total: number) => HttpResponse.json({ items: [], total, skip: 0, limit: 1 })
   server.use(
@@ -49,10 +49,10 @@ async function open(counts: Counts = some) {
   const sidebar = await screen.findByRole('complementary', undefined, slow)
   // Every count has arrived once nothing is being fetched any more.
   await waitFor(() => expect(queryClient.isFetching()).toBe(0), slow)
-  return within(sidebar)
+  return { ...within(sidebar), router }
 }
 
-type Sidebar = Awaited<ReturnType<typeof open>>
+type Sidebar = Omit<Awaited<ReturnType<typeof open>>, 'router'>
 
 const heading = (scope: Sidebar, name: string) => scope.getByRole('button', { name: new RegExp(`^${name}`) })
 
@@ -181,5 +181,8 @@ describe('sidebar', () => {
 
     await userEvent.click(menu.getByRole('link', { name: 'Leads' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    // The leads page loads lazily: left running, it finishes after jsdom is gone.
+    await waitFor(() => expect(sidebar.router.state.status).toBe('idle'), slow)
+    expect(sidebar.router.state.location.pathname).toBe('/leads')
   }, 20000)
 })
