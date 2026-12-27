@@ -48,6 +48,17 @@
   --space-6: 32px;
 
   --sidebar-width: 224px;
+
+  /* The sidebar's rows, in px: rem would follow the 15px root. */
+  --nav-font-size: 14px;
+  --nav-row-height: 32px;
+  --nav-inset: 8px;
+  --nav-radius: 6px;
+  --nav-chevron-size: 16px;
+  --color-nav-heading: #4b5563;
+  --color-nav-link: #111827;
+  --color-nav-hover: #f3f4f6;
+  --color-nav-active: #dcd2bf;
   --content-max: 1120px;
 
   /* Overlays: hover tints, the dimmed page behind a modal or the drawer. */
@@ -101,6 +112,11 @@
   --color-accent-soft: #e6e9fb;
   --color-on-accent: #ffffff;
 
+  --color-nav-heading: #4b5563;
+  --color-nav-link: #111827;
+  --color-nav-hover: #e5e7eb;
+  --color-nav-active: #e5e7eb;
+
   --color-danger: #b3261e;
   --color-danger-soft: #fbe9e7;
   --color-warning: #855600;
@@ -147,6 +163,11 @@
     --color-accent-soft: #2a3160;
     --color-on-accent: #10131a;
 
+    --color-nav-heading: #9ca3af;
+    --color-nav-link: #f3f4f6;
+    --color-nav-hover: #1f2937;
+    --color-nav-active: #374151;
+
     --color-danger: #ff8a80;
     --color-danger-soft: #4a2320;
     --color-warning: #f0c060;
@@ -172,9 +193,10 @@
 
 /* The ring's gap is the colour behind the control. --focus-ring is resolved on
  * :root, where the gap is the panel surface, so the sidebar and the menu
- * drawer restate it with their own tone. */
-:root[data-theme='new'] .sidebar,
-:root[data-theme='new'] .drawer {
+ * drawer restate it with their own tone — in every look, as classic's soft glow
+ * hardly shows on them. */
+.sidebar,
+.drawer {
   --focus-ring: 0 0 0 2px var(--color-sidebar), 0 0 0 4px var(--color-accent);
 }
 
@@ -274,48 +296,59 @@ a {
   font-size: inherit;
 }
 
-.nav-group-trigger {
+.nav-group-trigger,
+.nav-link {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  min-height: var(--nav-row-height);
+  padding: 0 var(--nav-inset);
+  border-radius: var(--nav-radius);
+  font-size: var(--nav-font-size);
+  /* Tabbing scrolls a row into view flush with the edge, which would cut the
+     focus ring off. */
+  scroll-margin-block: var(--space-2);
+}
+
+.nav-group-trigger {
   width: 100%;
-  padding: var(--space-1) var(--space-3);
   border: 0;
-  border-radius: var(--radius-sm);
   background: none;
-  color: var(--color-text-muted);
-  font: inherit;
-  font-size: 0.8rem;
+  color: var(--color-nav-heading);
+  font-family: inherit;
   font-weight: 600;
+  letter-spacing: normal;
   text-align: left;
   cursor: pointer;
 }
 
 .nav-group-trigger:hover {
-  background: var(--color-hover);
-  color: var(--color-text);
+  background: var(--color-nav-hover);
+  color: var(--color-nav-link);
 }
 
-/* Above the first link, whose background would paint over the focus ring. */
-.nav-group-trigger:focus-visible {
+/* Above the neighbouring rows, whose backgrounds would paint over the focus
+   ring. */
+.nav-group-trigger:focus-visible,
+.nav-link:focus-visible {
   position: relative;
 }
 
-.nav-group-trigger .nav-count {
-  margin-left: auto;
+/* Takes the spare width, so the chevron stays at the right edge. */
+.nav-group-label {
+  flex: 1;
 }
 
-/* Drawn like the menu icon: points right, and down when the group is open. */
+/* Points right, and down when the group is open. */
 .nav-group-chevron {
-  width: 6px;
-  height: 6px;
-  border-right: 2px solid currentColor;
-  border-bottom: 2px solid currentColor;
-  transform: rotate(-45deg);
+  flex: none;
+  width: var(--nav-chevron-size);
+  height: var(--nav-chevron-size);
+  transition: transform 150ms;
 }
 
 .nav-group[data-expanded] .nav-group-chevron {
-  transform: rotate(45deg);
+  transform: rotate(90deg);
 }
 
 /* The open page is in a collapsed group: its heading says where you are. */
@@ -323,36 +356,26 @@ a {
   color: var(--color-accent);
 }
 
-/* Upkeep rather than daily work: smaller, and at the bottom. */
+/* Upkeep rather than daily work: at the bottom. */
 .nav-group-admin {
   margin-top: auto;
 }
 
-.nav-group-admin .nav-link {
-  padding-block: var(--space-1);
-  font-size: 0.85rem;
-}
-
 .nav-link {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-muted);
+  color: var(--color-nav-link);
+  font-weight: 400;
   text-decoration: none;
 }
 
 .nav-link:hover {
-  background: var(--color-hover);
-  color: var(--color-text);
+  background: var(--color-nav-hover);
 }
 
+/* After :hover, so the open page keeps its background under the pointer. */
 .nav-link[data-status='active'] {
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
-  font-weight: 600;
+  background: var(--color-nav-active);
+  font-weight: 500;
 }
 
 .nav-link[aria-disabled='true'] {
@@ -374,6 +397,19 @@ a {
   padding: 0 var(--space-3);
   font-size: 0.8rem;
   color: var(--color-text-muted);
+}
+
+/* The brand, the quick-note button and the footer start where the nav's text
+   does. */
+.sidebar .brand,
+.drawer .brand,
+.sidebar .sidebar-footer,
+.drawer .sidebar-footer {
+  padding-inline: var(--nav-inset);
+}
+
+.sidebar .quick-note {
+  margin-inline: var(--nav-inset);
 }
 
 .sidebar-user {
@@ -528,6 +564,10 @@ a {
   .drawer,
   .drawer-overlay {
     animation: none !important;
+  }
+
+  .nav-group-chevron {
+    transition: none;
   }
 }
 

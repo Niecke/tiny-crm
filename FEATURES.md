@@ -1610,11 +1610,12 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 The sidebar groups the pages: **Today** (Dashboard, Tasks, Keep in touch,
 Approvals, Inbox), **Sales** (Leads, Deals, Sequences, Numbers),
 **Relationships** (Organizations, Contacts, Interactions, Documents),
-**Business** (Projects, Profiles & listings, Watches) and, smaller and at the
-bottom, **Admin** (Data retention, Account, System). Every group can be
-collapsed; the browser remembers which ones are, and a collapsed group shows the
-sum of its entries' counts on its heading. The phone's slide-in menu has the
-same groups and the same collapsed state.
+**Business** (Projects, Profiles & listings, Watches) and, at the bottom,
+**Admin** (Data retention, Account, System). Every group can be collapsed; the
+browser remembers which ones are, and a collapsed group shows the sum of its
+entries' counts on its heading. The group of the current page opens by itself
+after a load and after every page change. The phone's slide-in menu has the same
+groups and the same collapsed state.
 
 **Two looks** (#462). *Classic*, the warm beige design, is every account's
 default; *New* has cool neutral surfaces, an indigo accent and the Inter

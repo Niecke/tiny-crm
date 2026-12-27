@@ -69,6 +69,14 @@ export function matchPages(text: string) {
   return hits.sort((a, b) => starts(b.label) - starts(a.label))
 }
 
+// The group of the page at this path, matched as the sidebar's links are: /
+// exactly, every other entry by its path or anything below it.
+export function groupOf(pathname: string): string | undefined {
+  return navGroups.find((group) =>
+    group.items.some(({ to }) => pathname === to || (to !== '/' && pathname.startsWith(`${to}/`))),
+  )?.id
+}
+
 // The collapsed groups rather than the open ones, so a group added later
 // starts expanded.
 const STORAGE_KEY = 'tinycrm.nav-collapsed'
@@ -84,14 +92,24 @@ function read(): string[] {
   }
 }
 
-// Which sidebar groups are collapsed, remembered per browser.
-export function useCollapsedGroups() {
-  const [collapsed, setState] = useState(read)
+// Which sidebar groups to show collapsed. What the user collapses is remembered
+// per browser; the group of the current page is shown open all the same, so the
+// open page is never hidden after a load or a navigation.
+export function useCollapsedGroups(pathname: string) {
+  const [stored, setStored] = useState(read)
+  // Closing the current group by hand holds for this page only.
+  const [page, setPage] = useState({ pathname, closedHere: false })
+  if (page.pathname !== pathname) setPage({ pathname, closedHere: false })
+  const current = groupOf(pathname)
+  const collapsed = page.closedHere ? stored : stored.filter((id) => id !== current)
 
   function setCollapsed(id: string, isCollapsed: boolean) {
-    const next = collapsed.filter((other) => other !== id)
+    // From the stored list, not the shown one, so the current group being held
+    // open does not forget that it was collapsed.
+    const next = stored.filter((other) => other !== id)
     if (isCollapsed) next.push(id)
-    setState(next)
+    setStored(next)
+    if (id === current) setPage({ pathname, closedHere: isCollapsed })
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
     } catch {
