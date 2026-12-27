@@ -15,7 +15,6 @@ import { formatDay } from './format'
 export type Channel = SequenceStep['channel']
 export type EndAction = NonNullable<SequenceTemplateCreate['end_action']>
 type Status = SequenceEnrollmentRead['status']
-type Tone = 'success' | 'warning' | 'accent' | 'danger' | undefined
 
 export const channelOptions: { value: Channel; label: string }[] = [
   { value: 'letter', label: 'Letter' },
@@ -56,9 +55,6 @@ export const statusLabel = (s: Status) =>
     advanced: 'Deal moved on',
     stopped: 'Stopped',
   })[s]
-
-export const statusTone = (s: Status): Tone =>
-  s === 'replied' ? 'success' : s === 'active' ? 'accent' : s === 'stopped' ? 'warning' : undefined
 
 const reasonLabel = (reason: SequenceEnrollmentRead['end_reason']) =>
   reason ? ({ manual: 'by hand', lost: 'deal lost', deal_archived: 'deal archived', do_not_contact: 'do not contact' })[reason] : null

@@ -6,7 +6,7 @@ import { formatDate, formatDay } from './format'
 
 // Hits per type in the app-bar dropdown: enough to pick from, few enough that
 // nine groups still fit on a screen.
-export const DROPDOWN_LIMIT = 5
+const DROPDOWN_LIMIT = 5
 // Per type on the results page before "Show all".
 export const OVERVIEW_LIMIT = 10
 // One type, paged, on the results page.

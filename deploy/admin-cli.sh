@@ -56,19 +56,23 @@ deploy_json=$(kubectl -n "$ns" get deploy "$deployment" -o json) \
 tty=false
 if [ -t 0 ]; then tty=true; fi
 
-# The labels deliberately lack app.kubernetes.io/component=backend, so the
-# backend Service never sends traffic here. $ARGS.positional keeps every CLI
-# argument intact, and $ is doubled because Kubernetes would otherwise expand
+# The component label is deliberately admin-cli, not backend, so the backend
+# Service never sends traffic here. The NetworkPolicies select on name, instance
+# and component: without all three the pod reaches neither Postgres nor Redis.
+# Name and instance are the Deployment's own, so they follow nameOverride.
+# $ARGS.positional keeps every CLI argument intact, and $ is doubled because Kubernetes would otherwise expand
 # $(VAR) in args.
 overrides=$(jq --arg mem "$ADMIN_CLI_MEMORY" --argjson tty "$tty" '
   def compact: with_entries(select(.value != null));
   .spec.template.spec as $pod
   | ($pod.containers[] | select(.name == "backend")) as $backend
+  | .spec.template.metadata.labels as $labels
   | {
       apiVersion: "v1",
       kind: "Pod",
       metadata: {labels: {
-        "app.kubernetes.io/name": "tinycrm",
+        "app.kubernetes.io/name": $labels["app.kubernetes.io/name"],
+        "app.kubernetes.io/instance": $labels["app.kubernetes.io/instance"],
         "app.kubernetes.io/component": "admin-cli"
       }},
       spec: ({

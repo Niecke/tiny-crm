@@ -15,7 +15,7 @@ export const keepInTouchQuery = (api: Api, page = 1) =>
 
 // The interval a contact can be given. The server takes any 1–730; these are
 // what the form and the bulk dialog offer.
-export const intervalPresets: { value: number; label: string }[] = [
+const intervalPresets: { value: number; label: string }[] = [
   { value: 30, label: '30 days' },
   { value: 90, label: '90 days' },
   { value: 180, label: '180 days' },

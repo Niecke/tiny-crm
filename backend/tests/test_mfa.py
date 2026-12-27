@@ -21,6 +21,7 @@ from app.auth import mfa
 from app.auth.sessions import AuthSession
 from app.auth.users import User
 from app.config import settings
+from app.routers.auth import REFRESH_COOKIE
 from tests.conftest import Account
 from tests.test_password_reset import NEW_PASSWORD, RunJobs, _reset_token
 
@@ -260,6 +261,7 @@ async def test_with_mfa_on_a_password_alone_opens_no_session(
     assert body["mfa_required"] is True
     assert body["expires_in"] == 300
     assert "access_token" not in body
+    assert not client.cookies
     assert await session_count(session_factory, enrolled.account) == before
 
 
@@ -272,6 +274,8 @@ async def test_a_correct_code_completes_the_login(client: AsyncClient, enrolled:
     )
 
     assert response.status_code == 200, response.text
+    assert REFRESH_COOKIE in response.cookies
+    assert "refresh_token" not in response.json()
     token = response.json()["access_token"]
     me = await client.get("/users/me", headers={"Authorization": f"Bearer {token}"})
     assert me.json()["email"] == enrolled.account.email

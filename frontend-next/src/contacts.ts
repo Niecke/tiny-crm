@@ -2,6 +2,7 @@ import { keepPreviousData, type QueryClient, queryOptions, useQuery } from '@tan
 import { type Api, unwrap } from './api/client'
 import type { ContactCreate, ContactRead, TimelineItemType, VCardImportSummary } from './api/types'
 import { saveBlob } from './download'
+import { invalidateTags } from './tags'
 import { useDebounced } from './useDebounced'
 
 // Rows per page on every paged list (FRONTEND.md, "Paging").
@@ -312,7 +313,7 @@ export const invalidateContacts = (queryClient: QueryClient) =>
   Promise.all([
     queryClient.invalidateQueries({ queryKey: ['contacts'] }),
     queryClient.invalidateQueries({ queryKey: ['organizations'] }),
-    queryClient.invalidateQueries({ queryKey: ['tags'] }),
+    invalidateTags(queryClient),
     // The interval, the archive and the do-not-contact flag decide who is due.
     queryClient.invalidateQueries({ queryKey: ['keep-in-touch'] }),
   ])

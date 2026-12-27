@@ -28,6 +28,26 @@ highAvailability:
     maxUnavailable: 1
     unhealthyPodEvictionPolicy: AlwaysAllow
 
+# NetworkPolicies for the backend, the worker, Postgres and Redis
+# (templates/networkpolicy.yaml; deploy/README.md, "Network policies"). A cluster
+# without an enforcing network plugin ignores these objects. Namespaces are
+# matched by name. On k3s the bundled Traefik runs in kube-system, so
+# ingressNamespace must say so there.
+networkPolicy:
+  enabled: true
+  # Namespace of the Traefik that serves this release's Ingresses.
+  ingressNamespace: traefik
+  # Namespace of the CloudNativePG operator (ports 8000 and 5432 of the database
+  # pod).
+  cnpgOperatorNamespace: cnpg-system
+  # Namespace of the Prometheus that scrapes Postgres on 9187.
+  monitoringNamespace: monitoring
+  # Where backend.paperless.apiUrl points inside the cluster (worker only).
+  # port is the pod's port, which may differ from the Service's.
+  paperless:
+    namespace: paperless
+    port: 8000
+
 # ---------------------------------------------------------------------------
 # Redis — the rate-limit counters shared by the backend's pods. One pod, no
 # volume: losing the counters costs at most one window.

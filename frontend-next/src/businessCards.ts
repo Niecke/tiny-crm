@@ -5,7 +5,7 @@ import type { BusinessCardImport } from './api/types'
 // Longest edge a card photo is sent at. Plenty for the small print on a card,
 // and a phone's 12-megapixel photo shrinks from several MB to a few hundred KB —
 // well under the backend's 5 MB a side.
-export const MAX_EDGE = 1600
+const MAX_EDGE = 1600
 
 const toJpeg = (canvas: HTMLCanvasElement) =>
   new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85))

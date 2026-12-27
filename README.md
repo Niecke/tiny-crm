@@ -23,6 +23,30 @@ cp .env.example .env          # then edit secrets if needed
 uv sync                       # ← this is your "pip install"
 ```
 
+### Dependency cooldown
+
+uv ignores package versions published less than 2 days ago (`exclude-newer`
+under `[tool.uv]` in `backend/pyproject.toml` and `mcp/pyproject.toml`), so
+`uv lock`, `uv add` and `uv lock --upgrade` cannot pick up a release that
+is only hours old. Keep the value equal to `minimumReleaseAge` in
+`renovate.json`. Installing from the lock (`uv sync --frozen`, as CI and Docker
+do) resolves nothing and is not affected.
+
+For a security fix that cannot wait, exempt that one package in the project's
+`pyproject.toml`:
+
+```toml
+[tool.uv]
+exclude-newer-package = { <package> = false }
+```
+
+Add the line to the existing `[tool.uv]` table, run
+`uv lock --upgrade-package <package>` and commit `pyproject.toml` and `uv.lock`
+together. Once the release is more than 2 days old, remove the line and run
+`uv lock` again; removing it earlier downgrades the package. Use the setting,
+not the `--exclude-newer-package` command-line flag: the next plain `uv lock`
+undoes the flag.
+
 ### Run service
 
 Run the database server and the local S3 fixture (Versity Gateway)
@@ -55,13 +79,15 @@ switched off by `--no-access-log`. Access lines carry the request as fields of
 their own:
 
 ```json
-{"timestamp": 1791542947, "timestamp_str": "2026-10-09T10:49:07.656789+00:00", "log_level": "INFO", "logger": "app.access", "message": "GET /contacts/ 200", "source_ip": "10.42.0.1", "source_port": 38084, "http_method": "GET", "http_path": "/contacts/", "http_query": "search=acme", "http_version": "1.1", "http_status": 200, "http_duration_ms": 12.47, "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"}
+{"timestamp": 1791542947, "timestamp_str": "2026-10-09T10:49:07.656789+00:00", "log_level": "INFO", "logger": "app.access", "message": "GET /contacts/ 200", "source_ip": "10.42.0.1", "source_port": 38084, "http_method": "GET", "http_path": "/contacts/", "http_query": "search", "http_version": "1.1", "http_status": 200, "http_duration_ms": 12.47, "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"}
 ```
 
-`http_query` is there only when the request has a query string. Behind the
-ingress `source_ip` is the browser's address, not the proxy's, as long as
-`FORWARDED_ALLOW_IPS` covers the proxy; such a line has no `source_port`,
-because `X-Forwarded-For` does not carry one.
+`http_query` is there only when the request has a query string, and holds the
+parameter names only, each once, joined by `&`; values are never logged, and an
+unusual name is written as `***`. Behind the ingress `source_ip` is the
+browser's address, not the proxy's, as long as `FORWARDED_ALLOW_IPS` covers the
+proxy; such a line has no `source_port`, because `X-Forwarded-For` does not
+carry one.
 
 `http_duration_ms` is the time from the request reaching the app to the last
 byte of the response being handed to the server, CORS and the login throttle
@@ -95,9 +121,12 @@ podman-compose -f compose.full.yml build backend && \
   podman-compose -f compose.full.yml up -d --no-deps --force-recreate backend worker
 ```
 
-The stack has no client. Run it with `npm run dev` in `frontend-next/`, which falls back to
-`http://localhost:8000` (`frontend-next/src/config.ts`), the port this stack publishes. The
-stack also uses host ports 5432 and 9000, like `compose.yml`, so stop the dev stack first.
+The stack has no client. Run it with `npm run dev` in `frontend-next/` and open
+`http://localhost:5173/`: the dev server proxies `/api` to `http://localhost:8000`
+(`frontend-next/vite.config.ts`), the port this stack publishes. The stack also uses host ports
+5432 and 9000, like `compose.yml`, so stop the dev stack first. The two files share their data
+volumes too, so this stack's migrations and test writes land in your dev database and bucket; to
+keep them apart, add `-p tinycrm-full` to every `podman-compose` command above.
 
 The `migrate` service runs `alembic upgrade head` once and exits; `backend`
 waits for it to succeed, and for `s3-init`, which creates the bucket. The two run in the
@@ -289,8 +318,9 @@ Work happens on `feat/*` branches; `main` is what ships. The pipeline workflows:
    filesystem, no capabilities, no new privileges), so an image that cannot run that way
    fails here.
 
-**Detect code changes** skips everything except Flux entry points and Helm chart when no
-application code changed; a skipped job satisfies its required check.
+When no application code changed, **Detect code changes** makes CI skip the tests, checks, report,
+builds, image scan and integration test. Flux entry points and Helm chart still run, and a skipped
+job satisfies its required check.
 
 Only `pull_request` and `workflow_dispatch` trigger it. While a PR is open, every push to its
 branch fires `synchronize`, so a `push` trigger would just run the whole pipeline twice per
