@@ -1,0 +1,419 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { delay, HttpResponse } from 'msw'
+import type { ReactNode } from 'react'
+import { describe, expect, test, vi } from 'vitest'
+import type { DealRead, TaskRead } from './api/types'
+import { routeTree } from './routeTree.gen'
+import { deal, interaction, letter, me, task } from './test/fixtures'
+import { withQueryClient } from './test/query'
+import { http, server, testApi } from './test/server'
+
+vi.mock('./components/AppShell', () => ({
+  AppShell: ({ children }: { children: ReactNode }) => <>{children}</>,
+}))
+vi.mock('./theme', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useAppliedTheme: () => undefined,
+}))
+vi.mock('./token', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getToken: () => 'token',
+}))
+
+const TIMEOUT = 20000
+const wait = { timeout: 5000 }
+
+const project = {
+  id: 'project-1',
+  name: 'Migration project',
+  description: null,
+  start_date: '2026-10-01',
+  end_date: null,
+  deal_id: 'deal-1',
+  contact_ids: [],
+  task_ids: [],
+  document_ids: [],
+  created_at: '2026-09-01T08:00:00Z',
+  updated_at: '2026-09-01T08:00:00Z',
+  version: 1,
+}
+
+const page = <T,>(items: T[]) => ({ items, total: items.length, skip: 0, limit: 50 })
+
+// The deal and everything linked to it. Returns how often each linked list was
+// asked for; a test overrides single handlers with a later server.use().
+function fakeApi(d: DealRead, { tasks = [task()] }: { tasks?: TaskRead[] } = {}) {
+  const requests = { tasks: 0, interactions: 0, documents: 0, letters: 0, projects: 0 }
+  server.use(
+    http.get('/users/me', ({ response }) => response(200).json(me())),
+    http.get('/deals/{deal_id}', ({ response }) => response(200).json(d)),
+    http.get('/tasks/', ({ response }) => {
+      requests.tasks++
+      return response(200).json(page(tasks))
+    }),
+    http.get('/interactions/', ({ response }) => {
+      requests.interactions++
+      return response(200).json(page([interaction()]))
+    }),
+    http.get('/documents/', ({ response }) => {
+      requests.documents++
+      return response(200).json(page([]))
+    }),
+    http.get('/letters/', ({ response }) => {
+      requests.letters++
+      return response(200).json(page([letter()]))
+    }),
+    http.get('/projects/', ({ response }) => {
+      requests.projects++
+      return response(200).json(page([project]))
+    }),
+    http.get('/sequences/enrollments', ({ response }) => response(200).json(page([]))),
+    http.get('/sequences/templates', ({ response }) => response(200).json(page([]))),
+  )
+  return requests
+}
+
+function renderDealPage(search = '') {
+  const { queryClient } = withQueryClient()
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: [`/deals/deal-1${search}`] }),
+    context: { api: testApi(), config: { apiUrl: 'http://api.test' }, queryClient } as never,
+  })
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+  return router
+}
+
+const loaded = () => screen.findByRole('heading', { level: 1, name: 'Platform migration' }, wait)
+const tab = (name: string) => screen.getByRole('tab', { name: new RegExp(`^${name}`) })
+const openTab = (name: string) => userEvent.click(tab(name))
+// The count arrives with the list, so waiting for it is waiting for the list.
+const countsOn = (name: string, count: number) =>
+  waitFor(() => expect(tab(name)).toHaveTextContent(`${name}${count}`), wait)
+
+describe('deal page', () => {
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }))
+  // jsdom lacks both: useSelectedTabInView calls one, the router the other.
+  vi.stubGlobal('scrollTo', () => undefined)
+  HTMLElement.prototype.scrollIntoView = () => undefined
+
+  test(
+    'the header and all five counts show without opening a tab',
+    async () => {
+      fakeApi(deal({ stage: 'won', is_open: false, is_won: true, organization_id: 'org-1', organization_name: 'ACME' }))
+      renderDealPage()
+      await loaded()
+      expect(screen.getByText('Won', { selector: '.badge' })).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'ACME' })).toHaveAttribute('href', '/organizations/org-1')
+      expect(screen.getByRole('button', { name: 'Archive' })).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Edit' })).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Start project' })).toBeInTheDocument()
+      await countsOn('Tasks', 1)
+      await countsOn('Interactions', 1)
+      await countsOn('Documents', 0)
+      await countsOn('Letters', 1)
+      await countsOn('Projects', 1)
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'each linked list is requested once, also after switching tabs',
+    async () => {
+      const d = deal()
+      const requests = fakeApi(d)
+      // The lists are in the cache before any section mounts.
+      server.use(
+        http.get('/deals/{deal_id}', async ({ response }) => {
+          await delay(200)
+          return response(200).json(d)
+        }),
+      )
+      renderDealPage()
+      await loaded()
+      for (const name of ['Letters', 'Projects', 'Documents', 'Interactions', 'Tasks']) {
+        await openTab(name)
+        expect(tab(name)).toHaveAttribute('aria-selected', 'true')
+      }
+      await openTab('Letters')
+      await screen.findByRole('link', { name: 'Zweiter Blick' })
+      // Time for a refetch to reach the fake.
+      await delay(100)
+      expect(requests).toEqual({ tasks: 1, interactions: 1, documents: 1, letters: 1, projects: 1 })
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'each tab shows its rows or its empty text and is kept in the URL',
+    async () => {
+      fakeApi(deal())
+      const router = renderDealPage()
+      await loaded()
+      expect(await screen.findByRole('link', { name: 'Send the offer' }, wait)).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Add task' })).toBeInTheDocument()
+
+      await openTab('Interactions')
+      expect(await screen.findByRole('link', { name: 'Kick-off call' })).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Log interaction' })).toBeInTheDocument()
+      expect(router.state.location.search).toEqual({ tab: 'interactions' })
+
+      await openTab('Documents')
+      expect(await screen.findByText('Nothing filed here yet.')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Upload document' })).toBeInTheDocument()
+      expect(router.state.location.search).toEqual({ tab: 'documents' })
+
+      await openTab('Letters')
+      expect(await screen.findByRole('link', { name: 'Zweiter Blick' })).toBeInTheDocument()
+      expect(screen.getByText('Draft', { selector: '.badge' })).toBeInTheDocument()
+      expect(router.state.location.search).toEqual({ tab: 'letters' })
+
+      await openTab('Projects')
+      expect(await screen.findByRole('link', { name: 'Migration project' })).toBeInTheDocument()
+      expect(router.state.location.search).toEqual({ tab: 'projects' })
+
+      await openTab('Tasks')
+      expect(router.state.location.search).toEqual({})
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'a link with ?tab=letters starts on the letters',
+    async () => {
+      fakeApi(deal())
+      renderDealPage('?tab=letters')
+      await loaded()
+      expect(tab('Letters')).toHaveAttribute('aria-selected', 'true')
+      expect(await screen.findByRole('link', { name: 'Zweiter Blick' }, wait)).toBeInTheDocument()
+    },
+    TIMEOUT,
+  )
+
+  test(
+    '"Show done" asks for done tasks, updates the count and survives a tab switch',
+    async () => {
+      fakeApi(deal())
+      const asked: (string | null)[] = []
+      server.use(
+        http.get('/tasks/', ({ request, response }) => {
+          const all = new URL(request.url).searchParams.get('include_done')
+          asked.push(all)
+          return response(200).json(page(all ? [task(), task({ id: 'task-2', title: 'Old', done: true })] : []))
+        }),
+      )
+      renderDealPage()
+      await loaded()
+      expect(await screen.findByText('Nothing outstanding.', undefined, wait)).toBeInTheDocument()
+      await countsOn('Tasks', 0)
+
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Show done' }))
+      await countsOn('Tasks', 2)
+      expect(asked).toContain('true')
+
+      await openTab('Documents')
+      await countsOn('Tasks', 2)
+      await openTab('Tasks')
+      expect(screen.getByRole('checkbox', { name: 'Show done' })).toBeChecked()
+      expect(screen.getByRole('link', { name: 'Old' })).toBeInTheDocument()
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'ticking off a repeating task says when it is due again',
+    async () => {
+      fakeApi(deal())
+      const sent: unknown[] = []
+      server.use(
+        http.patch('/tasks/{task_id}', async ({ request, response }) => {
+          sent.push(await request.clone().json())
+          return response(200).json({
+            ...task({ done: true }),
+            next_occurrence: task({ id: 'task-2', due_date: '2026-12-02T12:00:00Z' }),
+          })
+        }),
+      )
+      renderDealPage()
+      await loaded()
+      await userEvent.click(await screen.findByRole('checkbox', { name: 'Mark “Send the offer” as done' }, wait))
+      expect(await screen.findByRole('status', undefined, wait)).toHaveTextContent(
+        /Repeated: “Send the offer” is due again .*2026/,
+      )
+      expect(sent).toEqual([{ done: true }])
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'marking an interaction as happened saves it',
+    async () => {
+      fakeApi(deal())
+      const sent: unknown[] = []
+      server.use(
+        http.patch('/interactions/{interaction_id}', async ({ request, response }) => {
+          sent.push(await request.clone().json())
+          return response(200).json(interaction({ done: true }))
+        }),
+      )
+      renderDealPage('?tab=interactions')
+      await loaded()
+      await userEvent.click(await screen.findByRole('button', { name: 'Mark happened' }, wait))
+      await waitFor(() => expect(sent).toEqual([{ done: true }]), wait)
+    },
+    TIMEOUT,
+  )
+
+  test(
+    '"New letter" creates one and opens its page',
+    async () => {
+      fakeApi(deal())
+      const sent: unknown[] = []
+      server.use(
+        http.post('/letters/', async ({ request, response }) => {
+          sent.push(await request.clone().json())
+          return response(201).json(letter({ id: 'new' }))
+        }),
+        http.get('/letters/{letter_id}', ({ response }) => response(200).json(letter({ id: 'new' }))),
+      )
+      const router = renderDealPage('?tab=letters')
+      await loaded()
+      await userEvent.click(screen.getByRole('button', { name: 'New letter' }))
+      await waitFor(() => expect(router.state.location.pathname).toBe('/deals/deal-1/letters/new'), wait)
+      expect(sent).toEqual([{ deal_id: 'deal-1' }])
+      await screen.findByRole('textbox', { name: 'Subject' }, wait)
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'a refused new letter shows why',
+    async () => {
+      fakeApi(deal())
+      server.use(
+        http.post('/letters/', ({ response }) =>
+          response.untyped(HttpResponse.json({ detail: 'This deal is closed' }, { status: 409 })),
+        ),
+      )
+      renderDealPage('?tab=letters')
+      await loaded()
+      await userEvent.click(screen.getByRole('button', { name: 'New letter' }))
+      expect(await screen.findByRole('alert', undefined, wait)).toHaveTextContent('This deal is closed')
+    },
+    TIMEOUT,
+  )
+
+  test.each([
+    ['an archived', { archived_at: '2026-09-03T08:00:00Z' }],
+    ['a closed', { stage: 'lost', is_open: false }],
+  ] as const)(
+    '%s deal offers no new letter',
+    async (_, overrides) => {
+      fakeApi(deal(overrides))
+      renderDealPage('?tab=letters')
+      await loaded()
+      await screen.findByRole('link', { name: 'Zweiter Blick' }, wait)
+      expect(screen.queryByRole('button', { name: 'New letter' })).not.toBeInTheDocument()
+    },
+    TIMEOUT,
+  )
+
+  async function chooseLost() {
+    await userEvent.click(screen.getByRole('button', { name: /Stage/ }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Lost' }))
+    return screen.findByRole('dialog', { name: 'Mark as lost' })
+  }
+
+  test(
+    'moving to Lost asks why and posts the move',
+    async () => {
+      fakeApi(deal())
+      const sent: unknown[] = []
+      server.use(
+        http.post('/deals/{deal_id}/stage', async ({ request, response }) => {
+          sent.push(await request.clone().json())
+          return response(200).json(deal({ stage: 'lost' }))
+        }),
+      )
+      renderDealPage()
+      await loaded()
+      const dialog = await chooseLost()
+      expect(sent).toHaveLength(0)
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as lost' }))
+      await waitFor(() => expect(sent).toHaveLength(1), wait)
+      expect(sent[0]).toMatchObject({ stage: 'lost' })
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'a failed move is said on the page',
+    async () => {
+      fakeApi(deal())
+      server.use(
+        http.post('/deals/{deal_id}/stage', ({ response }) =>
+          response.untyped(HttpResponse.json({ detail: 'Nope' }, { status: 409 })),
+        ),
+      )
+      renderDealPage()
+      await loaded()
+      const dialog = await chooseLost()
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as lost' }))
+      expect(await screen.findByRole('alert', undefined, wait)).toHaveTextContent('Could not move the deal: Nope')
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'an archived deal has the notice, no header actions and no stage select',
+    async () => {
+      fakeApi(deal({ archived_at: '2026-09-03T08:00:00Z' }))
+      renderDealPage()
+      await loaded()
+      expect(screen.getByRole('status')).toHaveTextContent('This deal is hidden from lists and search')
+      expect(screen.getByRole('button', { name: 'Restore' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Stage/ })).not.toBeInTheDocument()
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'a tender shows its tender facts',
+    async () => {
+      fakeApi(deal({ deal_kind: 'tender' }))
+      renderDealPage()
+      await loaded()
+      expect(screen.getByRole('heading', { name: 'Public tender' })).toBeInTheDocument()
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'an unknown deal says so',
+    async () => {
+      fakeApi(deal())
+      server.use(
+        http.get('/deals/{deal_id}', ({ response }) =>
+          response.untyped(HttpResponse.json({ detail: 'Not found' }, { status: 404 })),
+        ),
+      )
+      renderDealPage()
+      expect(await screen.findByText('This deal does not exist, or was deleted.', undefined, wait)).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: '← Deals' })).toBeInTheDocument()
+    },
+    TIMEOUT,
+  )
+})

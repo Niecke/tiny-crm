@@ -1,6 +1,7 @@
 import type { components } from '../api/schema'
 import type {
   ContactRead,
+  InteractionRead,
   KeepInTouchRead,
   DealRead,
   LeadRead,
@@ -9,6 +10,7 @@ import type {
   ProfileRead,
   SequenceEnrollmentRead,
   SequenceTemplateRead,
+  TaskRead,
   WatchRead,
 } from '../api/types'
 
@@ -85,6 +87,40 @@ export const letter = (overrides: Partial<LetterRead> = {}): LetterRead => ({
   created_at: '2026-12-20T08:00:00Z',
   updated_at: '2026-12-20T08:00:00Z',
   version: 3,
+  ...overrides,
+})
+
+export const task = (overrides: Partial<TaskRead> = {}): TaskRead => ({
+  id: 'task-1',
+  title: 'Send the offer',
+  deal_id: 'deal-1',
+  priority: 0,
+  tags: [],
+  done: false,
+  recurrence_interval: 1,
+  created: '2026-09-01T08:00:00Z',
+  updated: '2026-09-01T08:00:00Z',
+  version: 1,
+  ...overrides,
+})
+
+export const interaction = (overrides: Partial<InteractionRead> = {}): InteractionRead => ({
+  id: 'interaction-1',
+  contact_ids: [],
+  organization_ids: [],
+  deal_ids: ['deal-1'],
+  project_ids: [],
+  kind: 'call',
+  direction: 'outbound',
+  subject: 'Kick-off call',
+  notes: null,
+  occurred_at: '2026-09-02T10:00:00Z',
+  duration_minutes: null,
+  done: false,
+  tags: [],
+  created_at: '2026-09-01T08:00:00Z',
+  updated_at: '2026-09-01T08:00:00Z',
+  version: 1,
   ...overrides,
 })
 
