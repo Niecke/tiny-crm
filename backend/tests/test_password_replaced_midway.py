@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.auth.sessions import open_session
 from app.auth.users import User, UserManager
 from app.routers import auth as auth_router
+from app.routers.auth import REFRESH_COOKIE
 from tests.conftest import Account
 
 NEW_PASSWORD = "a password set by the reset"
@@ -174,7 +175,8 @@ async def test_a_reset_waits_for_a_session_being_opened_and_ends_it(
     assert not done, "the reset must wait for the login's lock on the account"
     assert response.status_code == 200
     refresh = await client.post(
-        "/auth/jwt/refresh", json={"refresh_token": response.json()["refresh_token"]}
+        "/auth/jwt/refresh",
+        headers={"Cookie": f"{REFRESH_COOKIE}={response.cookies[REFRESH_COOKIE]}"},
     )
     assert refresh.status_code == 401
 

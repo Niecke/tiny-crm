@@ -132,3 +132,17 @@ def test_the_invite_and_the_reset_keep_their_greeting_and_their_fallback_link() 
         assert "If the button does not work, copy this link" in mail.html
         assert "/account#notifications" not in mail.html
         assert mail.text.startswith("Hello Al,\n")
+
+
+async def test_the_summary_leaves_out_brevos_message() -> None:
+    """The text goes to the log; only the summary is kept in the database."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        body = {"code": "unauthorized", "message": "no such key for anna@example.com"}
+        return httpx2.Response(401, json=body)
+
+    with pytest.raises(PermanentMailError) as raised:
+        await _sender(httpx2.MockTransport(handler)).send(MAIL)
+
+    assert "anna@example.com" in str(raised.value)
+    assert raised.value.summary == "Brevo refused the mail: HTTP 401 unauthorized"

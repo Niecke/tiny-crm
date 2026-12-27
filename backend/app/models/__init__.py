@@ -24,10 +24,12 @@ from app.auth.mail_inbox import InboundMail, MailInbox
 from app.models import next_step  # noqa: F401
 from app.models.business_card import BusinessCardScanRow
 from app.models.capture import Capture
+from app.models.card_limits import CardLimits
 from app.models.contact import Contact
 from app.models.deal import Deal, DealStageEvent
 from app.models.document import Document
 from app.models.google import GoogleAccount, GoogleContactLink, GooglePendingDelete
+from app.models.integration import IntegrationOutcome, WorkerPoolReport
 from app.models.interaction import Interaction
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.letter import Letter
@@ -54,6 +56,7 @@ __all__ = [
     "BusinessCardScanRow",
     "CalendarFeed",
     "Capture",
+    "CardLimits",
     "CompanySettings",
     "Contact",
     "Deal",
@@ -63,6 +66,7 @@ __all__ = [
     "GoogleContactLink",
     "GooglePendingDelete",
     "InboundMail",
+    "IntegrationOutcome",
     "Interaction",
     "LeadBlock",
     "LeadCandidate",
@@ -84,4 +88,5 @@ __all__ = [
     "UserLetterSender",
     "Watch",
     "WatchCheck",
+    "WorkerPoolReport",
 ]

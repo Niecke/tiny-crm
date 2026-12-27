@@ -29,12 +29,6 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.audit import Versioned
 from app.db import Base
 
-END_ACTIONS = ("none", "lost")
-ENROLLMENT_STATUSES = ("active", "completed", "replied", "advanced", "stopped")
-END_REASONS = ("manual", "lost", "deal_archived", "do_not_contact")
-STEP_STATUSES = ("pending", "open", "done", "skipped", "cancelled")
-SKIP_REASONS = ("manual", "previous_skipped", "email_not_allowed")
-
 
 class SequenceTemplate(Versioned, Base):
     """One user's reusable outreach sequence."""
@@ -48,7 +42,7 @@ class SequenceTemplate(Versioned, Base):
     # edited as a whole, so JSONB rather than a table. In-place changes to the
     # list are not tracked by SQLAlchemy: assign a new list.
     steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
-    # One of END_ACTIONS, constrained by the schema like Deal.stage.
+    # One of EndAction, constrained by the schema like Deal.stage.
     end_action: Mapped[str] = mapped_column(String, default="none", server_default="none")
     end_revisit_days: Mapped[int] = mapped_column(default=180, server_default="180")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -83,9 +77,9 @@ class SequenceEnrollment(Base):
     template_name: Mapped[str]
     end_action: Mapped[str] = mapped_column(String, default="none", server_default="none")
     end_revisit_days: Mapped[int] = mapped_column(default=180, server_default="180")
-    # One of ENROLLMENT_STATUSES.
+    # One of EnrollmentStatus in the schema.
     status: Mapped[str] = mapped_column(String, default="active", server_default="active")
-    # One of END_REASONS, set when the sequence ended as `stopped`.
+    # One of EndReason, set when the sequence ended as `stopped`.
     end_reason: Mapped[str | None] = mapped_column(String)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -120,9 +114,9 @@ class SequenceEnrollmentStep(Base):
     title: Mapped[str]
     note: Mapped[str | None]
     only_if_previous_done: Mapped[bool] = mapped_column(default=False, server_default="false")
-    # One of STEP_STATUSES.
+    # One of StepStatus in the schema.
     status: Mapped[str] = mapped_column(String, default="pending", server_default="pending")
-    # One of SKIP_REASONS, for a step that was skipped.
+    # One of SkipReason, for a step that was skipped.
     skip_reason: Mapped[str | None] = mapped_column(String)
     # SET NULL: erasing the task leaves the record of the step.
     task_id: Mapped[UUID | None] = mapped_column(

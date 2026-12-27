@@ -24,6 +24,7 @@ token and are sent by the worker as well.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -82,7 +83,14 @@ class MailDeliveryError(RuntimeError):
     Raised as one of the two below, which say whether trying again can help.
     The worker retries on one and gives up on the other (app/jobs/mail.py);
     the CLI reports either to the operator, who is the retry.
+
+    `summary` is what may be kept in the database (app/integrations.py) when the
+    text quotes Brevo's reply, which can name a recipient.
     """
+
+    def __init__(self, message: str, *, summary: str | None = None) -> None:
+        super().__init__(message)
+        self.summary = summary
 
 
 class TransientMailError(MailDeliveryError):
@@ -143,10 +151,25 @@ class BrevoSender:
             # Any other answer is about this request and will not change.
             transient = response.status_code == 429 or response.status_code >= 500
             error = TransientMailError if transient else PermanentMailError
+            refused = f"Brevo refused the mail: HTTP {response.status_code}"
+            code = brevo_code(response)
             raise error(
-                f"Brevo refused the mail: HTTP {response.status_code} {response.text.strip()}"
+                f"{refused} {response.text.strip()}",
+                summary=f"{refused} {code}" if code else refused,
             )
         logger.info("Mail %r accepted by Brevo: %s", mail.subject, response.text.strip())
+
+
+def brevo_code(response: httpx2.Response) -> str | None:
+    """The `code` of Brevo's error body, such as "unauthorized"; None for
+    anything that does not look like one."""
+    try:
+        code = response.json()["code"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    if isinstance(code, str) and re.fullmatch(r"[a-z_]{1,40}", code):
+        return code
+    return None
 
 
 def get_mail_sender() -> MailSender | None:

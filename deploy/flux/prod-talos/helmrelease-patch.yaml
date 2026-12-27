@@ -22,6 +22,10 @@ spec:
       tls:
         # DNS-01, so the certificates are issued before DNS points here.
         clusterIssuer: letsencrypt-dns01
+    networkPolicy:
+      # The namespace of the Traefik behind ingress.className above; change
+      # them together.
+      ingressNamespace: traefik-public
     postgres:
       storage:
         # hcloud-volumes (Hetzner CSI). 10Gi is at least twice the measured

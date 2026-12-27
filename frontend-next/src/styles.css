@@ -245,6 +245,7 @@ a {
   flex-direction: column;
   gap: var(--space-5);
   padding: var(--space-5) var(--space-3);
+  overflow-y: auto;
   background: var(--color-sidebar);
 }
 
@@ -255,10 +256,81 @@ a {
   letter-spacing: -0.01em;
 }
 
+/* Takes the spare height, so Admin can sit at the bottom of it. */
 .nav {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.nav-group-links {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.nav-group h2 {
+  font-size: inherit;
+}
+
+.nav-group-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nav-group-trigger:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+/* Above the first link, whose background would paint over the focus ring. */
+.nav-group-trigger:focus-visible {
+  position: relative;
+}
+
+.nav-group-trigger .nav-count {
+  margin-left: auto;
+}
+
+/* Drawn like the menu icon: points right, and down when the group is open. */
+.nav-group-chevron {
+  width: 6px;
+  height: 6px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.nav-group[data-expanded] .nav-group-chevron {
+  transform: rotate(45deg);
+}
+
+/* The open page is in a collapsed group: its heading says where you are. */
+.nav-group:not([data-expanded]):has(.nav-link[data-status='active']) .nav-group-trigger {
+  color: var(--color-accent);
+}
+
+/* Upkeep rather than daily work: smaller, and at the bottom. */
+.nav-group-admin {
+  margin-top: auto;
+}
+
+.nav-group-admin .nav-link {
+  padding-block: var(--space-1);
+  font-size: 0.85rem;
 }
 
 .nav-link {
@@ -1358,7 +1430,7 @@ a {
 
 /* ---------- Inbox ---------- */
 
-/* Waiting captures on the Inbox nav entry. */
+/* What is waiting: on a nav entry, a collapsed nav group and the menu button. */
 .nav-count {
   min-width: 1.4rem;
   padding: 0 6px;
@@ -1906,6 +1978,40 @@ a {
 
 .jobs-table tbody td {
   border-top: 1px solid var(--color-border);
+}
+
+/* ---------- Integrations on the System page ---------- */
+
+.integrations>li {
+  align-items: flex-start;
+}
+
+.integration-main {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.integration-main p {
+  margin: 0;
+}
+
+.integration-pools {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (max-width: 767px) {
+  .integrations>li {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+  }
+
+  .integrations>li>.button {
+    align-self: flex-start;
+  }
 }
 
 /* ---------- Forms ---------- */
@@ -3371,6 +3477,41 @@ textarea.input {
 
 .global-search-error {
   color: var(--color-danger);
+}
+
+/* ---------- Command palette (#627) ---------- */
+
+.modal.palette {
+  max-width: 560px;
+}
+
+.palette-dialog {
+  padding: var(--space-3);
+  outline: none;
+}
+
+.command-search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* In the phone menu it takes the nav's room, so Admin stays at the bottom. */
+.drawer-dialog .command-search {
+  flex: 1 0 auto;
+}
+
+.command-search .input {
+  width: 100%;
+}
+
+/* The list scrolls, not the dialog, so the arrow keys keep the highlighted row
+   in view and the field stays put. In the phone menu the drawer scrolls. */
+.palette .listbox {
+  max-height: 60vh;
+  overflow-y: auto;
 }
 
 .search-group-header {

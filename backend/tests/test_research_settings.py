@@ -2,6 +2,7 @@
 
 import asyncio
 import socket
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -178,7 +179,7 @@ async def test_one_private_address_among_several_refuses_the_host(
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (a, 443)) for a in addresses]
 
     monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
-    await check_url("https://llm.example.com/v1")
+    assert await check_url("https://llm.example.com/v1") == ["93.184.216.34"]
 
     addresses.append("192.168.1.10")
     with pytest.raises(ResearchError):
@@ -196,9 +197,21 @@ async def test_the_name_resolved_is_the_name_connected_to(
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
 
     monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
-    await check_url("https://faß.example.com/v1")
+    assert await check_url("https://faß.example.com/v1") == ["93.184.216.34"]
 
     assert asked == ["xn--fa-hia.example.com"]
+
+
+async def test_a_name_without_addresses_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "research_allow_private_hosts", False)
+
+    async def resolve(*args: Any, **kwargs: Any) -> list[tuple[Any, ...]]:
+        return []
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
+
+    with pytest.raises(ResearchError, match="could not be resolved"):
+        await check_url("https://llm.example.com/v1")
 
 
 async def test_removing_the_settings(
@@ -280,3 +293,33 @@ async def test_the_test_is_throttled(
 
     assert again.status_code == 429
     assert int(again.headers["Retry-After"]) > 0
+
+
+async def test_the_time_of_a_failed_test_is_kept_until_a_good_one_or_a_save(
+    client: AsyncClient,
+    alice: Account,
+    fake_research: FakeResearch,
+    session_factory: async_sessionmaker[AsyncSession],
+    later: Callable[[float], None],
+) -> None:
+    async def kept() -> tuple[bool, str | None]:
+        async with session_factory() as session:
+            row = await session.get(ResearchSettings, alice.id)
+            assert row is not None
+            return row.last_failed_at is not None, row.last_error
+
+    await set_up(client, alice)
+    fake_research.llm_error = ResearchError("refused the API key")
+    await client.post(TEST, headers=alice.headers)
+    assert await kept() == (True, "refused the API key")
+
+    fake_research.llm_error = None
+    later(61)
+    await client.post(TEST, headers=alice.headers)
+    assert await kept() == (False, None)
+
+    fake_research.llm_error = ResearchError("refused the API key")
+    later(61)
+    await client.post(TEST, headers=alice.headers)
+    await set_up(client, alice)
+    assert await kept() == (False, None)

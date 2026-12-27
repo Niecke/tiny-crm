@@ -312,6 +312,17 @@ diff -q /tmp/ci-smoke.txt /tmp/ci-smoke-download.txt > /dev/null \
 on_deal=$(curl -fsS "$API/documents/?deal_id=$deal_id" "${auth[@]}" | json "['total']")
 [ "$on_deal" = "1" ] || fail "expected 1 document on the deal, got $on_deal"
 
+step "an uploaded PDF gets a preview in the built image"
+# pymupdf renders it in a child process: read-only root, empty environment.
+pdf_document=$(curl -fsS -X POST "$API/documents/" "${auth[@]}" \
+  -F "title=CI Smoke PDF" -F "tags=[]" \
+  -F "file=@/tmp/ci-smoke-letter.pdf;type=application/pdf")
+pdf_document_id=$(echo "$pdf_document" | json "['id']")
+[ -n "$pdf_document_id" ] || fail "PDF document was not created"
+[ "$(echo "$pdf_document" | json "['has_preview']")" = "True" ] \
+  || fail "the uploaded PDF has no preview"
+erase "documents/$pdf_document_id"
+
 step "an interaction attaches to a deal, and a bad link is refused"
 interaction_id=$(curl -fsS -X POST "$API/interactions/" "${auth[@]}" \
   -H 'Content-Type: application/json' \

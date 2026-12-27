@@ -3003,9 +3003,9 @@
         "operationId": "import_business_card_business_cards_import_post",
         "requestBody": {
           "content": {
-            "application/json": {
+            "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/BusinessCardImport"
+                "$ref": "#/components/schemas/Body_import_business_card_business_cards_import_post"
               }
             }
           },
@@ -9158,6 +9158,85 @@
         }
       }
     },
+    "/admin/integrations": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Integrations",
+        "description": "Every integration with its state. Names of settings, never values; no\ncall to the outside.",
+        "operationId": "get_integrations_admin_integrations_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/IntegrationRead"
+                  },
+                  "type": "array",
+                  "title": "Response Get Integrations Admin Integrations Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/admin/integrations/{key}/test": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Test Integration",
+        "description": "Try `mail`, `paperless`, `cards` or `object_store` now, without sending\nor storing anything. At most one test of each a minute.",
+        "operationId": "test_integration_admin_integrations__key__test_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationTestResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/company": {
       "get": {
         "tags": [
@@ -9216,6 +9295,78 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CompanySettingsRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/admin/card-limits": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Read Card Limits",
+        "description": "The limits in force: the saved ones, else the defaults.",
+        "operationId": "read_card_limits_admin_card_limits_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardLimitsRead"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Put Card Limits",
+        "description": "Replace the limits. They apply from the next request. The last save wins.",
+        "operationId": "put_card_limits_admin_card_limits_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardLimitsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardLimitsRead"
                 }
               }
             }
@@ -9316,7 +9467,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/TokenPair"
+                      "$ref": "#/components/schemas/AccessToken"
                     },
                     {
                       "$ref": "#/components/schemas/MfaChallenge"
@@ -9373,7 +9524,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokenPair"
+                  "$ref": "#/components/schemas/AccessToken"
                 }
               }
             }
@@ -9422,11 +9573,18 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RefreshTokenBody"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RefreshTokenBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -9434,7 +9592,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokenPair"
+                  "$ref": "#/components/schemas/AccessToken"
                 }
               }
             }
@@ -9473,11 +9631,18 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RefreshTokenBody"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RefreshTokenBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "204": {
@@ -10883,6 +11048,31 @@
   },
   "components": {
     "schemas": {
+      "AccessToken": {
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "title": "Access Token"
+          },
+          "token_type": {
+            "type": "string",
+            "const": "bearer",
+            "title": "Token Type",
+            "default": "bearer"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In"
+          }
+        },
+        "type": "object",
+        "required": [
+          "access_token",
+          "expires_in"
+        ],
+        "title": "AccessToken",
+        "description": "What a login or a refresh answers with (app/auth/sessions.py). The\nrefresh token is not in here: it travels in an HttpOnly cookie."
+      },
       "ActivityMetrics": {
         "properties": {
           "interactions_by_kind": {
@@ -12495,6 +12685,50 @@
         ],
         "title": "AuditEventRead"
       },
+      "Body_import_business_card_business_cards_import_post": {
+        "properties": {
+          "card": {
+            "type": "string",
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "$ref": "#/components/schemas/BusinessCardImport"
+            },
+            "title": "Card",
+            "description": "The corrected card, as JSON"
+          },
+          "front": {
+            "anyOf": [
+              {
+                "type": "string",
+                "contentMediaType": "application/octet-stream"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Front",
+            "description": "The card's front, a JPEG"
+          },
+          "back": {
+            "anyOf": [
+              {
+                "type": "string",
+                "contentMediaType": "application/octet-stream"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Back",
+            "description": "The card's back, a JPEG"
+          }
+        },
+        "type": "object",
+        "required": [
+          "card"
+        ],
+        "title": "Body_import_business_card_business_cards_import_post"
+      },
       "Body_import_contacts_vcard_contacts_import_vcard_post": {
         "properties": {
           "file": {
@@ -13546,17 +13780,6 @@
               }
             ]
           },
-          "photos": {
-            "items": {
-              "type": "string",
-              "format": "base64",
-              "contentMediaType": "application/octet-stream"
-            },
-            "type": "array",
-            "maxItems": 2,
-            "title": "Photos",
-            "default": []
-          },
           "scan_id": {
             "anyOf": [
               {
@@ -13575,7 +13798,7 @@
           "contact"
         ],
         "title": "BusinessCardImport",
-        "description": "The corrected card, filed in one go.\n\nEither `organization` — a company to create and file the contact under —\nor `contact.organization_id` for one already on file, or neither. Never\nboth: that would be two answers to which company this is."
+        "description": "The corrected card, filed in one go.\n\nEither `organization` — a company to create and file the contact under —\nor `contact.organization_id` for one already on file, or neither. Never\nboth: that would be two answers to which company this is. The card's photos\nare not part of it: they are sent beside it, as files."
       },
       "BusinessCardScan": {
         "properties": {
@@ -14535,6 +14758,63 @@
         "type": "object",
         "title": "CardContactDraft",
         "description": "The person on the card, as read. Unchecked: the operator corrects it\nbefore anything is filed."
+      },
+      "CardLimitsRead": {
+        "properties": {
+          "scans_per_window": {
+            "type": "integer",
+            "title": "Scans Per Window"
+          },
+          "imports_per_window": {
+            "type": "integer",
+            "title": "Imports Per Window"
+          },
+          "max_waiting_scans": {
+            "type": "integer",
+            "title": "Max Waiting Scans"
+          },
+          "window_seconds": {
+            "type": "integer",
+            "title": "Window Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scans_per_window",
+          "imports_per_window",
+          "max_waiting_scans",
+          "window_seconds"
+        ],
+        "title": "CardLimitsRead"
+      },
+      "CardLimitsUpdate": {
+        "properties": {
+          "scans_per_window": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Scans Per Window"
+          },
+          "imports_per_window": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Imports Per Window"
+          },
+          "max_waiting_scans": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Max Waiting Scans"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scans_per_window",
+          "imports_per_window",
+          "max_waiting_scans"
+        ],
+        "title": "CardLimitsUpdate"
       },
       "CardOrganizationDraft": {
         "properties": {
@@ -17967,6 +18247,139 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "IntegrationRead": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "mail",
+              "inbox",
+              "paperless",
+              "research",
+              "cards",
+              "letter_pdf",
+              "google",
+              "briefing",
+              "slack",
+              "object_store",
+              "worker"
+            ],
+            "title": "Key"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_set_up",
+              "set_up",
+              "failing",
+              "unknown"
+            ],
+            "title": "State"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/MissingSetting"
+            },
+            "type": "array",
+            "title": "Missing"
+          },
+          "last_ok_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ok At"
+          },
+          "last_failed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Failed At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "testable": {
+            "type": "boolean",
+            "title": "Testable"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "pools": {
+            "items": {
+              "$ref": "#/components/schemas/PoolRead"
+            },
+            "type": "array",
+            "title": "Pools"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "state",
+          "missing",
+          "last_ok_at",
+          "last_failed_at",
+          "last_error",
+          "testable",
+          "detail",
+          "pools"
+        ],
+        "title": "IntegrationRead"
+      },
+      "IntegrationTestResult": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "error"
+        ],
+        "title": "IntegrationTestResult"
+      },
       "InteractionCreate": {
         "properties": {
           "contact_ids": {
@@ -20233,7 +20646,7 @@
           "expires_in"
         ],
         "title": "MfaChallenge",
-        "description": "What a login answers instead of a TokenPair when the account has MFA on\n(app/auth/mfa.py). Trade `mfa_token` and a code at /auth/jwt/mfa."
+        "description": "What a login answers instead of an AccessToken when the account has MFA on\n(app/auth/mfa.py). Trade `mfa_token` and a code at /auth/jwt/mfa."
       },
       "MfaCode": {
         "properties": {
@@ -20348,6 +20761,30 @@
           "code"
         ],
         "title": "MfaVerifyBody"
+      },
+      "MissingSetting": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "where": {
+            "type": "string",
+            "enum": [
+              "api",
+              "worker",
+              "both",
+              "app"
+            ],
+            "title": "Where"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "where"
+        ],
+        "title": "MissingSetting"
       },
       "MoneyByCurrency": {
         "properties": {
@@ -21883,6 +22320,43 @@
         "title": "PipelineMetrics",
         "description": "Now."
       },
+      "PoolRead": {
+        "properties": {
+          "pool": {
+            "type": "string",
+            "title": "Pool"
+          },
+          "queues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Queues"
+          },
+          "concurrency": {
+            "type": "integer",
+            "title": "Concurrency"
+          },
+          "reported_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Reported At"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pool",
+          "queues",
+          "concurrency",
+          "reported_at",
+          "stale"
+        ],
+        "title": "PoolRead"
+      },
       "ProfileCreate": {
         "properties": {
           "name": {
@@ -23383,15 +23857,19 @@
       "RefreshTokenBody": {
         "properties": {
           "refresh_token": {
-            "type": "string",
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Refresh Token"
           }
         },
         "type": "object",
-        "required": [
-          "refresh_token"
-        ],
         "title": "RefreshTokenBody"
       },
       "ResearchRunCreate": {
@@ -25973,36 +26451,6 @@
           "title"
         ],
         "title": "TimelineItemRead"
-      },
-      "TokenPair": {
-        "properties": {
-          "access_token": {
-            "type": "string",
-            "title": "Access Token"
-          },
-          "token_type": {
-            "type": "string",
-            "const": "bearer",
-            "title": "Token Type",
-            "default": "bearer"
-          },
-          "expires_in": {
-            "type": "integer",
-            "title": "Expires In"
-          },
-          "refresh_token": {
-            "type": "string",
-            "title": "Refresh Token"
-          }
-        },
-        "type": "object",
-        "required": [
-          "access_token",
-          "expires_in",
-          "refresh_token"
-        ],
-        "title": "TokenPair",
-        "description": "What a login or a refresh hands out (app/auth/sessions.py)."
       },
       "TrendMetrics": {
         "properties": {

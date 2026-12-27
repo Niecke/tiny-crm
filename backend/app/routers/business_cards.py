@@ -20,8 +20,9 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from procrastinate.exceptions import ProcrastinateException
+from pydantic import Json
 from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,12 +43,15 @@ from app.business_cards import (
     sniff_image_type,
     usable_box,
 )
+from app.card_limits import card_limits
 from app.config import settings
-from app.db import get_session
+from app.db import get_session, one_at_a_time
 from app.jobs.business_cards import read_business_card
 from app.models.business_card import BusinessCardScanRow
 from app.models.contact import Contact
 from app.models.organization import Organization
+from app.pdf_preview import render_preview
+from app.ratelimit import charge_user
 from app.routers.contacts import (
     _check_organization,
     _reject_orphan_rate,
@@ -94,18 +98,24 @@ _FREEMAIL = frozenset(
 )
 
 
-# Two photos of MAX_IMAGE_BYTES as base64, and 2 MiB for the typed fields.
-MAX_IMPORT_BODY_BYTES = 2 * 4 * ((MAX_IMAGE_BYTES + 2) // 3) + 2 * 1024 * 1024
+# Two photos of MAX_IMAGE_BYTES, and the default for the rest of the form.
+MAX_PHOTOS_BODY_BYTES = 2 * MAX_IMAGE_BYTES + DEFAULT_MAX_BODY_BYTES
 _PHOTOS_TOO_LARGE = "The card's photos are too large"
 
 
-async def _read_image(file: UploadFile, side: str) -> CardImage:
+async def _read_photo(file: UploadFile, side: str) -> bytes:
+    """The upload's bytes, refused if it is over MAX_IMAGE_BYTES."""
     size = file.size
     if size is not None and size > MAX_IMAGE_BYTES:
         raise HTTPException(status_code=413, detail=f"The {side} photo is larger than 5 MB")
     data = await file.read(MAX_IMAGE_BYTES + 1)
     if len(data) > MAX_IMAGE_BYTES:
         raise HTTPException(status_code=413, detail=f"The {side} photo is larger than 5 MB")
+    return data
+
+
+async def _read_image(file: UploadFile, side: str) -> CardImage:
+    data = await _read_photo(file, side)
     media_type = sniff_image_type(data)
     if media_type is None:
         raise HTTPException(
@@ -114,16 +124,14 @@ async def _read_image(file: UploadFile, side: str) -> CardImage:
     return CardImage(data, media_type)
 
 
-def _card_document(photos: list[bytes]) -> bytes | None:
+def _card_document(photos: list[tuple[str, bytes]]) -> bytes | None:
     """The photos of an import as one PDF, or None when none were sent.
 
     Refuses a bad photo before anything is written.
     """
     if not photos:
         return None
-    for side, data in zip(("front", "back"), photos, strict=False):
-        if len(data) > MAX_IMAGE_BYTES:
-            raise HTTPException(status_code=413, detail=f"The {side} photo is larger than 5 MB")
+    for side, data in photos:
         if sniff_image_type(data) != "image/jpeg":
             raise HTTPException(status_code=415, detail=f"The {side} photo must be a JPEG image")
         if jpeg_scans(data) > MAX_PHOTO_SCANS:
@@ -137,7 +145,7 @@ def _card_document(photos: list[bytes]) -> bytes | None:
                 detail=f"The {side} photo is larger than {MAX_PHOTO_SIDE} pixels a side",
             )
     try:
-        return card_pdf(photos)
+        return card_pdf([data for _, data in photos])
     except ValueError:
         raise HTTPException(status_code=422, detail="A card photo could not be read") from None
 
@@ -250,8 +258,52 @@ async def find_organization(
     return None
 
 
-@router.post("/scan", response_model=CardScanRead, status_code=202)
-@max_body(2 * MAX_IMAGE_BYTES + DEFAULT_MAX_BODY_BYTES, _PHOTOS_TOO_LARGE)
+# Two budgets (#630): every card takes one scan and one import.
+async def _charge_scan(
+    session: AsyncSession = Depends(get_session), user: User = Depends(current_active_user)
+) -> None:
+    await charge_user("card-scans", user.id, (await card_limits(session)).scans_per_window)
+
+
+async def _charge_import(
+    session: AsyncSession = Depends(get_session), user: User = Depends(current_active_user)
+) -> None:
+    await charge_user("card-imports", user.id, (await card_limits(session)).imports_per_window)
+
+
+async def _check_waiting_scans(session: AsyncSession, user: User) -> None:
+    """429 when the user has as many scans waiting to be read as allowed.
+
+    Holds a lock until the transaction ends, so the count still stands when the
+    caller's new scan is committed: uploads arriving together cannot all pass.
+    """
+    await one_at_a_time(session, f"card-scans:{user.id}")
+    limit = (await card_limits(session)).max_waiting_scans
+    waiting = await session.scalar(
+        select(func.count())
+        .select_from(BusinessCardScanRow)
+        .where(
+            BusinessCardScanRow.user_id == user.id,
+            BusinessCardScanRow.status.in_(("pending", "reading")),
+        )
+    )
+    if (waiting or 0) >= limit:
+        cards = "1 card is" if waiting == 1 else f"{waiting} cards are"
+        when = "it is done" if waiting == 1 else "some of them are done"
+        # No Retry-After: when there is room again depends on the worker.
+        raise HTTPException(
+            status_code=429,
+            detail=f"{cards} still waiting to be read. Try again when {when}.",
+        )
+
+
+@router.post(
+    "/scan",
+    response_model=CardScanRead,
+    status_code=202,
+    dependencies=[Depends(_charge_scan)],
+)
+@max_body(MAX_PHOTOS_BODY_BYTES, _PHOTOS_TOO_LARGE)
 async def scan_business_card(
     front: Annotated[UploadFile, File(description="Photo of the card's front")],
     back: Annotated[UploadFile | None, File(description="Photo of the card's back")] = None,
@@ -271,6 +323,7 @@ async def scan_business_card(
         )
     front_image = await _read_image(front, "front")
     back_image = await _read_image(back, "back") if back is not None else None
+    await _check_waiting_scans(session, user)
     scan = BusinessCardScanRow(
         user_id=user.id,
         front=front_image.data,
@@ -374,10 +427,17 @@ async def discard_card_scan(
     await session.commit()
 
 
-@router.post("/import", response_model=ContactRead, status_code=201)
-@max_body(MAX_IMPORT_BODY_BYTES, _PHOTOS_TOO_LARGE)
+@router.post(
+    "/import",
+    response_model=ContactRead,
+    status_code=201,
+    dependencies=[Depends(_charge_import)],
+)
+@max_body(MAX_PHOTOS_BODY_BYTES, _PHOTOS_TOO_LARGE)
 async def import_business_card(
-    body: BusinessCardImport,
+    card: Annotated[Json[BusinessCardImport], Form(description="The corrected card, as JSON")],
+    front: Annotated[UploadFile | None, File(description="The card's front, a JPEG")] = None,
+    back: Annotated[UploadFile | None, File(description="The card's back, a JPEG")] = None,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
 ) -> Contact:
@@ -386,30 +446,41 @@ async def import_business_card(
 
     If the object store refuses the file, the answer is 502 and nothing is filed.
     """
-    if body.organization is not None and body.contact.organization_id is not None:
+    if card.organization is not None and card.contact.organization_id is not None:
         raise HTTPException(
             status_code=422,
             detail="Send either a new organization or contact.organization_id, not both",
         )
-    await _check_organization(session, body.contact.organization_id, user)
-    _reject_orphan_rate(body.contact.known_day_rate, body.contact.rate_currency)
-    pdf = _card_document(body.photos)
+    _reject_orphan_rate(card.contact.known_day_rate, card.contact.rate_currency)
+    photos = [
+        (side, await _read_photo(file, side))
+        for side, file in (("front", front), ("back", back))
+        if file is not None
+    ]
+    pdf = _card_document(photos)
+    preview_image = None
+    if pdf is not None:
+        # A render can take long: no database connection is held meanwhile.
+        await session.commit()
+        preview_image = await render_preview(pdf)
+    await _check_organization(session, card.contact.organization_id, user)
 
-    values = body.contact.model_dump()
-    if body.organization is not None:
-        organization = Organization(**body.organization.model_dump(), user_id=user.id)
+    values = card.contact.model_dump()
+    if card.organization is not None:
+        organization = Organization(**card.organization.model_dump(), user_id=user.id)
         session.add(organization)
         await session.flush()
         values["organization_id"] = organization.id
     values = with_default_interval(
-        values, sent="keep_in_touch_days" in body.contact.model_fields_set
+        values, sent="keep_in_touch_days" in card.contact.model_fields_set
     )
     contact = Contact(**values, user_id=user.id)
     session.add(contact)
     if pdf is not None:
         await session.flush()
         try:
-            document = await store_pdf(user.id, f"Business card – {contact.name}", pdf, [contact])
+            title = f"Business card – {contact.name}"
+            document = await store_pdf(user.id, title, pdf, preview_image, [contact])
         except (BotoCoreError, ClientError):
             logger.exception("Could not store a business card's photos")
             raise HTTPException(
@@ -417,10 +488,10 @@ async def import_business_card(
                 detail="The card's photos could not be stored, so nothing was saved — try again",
             ) from None
         session.add(document)
-    if body.scan_id is not None:
+    if card.scan_id is not None:
         # An id that matches nothing is ignored: the corrected card must not be
         # lost because its draft expired meanwhile.
-        await session.execute(delete(BusinessCardScanRow).where(*_owned_scan(body.scan_id, user)))
+        await session.execute(delete(BusinessCardScanRow).where(*_owned_scan(card.scan_id, user)))
     await session.commit()
     await session.refresh(contact)
     return contact

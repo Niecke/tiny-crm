@@ -28,6 +28,9 @@ spec:
       # chart skip the Middleware.
       basicAuth:
         secretName: ""
+    networkPolicy:
+      # The namespace of the private Traefik; also the chart's default.
+      ingressNamespace: traefik
     postgres:
       storage:
         # hcloud-volumes (Hetzner CSI); 10Gi is the Hetzner volume minimum.

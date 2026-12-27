@@ -2400,6 +2400,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/integrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Integrations
+         * @description Every integration with its state. Names of settings, never values; no
+         *     call to the outside.
+         */
+        get: operations["get_integrations_admin_integrations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/integrations/{key}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Integration
+         * @description Try `mail`, `paperless`, `cards` or `object_store` now, without sending
+         *     or storing anything. At most one test of each a minute.
+         */
+        post: operations["test_integration_admin_integrations__key__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/company": {
         parameters: {
             query?: never;
@@ -2417,6 +2459,30 @@ export interface paths {
          * @description Replace the company data. The last save wins.
          */
         put: operations["put_company_settings_admin_company_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/card-limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Card Limits
+         * @description The limits in force: the saved ones, else the defaults.
+         */
+        get: operations["read_card_limits_admin_card_limits_get"];
+        /**
+         * Put Card Limits
+         * @description Replace the limits. They apply from the next request. The last save wins.
+         */
+        put: operations["put_card_limits_admin_card_limits_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3145,6 +3211,23 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AccessToken
+         * @description What a login or a refresh answers with (app/auth/sessions.py). The
+         *     refresh token is not in here: it travels in an HttpOnly cookie.
+         */
+        AccessToken: {
+            /** Access Token */
+            access_token: string;
+            /**
+             * Token Type
+             * @default bearer
+             * @constant
+             */
+            token_type: "bearer";
+            /** Expires In */
+            expires_in: number;
+        };
+        /**
          * ActivityMetrics
          * @description In the period.
          */
@@ -3631,6 +3714,24 @@ export interface components {
              */
             created_at: string;
         };
+        /** Body_import_business_card_business_cards_import_post */
+        Body_import_business_card_business_cards_import_post: {
+            /**
+             * Card
+             * @description The corrected card, as JSON
+             */
+            card: string;
+            /**
+             * Front
+             * @description The card's front, a JPEG
+             */
+            front?: string | null;
+            /**
+             * Back
+             * @description The card's back, a JPEG
+             */
+            back?: string | null;
+        };
         /** Body_import_contacts_vcard_contacts_import_vcard_post */
         Body_import_contacts_vcard_contacts_import_vcard_post: {
             /** File */
@@ -4033,16 +4134,12 @@ export interface components {
          *
          *     Either `organization` — a company to create and file the contact under —
          *     or `contact.organization_id` for one already on file, or neither. Never
-         *     both: that would be two answers to which company this is.
+         *     both: that would be two answers to which company this is. The card's photos
+         *     are not part of it: they are sent beside it, as files.
          */
         BusinessCardImport: {
             contact: components["schemas"]["ContactCreate"];
             organization?: components["schemas"]["OrganizationCreate"] | null;
-            /**
-             * Photos
-             * @default []
-             */
-            photos: string[];
             /** Scan Id */
             scan_id?: string | null;
         };
@@ -4333,6 +4430,26 @@ export interface components {
             country?: string | null;
             /** Notes */
             notes?: string | null;
+        };
+        /** CardLimitsRead */
+        CardLimitsRead: {
+            /** Scans Per Window */
+            scans_per_window: number;
+            /** Imports Per Window */
+            imports_per_window: number;
+            /** Max Waiting Scans */
+            max_waiting_scans: number;
+            /** Window Seconds */
+            window_seconds: number;
+        };
+        /** CardLimitsUpdate */
+        CardLimitsUpdate: {
+            /** Scans Per Window */
+            scans_per_window: number;
+            /** Imports Per Window */
+            imports_per_window: number;
+            /** Max Waiting Scans */
+            max_waiting_scans: number;
         };
         /**
          * CardOrganizationDraft
@@ -5174,6 +5291,40 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** IntegrationRead */
+        IntegrationRead: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "mail" | "inbox" | "paperless" | "research" | "cards" | "letter_pdf" | "google" | "briefing" | "slack" | "object_store" | "worker";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "not_set_up" | "set_up" | "failing" | "unknown";
+            /** Missing */
+            missing: components["schemas"]["MissingSetting"][];
+            /** Last Ok At */
+            last_ok_at: string | null;
+            /** Last Failed At */
+            last_failed_at: string | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Testable */
+            testable: boolean;
+            /** Detail */
+            detail: string | null;
+            /** Pools */
+            pools: components["schemas"]["PoolRead"][];
+        };
+        /** IntegrationTestResult */
+        IntegrationTestResult: {
+            /** Ok */
+            ok: boolean;
+            /** Error */
+            error: string | null;
+        };
         /** InteractionCreate */
         InteractionCreate: {
             /**
@@ -5896,7 +6047,7 @@ export interface components {
         };
         /**
          * MfaChallenge
-         * @description What a login answers instead of a TokenPair when the account has MFA on
+         * @description What a login answers instead of an AccessToken when the account has MFA on
          *     (app/auth/mfa.py). Trade `mfa_token` and a code at /auth/jwt/mfa.
          */
         MfaChallenge: {
@@ -5957,6 +6108,16 @@ export interface components {
             mfa_token: string;
             /** Code */
             code: string;
+        };
+        /** MissingSetting */
+        MissingSetting: {
+            /** Name */
+            name: string;
+            /**
+             * Where
+             * @enum {string}
+             */
+            where: "api" | "worker" | "both" | "app";
         };
         /** MoneyByCurrency */
         MoneyByCurrency: {
@@ -6530,6 +6691,22 @@ export interface components {
             /** Weighted */
             weighted: components["schemas"]["WeightedMoney"][];
         };
+        /** PoolRead */
+        PoolRead: {
+            /** Pool */
+            pool: string;
+            /** Queues */
+            queues: string[];
+            /** Concurrency */
+            concurrency: number;
+            /**
+             * Reported At
+             * Format: date-time
+             */
+            reported_at: string;
+            /** Stale */
+            stale: boolean;
+        };
         /** ProfileCreate */
         ProfileCreate: {
             /** Name */
@@ -7007,7 +7184,7 @@ export interface components {
         /** RefreshTokenBody */
         RefreshTokenBody: {
             /** Refresh Token */
-            refresh_token: string;
+            refresh_token?: string | null;
         };
         /** ResearchRunCreate */
         ResearchRunCreate: {
@@ -7959,24 +8136,6 @@ export interface components {
             metadata: {
                 [key: string]: unknown;
             };
-        };
-        /**
-         * TokenPair
-         * @description What a login or a refresh hands out (app/auth/sessions.py).
-         */
-        TokenPair: {
-            /** Access Token */
-            access_token: string;
-            /**
-             * Token Type
-             * @default bearer
-             * @constant
-             */
-            token_type: "bearer";
-            /** Expires In */
-            expires_in: number;
-            /** Refresh Token */
-            refresh_token: string;
         };
         /**
          * TrendMetrics
@@ -9977,7 +10136,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BusinessCardImport"];
+                "multipart/form-data": components["schemas"]["Body_import_business_card_business_cards_import_post"];
             };
         };
         responses: {
@@ -13236,6 +13395,57 @@ export interface operations {
             };
         };
     };
+    get_integrations_admin_integrations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationRead"][];
+                };
+            };
+        };
+    };
+    test_integration_admin_integrations__key__test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationTestResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_company_settings_admin_company_get: {
         parameters: {
             query?: never;
@@ -13276,6 +13486,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CompanySettingsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_card_limits_admin_card_limits_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardLimitsRead"];
+                };
+            };
+        };
+    };
+    put_card_limits_admin_card_limits_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CardLimitsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardLimitsRead"];
                 };
             };
             /** @description Validation Error */
@@ -13339,7 +13602,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenPair"] | components["schemas"]["MfaChallenge"];
+                    "application/json": components["schemas"]["AccessToken"] | components["schemas"]["MfaChallenge"];
                 };
             };
             /** @description Bad Request */
@@ -13381,7 +13644,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenPair"];
+                    "application/json": components["schemas"]["AccessToken"];
                 };
             };
             /** @description Bad Request */
@@ -13420,9 +13683,9 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
-                "application/json": components["schemas"]["RefreshTokenBody"];
+                "application/json": components["schemas"]["RefreshTokenBody"] | null;
             };
         };
         responses: {
@@ -13432,7 +13695,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenPair"];
+                    "application/json": components["schemas"]["AccessToken"];
                 };
             };
             /** @description Unauthorized */
@@ -13462,9 +13725,9 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
-                "application/json": components["schemas"]["RefreshTokenBody"];
+                "application/json": components["schemas"]["RefreshTokenBody"] | null;
             };
         };
         responses: {

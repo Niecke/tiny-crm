@@ -57,7 +57,7 @@ from uuid import UUID, uuid4
 import jwt
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi_users.jwt import decode_jwt, generate_jwt
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.archive import live
@@ -233,6 +233,7 @@ async def connect(session: AsyncSession, user_id: UUID, client: PeopleClient, co
     account.refresh_token_sealed = seal(granted.refresh_token)
     account.label_resource_name = label
     account.last_error = None
+    account.last_failed_at = None
     await session.commit()
 
 
@@ -804,15 +805,30 @@ async def sync_user(
         failed = await session.get(GoogleAccount, account_id)
         if failed is not None:
             failed.last_error = describe(exc)
+            failed.last_failed_at = datetime.now(UTC)
         await session.commit()
         logger.warning("Google sync of user %s failed: %s", user_id, describe(exc))
         raise
 
     if dry_run:
         await session.rollback()
+        # An account that has not confirmed matching has no other sync that
+        # would clear an earlier failure. A confirmed one keeps it: a dry run
+        # writes nothing, so it does not show that writing works again.
+        await session.execute(
+            update(GoogleAccount)
+            .where(
+                GoogleAccount.id == account_id,
+                GoogleAccount.matching_confirmed_at.is_(None),
+                GoogleAccount.last_error.is_not(None),
+            )
+            .values(last_error=None, last_failed_at=None)
+        )
+        await session.commit()
     else:
         account.last_synced_at = datetime.now(UTC)
         account.last_error = None
+        account.last_failed_at = None
         await session.commit()
     logger.info(
         "Google sync of user %s%s: %d matched, %d ambiguous, %d created in Google, "

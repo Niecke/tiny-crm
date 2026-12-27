@@ -220,7 +220,19 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/admin/card\-limits/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/admin/company/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/admin/integrations/?\z
       not: true
   - zones:
     - URI
@@ -1675,6 +1687,12 @@ rules:
     - URI
     match:
       type: regex
+      value: \A/api/admin/integrations/[^/]+/test/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
       value: \A/api/auth/forgot\-password/?\z
       not: true
   - zones:
@@ -2182,6 +2200,12 @@ rules:
     match:
       type: equals
       value: PUT
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/admin/card\-limits/?\z
+      not: true
   - zones:
     - URI
     match:

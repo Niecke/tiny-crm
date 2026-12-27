@@ -22,8 +22,6 @@ from app.models.organization import Organization
 # the same choice as Watch.kind and Capture.status.
 LEAD_VERDICTS = ("hot", "warm", "watch", "not_a_fit")
 LEAD_CATEGORIES = ("client", "partner")
-LEAD_STATUSES = ("checked", "contacted", "dnc")
-BLOCK_REASONS = ("objection", "deleted", "other")
 
 
 class LeadCandidate(Base):
@@ -80,7 +78,7 @@ class LeadCandidate(Base):
     category: Mapped[str | None] = mapped_column(String, index=True)
     entry_angle: Mapped[str | None] = mapped_column(Text)
 
-    # One of LEAD_STATUSES.
+    # One of LeadStatus in the schema.
     status: Mapped[str] = mapped_column(
         String, default="checked", server_default="checked", index=True
     )
@@ -130,7 +128,7 @@ class LeadBlock(Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), index=True)
     name_key: Mapped[str]
     company_name: Mapped[str]
-    # One of BLOCK_REASONS.
+    # One of LeadBlockReason in the schema.
     reason: Mapped[str] = mapped_column(String)
     blocked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     note: Mapped[str | None]
