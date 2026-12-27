@@ -2,12 +2,13 @@ import { keepPreviousData, type QueryClient, queryOptions } from '@tanstack/reac
 import { type Api, unwrap } from './api/client'
 import type { DocumentRead, DocumentUpdate } from './api/types'
 import { PAGE_SIZE, PICKER_LIMIT } from './contacts'
+import { invalidateTags } from './tags'
 
 // Files are pdf, Markdown or plain text, up to 25 MB (routers/documents.py).
 export const ACCEPTED_TYPES = ['.pdf', '.md', '.markdown', '.txt', 'application/pdf', 'text/markdown', 'text/plain']
 export const MAX_BYTES = 25 * 1024 * 1024
 
-export const extensionFor = (format: string) => ({ pdf: 'pdf', markdown: 'md', txt: 'txt' })[format] ?? 'bin'
+const extensionFor = (format: string) => ({ pdf: 'pdf', markdown: 'md', txt: 'txt' })[format] ?? 'bin'
 
 export type DocumentLinks = Pick<DocumentUpdate, 'contact_ids' | 'organization_ids' | 'deal_ids' | 'project_ids'>
 
@@ -145,7 +146,7 @@ export const invalidateDocuments = (queryClient: QueryClient) =>
       predicate: (q) => q.queryKey[1] !== 'content' && q.queryKey[1] !== 'preview',
     }),
     queryClient.invalidateQueries({ queryKey: ['contacts', 'timeline'] }),
-    queryClient.invalidateQueries({ queryKey: ['tags'] }),
+    invalidateTags(queryClient),
   ])
 
 // A filename that is safe on every OS, from the document's title.

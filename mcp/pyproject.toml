@@ -26,6 +26,10 @@ dev = [
     "pytest-asyncio>=0.25",
 ]
 
+[tool.uv]
+# Same cooldown as the backend; see backend/pyproject.toml.
+exclude-newer = "2 days"
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"

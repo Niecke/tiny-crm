@@ -1,6 +1,7 @@
 """Two-way sync with Google Contacts (#232), through the API, against a fake
 Google account (tests/fake_google.py)."""
 
+import logging
 from datetime import UTC, datetime
 from typing import Any
 
@@ -22,6 +23,7 @@ from app.models.organization import Organization
 from app.routers.google import NONCE_COOKIE
 from tests.conftest import Account, create_resource, erase
 from tests.fake_google import (
+    GOOD_CODE,
     FakeGoogle,
     connect,
     connect_and_confirm,
@@ -113,6 +115,35 @@ async def test_connecting_stores_the_token_sealed_and_creates_the_label(
     assert status["email"] == "alice@gmail.example"
     assert status["matching_confirmed"] is False
     assert status["last_synced_at"] is None
+
+
+async def test_the_oauth_code_and_state_never_reach_the_access_log(
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    state, nonce = await start_connect(client, alice)
+    caplog.set_level(logging.INFO, logger="app.access")
+
+    callback = await client.get(
+        "/google/callback",
+        params={"state": state, "code": GOOD_CODE},
+        headers={"Cookie": f"{NONCE_COOKIE}={nonce}"},
+    )
+    assert callback.headers["location"].endswith("google=connected")
+
+    # Only the access log's records: the test client logs the URL it requested.
+    records = [r for r in caplog.records if r.name == "app.access"]
+    for secret in (state, GOOD_CODE):
+        assert all(secret not in str(r.fields) for r in records)  # type: ignore[attr-defined]
+        assert all(secret not in r.getMessage() for r in records)
+    [query] = [
+        r.fields["http_query"]  # type: ignore[attr-defined]
+        for r in records
+        if r.fields["http_path"] == "/google/callback"  # type: ignore[attr-defined]
+    ]
+    assert query == "state&code"
 
 
 async def test_a_bad_state_stores_nothing(

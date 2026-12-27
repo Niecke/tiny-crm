@@ -9395,7 +9395,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/TokenPair"
+                      "$ref": "#/components/schemas/AccessToken"
                     },
                     {
                       "$ref": "#/components/schemas/MfaChallenge"
@@ -9452,7 +9452,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokenPair"
+                  "$ref": "#/components/schemas/AccessToken"
                 }
               }
             }
@@ -9501,11 +9501,18 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RefreshTokenBody"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RefreshTokenBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -9513,7 +9520,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokenPair"
+                  "$ref": "#/components/schemas/AccessToken"
                 }
               }
             }
@@ -9552,11 +9559,18 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RefreshTokenBody"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RefreshTokenBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "204": {
@@ -10962,6 +10976,31 @@
   },
   "components": {
     "schemas": {
+      "AccessToken": {
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "title": "Access Token"
+          },
+          "token_type": {
+            "type": "string",
+            "const": "bearer",
+            "title": "Token Type",
+            "default": "bearer"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In"
+          }
+        },
+        "type": "object",
+        "required": [
+          "access_token",
+          "expires_in"
+        ],
+        "title": "AccessToken",
+        "description": "What a login or a refresh answers with (app/auth/sessions.py). The\nrefresh token is not in here: it travels in an HttpOnly cookie."
+      },
       "ActivityMetrics": {
         "properties": {
           "interactions_by_kind": {
@@ -20445,7 +20484,7 @@
           "expires_in"
         ],
         "title": "MfaChallenge",
-        "description": "What a login answers instead of a TokenPair when the account has MFA on\n(app/auth/mfa.py). Trade `mfa_token` and a code at /auth/jwt/mfa."
+        "description": "What a login answers instead of an AccessToken when the account has MFA on\n(app/auth/mfa.py). Trade `mfa_token` and a code at /auth/jwt/mfa."
       },
       "MfaCode": {
         "properties": {
@@ -23656,15 +23695,19 @@
       "RefreshTokenBody": {
         "properties": {
           "refresh_token": {
-            "type": "string",
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Refresh Token"
           }
         },
         "type": "object",
-        "required": [
-          "refresh_token"
-        ],
         "title": "RefreshTokenBody"
       },
       "ResearchRunCreate": {
@@ -26246,36 +26289,6 @@
           "title"
         ],
         "title": "TimelineItemRead"
-      },
-      "TokenPair": {
-        "properties": {
-          "access_token": {
-            "type": "string",
-            "title": "Access Token"
-          },
-          "token_type": {
-            "type": "string",
-            "const": "bearer",
-            "title": "Token Type",
-            "default": "bearer"
-          },
-          "expires_in": {
-            "type": "integer",
-            "title": "Expires In"
-          },
-          "refresh_token": {
-            "type": "string",
-            "title": "Refresh Token"
-          }
-        },
-        "type": "object",
-        "required": [
-          "access_token",
-          "expires_in",
-          "refresh_token"
-        ],
-        "title": "TokenPair",
-        "description": "What a login or a refresh hands out (app/auth/sessions.py)."
       },
       "TrendMetrics": {
         "properties": {

@@ -7,7 +7,7 @@ Additive only: two new tables and three nullable columns, nothing the previous
 release reads or has to write. Nothing to backfill.
 
 Revision ID: c6e2a9f4b8d1
-Revises: b5d1f8a2c7e3
+Revises: c7e2a9d4f1b6
 Create Date: 2026-12-26 12:00:00.000000
 
 """
@@ -21,7 +21,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "c6e2a9f4b8d1"
-down_revision: str | Sequence[str] | None = "b5d1f8a2c7e3"
+down_revision: str | Sequence[str] | None = "c7e2a9d4f1b6"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

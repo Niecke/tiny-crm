@@ -36,6 +36,10 @@ spec:
   values:
     ingress:
       host: crm.niecke-it.de
+    networkPolicy:
+      # The k3s VM's bundled Traefik runs in kube-system. The Talos patches
+      # set their own.
+      ingressNamespace: kube-system
     backend:
       image:
         # Written by release.yml from a vX.Y.Z tag — a merge to main never

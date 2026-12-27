@@ -63,6 +63,10 @@ dev = [
 # The backend runs from source (uvicorn app.main:app); it is never built or
 # published as a distribution, so uv installs only its dependencies.
 package = false
+# Never lock a version published less than 2 days ago: a hijacked release is
+# usually found and pulled within that time. Same wait as minimumReleaseAge in
+# renovate.json; keep the two equal. For an urgent fix, see README, "Dependency cooldown".
+exclude-newer = "2 days"
 
 [tool.ruff]
 line-length = 100

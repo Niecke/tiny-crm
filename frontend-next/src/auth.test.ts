@@ -1,10 +1,11 @@
 import { HttpResponse } from 'msw'
 import { describe, expect, test } from 'vitest'
 import { ApiError } from './api/client'
-import { isMfaChallenge, login, verifyMfa } from './auth'
+import { isMfaChallenge, login, logout, verifyMfa } from './auth'
+import { getToken, setToken } from './token'
 import { http, server, testApi } from './test/server'
 
-const tokens = { access_token: 'a1', refresh_token: 'r1', token_type: 'bearer' as const, expires_in: 900 }
+const tokens = { access_token: 'a1', token_type: 'bearer' as const, expires_in: 900 }
 const challenge = { mfa_required: true as const, mfa_token: 'm1', expires_in: 300 }
 
 describe('login', () => {
@@ -52,5 +53,48 @@ describe('verifyMfa', () => {
     expect(error).toBeInstanceOf(ApiError)
     expect((error as ApiError).status).toBe(400)
     expect((error as ApiError).detail).toBe('MFA_CODE_INVALID')
+  })
+})
+
+describe('logout', () => {
+  // The bodies of the calls to /auth/jwt/logout.
+  function signOut() {
+    const calls: string[] = []
+    server.use(
+      http.post('/auth/jwt/logout', async ({ request, response }) => {
+        calls.push(await request.text())
+        return response(204).empty()
+      }),
+    )
+    return calls
+  }
+
+  test('calls the API, which alone can delete the cookie', async () => {
+    setToken({ access_token: 'a1' })
+    const calls = signOut()
+
+    await logout(testApi())
+
+    expect(calls).toEqual([''])
+    expect(getToken()).toBeNull()
+  })
+
+  test('sends a refresh token from before the cookie', async () => {
+    localStorage.setItem('tinycrm.refresh', 'r1')
+    const calls = signOut()
+
+    await logout(testApi())
+
+    expect(calls).toEqual([JSON.stringify({ refresh_token: 'r1' })])
+    expect(localStorage.getItem('tinycrm.refresh')).toBeNull()
+  })
+
+  test('clears storage when the API is unreachable', async () => {
+    setToken({ access_token: 'a1' })
+    server.use(http.post('/auth/jwt/logout', ({ response }) => response.untyped(HttpResponse.error())))
+
+    await expect(logout(testApi())).resolves.toBeUndefined()
+
+    expect(getToken()).toBeNull()
   })
 })

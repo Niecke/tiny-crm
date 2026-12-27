@@ -14,6 +14,10 @@ A pure ASGI middleware rather than `app.middleware("http")`, because it has to
   * see the status of a streamed response (document downloads) and time it
     until its last chunk is sent, and
   * still log a request whose handler raised, with status 500.
+
+Of a query string only the parameter names are logged: the values hold search
+terms with names and addresses, and the OAuth code and state of
+/google/callback.
 """
 
 from __future__ import annotations
@@ -46,6 +50,24 @@ def _loggable_path(path: str) -> str:
     return path
 
 
+# Names as the API spells them. The client chooses the name as well as the
+# value, so anything else is masked rather than copied into the log.
+_PARAMETER_NAME = re.compile(rb"[a-z][a-z0-9_]{0,31}")
+REDACTED = "***"
+
+
+def _loggable_query(query: bytes) -> str:
+    """The parameters' names, each once, without their values."""
+    names: list[str] = []
+    for part in query.split(b"&"):
+        if not part:
+            continue
+        name, equals, _ = part.partition(b"=")
+        known = equals and _PARAMETER_NAME.fullmatch(name)
+        names.append(name.decode("ascii") if known else REDACTED)
+    return "&".join(dict.fromkeys(names))
+
+
 def _user_agent(scope: Scope) -> str | None:
     user_agent = Headers(scope=scope).get("user-agent")
     return user_agent[:MAX_USER_AGENT_LENGTH] if user_agent is not None else None
@@ -68,9 +90,9 @@ def access_fields(scope: Scope, status: int, duration_ms: float) -> dict[str, An
     fields["http_method"] = scope["method"]
     # Quoted the way uvicorn's access line quoted it.
     fields["http_path"] = _loggable_path(urllib.parse.quote(scope["path"]))
-    query = scope.get("query_string", b"")
+    query = _loggable_query(scope.get("query_string", b""))
     if query:
-        fields["http_query"] = query.decode("latin-1")
+        fields["http_query"] = query
     fields["http_version"] = scope.get("http_version", "1.1")
     fields["http_status"] = status
     fields["http_duration_ms"] = round(duration_ms, 2)

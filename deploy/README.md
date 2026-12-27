@@ -241,8 +241,23 @@ project (#502). The k3s VM checks nothing.
 
 All are `ImageValidatingPolicy` objects (Kyverno 1.20 no longer runs
 `ClusterPolicy`) and check Pods only, so helm-controller sees no drift. All
-only report (`validationActions: [Audit]`), and `failurePolicy: Ignore` means an
-unavailable Kyverno admits Pods unchecked instead of blocking them.
+refuse a Pod that fails the check (`validationActions: [Deny]`). A Pod is
+checked when it is created, and on an update that changes an image, including a
+container added by `kubectl debug`.
+
+What happens when the check cannot run:
+
+- **Kyverno is down, or does not answer within 30 s:** Pods are admitted
+  unchecked (`failurePolicy: Ignore`). If it stays down, the
+  `KyvernoAdmissionDown` alert fires.
+- **Kyverno is up, but GHCR or Sigstore returns an error:** new Pods are
+  **refused**, despite `failurePolicy: Ignore`. That covers deploys, the
+  migration Job, the CronJobs and a database Pod that has to be recreated.
+  While GHCR is unreachable, that is every new Pod with a tinyCRM tag, because
+  the tag is resolved each time. Kyverno caches a passed check for an hour, in
+  memory only, and only for a reference with a digest. Running Pods are not
+  affected. Retry once the service is back; if a release has used up its
+  retries, see "Break glass".
 
 > [!IMPORTANT]
 > Kyverno is installed by Niecke/infrastructure (#327) and must be on the
@@ -269,10 +284,22 @@ with `instances: 1`: merge Renovate updates of it when a restart is acceptable.
   Only its signature is checked here.
 - The acmesolver image on the VM is neither pinned nor checked, and nothing is
   checked on the VM at all.
-- The Postgres policy names the exact workflow. If CNPG renames it, reports
-  fail until the policy follows.
+- The Postgres policy names the exact workflow. If CNPG renames it, new
+  database Pods are refused until the policy follows. Check the reports, or run
+  `cosign verify` (below), before merging a Postgres or operator update.
+- While Kyverno is down or slower than 30 s, unsigned images are admitted.
 
-**Results.** Failures show up as policy reports:
+**Results.** A refused Pod shows up as an event on the object that tried to
+create it (ReplicaSet, Job or CNPG Cluster), and a release that fails because of
+it in the HelmRelease's events:
+
+```bash
+kubectl -n tinycrm get events                                 # names the policy
+flux -n tinycrm events --for HelmRelease/tinycrm
+```
+
+Policy reports come from the background scan only (hourly by default), because
+Kyverno writes no admission report for a `Deny` policy:
 
 ```bash
 kubectl -n tinycrm get policyreport          # column FAIL
@@ -313,13 +340,15 @@ deploy/flux/policy/prod/verify-images.yaml --resource pod.yaml --registry -f
 values.yaml`, where `values.yaml` is a `cli.kyverno.io/v1alpha1` `Values` file
 that gives the namespace its `kubernetes.io/metadata.name` label.
 
-**Enforcing.** Once production runs a release and staging a `sha-<short>` that
-were signed when they were built, and the reports show no failure, change
-`validationActions: [Audit]` to `[Deny]` in a pull request. Revisit
-`failurePolicy` in the same one: with `Ignore`, a Kyverno that is down or slow
-lets unsigned images in. The CloudNativePG policies move to `[Deny]` separately,
-after their own reports pass: a wrong refusal there stops the database, not just
-a deploy.
+**Enforcement** (since #632). `failurePolicy` stays `Ignore`: `Fail` would have
+no effect, because Niecke/infrastructure sets `forceFailurePolicyIgnore` for
+Kyverno's webhooks and runs one replica. Our own images are pinned to the digest
+that was checked (`mutateDigest: true`), so the kubelet cannot pull something
+else under the same tag later. The CloudNativePG images are not rewritten: the
+Postgres image already has a digest, and the operator builds and compares its
+own Pods. `flux-render` in CI fails if a policy is not `[Deny]`, if its match
+conditions are anything but the one `images-set-or-changed` expression, or if
+`mutateDigest` changes on any policy.
 
 **Rolling back under `Deny`.** Images from before signing carry no signature and
 are refused; the first signed release is the oldest rollback target. They are
@@ -329,7 +358,9 @@ not re-signed. In staging the same holds for `sha-<short>` tags promoted before
 **Break glass.** If the policy refuses Pods that have to run:
 
 - The lasting way: a pull request that sets `validationActions` back to
-  `[Audit]`. It reaches the cluster without any tinyCRM Pod starting.
+  `[Audit]`. It has to change the `Deny` check of `flux-render` in
+  `.github/workflows/ci.yml` too. It reaches the cluster without any tinyCRM Pod
+  starting.
 - The immediate way: stop Flux from restoring the policy, then delete it.
 
   ```bash
@@ -342,6 +373,12 @@ not re-signed. In staging the same holds for `sha-<short>` tags promoted before
   ```
 
   While suspended, releases do not reach the cluster either.
+- After the policy is relaxed or deleted, a HelmRelease that has used up its
+  retries does not try again by itself:
+
+  ```bash
+  flux -n tinycrm reconcile helmrelease tinycrm --reset --force  # staging: -n tinycrm-staging
+  ```
 - If Kyverno itself is the problem, it is operated from Niecke/infrastructure:
   see its runbook.
 
@@ -365,6 +402,54 @@ release without it cannot delete an account a Deployment still names.
 A new workload has to use one of these accounts and raise the counts in the
 "Helm chart" check (`.github/workflows/ci.yml`).
 
+## Network policies
+
+The chart ships four NetworkPolicies (`templates/networkpolicy.yaml`,
+`networkPolicy` in `values.yaml`).
+
+| Pods | Accept connections from | May connect to |
+|---|---|---|
+| backend | 8000: Traefik (`networkPolicy.ingressNamespace`); nobody with `ingress.enabled: false` | cluster DNS, Postgres, Redis, public IPv4 addresses |
+| worker | nobody | cluster DNS, Postgres, public IPv4 addresses, Paperless when `backend.paperless.apiUrl` is set |
+| Redis | 6379: backend, admin CLI | nothing |
+| Postgres | 5432: backend, worker, migrate, Google sync, backup, admin CLI; 5432 and 8000: its own cluster and the CNPG operator; 9187: the monitoring namespace | not restricted |
+
+The frontend, backup, Google sync, migrate and admin CLI pods have no policy of
+their own. `backend.research.allowPrivateHosts: true` also lets the backend and
+the worker open any private IPv4 address over TCP.
+
+**The policies do nothing until the cluster enforces them.** Flannel on its own
+does not.
+
+A new workload that uses the database or Redis needs a peer entry in the
+template, and in the lists of the "Helm chart" check
+(`.github/workflows/ci.yml`).
+
+On k3s the bundled Traefik runs in `kube-system`, so `deploy/flux/staging/` and
+`deploy/flux/prod/` set `networkPolicy.ingressNamespace` to it; the Talos patches
+override it. Another k3s install has to do the same, or its API is unreachable.
+
+A new pod may have no connectivity for a moment. The migrate Job and the backup
+retry, Google sync runs again after 15 minutes, and an admin CLI command may need
+a second try.
+
+### Turning enforcement on
+
+A change in Niecke/infrastructure: `kubeNetworkPoliciesEnabled: true` in the
+`KubeFlannelCNIConfig` document
+([Talos Flannel guide](https://docs.siderolabs.com/kubernetes-guides/cni/flannel)).
+
+1. Deploy a chart with these policies to staging **and** production first.
+2. It applies to the whole cluster. See what else would become active:
+   `kubectl get networkpolicy -A`.
+3. If `backend.paperless.apiUrl` does not point at a pod in the namespace
+   `paperless` listening on port 8000, set `networkPolicy.paperless` to match.
+4. Turn it on, then check: login, a document download, a worker job
+   (`deploy/admin-cli.sh <namespace> ping-worker`), a backup run,
+   `kubectl get cluster -A`, and the `cnpg-tinycrm` target in Prometheus.
+
+`networkPolicy.enabled: false` removes this release's policies again.
+
 ## Cutover
 
 Phase 7's DNS flip pairs with editing one line in
@@ -387,8 +472,8 @@ commit.
 
 | Entry point | Flux Kustomization | Adds | Patches on the HelmRelease |
 |---|---|---|---|
-| `deploy/flux/staging-talos/` | `tinycrm-staging-talos` | namespace `tinycrm`, GitRepository `tinycrm`, then `../staging`, `../policy/staging` | `className: traefik` (private LB), no Basic Auth |
-| `deploy/flux/prod-talos/` | `tinycrm-prod-talos` | `../prod`, `../policy/prod` | `className: traefik-public`, two backend and two frontend replicas |
+| `deploy/flux/staging-talos/` | `tinycrm-staging-talos` | namespace `tinycrm`, GitRepository `tinycrm`, then `../staging`, `../policy/staging` | `className: traefik` and `networkPolicy.ingressNamespace: traefik` (private LB), no Basic Auth |
+| `deploy/flux/prod-talos/` | `tinycrm-prod-talos` | `../prod`, `../policy/prod` | `className: traefik-public` and `networkPolicy.ingressNamespace: traefik-public`, two backend and two frontend replicas |
 
 Both also set `clusterIssuer: letsencrypt-dns01` (certificates are issued
 before DNS points here), `storageClass: hcloud-volumes` with `size: 10Gi`,
@@ -853,6 +938,8 @@ the two pages.
 
 Staging's backend limit is 256 Mi: a render runs in a child process that needs
 about 50 MiB, so watch the pod's memory after the rollout.
+PDF previews also run in a child process: about 70 MiB for a normal page, up to
+about 200 MiB at its limit.
 
 ### Turning on Google Contacts sync
 
@@ -963,9 +1050,9 @@ sent from tinyCRM until the token is set. Erasing a document in tinyCRM does
 **not** erase the copy in Paperless: the page warns, and it is deleted there by
 hand.
 
-**1. A dedicated Paperless user**, not an admin: the token is the only guard,
-since the cluster does not enforce NetworkPolicy. Give it exactly these
-permissions, and no delete permission:
+**1. A dedicated Paperless user**, not an admin: the token is the only guard on
+Paperless' side, because this chart has no policy for the Paperless namespace.
+Give it exactly these permissions, and no delete permission:
 
 - Document: view, add (view is for the duplicate check; add alone is not enough,
   and the first send then fails with a 403)
@@ -993,7 +1080,9 @@ backend:
 
 `publicUrl` must be Paperless' own `PAPERLESS_URL`: its host is sent with every
 request, because Paperless refuses the Service's name. With a token set the
-worker also gets the object-store keys, to read the file it uploads.
+worker also gets the object-store keys, to read the file it uploads. If `apiUrl`
+is not a pod in the namespace `paperless` listening on port 8000, set
+`networkPolicy.paperless` to match ([Network policies](#network-policies)).
 
 **3. Check the token and the permissions** with **Test** on the System page,
 under Integrations. It makes the requests below from the API pod. Without the
