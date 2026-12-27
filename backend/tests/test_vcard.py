@@ -1,12 +1,13 @@
 """Tests for vCard export and import."""
 
 import io
+from datetime import date
 from typing import Any
 from urllib.parse import quote
 
 from httpx2 import AsyncClient
 
-from app.importers.vcard import _normalize_country, parse_vcards
+from app.importers.vcard import ParsedVCard, _normalize_country, parse_vcards
 from tests.conftest import Account, create_resource
 
 
@@ -250,6 +251,79 @@ def test_country_names_and_codes() -> None:
     # Two letters, but not two the column's readers accept.
     assert _normalize_country("日本") is None
     assert _normalize_country("Atlantis") is None
+
+
+def test_n_is_the_name_when_fn_is_missing_or_blank() -> None:
+    assert [c.name for c in parse_vcards(_card("N:Doe;Jane;;;"))] == ["Jane Doe"]
+    assert [c.name for c in parse_vcards(_card("N:Doe;Jane;;;", "FN:"))] == ["Jane Doe"]
+    # FN wins wherever it stands.
+    assert [c.name for c in parse_vcards(_card("FN:Dr. Jane Doe", "N:Doe;Jane"))] == [
+        "Dr. Jane Doe"
+    ]
+
+
+def test_nothing_carries_over_to_the_next_card() -> None:
+    full = _card(
+        "FN:Jane Doe",
+        "N:Doe;Jane;;;",
+        "EMAIL:jane@acme.example",
+        "TEL:+43 1 23456",
+        "ADR;TYPE=PREF:;;Ring 1;Wien;;1010;Austria",
+        "CATEGORIES:VIP",
+    )
+    second = _card("TEL;TYPE=CELL:+43 660 99999", "ADR:;;Dorfstr 5;Graz;;8010;Austria")
+    [_, card] = parse_vcards(f"{full}\nEMAIL:between@cards.example\n{second}")
+    assert card == ParsedVCard(
+        phone_secondary="+43 660 99999",
+        street="Dorfstr 5",
+        city="Graz",
+        postal_code="8010",
+        country="AT",
+    )
+
+
+def test_a_card_that_never_ends_is_dropped() -> None:
+    unfinished = "BEGIN:VCARD\nFN:Lost\nEMAIL:lost@acme.example"
+    parsed = parse_vcards(f"{unfinished}\n{_card('FN:Kept')}\nEND:VCARD\n{unfinished}")
+    assert parsed == [ParsedVCard(name="Kept")]
+
+
+def test_repeated_and_blank_properties() -> None:
+    [card] = parse_vcards(
+        _card(
+            "FN:Jane Doe",
+            "TITLE:CTO",
+            "TITLE:",
+            "URL:https://acme.example",
+            "URL:",
+            "ORG:Acme;Research",
+            "ORG:",
+            "NOTE:First",
+            "NOTE:",
+            "CATEGORIES:VIP,,Engineering",
+            "CATEGORIES:VIP",
+        )
+    )
+    # A blank TITLE or URL clears the earlier one, a blank ORG or NOTE does not.
+    assert card == ParsedVCard(
+        name="Jane Doe",
+        organization_name="Acme",
+        notes="First",
+        tags=["VIP", "Engineering", "VIP"],
+    )
+
+
+def test_birthdays() -> None:
+    def birthday(*lines: str) -> date | None:
+        [card] = parse_vcards(_card("FN:Jane Doe", *lines))
+        return card.birthday
+
+    assert birthday("BDAY:1985-04-12") == date(1985, 4, 12)
+    assert birthday("BDAY:19850412") == date(1985, 4, 12)
+    assert birthday("BDAY:1985-02-31") is None
+    assert birthday("BDAY:--0412") is None
+    # One that cannot be read does not clear the one before it.
+    assert birthday("BDAY:1985-04-12", "BDAY:1985-02-31") == date(1985, 4, 12)
 
 
 async def test_a_non_ascii_country_does_not_break_the_contact_list(
