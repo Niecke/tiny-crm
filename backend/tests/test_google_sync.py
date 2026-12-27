@@ -13,7 +13,7 @@ from app import google_sync
 from app.auth.mfa import issue_mfa_token
 from app.auth.users import User
 from app.db import try_one_at_a_time
-from app.google_client import get_people_client
+from app.google_client import GoogleError, get_people_client
 from app.google_sync import DELETED_TAG, sync_user, unseal
 from app.main import app
 from app.models.contact import Contact
@@ -806,3 +806,57 @@ async def test_a_short_create_answer_keeps_what_was_linked(
     assert response.status_code == 502
     assert "created 0 of 1" in response.json()["detail"]
     assert len(await _links(session_factory)) == 2
+
+
+async def test_a_failed_labelling_keeps_the_created_and_links_no_match(
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scene = await _first_sync_scene(client, alice, google)
+    crm, people = scene["crm"], scene["people"]
+    await connect_and_confirm(client, alice)
+    add_to_group = google.add_to_group
+
+    async def failing(access: str, group: str, resource_names: list[str]) -> None:
+        raise GoogleError("Google answered HTTP 503 to members.modify")
+
+    monkeypatch.setattr(google, "add_to_group", failing)
+    assert (await _sync(client, alice)).status_code == 502
+    assert set(await _links(session_factory)) == {crm["new"]["id"]}
+
+    monkeypatch.setattr(google, "add_to_group", add_to_group)
+    await _synced(client, alice)
+    links = await _links(session_factory)
+    assert links[crm["by_email"]["id"]] == people["by_email"]
+    assert DELETED_TAG not in (await _contact(client, alice, crm["by_email"]["id"]))["tags"]
+    assert len(google.people) == 7
+
+
+async def test_a_dry_run_previews_a_relink_and_keeps_the_tag(
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    contact, name = await _linked(client, alice, google, session_factory, email="ada@example.com")
+    google.unlabel(name)
+    await _synced(client, alice)
+    google.people[name]["memberships"] = [
+        {"contactGroupMembership": {"contactGroupResourceName": google.label()}}
+    ]
+    google.edit(name, phone="+43 660 7654321")
+    before = google.mutations()
+
+    response = await _sync(client, alice, dry_run=True)
+
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert [m["contact"]["id"] for m in report["matches"]] == [contact["id"]]
+    assert report["create_in_crm"] == []
+    assert report["updated_in_crm"] == 1
+    assert google.mutations() == before
+    assert await _links(session_factory) == {}
+    assert DELETED_TAG in (await _contact(client, alice, contact["id"]))["tags"]
