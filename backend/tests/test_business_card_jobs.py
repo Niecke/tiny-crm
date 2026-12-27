@@ -217,7 +217,7 @@ async def test_the_sweep_gives_up_unread_scans_and_deletes_old_ones(
 @pytest.mark.parametrize(
     ("error", "recorded"),
     [
-        (CardServiceError("The card reader refused the request."), True),
+        (CardServiceError("The card reader refused the request.", summary="HTTP 401"), True),
         (CardReadError("The card reader declined to read these photos."), False),
     ],
 )

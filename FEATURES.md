@@ -1994,7 +1994,10 @@ store and the background worker. It is refreshed every 30 seconds
 it, whether that is the API or the worker. *Set up*. *Last call failed* shows
 when and a short error; the next successful call, or a successful test, clears
 it. For the object store, a refused read, write or erase is cleared only by a
-later one that works: the test proves none of these rights. A queue served by no
+later one that works: the test proves none of these rights. Wrong credentials, a
+server error or throttling are about the store itself, so the test or any
+successful call clears them. Paperless is cleared only by an accepted upload or a
+test: asking about an earlier upload proves no right to add. A queue served by no
 pool, and a Google sync that failed before this panel existed, show no time.
 A Google dry run clears a failure only while matching is unconfirmed, and
 deactivated accounts are not counted. *Unknown* means no worker has ever reported: it has settings the API does

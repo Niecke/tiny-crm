@@ -259,6 +259,11 @@ class CardServiceError(CardReadError):
     """Anthropic refused the request: a bad key or model, no credit. Unlike a
     photo that cannot be read, it says something about the setup."""
 
+    def __init__(self, message: str, *, summary: str) -> None:
+        super().__init__(message)
+        # For the System page: the status and a fixed reason, no reply text.
+        self.summary = summary
+
 
 class CardReadUsage(BaseModel):
     """What one read cost: the model that answered and the tokens it billed.
@@ -365,7 +370,7 @@ class ClaudeCardReader:
                 ) from None
             refused = "The card reader refused the request."
             if _about_the_setup(exc):
-                raise CardServiceError(refused) from None
+                raise CardServiceError(refused, summary=_setup_summary(exc)) from None
             raise CardReadError(refused) from None
         except ValidationError:
             # A refusal or a cut-off answer is not the JSON the schema asks
@@ -407,6 +412,24 @@ def _about_the_setup(exc: anthropic.APIStatusError) -> bool:
         return True
     # A fault in a photo is reported against the message that carries it.
     return "messages." not in reason and any(word in reason for word in _SETUP_WORDS)
+
+
+def _setup_summary(exc: anthropic.APIStatusError) -> str:
+    """Why the setup was refused, in words of our own."""
+    reason = {
+        401: "the API key was refused",
+        402: "the account cannot be billed",
+        403: "the API key has no permission for this",
+        404: "no such model as BUSINESS_CARD_MODEL",
+    }.get(exc.status_code)
+    if reason is None:
+        text = _api_error(exc).lower()
+        reason = (
+            "the account cannot be billed"
+            if "billing" in text or "credit balance" in text
+            else "BUSINESS_CARD_MODEL does not take the request"
+        )
+    return f"The card reader refused the request (HTTP {exc.status_code}): {reason}"
 
 
 # What a 400 names when BUSINESS_CARD_MODEL does not take the request.

@@ -61,14 +61,38 @@ class StorageEraseError(RuntimeError):
 
 
 # What the System page combines into its one object-store entry. The first is
-# whether the store can be reached; the others are what it refused, kept apart so
-# that a download that works does not hide an erase that is refused.
+# whether the store can be reached and takes the credentials; the others are what
+# it refused to do, kept apart so that a download that works does not hide an
+# erase that is refused.
 OUTCOME_KEYS = (
     "object_store",
     "object_store_read",
     "object_store_write",
     "object_store_erase",
 )
+
+
+# Answers that are about the credentials or the store itself, not about the
+# right to do one operation. A good test proves these are over.
+_STORE_FAULTS = frozenset(
+    {
+        "ExpiredToken",
+        "InternalError",
+        "InvalidAccessKeyId",
+        "InvalidToken",
+        "NoSuchBucket",
+        "RequestTimeTooSkewed",
+        "RequestTimeout",
+        "ServiceUnavailable",
+        "SignatureDoesNotMatch",
+        "SlowDown",
+        "Throttling",
+    }
+)
+
+
+def _failure_key(code: str, operation_key: str, status: int = 0) -> str:
+    return "object_store" if code in _STORE_FAULTS or status >= 500 else operation_key
 
 
 @asynccontextmanager
@@ -86,14 +110,16 @@ async def _client(
             yield s3
     except ClientError as exc:
         # A missing object says nothing about the store.
-        if exc.response["Error"]["Code"] not in ("NoSuchKey", "404"):
-            await record_failure(key, describe_error(exc))
+        code = exc.response["Error"]["Code"]
+        if code not in ("NoSuchKey", "404"):
+            status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
+            await record_failure(_failure_key(code, key, status), describe_error(exc))
         raise
     except BotoCoreError as exc:
         await record_failure("object_store", describe_error(exc))
         raise
     except StorageEraseError as exc:
-        await record_failure(key, f"The object store answered {exc.code}")
+        await record_failure(_failure_key(exc.code, key), f"The object store answered {exc.code}")
         raise
     await record_ok(*(("object_store", key) if proven() else ("object_store",)))
 

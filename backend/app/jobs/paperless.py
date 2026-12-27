@@ -217,7 +217,6 @@ async def _send(document_id: UUID) -> None:
     content = b"".join([chunk async for chunk in get_object_stream(doc.storage_key)])
     existing = await client.find_by_checksum(hashlib.sha256(content).hexdigest())
     if existing is not None:
-        await record_ok("paperless")
         await _set(
             document_id, ("queued",), status="done", paperless_document_id=existing, error=None
         )
@@ -250,6 +249,7 @@ async def _send(document_id: UUID) -> None:
         # The file certainly did not arrive, so a retry may POST again.
         await _set(document_id, ("uploading",), status="queued")
         raise
+    # Only an accepted upload: a read that works says nothing about the right to add.
     await record_ok("paperless")
     if await _set(
         document_id,
@@ -283,7 +283,6 @@ async def _check(document_id: UUID) -> None:
     task_id = doc.paperless.task_id
     assert task_id is not None, "processing is only set together with the task id"
     task = await _client().task(task_id)
-    await record_ok("paperless")
     if task is not None and task.status == "success" and task.document_id is not None:
         await _set(
             document_id,

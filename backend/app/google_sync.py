@@ -820,7 +820,7 @@ async def sync_user(
             .where(
                 GoogleAccount.id == account_id,
                 GoogleAccount.matching_confirmed_at.is_(None),
-                GoogleAccount.last_failed_at.is_not(None),
+                GoogleAccount.last_error.is_not(None),
             )
             .values(last_error=None, last_failed_at=None)
         )

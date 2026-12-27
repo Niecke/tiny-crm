@@ -662,6 +662,26 @@ async def test_a_good_dry_run_clears_a_failure_only_before_confirmation(
     assert ((await _status(client, alice))["last_error"] is not None) == confirmed
 
 
+async def test_a_good_dry_run_clears_an_error_that_has_no_time(
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await connect_and_confirm(client, alice)
+    # As a sync that failed before `last_failed_at` existed left it.
+    async with session_factory() as session:
+        await session.execute(
+            update(GoogleAccount).values(matching_confirmed_at=None, last_error="Google failed")
+        )
+        await session.commit()
+
+    async with session_factory() as session:
+        await sync_user(session, alice.id, google, dry_run=True)
+
+    assert (await _status(client, alice))["last_error"] is None
+
+
 async def test_an_organization_from_google_links_only_to_one_on_file(
     client: AsyncClient,
     alice: Account,

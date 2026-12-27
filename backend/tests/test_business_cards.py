@@ -1185,3 +1185,6 @@ async def test_the_claude_reader_tells_a_bad_photo_from_a_bad_setup(
         await _claude(handler).read([CardImage(JPEG, "image/jpeg")])
 
     assert isinstance(caught.value, CardServiceError) is about_the_setup
+    if isinstance(caught.value, CardServiceError):
+        assert f"(HTTP {status}): " in caught.value.summary
+        assert message not in caught.value.summary or message == "model"

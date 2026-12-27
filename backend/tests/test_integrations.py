@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 import httpx2
 import pytest
@@ -598,6 +598,31 @@ async def test_a_good_test_does_not_clear_a_refused_read(
     assert (await read(client, root))["object_store"]["state"] == "failing"
 
     assert [chunk async for chunk in storage.get_object_stream("key")] == [b"x"]
+
+    assert (await read(client, root))["object_store"]["state"] == "set_up"
+
+
+@pytest.mark.parametrize(
+    "code", ["InvalidAccessKeyId", "SignatureDoesNotMatch", "SlowDown", "InternalError", "503"]
+)
+@pytest.mark.parametrize("operation", ["read", "erase"])
+async def test_a_good_test_clears_a_fault_of_the_store_itself(
+    client: AsyncClient,
+    root: Account,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: Literal["read", "erase"],
+    code: str,
+) -> None:
+    error = s3_error(code)
+    if code == "503":
+        error.response["ResponseMetadata"] = {"HTTPStatusCode": 503}  # type: ignore[typeddict-item]
+    s3(monkeypatch)
+    with pytest.raises(ClientError):
+        async with storage._client(operation):
+            raise error
+    assert (await read(client, root))["object_store"]["state"] == "failing"
+
+    await run(client, root, "object_store")
 
     assert (await read(client, root))["object_store"]["state"] == "set_up"
 

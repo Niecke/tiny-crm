@@ -701,6 +701,31 @@ async def _outcome(sessions: Sessions) -> IntegrationOutcome | None:
         return await session.get(IntegrationOutcome, "paperless")
 
 
+async def test_asking_about_an_earlier_upload_does_not_clear_a_refused_one(
+    client: AsyncClient,
+    alice: Account,
+    paperless: FakePaperless,
+    run_jobs: RunJobs,
+    session_factory: Sessions,
+) -> None:
+    earlier = await _document(client, alice)
+    await _send(client, alice, earlier)
+    await run_jobs()
+    paperless.errors["upload"] = PermanentPaperlessError("Paperless answered HTTP 403")
+    refused = await _document(client, alice)
+    await _send(client, alice, refused)
+    await run_jobs()
+
+    await _force(session_factory, earlier, status="processing", task_id="task-1")
+    await _send(client, alice, earlier)
+    await run_jobs()
+
+    assert (await _handover(client, alice, earlier))["status"] == "done"
+    row = await _outcome(session_factory)
+    assert row is not None and row.last_failed_at is not None
+    assert row.last_ok_at is None or row.last_ok_at < row.last_failed_at
+
+
 async def test_a_file_paperless_does_not_take_says_nothing_about_the_setup(
     client: AsyncClient,
     alice: Account,
