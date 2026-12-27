@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import type { Api } from '../api/client'
 import type { DealRead } from '../api/types'
@@ -7,11 +7,16 @@ import { createLetter, dealLettersQuery, invalidateLetters, isSent, letterTitle 
 import { Button } from './ui/Button'
 
 // The deal page's "Letters" tab.
-export function DealLetters({ api, deal }: { api: Api; deal: DealRead }) {
+export function DealLetters({ api, dealId, deal }: { api: Api; dealId: string; deal: DealRead }) {
   const navigate = useNavigate()
-  const letters = useQuery({ ...dealLettersQuery(api, deal.id), refetchOnMount: false })
+  const letters = useQuery({ ...dealLettersQuery(api, dealId), refetchOnMount: false })
   const queryClient = useQueryClient()
+  // The tab unmounts when another is chosen, so whether a letter is being
+  // created is read from the mutation cache: it must not be asked for twice.
+  const mutationKey = ['letters', 'create', deal.id]
+  const creating = useIsMutating({ mutationKey }) > 0
   const newLetter = useMutation({
+    mutationKey,
     mutationFn: () => createLetter(api, deal.id),
     onSuccess: async (created) => {
       await invalidateLetters(queryClient)
@@ -25,8 +30,8 @@ export function DealLetters({ api, deal }: { api: Api; deal: DealRead }) {
           refuses the rest, so the button is not offered. */}
       {!deal.archived_at && deal.is_open && (
         <div className="tab-toolbar">
-          <Button variant="quiet" onPress={() => newLetter.mutate()} isDisabled={newLetter.isPending}>
-            {newLetter.isPending ? 'Creating…' : 'New letter'}
+          <Button variant="quiet" onPress={() => newLetter.mutate()} isDisabled={creating}>
+            {creating ? 'Creating…' : 'New letter'}
           </Button>
         </div>
       )}

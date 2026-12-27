@@ -14,6 +14,7 @@ import { DealTasks } from './DealTasks'
 // hidden tree to collect them, and the section's hooks would run twice.
 export function DealTabs({
   api,
+  dealId,
   deal,
   now,
   tab,
@@ -23,6 +24,8 @@ export function DealTabs({
   onShowDoneChange,
 }: {
   api: Api
+  // The URL's, which the counts are keyed on; `deal.id` can differ in case.
+  dealId: string
   deal: DealRead
   now: number
   tab: DealTabId
@@ -49,19 +52,19 @@ export function DealTabs({
       </TabList>
 
       <TabPanel id="tasks" className="panel-body">
-        <DealTasks api={api} deal={deal} now={now} showDone={showDone} onShowDoneChange={onShowDoneChange} />
+        <DealTasks api={api} dealId={dealId} deal={deal} now={now} showDone={showDone} onShowDoneChange={onShowDoneChange} />
       </TabPanel>
       <TabPanel id="interactions" className="panel-body">
-        <DealInteractions api={api} deal={deal} now={now} />
+        <DealInteractions api={api} dealId={dealId} deal={deal} now={now} />
       </TabPanel>
       <TabPanel id="documents" className="panel-body">
-        <DealDocuments api={api} deal={deal} />
+        <DealDocuments api={api} dealId={dealId} deal={deal} />
       </TabPanel>
       <TabPanel id="letters" className="panel-body">
-        <DealLetters api={api} deal={deal} />
+        <DealLetters api={api} dealId={dealId} deal={deal} />
       </TabPanel>
       <TabPanel id="projects" className="panel-body">
-        <DealProjects api={api} deal={deal} />
+        <DealProjects api={api} dealId={dealId} />
       </TabPanel>
     </Tabs>
   )

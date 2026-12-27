@@ -99,6 +99,7 @@ function DealDetail() {
 
         <DealTabs
           api={api}
+          dealId={dealId}
           deal={d}
           now={now}
           tab={tab}

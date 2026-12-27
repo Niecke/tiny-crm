@@ -12,19 +12,21 @@ import { Checkbox } from './ui/Checkbox'
 // switch and the tab's count follows it.
 export function DealTasks({
   api,
+  dealId,
   deal,
   now,
   showDone,
   onShowDoneChange,
 }: {
   api: Api
+  dealId: string
   deal: DealRead
   now: number
   showDone: boolean
   onShowDoneChange: (showDone: boolean) => void
 }) {
-  const tasks = useQuery({ ...linkedTasksQuery(api, { deal_id: deal.id }, showDone), refetchOnMount: false })
-  const taskToggle = useToggleDone(api)
+  const tasks = useQuery({ ...linkedTasksQuery(api, { deal_id: dealId }, showDone), refetchOnMount: false })
+  const taskToggle = useToggleDone(api, deal.id)
 
   return (
     <>

@@ -1,13 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import type { Api } from '../api/client'
-import type { DealRead } from '../api/types'
 import { formatDay } from '../format'
 import { dealProjectsQuery } from '../projects'
 
 // The deal page's "Projects" tab.
-export function DealProjects({ api, deal }: { api: Api; deal: DealRead }) {
-  const projects = useQuery({ ...dealProjectsQuery(api, deal.id), refetchOnMount: false })
+export function DealProjects({ api, dealId }: { api: Api; dealId: string }) {
+  const projects = useQuery({ ...dealProjectsQuery(api, dealId), refetchOnMount: false })
 
   return (
     projects.isPending ? (

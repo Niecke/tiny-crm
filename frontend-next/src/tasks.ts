@@ -5,6 +5,7 @@ import type { TaskCreate, TaskRead, TaskSequenceRead, TaskUpdate } from './api/t
 import { PAGE_SIZE, PICKER_LIMIT } from './contacts'
 import { invalidateSequences } from './sequences'
 import { invalidateTags } from './tags'
+import { useToggleKey, usePendingId } from './useToggleKey'
 
 // Priority is 0–2 on the model. Low is the default and says nothing, so only
 // Medium and High get a badge (PriorityBadge); the text is always there, since
@@ -150,12 +151,15 @@ export const invalidateTasks = (queryClient: QueryClient) =>
 // whether the series has one left (recurrence_until), so the answer is shown
 // rather than assumed: `repeated` is the new instance's due date. It lives
 // with the list, not the row, because the row is gone once the list refetches.
-export function useToggleDone(api: Api) {
+export function useToggleDone(api: Api, scope?: string) {
   const queryClient = useQueryClient()
+  const mutationKey = useToggleKey('task', scope)
+  const pendingId = usePendingId(mutationKey)
   const [repeated, setRepeated] = useState<{ title: string; due: string } | null>(null)
   // What ticking off a sequence step did: the next step, or the end (#548).
   const [sequence, setSequence] = useState<TaskSequenceRead | null>(null)
   const mutation = useMutation({
+    mutationKey,
     mutationFn: (task: TaskRead) =>
       unwrap(api.PATCH('/tasks/{task_id}', { params: { path: { task_id: task.id } }, body: { done: !task.done } })),
     onSuccess: async (saved) => {
@@ -167,7 +171,7 @@ export function useToggleDone(api: Api) {
       if (saved.sequence) await invalidateSequences(queryClient)
     },
   })
-  return { toggle: mutation.mutate, pendingId: mutation.isPending ? mutation.variables?.id : undefined, error: mutation.error, repeated, sequence }
+  return { toggle: mutation.mutate, pendingId, error: mutation.error, repeated, sequence }
 }
 
 // Suggestions for a task picker, by title, open ones first.

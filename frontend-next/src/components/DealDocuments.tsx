@@ -6,8 +6,8 @@ import { linkedDocumentsQuery } from '../documents'
 import { DocumentRows } from './DocumentRows'
 
 // The deal page's "Documents" tab.
-export function DealDocuments({ api, deal }: { api: Api; deal: DealRead }) {
-  const documents = useQuery({ ...linkedDocumentsQuery(api, { deal_id: deal.id }), refetchOnMount: false })
+export function DealDocuments({ api, dealId, deal }: { api: Api; dealId: string; deal: DealRead }) {
+  const documents = useQuery({ ...linkedDocumentsQuery(api, { deal_id: dealId }), refetchOnMount: false })
 
   return (
     <>

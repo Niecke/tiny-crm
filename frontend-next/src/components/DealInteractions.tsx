@@ -6,9 +6,9 @@ import { linkedInteractionsQuery, useToggleHappened } from '../interactions'
 import { InteractionList } from './InteractionList'
 
 // The deal page's "Interactions" tab.
-export function DealInteractions({ api, deal, now }: { api: Api; deal: DealRead; now: number }) {
-  const interactions = useQuery({ ...linkedInteractionsQuery(api, { deal_id: deal.id }), refetchOnMount: false })
-  const happened = useToggleHappened(api)
+export function DealInteractions({ api, dealId, deal, now }: { api: Api; dealId: string; deal: DealRead; now: number }) {
+  const interactions = useQuery({ ...linkedInteractionsQuery(api, { deal_id: dealId }), refetchOnMount: false })
+  const happened = useToggleHappened(api, deal.id)
 
   return (
     <>

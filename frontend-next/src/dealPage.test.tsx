@@ -76,11 +76,11 @@ function fakeApi(d: DealRead, { tasks = [task()] }: { tasks?: TaskRead[] } = {})
   return requests
 }
 
-function renderDealPage(search = '') {
+function renderDealPage(search = '', id = 'deal-1') {
   const { queryClient } = withQueryClient()
   const router = createRouter({
     routeTree,
-    history: createMemoryHistory({ initialEntries: [`/deals/deal-1${search}`] }),
+    history: createMemoryHistory({ initialEntries: [`/deals/${id}${search}`] }),
     context: { api: testApi(), config: { apiUrl: 'http://api.test' }, queryClient } as never,
   })
   render(
@@ -245,12 +245,18 @@ describe('deal page', () => {
           })
         }),
       )
+      let done = false
+      server.use(http.get('/tasks/', ({ response }) => response(200).json(page([task({ done })]))))
       renderDealPage()
       await loaded()
-      await userEvent.click(await screen.findByRole('checkbox', { name: 'Mark “Send the offer” as done' }, wait))
+      const box = await screen.findByRole('checkbox', { name: 'Mark “Send the offer” as done' }, wait)
+      done = true
+      await userEvent.click(box)
       expect(await screen.findByRole('status', undefined, wait)).toHaveTextContent(
         /Repeated: “Send the offer” is due again .*2026/,
       )
+      // The list is read again and shows the new state.
+      expect(await screen.findByRole('checkbox', { name: 'Mark “Send the offer” as not done' }, wait)).toBeChecked()
       expect(sent).toEqual([{ done: true }])
     },
     TIMEOUT,
@@ -267,10 +273,16 @@ describe('deal page', () => {
           return response(200).json(interaction({ done: true }))
         }),
       )
+      let done = false
+      server.use(http.get('/interactions/', ({ response }) => response(200).json(page([interaction({ done })]))))
       renderDealPage('?tab=interactions')
       await loaded()
-      await userEvent.click(await screen.findByRole('button', { name: 'Mark happened' }, wait))
-      await waitFor(() => expect(sent).toEqual([{ done: true }]), wait)
+      const button = await screen.findByRole('button', { name: 'Mark happened' }, wait)
+      done = true
+      await userEvent.click(button)
+      // The list is read again, and a happened one has no button.
+      await waitFor(() => expect(button).not.toBeInTheDocument(), wait)
+      expect(sent).toEqual([{ done: true }])
     },
     TIMEOUT,
   )
@@ -293,6 +305,57 @@ describe('deal page', () => {
       await waitFor(() => expect(router.state.location.pathname).toBe('/deals/deal-1/letters/new'), wait)
       expect(sent).toEqual([{ deal_id: 'deal-1' }])
       await screen.findByRole('textbox', { name: 'Subject' }, wait)
+    },
+    TIMEOUT,
+  )
+
+  // A tab's content unmounts when another is chosen; a write still running
+  // must keep its control disabled on return.
+  // A write that never answers; `count` is called for each one sent.
+  const stuck = async (count: () => void) => {
+    count()
+    await delay('infinite')
+    return HttpResponse.json({})
+  }
+
+  test.each([
+    ['letters', (count: () => void) => http.post('/letters/', async ({ response }) => response.untyped(await stuck(count))), () => screen.getByRole('button', { name: /New letter|Creating…/ })],
+    ['tasks', (count: () => void) => http.patch('/tasks/{task_id}', async ({ response }) => response.untyped(await stuck(count))), () => screen.getByRole('checkbox', { name: /Send the offer/ })],
+    ['interactions', (count: () => void) => http.patch('/interactions/{interaction_id}', async ({ response }) => response.untyped(await stuck(count))), () => screen.getByRole('button', { name: 'Mark happened' })],
+  ] as const)(
+    'a write on the %s tab is not offered again after a tab switch',
+    async (name, handler, control) => {
+      fakeApi(deal())
+      let writes = 0
+      server.use(handler(() => writes++))
+      renderDealPage(`?tab=${name}`)
+      await loaded()
+      const label = name[0].toUpperCase() + name.slice(1)
+      await countsOn(label, 1)
+      await userEvent.click(control())
+      await waitFor(() => expect(control()).toBeDisabled(), wait)
+
+      await openTab('Documents')
+      await openTab(label)
+      expect(control()).toBeDisabled()
+      await userEvent.click(control())
+      expect(writes).toBe(1)
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'a deal id typed in upper case still loads each list once',
+    async () => {
+      const requests = fakeApi(deal())
+      renderDealPage('', 'DEAL-1')
+      await loaded()
+      await countsOn('Tasks', 1)
+      await openTab('Letters')
+      await screen.findByRole('link', { name: 'Zweiter Blick' })
+      // Time for a second request to reach the fake.
+      await delay(100)
+      expect(requests).toEqual({ tasks: 1, interactions: 1, documents: 1, letters: 1, projects: 1 })
     },
     TIMEOUT,
   )
