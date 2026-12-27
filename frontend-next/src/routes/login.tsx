@@ -7,9 +7,9 @@ import { z } from 'zod'
 import { ApiError } from '../api/client'
 import { Button } from '../components/ui/Button'
 import { FormTextField } from '../components/ui/FormTextField'
-import { isMfaChallenge, login, type MfaChallenge, verifyMfa } from '../auth'
+import { isMfaChallenge, login, type MfaChallenge, type Tokens, verifyMfa } from '../auth'
 import { releaseSession } from '../session'
-import { getToken, setTokens, type Tokens } from '../token'
+import { getToken, setToken } from '../token'
 
 // Only same-app paths: an absolute or protocol-relative URL here would turn
 // the login page into an open redirect.
@@ -59,7 +59,7 @@ function LoginPage() {
   const signedIn = async (tokens: Tokens) => {
     // Whoever was signed in here before may have left without "Sign out".
     releaseSession(queryClient)
-    setTokens(tokens)
+    setToken(tokens)
     await router.navigate({ to: search.redirect ?? '/', replace: true })
   }
 
