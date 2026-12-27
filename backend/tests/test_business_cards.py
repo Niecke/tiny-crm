@@ -28,6 +28,7 @@ from app.business_cards import (
     CardReadError,
     CardReading,
     CardReadUsage,
+    CardServiceError,
     ClaudeCardReader,
     TransientCardReadError,
     card_pdf,
@@ -1188,3 +1189,41 @@ async def test_an_outage_is_not_worded_as_a_rejection() -> None:
 
     with pytest.raises(TransientCardReadError, match="temporarily unavailable"):
         await _claude(handler).read([CardImage(JPEG, "image/jpeg")])
+
+
+@pytest.mark.parametrize(
+    ("status", "kind", "message", "about_the_setup"),
+    [
+        (400, "invalid_request_error", "Could not process image", False),
+        (413, "request_too_large", "Request exceeds the maximum size", False),
+        (400, "invalid_request_error", "messages.0.content.1: too large for this model", False),
+        (400, "invalid_request_error", "This model does not support the effort parameter.", True),
+        (
+            400,
+            "invalid_request_error",
+            "output_config.format: Extra inputs are not permitted",
+            True,
+        ),
+        (400, "invalid_request_error", "Unexpected value for the anthropic-beta header", True),
+        (400, "invalid_request_error", "fallbacks: not available", True),
+        (400, "invalid_request_error", "Your credit balance is too low", True),
+        (401, "authentication_error", "invalid x-api-key", True),
+        (403, "permission_error", "not allowed", True),
+        (404, "not_found_error", "model", True),
+    ],
+)
+async def test_the_claude_reader_tells_a_bad_photo_from_a_bad_setup(
+    status: int, kind: str, message: str, about_the_setup: bool
+) -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            status, json={"type": "error", "error": {"type": kind, "message": message}}
+        )
+
+    with pytest.raises(CardReadError) as caught:
+        await _claude(handler).read([CardImage(JPEG, "image/jpeg")])
+
+    assert isinstance(caught.value, CardServiceError) is about_the_setup
+    if isinstance(caught.value, CardServiceError):
+        assert f"(HTTP {status}): " in caught.value.summary
+        assert message not in caught.value.summary or message == "model"

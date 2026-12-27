@@ -1988,6 +1988,66 @@ directly (`app/job_status.py`) — check them when upgrading it.
 
 ---
 
+## Integrations
+
+The System page shows a superuser an **Integrations** panel (#605) above Worker
+and jobs: mail sending, the email inbox (filing by BCC and incoming mail),
+Paperless, AI research, business card scanning, letter PDFs, Google Contacts
+sync, the morning briefing and weekly digest, the Slack webhook, the object
+store and the background worker. It is refreshed every 30 seconds
+(`GET /admin/integrations`, which makes no call to the outside).
+
+**States.** *Not set up* names what is missing and, where only one side lacks
+it, whether that is the API or the worker. *Set up*. *Last call failed* shows
+when and a short error; the next successful call, or a successful test, clears
+it. For the object store, a refused read, write or erase is cleared only by a
+later one that works: the test proves none of these rights. Wrong credentials, a
+server error or throttling are about the store itself, so the test or any
+successful call clears them. Paperless is cleared only by an accepted upload or a
+test: asking about an earlier upload proves no right to add. A queue served by no
+pool, and a Google sync that failed before this panel existed, show no time.
+A Google dry run clears a failure only while matching is unconfirmed, and
+deactivated accounts are not counted. *Unknown* means no worker has ever reported: it has settings the API does
+not, so every worker writes the **names** of what it lacks to the database at
+start and then every minute. The worker entry lists each pool with its queues
+and slots, and is failing when a pool has been silent for more than 3 minutes
+or a queue is served by no pool. A pool renamed or removed in `WORKER_POOLS`
+counts as silent until its report is deleted a day later.
+
+**What is recorded** is the outcome of the real calls: sending a mail, posting
+to Slack, a scheduled briefing or digest (not "Send now"), a Paperless
+hand-over, reading a business card, rendering a letter, filing an incoming mail
+and every object-store call. A fault that is about one item — a photo that
+cannot be read, a file Paperless does not take or finds too large, a refused or
+oversized research answer, a missing object — is not one. There are two
+exceptions. Every failed letter render counts, except that of a busy renderer.
+And every mail Brevo refuses counts, including one refused for its recipient,
+until another mail or a test succeeds. A research run whose search finds nothing
+never asks the model, so it does not clear a failure. The
+briefing and the Slack webhook show a failure only while an active account uses
+that delivery, and the briefing needs the mail settings only if someone gets it
+by mail or Slack is not set up.
+A request with a wrong webhook token is not recorded either. Google Contacts
+and AI research are set up per user, so their outcome is kept **per account**,
+and the panel shows counts only, never whose. Recording never makes the call it
+is about fail.
+
+**Test** tries an integration at once, at most once a minute each, and sends or
+stores nothing: mail asks Brevo for its senders (the key, and that the
+from-address is not inactive), Paperless checks every permission with requests
+that create nothing, business cards looks the model up, the object store checks
+the bucket, and AI research tries the admin's own provider.
+
+A test can pass while real calls still fail, and it clears the failure all the
+same. Mail: nothing is sent, so a used-up quota is not noticed. Business cards:
+no card is read, so missing Anthropic credit, or a model that does not take the
+request, is not noticed. Object store: no object is read, written or erased.
+
+No value or part of a value of any setting is ever shown, and nobody else sees
+the panel.
+
+---
+
 ## Auth and hardening
 
 - **JWT bearer** via fastapi-users. No register router; accounts come from

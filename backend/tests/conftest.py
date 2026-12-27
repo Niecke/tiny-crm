@@ -39,7 +39,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from app import ratelimit_store
+from app import integrations, ratelimit_store
 from app.auth.sessions import open_session
 from app.auth.users import User, UserManager
 from app.config import settings
@@ -229,6 +229,19 @@ async def session_factory(database_url: str) -> AsyncIterator[async_sessionmaker
 
 
 @pytest.fixture(autouse=True)
+def no_outcome_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Integration outcomes are written in a session of their own
+    (app/integrations.py): without this a test would reach a developer's
+    database. Recording is then a no-op; `client` and `run_jobs` point it at the
+    test's database."""
+
+    def refuse() -> None:
+        raise RuntimeError("this test has no database for integration outcomes")
+
+    monkeypatch.setattr(integrations, "_session_factory", refuse)
+
+
+@pytest.fixture(autouse=True)
 def fresh_rate_limits(monkeypatch: pytest.MonkeyPatch) -> None:
     """The rate limits' counters are module-global, so they would outlive a test."""
     monkeypatch.setattr(ratelimit_store, "_store", ratelimit_store.MemoryStore())
@@ -268,13 +281,14 @@ def later(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], None]:
 
 @pytest.fixture
 async def client(
-    session_factory: async_sessionmaker[AsyncSession],
+    session_factory: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[AsyncClient]:
     async def override_get_session() -> AsyncIterator[AsyncSession]:
         async with session_factory() as session:
             yield session
 
     app.dependency_overrides[get_session] = override_get_session
+    monkeypatch.setattr(integrations, "_session_factory", session_factory)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as http_client:
         yield http_client
@@ -313,6 +327,7 @@ def run_jobs(
     monkeypatch.setattr(paperless_jobs, "_session_factory", session_factory)
     monkeypatch.setattr(card_jobs, "_session_factory", session_factory)
     monkeypatch.setattr(research_jobs, "_session_factory", session_factory)
+    monkeypatch.setattr(integrations, "_session_factory", session_factory)
 
     async def run() -> None:
         await jobs_app.run_worker_async(wait=False, install_signal_handlers=False)

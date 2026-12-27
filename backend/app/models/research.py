@@ -38,6 +38,10 @@ class ResearchSettings(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+    # The last use of these settings that failed (#605); both NULL after a good one.
+    last_failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Safe to show: a ResearchError's text, never a key or a response body.
+    last_error: Mapped[str | None] = mapped_column(String)
 
 
 class ResearchRun(Base):

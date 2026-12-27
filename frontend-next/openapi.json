@@ -9158,6 +9158,85 @@
         }
       }
     },
+    "/admin/integrations": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Integrations",
+        "description": "Every integration with its state. Names of settings, never values; no\ncall to the outside.",
+        "operationId": "get_integrations_admin_integrations_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/IntegrationRead"
+                  },
+                  "type": "array",
+                  "title": "Response Get Integrations Admin Integrations Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/admin/integrations/{key}/test": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Test Integration",
+        "description": "Try `mail`, `paperless`, `cards` or `object_store` now, without sending\nor storing anything. At most one test of each a minute.",
+        "operationId": "test_integration_admin_integrations__key__test_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationTestResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/company": {
       "get": {
         "tags": [
@@ -18039,6 +18118,139 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "IntegrationRead": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "mail",
+              "inbox",
+              "paperless",
+              "research",
+              "cards",
+              "letter_pdf",
+              "google",
+              "briefing",
+              "slack",
+              "object_store",
+              "worker"
+            ],
+            "title": "Key"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_set_up",
+              "set_up",
+              "failing",
+              "unknown"
+            ],
+            "title": "State"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/MissingSetting"
+            },
+            "type": "array",
+            "title": "Missing"
+          },
+          "last_ok_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ok At"
+          },
+          "last_failed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Failed At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "testable": {
+            "type": "boolean",
+            "title": "Testable"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "pools": {
+            "items": {
+              "$ref": "#/components/schemas/PoolRead"
+            },
+            "type": "array",
+            "title": "Pools"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "state",
+          "missing",
+          "last_ok_at",
+          "last_failed_at",
+          "last_error",
+          "testable",
+          "detail",
+          "pools"
+        ],
+        "title": "IntegrationRead"
+      },
+      "IntegrationTestResult": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "error"
+        ],
+        "title": "IntegrationTestResult"
+      },
       "InteractionCreate": {
         "properties": {
           "contact_ids": {
@@ -20421,6 +20633,30 @@
         ],
         "title": "MfaVerifyBody"
       },
+      "MissingSetting": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "where": {
+            "type": "string",
+            "enum": [
+              "api",
+              "worker",
+              "both",
+              "app"
+            ],
+            "title": "Where"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "where"
+        ],
+        "title": "MissingSetting"
+      },
       "MoneyByCurrency": {
         "properties": {
           "currency": {
@@ -21954,6 +22190,43 @@
         ],
         "title": "PipelineMetrics",
         "description": "Now."
+      },
+      "PoolRead": {
+        "properties": {
+          "pool": {
+            "type": "string",
+            "title": "Pool"
+          },
+          "queues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Queues"
+          },
+          "concurrency": {
+            "type": "integer",
+            "title": "Concurrency"
+          },
+          "reported_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Reported At"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pool",
+          "queues",
+          "concurrency",
+          "reported_at",
+          "stale"
+        ],
+        "title": "PoolRead"
       },
       "ProfileCreate": {
         "properties": {

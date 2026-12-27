@@ -191,3 +191,29 @@ def test_a_research_key_that_is_no_fernet_key_is_reported(clean_env: None) -> No
     assert good.research_configured()
     assert good.insecure_defaults() == []
     assert not _secure().research_configured()
+
+
+def test_the_settings_each_optional_integration_lacks() -> None:
+    bare = Settings(
+        _env_file=None,
+        research_encryption_key="not-a-fernet-key",
+        anthropic_api_key=None,
+        slack_webhook_url=None,
+        scheduled_briefings_enabled=False,
+    )
+    assert bare.missing_research_settings() == ["RESEARCH_ENCRYPTION_KEY"]
+    assert bare.missing_card_settings() == ["ANTHROPIC_API_KEY"]
+    assert bare.missing_slack_settings() == ["SLACK_WEBHOOK_URL"]
+    assert bare.missing_briefing_settings() == ["SCHEDULED_BRIEFINGS_ENABLED"]
+
+    full = Settings(
+        _env_file=None,
+        research_encryption_key=Fernet.generate_key().decode(),
+        anthropic_api_key="key",
+        slack_webhook_url="https://hooks.example",
+        scheduled_briefings_enabled=True,
+    )
+    assert full.missing_research_settings() == []
+    assert full.missing_card_settings() == []
+    assert full.missing_slack_settings() == []
+    assert full.missing_briefing_settings() == []

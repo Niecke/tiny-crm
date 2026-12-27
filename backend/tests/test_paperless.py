@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import settings
 from app.jobs import paperless as jobs
+from app.models import IntegrationOutcome
 from app.models.paperless import PaperlessHandover
 from app.paperless_client import (
     HttpPaperlessClient,
@@ -355,6 +356,7 @@ async def test_a_missing_permission_is_shown_and_not_retried(
     run_jobs: RunJobs,
     job_queue: InMemoryConnector,
     monkeypatch: pytest.MonkeyPatch,
+    session_factory: Sessions,
 ) -> None:
     _use_http_client(monkeypatch, lambda r: httpx2.Response(403, json={"detail": "no"}))
     document = await _document(client, alice)
@@ -362,6 +364,9 @@ async def test_a_missing_permission_is_shown_and_not_retried(
     await _send(client, alice, document)
     await run_jobs()
 
+    outcome = await _outcome(session_factory)
+    assert outcome is not None and outcome.last_error is not None
+    assert "(403)" in outcome.last_error
     handover = await _handover(client, alice, document)
     assert handover["status"] == "failed"
     assert handover["error"] == (
@@ -689,3 +694,52 @@ async def test_an_unreachable_queue_is_a_503_and_a_failed_handover(
     handover = await _handover(client, alice, document)
     assert handover["status"] == "failed"
     assert "Could not queue" in handover["error"]
+
+
+async def _outcome(sessions: Sessions) -> IntegrationOutcome | None:
+    async with sessions() as session:
+        return await session.get(IntegrationOutcome, "paperless")
+
+
+async def test_asking_about_an_earlier_upload_does_not_clear_a_refused_one(
+    client: AsyncClient,
+    alice: Account,
+    paperless: FakePaperless,
+    run_jobs: RunJobs,
+    session_factory: Sessions,
+) -> None:
+    earlier = await _document(client, alice)
+    await _send(client, alice, earlier)
+    await run_jobs()
+    paperless.errors["upload"] = PermanentPaperlessError("Paperless answered HTTP 403")
+    refused = await _document(client, alice)
+    await _send(client, alice, refused)
+    await run_jobs()
+
+    await _force(session_factory, earlier, status="processing", task_id="task-1")
+    await _send(client, alice, earlier)
+    await run_jobs()
+
+    assert (await _handover(client, alice, earlier))["status"] == "done"
+    row = await _outcome(session_factory)
+    assert row is not None and row.last_failed_at is not None
+    assert row.last_ok_at is None or row.last_ok_at < row.last_failed_at
+
+
+async def test_a_file_paperless_does_not_take_says_nothing_about_the_setup(
+    client: AsyncClient,
+    alice: Account,
+    paperless: FakePaperless,
+    run_jobs: RunJobs,
+    session_factory: Sessions,
+) -> None:
+    refused = PermanentPaperlessError("Paperless does not accept this file (HTTP 400)")
+    refused.about_one_file = True
+    paperless.errors["upload"] = refused
+    document = await _document(client, alice)
+
+    await _send(client, alice, document)
+    await run_jobs()
+
+    assert (await _handover(client, alice, document))["status"] == "failed"
+    assert await _outcome(session_factory) is None

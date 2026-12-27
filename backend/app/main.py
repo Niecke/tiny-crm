@@ -27,6 +27,7 @@ from app.ratelimit import (
 from app.ratelimit_store import shared_store
 from app.routers import (
     admin_company,
+    admin_integrations,
     admin_jobs,
     agent,
     api_tokens,
@@ -222,6 +223,7 @@ app.include_router(briefing.router)
 app.include_router(keep_in_touch.router)
 app.include_router(metrics.router)
 app.include_router(admin_jobs.router)
+app.include_router(admin_integrations.router)
 app.include_router(admin_company.router)
 app.include_router(tags.router)
 # /auth/jwt/login, /refresh and /logout. The throttle covers logout as well as
