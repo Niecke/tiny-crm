@@ -305,6 +305,9 @@ a {
   padding: 0 var(--nav-inset);
   border-radius: var(--nav-radius);
   font-size: var(--nav-font-size);
+  /* Tabbing scrolls a row into view flush with the edge, which would cut the
+     focus ring off. */
+  scroll-margin-block: var(--space-2);
 }
 
 .nav-group-trigger {
