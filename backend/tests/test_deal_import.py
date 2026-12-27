@@ -287,9 +287,9 @@ async def test_what_a_new_organization_and_its_deal_are_filled_with(
 async def test_a_live_organization_wins_over_an_archived_namesake(
     client: AsyncClient, alice: Account
 ) -> None:
+    live = await create_resource(client, alice, "/organizations/", {"name": "Acme GmbH"})
     old = await create_resource(client, alice, "/organizations/", {"name": "Acme GmbH"})
     await client.post(f"/organizations/{old['id']}/archive", headers=alice.headers)
-    live = await create_resource(client, alice, "/organizations/", {"name": "Acme GmbH"})
 
     summary = await _import(client, alice, "company\nAcme GmbH\n")
     assert (summary["imported_deals"], summary["created_organizations"]) == (1, 0)
