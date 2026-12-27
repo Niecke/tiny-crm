@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Base64Bytes, BaseModel, Field
+from pydantic import BaseModel
 
 from app.business_cards import CardReadUsage
 from app.schemas.contact import ContactCreate
@@ -94,13 +94,11 @@ class BusinessCardImport(BaseModel):
 
     Either `organization` — a company to create and file the contact under —
     or `contact.organization_id` for one already on file, or neither. Never
-    both: that would be two answers to which company this is.
+    both: that would be two answers to which company this is. The card's photos
+    are not part of it: they are sent beside it, as files.
     """
 
     contact: ContactCreate
     organization: OrganizationCreate | None = None
-    # The card's sides as base64 JPEGs, front first, kept as one PDF on the
-    # contact. Without any, no document is made.
-    photos: list[Base64Bytes] = Field(default=[], max_length=2)
     # The scan this card came from, closed by the import.
     scan_id: UUID | None = None

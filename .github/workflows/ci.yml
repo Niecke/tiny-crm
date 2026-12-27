@@ -3,14 +3,15 @@ name: CI
 # Pull requests into main run the whole pipeline: tests → build and push the
 # images → start those exact images and drive one real workflow through them.
 #
-# Only pull_request, deliberately: while a PR is open, every push to dev fires
-# `synchronize` on the same commit, so a push trigger would run everything
-# twice. Open the PR as a draft as soon as work starts and dev commits are
-# covered from the first push. workflow_dispatch runs the tests on demand.
+# No push trigger, deliberately: while a PR is open, every push to its branch
+# fires `synchronize`, so a push trigger would run everything twice per commit.
+# Open the PR as a draft as soon as work starts and its commits are covered
+# from the first push. workflow_dispatch runs the tests on demand.
 #
-# The tests, the test report, the three builds and the integration test are
-# required checks in .github/ruleset/protect_main.json — add new gating jobs
-# there too. "Backend tests" is the last of four backend jobs (lint, two test
+# The backend tests, the frontend and MCP server checks, the Flux entry points,
+# the Helm chart, the test report, the three builds and the integration test
+# are required checks in .github/ruleset/protect_main.json — add new gating
+# jobs there too. "Backend tests" is the last of four backend jobs (lint, two test
 # splits, then it): it fails when any of the others does, so the others need
 # not be required themselves.
 on:
@@ -417,6 +418,16 @@ jobs:
             [ "$R" = "$3" ] || fail "$1: $R matches of $2, want $3"
           }
 
+          # A middleware missing on the feed's Ingress would break it or skip it.
+          same_api_middlewares() {  # render
+            local api
+            q "$1" '[select(.kind == "Ingress" and .metadata.name == "tinycrm-api") | .metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]] | join("")'
+            api=$R
+            [ -n "$api" ] || fail "$1: tinycrm-api has no middlewares"
+            q "$1" '[select(.kind == "Ingress" and .metadata.name == "tinycrm-api-calendar") | .metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]] | join("")'
+            [ "$R" = "$api" ] || fail "$1: tinycrm-api-calendar middlewares '$R', want '$api'"
+          }
+
           # A new workload has to raise these counts on purpose.
           for r in install upgrade; do
             expect_count $r '.kind == "Deployment"' 4
@@ -437,6 +448,15 @@ jobs:
             expect_count $r '.kind == "Job" and .metadata.annotations["helm.sh/hook-weight"] == "-5"' 1
 
             expect_count $r '.kind == "Role" or .kind == "RoleBinding" or .kind == "ClusterRole" or .kind == "ClusterRoleBinding"' 0
+
+            # The calendar feed's secret is in its path: that one Ingress has
+            # Traefik's access log off, every other request is still logged.
+            expect_count $r '.kind == "Ingress"' 3
+            expect_count $r '.kind == "Ingress" and (.metadata.annotations | has("traefik.ingress.kubernetes.io/router.observability.accesslogs"))' 1
+            expect_count $r '.kind == "Ingress" and .metadata.name == "tinycrm-api-calendar" and .metadata.annotations["traefik.ingress.kubernetes.io/router.observability.accesslogs"] == "false"' 1
+            expect_count $r '.kind == "Ingress" and .metadata.name == "tinycrm-api-calendar" and ([.spec.rules[].http.paths[] | .path + " " + .pathType + " " + .backend.service.name + ":" + .backend.service.port.number] | join(",")) == "/api/calendar Prefix tinycrm-backend:8000"' 1
+            expect_count $r '.kind == "Ingress" and (.metadata.annotations | has("cert-manager.io/cluster-issuer"))' 1
+            same_api_middlewares $r
           done
 
           # NetworkPolicies (#634). The peers are compared as exact lists, so a
@@ -453,6 +473,9 @@ jobs:
           # The briefing needs the worker, so it goes off with it.
           render no-worker --set worker.enabled=false --set briefing.enabled=false
           render no-ingress --set ingress.enabled=false
+          render noindex --set ingress.noindex=true
+          same_api_middlewares noindex
+          expect_count no-ingress '.kind == "Ingress"' 0
 
           expect() {  # render, expression, its result
             q "$1" "$2"

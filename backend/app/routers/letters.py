@@ -22,6 +22,7 @@ from app.auth import current_active_user
 from app.auth.users import User
 from app.config import settings
 from app.db import count_rows, get_session
+from app.integrations import record_failure, record_ok
 from app.leads import mark_leads_contacted
 from app.letter_pdf import LetterRenderError, LetterTooComplex, letter_data, render_letter
 from app.letter_sender import SenderMissing, load_sender
@@ -237,8 +238,12 @@ async def download_letter_pdf(
     try:
         pdf = await render_letter(data)
     except LetterRenderError as exc:
+        # A busy renderer is not a broken one.
+        if not exc.busy:
+            await record_failure("letter_pdf", str(exc))
         code = 503 if exc.busy else 504 if exc.timeout else 500
         raise HTTPException(status_code=code, detail=str(exc)) from None
+    await record_ok("letter_pdf")
     return Response(
         content=pdf,
         media_type="application/pdf",

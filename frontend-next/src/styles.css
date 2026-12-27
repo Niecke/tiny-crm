@@ -1980,6 +1980,40 @@ a {
   border-top: 1px solid var(--color-border);
 }
 
+/* ---------- Integrations on the System page ---------- */
+
+.integrations>li {
+  align-items: flex-start;
+}
+
+.integration-main {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.integration-main p {
+  margin: 0;
+}
+
+.integration-pools {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (max-width: 767px) {
+  .integrations>li {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+  }
+
+  .integrations>li>.button {
+    align-self: flex-start;
+  }
+}
+
 /* ---------- Forms ---------- */
 
 .field {
@@ -3443,6 +3477,41 @@ textarea.input {
 
 .global-search-error {
   color: var(--color-danger);
+}
+
+/* ---------- Command palette (#627) ---------- */
+
+.modal.palette {
+  max-width: 560px;
+}
+
+.palette-dialog {
+  padding: var(--space-3);
+  outline: none;
+}
+
+.command-search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* In the phone menu it takes the nav's room, so Admin stays at the bottom. */
+.drawer-dialog .command-search {
+  flex: 1 0 auto;
+}
+
+.command-search .input {
+  width: 100%;
+}
+
+/* The list scrolls, not the dialog, so the arrow keys keep the highlighted row
+   in view and the field stays put. In the phone menu the drawer scrolls. */
+.palette .listbox {
+  max-height: 60vh;
+  overflow-y: auto;
 }
 
 .search-group-header {

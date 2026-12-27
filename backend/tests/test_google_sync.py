@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from httpx2 import AsyncClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import google_sync
@@ -608,8 +608,16 @@ async def test_an_expired_sync_token_falls_back_to_a_full_pull(
     assert [arg for call, arg in google.calls if call == "list"] == ["incremental"]
 
 
+async def _last_failed_at(factory: async_sessionmaker[AsyncSession]) -> datetime | None:
+    async with factory() as session:
+        return await session.scalar(select(GoogleAccount.last_failed_at))
+
+
 async def test_a_revoked_grant_shows_on_the_status(
-    client: AsyncClient, alice: Account, google: FakeGoogle
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     await connect_and_confirm(client, alice)
     google.refresh_error = invalid_grant()
@@ -621,10 +629,56 @@ async def test_a_revoked_grant_shows_on_the_status(
     status = await _status(client, alice)
     assert "reconnect Google" in status["last_error"]
     assert status["last_synced_at"] is None
+    assert await _last_failed_at(session_factory) is not None
 
     # A good run clears it.
     google.refresh_error = None
     await _synced(client, alice)
+    assert (await _status(client, alice))["last_error"] is None
+    assert await _last_failed_at(session_factory) is None
+
+
+@pytest.mark.parametrize("confirmed", [False, True])
+async def test_a_good_dry_run_clears_a_failure_only_before_confirmation(
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
+    confirmed: bool,
+) -> None:
+    await connect_and_confirm(client, alice)
+    if not confirmed:
+        async with session_factory() as session:
+            await session.execute(update(GoogleAccount).values(matching_confirmed_at=None))
+            await session.commit()
+    google.refresh_error = invalid_grant()
+    assert (await _sync(client, alice, dry_run=True)).status_code == 502
+    google.refresh_error = None
+
+    async with session_factory() as session:
+        await sync_user(session, alice.id, google, dry_run=True)
+
+    assert (await _last_failed_at(session_factory) is not None) == confirmed
+    assert ((await _status(client, alice))["last_error"] is not None) == confirmed
+
+
+async def test_a_good_dry_run_clears_an_error_that_has_no_time(
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await connect_and_confirm(client, alice)
+    # As a sync that failed before `last_failed_at` existed left it.
+    async with session_factory() as session:
+        await session.execute(
+            update(GoogleAccount).values(matching_confirmed_at=None, last_error="Google failed")
+        )
+        await session.commit()
+
+    async with session_factory() as session:
+        await sync_user(session, alice.id, google, dry_run=True)
+
     assert (await _status(client, alice))["last_error"] is None
 
 

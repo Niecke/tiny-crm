@@ -84,7 +84,12 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      # S3 fixture. Versity Gateway (Apache-2.0) in posix mode: one static binary
+      s3-init:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+
+  # S3 fixture. Versity Gateway (Apache-2.0) in posix mode: one static binary
   # that stores objects as files and supports bucket versioning, so the backend's
   # startup check passes the way it does against Hetzner in production. Replaced
   # MinIO, which stopped publishing images (#112).

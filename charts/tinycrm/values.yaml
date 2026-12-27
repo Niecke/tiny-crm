@@ -412,7 +412,7 @@ backup:
       memory: 512Mi
 
 ingress:
-  # The Ingress pair and the stripPrefix rule are Traefik-specific, so this
+  # The Ingresses and the stripPrefix rule are Traefik-specific, so this
   # subtree cannot render on a cluster without Traefik's CRDs. Turn it off for a
   # restore drill or any other cluster reached by port-forward — host is still
   # read below, because the frontend's apiUrl derives from it either way.

@@ -158,6 +158,12 @@ def read_access_token(token: str) -> AccessClaims | None:
         return None
 
 
+def bearer_claims(authorization: str) -> AccessClaims | None:
+    """`read_access_token` for the value of an `Authorization` header."""
+    scheme, _, token = authorization.partition(" ")
+    return read_access_token(token) if scheme.lower() == "bearer" else None
+
+
 async def session_is_open(db: AsyncSession, claims: AccessClaims) -> bool:
     found = await db.scalar(
         select(AuthSession.id).where(

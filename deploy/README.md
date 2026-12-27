@@ -615,7 +615,8 @@ helm pull oci://ghcr.io/niecke/tiny-crm/charts/tinycrm --version X.Y.Z --untar
   without false positives. Expect hits for `/favicon.ico`,
   `/apple-touch-icon.png` and `/.well-known/…`, which the app has no file for.
   Once blocking, a mistyped frontend URL gets the WAF's 403 instead of the app's page.
-- The bouncer middleware must come **before** `strip-api` on the ingress, because the
+- The bouncer middleware must come **before** `strip-api` on both API Ingresses
+  (`-api` and `-api-calendar`; on `-api` alone it would skip the feed), because the
   rules match the public path (`/api/…`). Traefik applies middlewares
   [in declaration order](https://doc.traefik.io/traefik/v3.1/routing/routers/).
 - Deploy the rule file together with, or before, the app version it belongs to;
@@ -650,6 +651,63 @@ The app enforces them itself (`backend/app/body_limit.py`; the figures are in
 `buffering` middleware reads the whole request before forwarding it, and one
 limit there would have to be the largest one. A limit added in front of the app
 must allow at least 27 MiB on `/api`, or document uploads stop working.
+
+As a backstop for memory, the backend image starts uvicorn with
+`--limit-concurrency 100`. It counts open connections, idle keep-alive ones
+included, and answers **503** at once above the limit, the health probes too.
+Failing liveness probes make Kubernetes restart the pod. The figure is sized for
+production's 512Mi: staging's 256Mi can run out of memory before it is reached.
+
+So that one client cannot reach it, the app allows 20 unfinished requests without
+a valid access token per address (`RATE_LIMIT_IP_IN_FLIGHT`, an IPv6 /64 counting
+as one) and 40 per signed-in user (`RATE_LIMIT_USER_IN_FLIGHT`), and answers 429
+above that. It goes by the client address Traefik reports
+(`backend.forwardedAllowIps`). Several addresses or users together can still fill
+the limit.
+
+The log line to look for is `Exceeded concurrency limit.`:
+
+```bash
+kubectl -n tinycrm logs deploy/tinycrm-backend | grep "Exceeded concurrency limit"
+```
+
+### The calendar feed and Traefik's access log
+
+The calendar feed's URL, `/api/calendar/{token}.ics`, contains its secret. The
+app masks it in its own log (`backend/app/access_log.py`), but Traefik's access
+log would hold the full path. The chart therefore gives `/api/calendar` its own
+Ingress, `tinycrm-api-calendar`, with the access log off. Metrics are not
+affected. This needs Traefik v3.3 or later.
+
+- Traefik cannot filter its access log by path, so do not merge this Ingress
+  back into the `/api` one. Anything else in front of the app that logs URLs
+  (another proxy, a CDN, a WAF) needs its own exception.
+- The exception covers the HTTPS router only. A feed URL requested as plain
+  `http://` can be logged by Traefik, whether port 80 redirects or not, and it
+  crosses the network unencrypted. Use the `https://` link as the account page
+  shows it; if a calendar app was given the `http://` form, use **Reset link**
+  and subscribe again with the new one.
+- Traefik's tracing is a separate switch, and its spans carry the URL path. If
+  you turn tracing on, turn it off for this Ingress too:
+  `traefik.ingress.kubernetes.io/router.observability.tracing: "false"`.
+
+Check it with a made-up token, so no real one is used:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://<host>/api/calendar/log-check.ics   # 404, from the app
+curl -s -o /dev/null https://<host>/api/health
+kubectl -n <traefik namespace> logs deploy/<traefik> --since=5m | grep -c log-check     # 0
+kubectl -n <traefik namespace> logs deploy/<traefik> --since=5m | grep -c /api/health   # 1 or more if the access log is on
+```
+
+If the last count is 0, the access log is off or goes elsewhere, and the `0`
+above it proves nothing. `logs deploy/…` reads one pod only: if Traefik has more
+than one, check all of them.
+
+Links used before the chart did this may be in old Traefik logs and wherever
+those are collected. After the upgrade, and once the check passes, each user with
+a feed should use **Reset link** on the account page; the old link stops working
+at once. A password *change* does not reset the link.
 
 ### Redis and the rate limits
 
@@ -777,6 +835,26 @@ Upgrading procrastinate can need a migration of its own. The backend tests
 say when, and `backend/alembic/versions/v2w3x4y5z6a7_procrastinate_schema.py`
 says how.
 
+### Which integrations are active
+
+The **System** page in the app shows a superuser every integration: set up, not
+set up (with the name of the missing setting), or set up with the last call
+failed (FEATURES.md, "Integrations"). No shell is needed.
+
+| Integration | Settings | How to turn it on |
+| --- | --- | --- |
+| Mail sending | `BREVO_API_KEY`, `MAIL_FROM_ADDRESS`, `APP_URL` | [Turning on mail](#turning-on-mail) |
+| Email inbox (BCC and incoming mail) | `INBOUND_MAIL_DOMAIN`, `INBOUND_MAIL_SECRET` | [Turning on filing by BCC](#turning-on-filing-by-bcc) |
+| Paperless | `PAPERLESS_API_URL`, `PAPERLESS_API_TOKEN`, `PAPERLESS_PUBLIC_URL` | [Turning on Paperless](#turning-on-paperless) |
+| AI research | `RESEARCH_ENCRYPTION_KEY`, then each user's own provider | [Turning on AI research](#turning-on-ai-research) |
+| Business card scanning | `ANTHROPIC_API_KEY` | [Turning on business card scanning](#turning-on-business-card-scanning) |
+| Letter PDFs | the company data under Account → Company | [Turning on letter PDFs](#turning-on-letter-pdfs) |
+| Google Contacts sync | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `GOOGLE_TOKEN_ENCRYPTION_KEY`, `APP_URL` | [Turning on Google Contacts sync](#turning-on-google-contacts-sync) |
+| Morning briefing and weekly digest | `SCHEDULED_BRIEFINGS_ENABLED`, and mail | [Turning on the morning briefing and the weekly digest](#turning-on-the-morning-briefing-and-the-weekly-digest) |
+| Slack webhook | `SLACK_WEBHOOK_URL` | [Turning on the morning briefing and the weekly digest](#turning-on-the-morning-briefing-and-the-weekly-digest) |
+| Object store | `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | [Changing a value in `tinycrm-values`](#changing-a-value-in-tinycrm-values) |
+| Background worker | `worker.enabled`, `WORKER_POOLS` | [The background worker](#the-background-worker) |
+
 ### Turning on the morning briefing and the weekly digest
 
 The briefing and the Monday outreach digest are sent by the **worker** (#550),
@@ -841,6 +919,9 @@ backend:
   businessCards:
     anthropicApiKey: sk-ant-...
 ```
+
+To check the key and the model, press **Test** on the System page, under
+Integrations: it looks the model up and reads no card.
 
 The worker reads the cards, so scanning needs `worker.enabled: true` (rendering
 fails with a key and no worker). Until they are read the photos wait in the
@@ -1061,8 +1142,10 @@ worker also gets the object-store keys, to read the file it uploads. If `apiUrl`
 is not a pod in the namespace `paperless` listening on port 8000, set
 `networkPolicy.paperless` to match ([Network policies](#network-policies)).
 
-**3. Check the token and the permissions** from the worker pod, which already has
-the URL, the token and the public host (its image has no `curl`):
+**3. Check the token and the permissions** with **Test** on the System page,
+under Integrations. It makes the requests below from the API pod. Without the
+app, run them from the worker pod, which already has the URL, the token and the
+public host (its image has no `curl`):
 
 ```bash
 kubectl -n tinycrm exec -i deploy/tinycrm-worker -- python - <<'EOF'
@@ -1138,6 +1221,9 @@ backend:
 
 The from-address is not secret; set `backend.mail.fromAddress` under `values:`
 in `deploy/flux/prod/helmrelease.yaml`.
+
+To check the key, press **Test** on the System page, under Integrations: it
+asks Brevo for the senders and sends nothing.
 
 Links point at `https://<ingress.host>/reset-password`: the page exists only
 in the React client, so rolling `frontend` back to a `sha-` tag from before

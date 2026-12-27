@@ -2400,6 +2400,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/integrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Integrations
+         * @description Every integration with its state. Names of settings, never values; no
+         *     call to the outside.
+         */
+        get: operations["get_integrations_admin_integrations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/integrations/{key}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Integration
+         * @description Try `mail`, `paperless`, `cards` or `object_store` now, without sending
+         *     or storing anything. At most one test of each a minute.
+         */
+        post: operations["test_integration_admin_integrations__key__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/company": {
         parameters: {
             query?: never;
@@ -3672,6 +3714,24 @@ export interface components {
              */
             created_at: string;
         };
+        /** Body_import_business_card_business_cards_import_post */
+        Body_import_business_card_business_cards_import_post: {
+            /**
+             * Card
+             * @description The corrected card, as JSON
+             */
+            card: string;
+            /**
+             * Front
+             * @description The card's front, a JPEG
+             */
+            front?: string | null;
+            /**
+             * Back
+             * @description The card's back, a JPEG
+             */
+            back?: string | null;
+        };
         /** Body_import_contacts_vcard_contacts_import_vcard_post */
         Body_import_contacts_vcard_contacts_import_vcard_post: {
             /** File */
@@ -4074,16 +4134,12 @@ export interface components {
          *
          *     Either `organization` — a company to create and file the contact under —
          *     or `contact.organization_id` for one already on file, or neither. Never
-         *     both: that would be two answers to which company this is.
+         *     both: that would be two answers to which company this is. The card's photos
+         *     are not part of it: they are sent beside it, as files.
          */
         BusinessCardImport: {
             contact: components["schemas"]["ContactCreate"];
             organization?: components["schemas"]["OrganizationCreate"] | null;
-            /**
-             * Photos
-             * @default []
-             */
-            photos: string[];
             /** Scan Id */
             scan_id?: string | null;
         };
@@ -5235,6 +5291,40 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** IntegrationRead */
+        IntegrationRead: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "mail" | "inbox" | "paperless" | "research" | "cards" | "letter_pdf" | "google" | "briefing" | "slack" | "object_store" | "worker";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "not_set_up" | "set_up" | "failing" | "unknown";
+            /** Missing */
+            missing: components["schemas"]["MissingSetting"][];
+            /** Last Ok At */
+            last_ok_at: string | null;
+            /** Last Failed At */
+            last_failed_at: string | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Testable */
+            testable: boolean;
+            /** Detail */
+            detail: string | null;
+            /** Pools */
+            pools: components["schemas"]["PoolRead"][];
+        };
+        /** IntegrationTestResult */
+        IntegrationTestResult: {
+            /** Ok */
+            ok: boolean;
+            /** Error */
+            error: string | null;
+        };
         /** InteractionCreate */
         InteractionCreate: {
             /**
@@ -6019,6 +6109,16 @@ export interface components {
             /** Code */
             code: string;
         };
+        /** MissingSetting */
+        MissingSetting: {
+            /** Name */
+            name: string;
+            /**
+             * Where
+             * @enum {string}
+             */
+            where: "api" | "worker" | "both" | "app";
+        };
         /** MoneyByCurrency */
         MoneyByCurrency: {
             /** Currency */
@@ -6590,6 +6690,22 @@ export interface components {
             committed: components["schemas"]["MoneyByCurrency"][];
             /** Weighted */
             weighted: components["schemas"]["WeightedMoney"][];
+        };
+        /** PoolRead */
+        PoolRead: {
+            /** Pool */
+            pool: string;
+            /** Queues */
+            queues: string[];
+            /** Concurrency */
+            concurrency: number;
+            /**
+             * Reported At
+             * Format: date-time
+             */
+            reported_at: string;
+            /** Stale */
+            stale: boolean;
         };
         /** ProfileCreate */
         ProfileCreate: {
@@ -10020,7 +10136,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BusinessCardImport"];
+                "multipart/form-data": components["schemas"]["Body_import_business_card_business_cards_import_post"];
             };
         };
         responses: {
@@ -13266,6 +13382,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_integrations_admin_integrations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationRead"][];
+                };
+            };
+        };
+    };
+    test_integration_admin_integrations__key__test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationTestResult"];
                 };
             };
             /** @description Validation Error */

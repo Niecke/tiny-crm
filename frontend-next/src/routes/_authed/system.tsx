@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { type Api, unwrap } from '../../api/client'
 import { CardLimits } from '../../components/CardLimitsForm'
+import { Integrations } from '../../components/Integrations'
 import { Button } from '../../components/ui/Button'
 import { WorkerJobs } from '../../components/WorkerJobs'
 import { formatDateTime, formatTimeAgo } from '../../format'
@@ -82,8 +83,12 @@ function SystemPage() {
   const version = useQuery(versionQuery(api))
   const health = useQuery(healthQuery(api))
   const deployed = useQuery(deployedQuery)
-  // The job queries poll every few seconds; the button would blink with them.
-  const checking = useIsFetching({ queryKey: ['system'], predicate: (query) => query.queryKey[1] !== 'jobs' }) > 0
+  // The job and integration queries poll; the button would blink with them.
+  const checking =
+    useIsFetching({
+      queryKey: ['system'],
+      predicate: (query) => query.queryKey[1] !== 'jobs' && query.queryKey[1] !== 'integrations',
+    }) > 0
   const installed = useMediaQuery('(display-mode: standalone)')
 
   const backendCommit = version.data?.version
@@ -249,6 +254,8 @@ function SystemPage() {
           </div>
         </section>
       </div>
+
+      <Integrations api={api} />
 
       <WorkerJobs api={api} />
 
