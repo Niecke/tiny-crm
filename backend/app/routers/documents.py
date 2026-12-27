@@ -10,6 +10,7 @@ from botocore.exceptions import ClientError
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from procrastinate.exceptions import ProcrastinateException
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -85,6 +86,8 @@ async def _apply_links(
 _MAX_BYTES = 25 * 1024 * 1024  # 25 MB
 # The file plus the form's other fields and the multipart framing.
 _upload_body = max_body(_MAX_BYTES + DEFAULT_MAX_BODY_BYTES, "File exceeds 25 MB limit")
+
+_TAGS = TypeAdapter(list[str])
 
 _ALLOWED_FORMATS = {
     "application/pdf": "pdf",
@@ -220,7 +223,12 @@ async def upload_document(
     if fmt is None:
         raise HTTPException(status_code=422, detail="Unsupported file type — use pdf, md, or txt")
 
-    parsed_tags: list[str] = json.loads(tags) if tags else []
+    try:
+        parsed_tags = _TAGS.validate_json(tags or "[]")
+    except ValidationError as error:
+        raise HTTPException(
+            status_code=422, detail="Malformed tags: expected a JSON array of strings"
+        ) from error
     try:
         links = {
             field: [UUID(i) for i in json.loads(raw or "[]")]
