@@ -368,135 +368,122 @@ def _pick_phones(phones: list[tuple[bool, bool, str]]) -> tuple[str | None, str 
     return (rest[1] if len(rest) > 1 else None), (rest[0] if rest else None)
 
 
+def _parse_birthday(value: str) -> date | None:
+    """ISO YYYY-MM-DD or YYYYMMDD; anything else is no birthday rather than an error."""
+    digits = value.replace("-", "")
+    if len(digits) != 8 or not digits.isdigit():
+        return None
+    try:
+        return date(int(digits[:4]), int(digits[4:6]), int(digits[6:]))
+    except ValueError:
+        return None
+
+
+@dataclass
+class _CardBuilder:
+    """One card while its lines are read: add() each property, then finish().
+
+    Holds what cannot be decided before the last line — which name, e-mail
+    address and phone number win — so nothing carries over to the next card.
+    """
+
+    card: ParsedVCard = field(default_factory=ParsedVCard)
+    name_fallback: str = ""
+    emails: list[tuple[bool, str]] = field(default_factory=list)
+    phones: list[tuple[bool, bool, str]] = field(default_factory=list)
+    # None until an address is taken, then whether that one was marked preferred.
+    address_preferred: bool | None = None
+
+    def add(self, prop: str, params: list[str], value: str) -> None:
+        """Take one property; `prop` and `params` upper-cased, `value` as it was read."""
+        card = self.card
+        charset = _qp_charset(params)
+        match prop:
+            case "FN":
+                card.name = _text(value, charset)
+            case "N":
+                self._add_name(_parts(value, ";", charset))
+            case "ORG":
+                # ORG can contain sub-units separated by semicolon
+                card.organization_name = _parts(value, ";", charset)[0] or card.organization_name
+            case "TITLE":
+                card.job_title = _text(value, charset) or None
+            case "EMAIL":
+                if address := _text(value, charset):
+                    self.emails.append((_is_preferred(params), address))
+            case "TEL":
+                if number := _text(value, charset):
+                    is_cell = any("CELL" in p for p in params)
+                    self.phones.append((_is_preferred(params), is_cell, number))
+            case "URL":
+                card.website = _text(value, charset) or None
+            case "ADR":
+                self._add_address(_parts(value, ";", charset), _is_preferred(params))
+            case "BDAY":
+                card.birthday = _parse_birthday(_text(value, charset)) or card.birthday
+            case "NOTE":
+                card.notes = _text(value, charset) or card.notes
+            case "CATEGORIES":
+                card.tags.extend(tag for tag in _parts(value, ",", charset) if tag)
+
+    def _add_name(self, parts: list[str]) -> None:
+        # N:Family;Given;Additional;Prefix;Suffix
+        family, given, *_ = [*parts, ""]
+        self.name_fallback = f"{given} {family}".strip() or self.name_fallback
+
+    def _add_address(self, parts: list[str], preferred: bool) -> None:
+        # pobox;ext;street;city;region;postal;country
+        _, _, street, city, _, postal, raw_country, *_ = [*parts, *[""] * 7]
+        # One address, taken whole: the first, unless a later one is marked
+        # preferred. Filling the four fields from whichever ADR happens to
+        # have each makes an address that exists nowhere.
+        wanted = self.address_preferred is None or (preferred and not self.address_preferred)
+        if not wanted or not any((street, city, postal, raw_country)):
+            return
+        country = _normalize_country(raw_country)
+        if raw_country and country is None:
+            # No code for it, and the column holds nothing else: kept
+            # on the city line rather than dropped.
+            city = f"{city}, {raw_country}" if city else raw_country
+        self.card.street = street or None
+        self.card.city = city or None
+        self.card.postal_code = postal or None
+        self.card.country = country
+        self.address_preferred = preferred
+
+    def finish(self) -> ParsedVCard:
+        """The card, with its name, e-mail addresses and phone numbers settled."""
+        card = self.card
+        card.name = card.name or self.name_fallback
+        card.email, card.email_secondary = _pick_emails(self.emails)
+        card.phone, card.phone_secondary = _pick_phones(self.phones)
+        return card
+
+
 def parse_vcards(text: str) -> list[ParsedVCard]:
     """Parse single or multi-vCard text into a list of ParsedVCard dataclasses.
 
     A card with neither FN nor N comes back with an empty name rather than
     being dropped, so the caller can say that it was there.
     """
-    lines = _unfold_lines(text)
     results: list[ParsedVCard] = []
-    current_card: ParsedVCard | None = None
-    n_field_fallback: str | None = None
-    emails: list[tuple[bool, str]] = []
-    phones: list[tuple[bool, bool, str]] = []
-    # None until an address is taken, then whether that one was marked preferred.
-    address_preferred: bool | None = None
+    builder: _CardBuilder | None = None
 
-    for line in lines:
-        if line.upper() == "BEGIN:VCARD":
-            current_card = ParsedVCard()
-            n_field_fallback = None
-            emails = []
-            phones = []
-            address_preferred = None
+    for line in _unfold_lines(text):
+        marker = line.upper()
+        if marker == "BEGIN:VCARD":
+            builder = _CardBuilder()
+        elif builder is None:
             continue
-
-        if line.upper() == "END:VCARD":
-            if current_card is not None:
-                if not current_card.name and n_field_fallback:
-                    current_card.name = n_field_fallback
-                current_card.email, current_card.email_secondary = _pick_emails(emails)
-                current_card.phone, current_card.phone_secondary = _pick_phones(phones)
-                results.append(current_card)
-            current_card = None
-            n_field_fallback = None
-            continue
-
-        if current_card is None:
-            continue
-
-        if ":" not in line:
-            continue
-
-        prop_header, prop_val = line.split(":", 1)
-        prop_parts = prop_header.upper().split(";")
-        # `item1.EMAIL` is an EMAIL: the group prefix only ties properties
-        # together (Apple and Google use it to hang a label on one).
-        prop_name = prop_parts[0].rsplit(".", 1)[-1]
-        params = prop_parts[1:]
-        charset = _qp_charset(params)
-
-        if prop_name == "FN":
-            current_card.name = _text(prop_val, charset)
-
-        elif prop_name == "N":
-            # N:Family;Given;Additional;Prefix;Suffix
-            n_parts = _parts(prop_val, ";", charset)
-            family = n_parts[0] if len(n_parts) > 0 else ""
-            given = n_parts[1] if len(n_parts) > 1 else ""
-            name = f"{given} {family}".strip()
-            if name:
-                n_field_fallback = name
-
-        elif prop_name == "ORG":
-            # ORG can contain sub-units separated by semicolon
-            org_parts = _parts(prop_val, ";", charset)
-            if org_parts and org_parts[0]:
-                current_card.organization_name = org_parts[0]
-
-        elif prop_name == "TITLE":
-            current_card.job_title = _text(prop_val, charset) or None
-
-        elif prop_name == "EMAIL":
-            val = _text(prop_val, charset)
-            if val:
-                emails.append((_is_preferred(params), val))
-
-        elif prop_name == "TEL":
-            val = _text(prop_val, charset)
-            if val:
-                is_cell = any("CELL" in p for p in params)
-                phones.append((_is_preferred(params), is_cell, val))
-
-        elif prop_name == "URL":
-            current_card.website = _text(prop_val, charset) or None
-
-        elif prop_name == "ADR":
-            # pobox;ext;street;city;region;postal;country
-            adr_parts = _parts(prop_val, ";", charset) + [""] * 7
-            street, city, postal, raw_country = (
-                adr_parts[2],
-                adr_parts[3],
-                adr_parts[5],
-                adr_parts[6],
-            )
-            preferred = _is_preferred(params)
-            # One address, taken whole: the first, unless a later one is marked
-            # preferred. Filling the four fields from whichever ADR happens to
-            # have each makes an address that exists nowhere.
-            wanted = address_preferred is None or (preferred and not address_preferred)
-            if wanted and any((street, city, postal, raw_country)):
-                country = _normalize_country(raw_country)
-                if raw_country and country is None:
-                    # No code for it, and the column holds nothing else: kept
-                    # on the city line rather than dropped.
-                    city = f"{city}, {raw_country}" if city else raw_country
-                current_card.street = street or None
-                current_card.city = city or None
-                current_card.postal_code = postal or None
-                current_card.country = country
-                address_preferred = preferred
-
-        elif prop_name == "BDAY":
-            val = _text(prop_val, charset)
-            try:
-                # ISO YYYY-MM-DD or YYYYMMDD
-                clean_date = val.replace("-", "")
-                if len(clean_date) == 8 and clean_date.isdigit():
-                    current_card.birthday = date(
-                        int(clean_date[:4]), int(clean_date[4:6]), int(clean_date[6:])
-                    )
-            except ValueError:
-                pass
-
-        elif prop_name == "NOTE":
-            unescaped_note = _text(prop_val, charset)
-            if unescaped_note:
-                current_card.notes = unescaped_note
-
-        elif prop_name == "CATEGORIES":
-            current_card.tags.extend(p for p in _parts(prop_val, ",", charset) if p)
+        elif marker == "END:VCARD":
+            results.append(builder.finish())
+            builder = None
+        elif ":" in line:
+            header, value = line.split(":", 1)
+            prop, *params = header.upper().split(";")
+            # `item1.EMAIL` is an EMAIL: the group prefix only ties properties
+            # together (Apple and Google use it to hang a label on one).
+            builder.add(prop.rsplit(".", 1)[-1], params, value)
 
     return results
 
