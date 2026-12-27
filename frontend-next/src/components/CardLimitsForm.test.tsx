@@ -45,6 +45,17 @@ describe('CardLimits', () => {
 
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Saved.'))
     expect(bodies).toEqual([{ scans_per_window: 5, imports_per_window: 30, max_waiting_scans: 20 }])
+
+    // An edit that is not saved yet takes the message away.
+    await userEvent.type(field('Card scans'), '0')
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  test('names a window of one minute in the singular', async () => {
+    server.use(http.get('/admin/card-limits', ({ response }) => response(200).json({ ...data, window_seconds: 60 })))
+    renderAs(true)
+
+    expect(await screen.findAllByText('Per user in 1 minute.')).toHaveLength(2)
   })
 
   test('names a number out of range without sending anything', async () => {

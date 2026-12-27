@@ -284,10 +284,11 @@ async def _check_waiting_scans(session: AsyncSession, user: User) -> None:
     )
     if (waiting or 0) >= limit:
         cards = "1 card is" if waiting == 1 else f"{waiting} cards are"
+        when = "it is done" if waiting == 1 else "some of them are done"
         # No Retry-After: when there is room again depends on the worker.
         raise HTTPException(
             status_code=429,
-            detail=f"{cards} still waiting to be read. Try again when some of them are done.",
+            detail=f"{cards} still waiting to be read. Try again when {when}.",
         )
 
 

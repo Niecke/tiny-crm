@@ -35,7 +35,10 @@ const formValues = (data: CardLimitsRead): FormValues => ({
   max_waiting_scans: String(data.max_waiting_scans),
 })
 
-const windowLabel = (seconds: number) => (seconds % 60 === 0 ? `${seconds / 60} minutes` : `${seconds} seconds`)
+const windowLabel = (seconds: number) => {
+  const [n, unit] = seconds % 60 === 0 ? [seconds / 60, 'minute'] : [seconds, 'second']
+  return `${n} ${unit}${n === 1 ? '' : 's'}`
+}
 
 // The limits on business-card scanning (#630), for the whole installation. The
 // endpoints are for superusers, so for anyone else there is no section and no
@@ -66,7 +69,7 @@ function Panel({ api }: { api: Api }) {
 
 function CardLimitsForm({ api, data }: { api: Api; data: CardLimitsRead }) {
   const queryClient = useQueryClient()
-  const { control, handleSubmit, reset } = useForm<FormValues>({
+  const { control, handleSubmit, reset, formState } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: formValues(data),
   })
@@ -89,6 +92,7 @@ function CardLimitsForm({ api, data }: { api: Api; data: CardLimitsRead }) {
   })
 
   const window = windowLabel(data.window_seconds)
+  const { isDirty } = formState
 
   return (
     <form className="panel-body form" onSubmit={handleSubmit((values) => mutation.mutate(values))} noValidate>
@@ -119,7 +123,7 @@ function CardLimitsForm({ api, data }: { api: Api; data: CardLimitsRead }) {
           {mutation.error.message}
         </p>
       )}
-      {mutation.isSuccess && !mutation.isPending && (
+      {mutation.isSuccess && !mutation.isPending && !isDirty && (
         <p className="muted" role="status">
           Saved.
         </p>

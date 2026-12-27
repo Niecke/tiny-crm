@@ -1235,3 +1235,20 @@ async def test_uploads_arriving_together_cannot_pass_the_cap(
 
     assert sorted(r.status_code for r in responses) == [202, 202, 429, 429, 429]
     assert len(await _listed(client, alice)) == 2
+
+
+async def test_one_waiting_card_is_named_in_the_singular(
+    client: AsyncClient, alice: Account, reader: FakeReader, session_factory: Sessions
+) -> None:
+    async with session_factory() as session:
+        session.add(
+            CardLimits(id=1, scans_per_window=30, imports_per_window=30, max_waiting_scans=1)
+        )
+        await session.commit()
+    await _scan_id(client, alice)
+
+    refused = await _upload(client, alice, front=JPEG)
+
+    assert refused.json() == {
+        "detail": "1 card is still waiting to be read. Try again when it is done."
+    }

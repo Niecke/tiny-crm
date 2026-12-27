@@ -137,6 +137,15 @@ async def test_card_scans_and_imports_have_their_own_budgets(
     assert (await _import(client, alice)).status_code == 201
 
 
+@pytest.mark.usefixtures("two_cards")
+async def test_used_up_card_imports_do_not_block_scans(client: AsyncClient, alice: Account) -> None:
+    for _ in range(2):
+        assert (await _import(client, alice)).status_code == 201
+    assert (await _import(client, alice)).status_code == 429
+
+    assert (await _scan(client, alice)).status_code == 202
+
+
 # --- the general ceiling ------------------------------------------------------
 
 
