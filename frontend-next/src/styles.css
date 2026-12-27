@@ -3479,6 +3479,41 @@ textarea.input {
   color: var(--color-danger);
 }
 
+/* ---------- Command palette (#627) ---------- */
+
+.modal.palette {
+  max-width: 560px;
+}
+
+.palette-dialog {
+  padding: var(--space-3);
+  outline: none;
+}
+
+.command-search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* In the phone menu it takes the nav's room, so Admin stays at the bottom. */
+.drawer-dialog .command-search {
+  flex: 1 0 auto;
+}
+
+.command-search .input {
+  width: 100%;
+}
+
+/* The list scrolls, not the dialog, so the arrow keys keep the highlighted row
+   in view and the field stays put. In the phone menu the drawer scrolls. */
+.palette .listbox {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
 .search-group-header {
   display: flex;
   align-items: baseline;

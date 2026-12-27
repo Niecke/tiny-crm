@@ -56,6 +56,19 @@ export const navGroups: { id: string; label: string; items: { label: string; to:
   },
 ]
 
+// Every page, in sidebar order: what the command palette lists.
+export const navPages = navGroups.flatMap((group) => group.items)
+
+// The pages whose name contains the text, ignoring case: those that start with
+// it first, otherwise in sidebar order. No text matches every page.
+export function matchPages(text: string) {
+  const query = text.trim().toLowerCase()
+  const hits = navPages.filter((page) => page.label.toLowerCase().includes(query))
+  const starts = (label: string) => Number(label.toLowerCase().startsWith(query))
+  // Array sort is stable, so sidebar order holds within each half.
+  return hits.sort((a, b) => starts(b.label) - starts(a.label))
+}
+
 // The collapsed groups rather than the open ones, so a group added later
 // starts expanded.
 const STORAGE_KEY = 'tinycrm.nav-collapsed'
