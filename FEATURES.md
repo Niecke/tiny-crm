@@ -2133,7 +2133,9 @@ the panel.
   token or replaces it (the old URL is dead at once), `DELETE` turns the feed off.
   A password *reset* deletes it; a password *change* leaves it. `last_used_at`
   is written at most once a minute. The access log writes the path as
-  `/calendar/***`; a reverse proxy in front logs its own copy unless told not to.
+  `/calendar/***`, and the chart turns Traefik's access log off for
+  `/api/calendar`; any other proxy logs its own copy unless told not to
+  ([deploy/README.md](deploy/README.md#the-calendar-feed-and-traefiks-access-log)).
 - **Mail inbox token** (#463, `app/auth/mail_inbox.py`, table `mail_inboxes`):
   one per user, `secrets.token_hex(16)` as the local part of the inbox address,
   matched case-insensitively, stored as its SHA-256 only and shown once. It only
