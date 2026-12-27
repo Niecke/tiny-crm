@@ -240,3 +240,75 @@ async def test_a_filled_in_domain_is_in_the_organizations_history(
     await _import(client, alice, "company,domain\nAcme GmbH,acme.example\n")
     again = await client.get(f"/history/organization/{org['id']}", headers=alice.headers)
     assert again.json()["total"] == 1
+
+
+async def test_rows_without_a_company_are_reported_and_blank_lines_ignored(
+    client: AsyncClient, alice: Account
+) -> None:
+    summary = await _import(
+        client, alice, "Company_Name,Website\nAcme GmbH,acme.example\n,\n,beta.example\nGamma KG,\n"
+    )
+    # Data row 3 is all blank: neither counted nor reported, but it keeps its number.
+    assert summary["errors"] == ["Row 4: Missing required company name."]
+    assert (summary["total_rows"], summary["imported_deals"]) == (2, 2)
+    listed = (await client.get("/organizations/", headers=alice.headers)).json()["items"]
+    assert {o["name"]: o["domain"] for o in listed} == {
+        "Acme GmbH": "acme.example",
+        "Gamma KG": None,
+    }
+
+
+async def test_what_a_new_organization_and_its_deal_are_filled_with(
+    client: AsyncClient, alice: Account
+) -> None:
+    await _import(
+        client,
+        alice,
+        "company,fn,legal_form,plz,entry_angle\n"
+        f"Acme GmbH,34612a,GmbH,1010,{'x' * 161}\n"
+        f"Beta AG,,,8010,{'y' * 160}\n"
+        "Gamma KG,,,,\n",
+    )
+    orgs = (await client.get("/organizations/", headers=alice.headers)).json()["items"]
+    assert {o["name"]: o["notes"] for o in orgs} == {
+        "Acme GmbH": "Firmenbuch: 34612a | Rechtsform: GmbH | PLZ: 1010",
+        "Beta AG": "PLZ: 8010",
+        "Gamma KG": None,
+    }
+    deals = (await client.get("/deals/", headers=alice.headers)).json()["items"]
+    assert {d["organization_name"]: d["title"] for d in deals} == {
+        "Acme GmbH": "x" * 157 + "...",
+        "Beta AG": "y" * 160,
+        "Gamma KG": "Gamma KG Consulting",
+    }
+    assert {(d["stage"], d["value_type"]) for d in deals} == {("lead", "fixed")}
+
+
+async def test_a_live_organization_wins_over_an_archived_namesake(
+    client: AsyncClient, alice: Account
+) -> None:
+    old = await create_resource(client, alice, "/organizations/", {"name": "Acme GmbH"})
+    await client.post(f"/organizations/{old['id']}/archive", headers=alice.headers)
+    live = await create_resource(client, alice, "/organizations/", {"name": "Acme GmbH"})
+
+    summary = await _import(client, alice, "company\nAcme GmbH\n")
+    assert (summary["imported_deals"], summary["created_organizations"]) == (1, 0)
+    [deal] = (await client.get("/deals/", headers=alice.headers)).json()["items"]
+    assert deal["organization_id"] == live["id"]
+
+
+async def test_an_archived_organization_learns_nothing_from_a_skipped_row(
+    client: AsyncClient, alice: Account
+) -> None:
+    org = await create_resource(
+        client, alice, "/organizations/", {"name": "Acme", "domain": "acme.example"}
+    )
+    await client.post(f"/organizations/{org['id']}/archive", headers=alice.headers)
+
+    # Row 2 matches the archived one by domain only and is skipped. Its spelling
+    # is not remembered, so the same name without the domain is a new company.
+    summary = await _import(
+        client, alice, "company,domain\nAcme Holding,acme.example\nAcme Holding,\n"
+    )
+    assert (summary["skipped_duplicates"], summary["imported_deals"]) == (1, 1)
+    assert summary["created_organizations"] == 1
