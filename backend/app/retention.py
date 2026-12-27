@@ -311,25 +311,22 @@ async def _load(session: AsyncSession, user_id: UUID) -> _Graph:
 # --- The rule -----------------------------------------------------------------
 
 
-async def evaluate(
-    session: AsyncSession,
-    user_id: UUID,
-    now: datetime,
-    parties: Collection[Party] | None = None,
-) -> dict[Party, PartyStatus]:
-    """Where the user's parties stand at `now`. `parties=None` means all of them;
-    one that does not exist as a party (any more) is left out."""
-    graph = await _load(session, user_id)
-    return await _evaluate(session, user_id, graph, now, parties)
+@dataclass(frozen=True)
+class _Facts:
+    """What the rule needs beyond the graph, for one user."""
+
+    # Deal id → the `sent_on` of each of its letters.
+    letters: dict[UUID, list[date | None]]
+    # Deals that were in a won stage at some point.
+    ever_won: set[UUID]
+    # Organization id → when its lead candidates were contacted.
+    promoted: dict[UUID, list[datetime]]
+    project_deals: set[UUID]
+    project_contacts: set[UUID]
+    project_interactions: set[UUID]
 
 
-async def _evaluate(
-    session: AsyncSession,
-    user_id: UUID,
-    graph: _Graph,
-    now: datetime,
-    parties: Collection[Party] | None,
-) -> dict[Party, PartyStatus]:
+async def _load_facts(session: AsyncSession, user_id: UUID) -> _Facts:
     letters: dict[UUID, list[date | None]] = {}
     for deal_id, sent_on in (
         await session.execute(
@@ -345,7 +342,6 @@ async def _evaluate(
             )
         )
     )
-    # Organization id → when its lead candidates were contacted.
     promoted: dict[UUID, list[datetime]] = {}
     for organization_id, contacted_at in (
         await session.execute(
@@ -379,74 +375,124 @@ async def _evaluate(
             )
         )
     )
+    return _Facts(
+        letters=letters,
+        ever_won=ever_won,
+        promoted=promoted,
+        project_deals={i for i in project_deals if i is not None},
+        project_contacts=with_project_contacts,
+        project_interactions=with_project_interactions,
+    )
 
+
+@dataclass(frozen=True)
+class _Records:
+    """One party's records out of the graph."""
+
+    organization: Any | None
+    contacts: list[Any]
+    deals: list[Any]
+    interactions: list[Any]
+
+
+def _records_of(party: Party, graph: _Graph) -> _Records:
+    kind, party_id = party
+    return _Records(
+        organization=graph.organizations[party_id] if kind == "organization" else None,
+        contacts=[graph.contacts[i] for i in graph.party_contacts.get(party, [])],
+        deals=[graph.deals[i] for i in graph.party_deals.get(party, [])],
+        interactions=[graph.interactions[i] for i in graph.party_interactions.get(party, [])],
+    )
+
+
+def _is_outreach(records: _Records, facts: _Facts) -> bool:
+    organization = records.organization
+    return (
+        any(d.source == "outbound" or d.id in facts.letters for d in records.deals)
+        or any(c.source == "outbound" for c in records.contacts)
+        or (organization is not None and organization.id in facts.promoted)
+        or any(
+            i.done and i.direction == "outbound" and i.kind == "letter"
+            for i in records.interactions
+        )
+    )
+
+
+def _keep_reasons(records: _Records, facts: _Facts, now: datetime) -> list[Reason]:
+    """Why the party is kept, in the order of `REASONS`."""
+    organization, contacts = records.organization, records.contacts
+    deals, interactions = records.deals, records.interactions
+    flagged: list[Any] = [*contacts, *([organization] if organization else [])]
+    found: dict[Reason, bool] = {
+        "keep_flag": any(r.retention_keep for r in flagged),
+        "won_deal": any(d.stage in WON_STAGES or d.id in facts.ever_won for d in deals),
+        "project": any(d.id in facts.project_deals for d in deals)
+        or any(c.id in facts.project_contacts for c in contacts)
+        or any(i.id in facts.project_interactions for i in interactions),
+        "customer": any(
+            c.lifecycle_status in ("customer", "former") or c.relation_type == "customer"
+            for c in contacts
+        )
+        or any(r.first_contact_basis == "existing_relationship" for r in flagged),
+        "personal_network": any(
+            c.relation_type in ("former_colleague", "network") for c in contacts
+        ),
+        # One that happened. API and agent logs leave `done` false, as
+        # `app.sequences.stop_for_reply` knows.
+        "inbound": any(
+            i.direction == "inbound" and (i.done or i.occurred_at <= now) for i in interactions
+        )
+        or any(c.source == "inbound" for c in contacts)
+        or any(d.source == "inbound" for d in deals),
+    }
+    return [reason for reason in REASONS if found[reason]]
+
+
+def _last_contact(records: _Records, facts: _Facts) -> datetime:
+    organization, deals = records.organization, records.deals
+    moments: list[datetime] = [i.occurred_at for i in records.interactions]
+    moments += [letter_moment(s) for d in deals for s in facts.letters.get(d.id, []) if s]
+    moments += [d.stage_changed_at for d in deals]
+    moments += [as_utc(c.created_at) for c in records.contacts]
+    if not moments:
+        assert organization is not None, "a contact or deal always has a date"
+        moments = [as_utc(organization.created_at)]
+    # After the fallback: the import dates it without logging an interaction,
+    # and an old date must not replace the day a new organization was added.
+    if organization is not None:
+        moments += facts.promoted.get(organization.id, [])
+    return max(moments)
+
+
+def _status_for(party: Party, graph: _Graph, facts: _Facts, now: datetime) -> PartyStatus:
+    records = _records_of(party, graph)
+    outreach = _is_outreach(records, facts)
+    reasons = _keep_reasons(records, facts, now)
+    last_contact = _last_contact(records, facts)
     cutoff = years_before(now, CANDIDATE_RETENTION_YEARS)
+    return PartyStatus(
+        outreach=outreach,
+        reasons=reasons,
+        last_contact=last_contact,
+        due=outreach and not reasons and last_contact < cutoff,
+    )
+
+
+async def evaluate(
+    session: AsyncSession,
+    user_id: UUID,
+    now: datetime,
+    parties: Collection[Party] | None = None,
+) -> dict[Party, PartyStatus]:
+    """Where the user's parties stand at `now`. `parties=None` means all of them;
+    one that does not exist as a party (any more) is left out."""
+    graph = await _load(session, user_id)
+    facts = await _load_facts(session, user_id)
     existing = graph.parties()
     if parties is not None:
         wanted = set(parties)
         existing = [p for p in existing if p in wanted]
-
-    result: dict[Party, PartyStatus] = {}
-    for party in existing:
-        kind, party_id = party
-        organization = graph.organizations[party_id] if kind == "organization" else None
-        contacts = [graph.contacts[i] for i in graph.party_contacts.get(party, [])]
-        deals = [graph.deals[i] for i in graph.party_deals.get(party, [])]
-        interactions = [graph.interactions[i] for i in graph.party_interactions.get(party, [])]
-        records: list[Any] = [*contacts, *([organization] if organization else [])]
-
-        outreach = (
-            any(d.source == "outbound" or d.id in letters for d in deals)
-            or any(c.source == "outbound" for c in contacts)
-            or (organization is not None and party_id in promoted)
-            or any(
-                i.done and i.direction == "outbound" and i.kind == "letter" for i in interactions
-            )
-        )
-        found: dict[Reason, bool] = {
-            "keep_flag": any(r.retention_keep for r in records),
-            "won_deal": any(d.stage in WON_STAGES or d.id in ever_won for d in deals),
-            "project": any(d.id in project_deals for d in deals)
-            or any(c.id in with_project_contacts for c in contacts)
-            or any(i.id in with_project_interactions for i in interactions),
-            "customer": any(
-                c.lifecycle_status in ("customer", "former") or c.relation_type == "customer"
-                for c in contacts
-            )
-            or any(r.first_contact_basis == "existing_relationship" for r in records),
-            "personal_network": any(
-                c.relation_type in ("former_colleague", "network") for c in contacts
-            ),
-            # One that happened. API and agent logs leave `done` false, as
-            # `app.sequences.stop_for_reply` knows.
-            "inbound": any(
-                i.direction == "inbound" and (i.done or i.occurred_at <= now) for i in interactions
-            )
-            or any(c.source == "inbound" for c in contacts)
-            or any(d.source == "inbound" for d in deals),
-        }
-        reasons = [reason for reason in REASONS if found[reason]]
-
-        moments = [i.occurred_at for i in interactions]
-        moments += [letter_moment(s) for d in deals for s in letters.get(d.id, []) if s]
-        moments += [d.stage_changed_at for d in deals]
-        moments += [as_utc(c.created_at) for c in contacts]
-        if not moments:
-            assert organization is not None, "a contact or deal always has a date"
-            moments = [as_utc(organization.created_at)]
-        # After the fallback: the import dates it without logging an interaction,
-        # and an old date must not replace the day a new organization was added.
-        if organization is not None:
-            moments += promoted.get(party_id, [])
-        last_contact = max(moments)
-
-        result[party] = PartyStatus(
-            outreach=outreach,
-            reasons=reasons,
-            last_contact=last_contact,
-            due=outreach and not reasons and last_contact < cutoff,
-        )
-    return result
+    return {party: _status_for(party, graph, facts, now) for party in existing}
 
 
 # --- Marks ---------------------------------------------------------------------
@@ -515,18 +561,36 @@ async def pending_count(session: AsyncSession, user_id: UUID, now: datetime) -> 
 # --- Erasing --------------------------------------------------------------------
 
 
-async def plan_erasure(
-    session: AsyncSession, user_id: UUID, parties: Sequence[Party]
-) -> dict[Party, ErasurePlan]:
-    """What approving each party would delete or mask. Reads only.
+@dataclass
+class _Touched:
+    """Records of one type, and the parties each of them touches."""
 
-    A record that also touches another party is not in the plan: it stays and
-    only loses the link. A document or task of a project stays too.
-    """
-    if not parties:
-        return {}
-    graph = await _load(session, user_id)
+    parties: dict[UUID, set[Party]] = field(default_factory=dict)
+    # The same the other way round, so that a plan does not scan every record.
+    by_party: dict[Party, list[UUID]] = field(default_factory=dict)
 
+    def add(self, record_id: UUID, parties: set[Party]) -> None:
+        self.parties[record_id] = parties
+        for party in parties:
+            self.by_party.setdefault(party, []).append(record_id)
+
+    def only(self, party: Party) -> list[UUID]:
+        """The records that touch `party` and no other."""
+        return [i for i in self.by_party.get(party, []) if self.parties[i] == {party}]
+
+
+@dataclass
+class _Links:
+    """What a plan needs beyond the graph, for one user."""
+
+    documents: _Touched
+    tasks: _Touched
+    captures: _Touched
+    project_documents: set[UUID]
+    project_tasks: set[UUID]
+
+
+async def _load_links(session: AsyncSession, user_id: UUID, graph: _Graph) -> _Links:
     my_documents = select(Document.id).where(Document.user_id == user_id)
     document_links = [
         await _links(session, table, "document_id", column, table.c.document_id.in_(my_documents))
@@ -543,11 +607,12 @@ async def plan_erasure(
             )
         )
     )
-    documents: dict[Party, list[UUID]] = {}
-    for document_id in set().union(*document_links) - in_project:
-        touched = graph.parties_of_links(*(links.get(document_id, ()) for links in document_links))
-        if len(touched) == 1:
-            documents.setdefault(touched.pop(), []).append(document_id)
+    documents = _Touched()
+    for document_id in set().union(*document_links):
+        documents.add(
+            document_id,
+            graph.parties_of_links(*(links.get(document_id, ()) for links in document_links)),
+        )
 
     project_task_ids = set(
         await session.scalars(
@@ -556,52 +621,70 @@ async def plan_erasure(
             )
         )
     )
-    tasks: dict[Party, list[UUID]] = {}
+    tasks = _Touched()
     for row in await session.execute(
         select(Task.id, Task.contact_id, Task.deal_id, Task.interaction_id).where(
             Task.user_id == user_id
         )
     ):
-        if row.id in project_task_ids:
-            continue
-        touched = graph.parties_of_links(
-            contact_ids=[row.contact_id] if row.contact_id else [],
-            deal_ids=[row.deal_id] if row.deal_id else [],
-        ) | graph.interaction_parties.get(row.interaction_id, set())
-        if len(touched) == 1:
-            tasks.setdefault(touched.pop(), []).append(row.id)
+        tasks.add(
+            row.id,
+            graph.parties_of_links(
+                contact_ids=[row.contact_id] if row.contact_id else [],
+                deal_ids=[row.deal_id] if row.deal_id else [],
+            )
+            | graph.interaction_parties.get(row.interaction_id, set()),
+        )
 
-    captures: dict[Party, list[UUID]] = {}
+    captures = _Touched()
     for capture in await session.execute(
         select(Capture.id, Capture.contact_id, Capture.deal_id).where(Capture.user_id == user_id)
     ):
-        touched = graph.parties_of_links(
-            contact_ids=[capture.contact_id] if capture.contact_id else [],
-            deal_ids=[capture.deal_id] if capture.deal_id else [],
+        captures.add(
+            capture.id,
+            graph.parties_of_links(
+                contact_ids=[capture.contact_id] if capture.contact_id else [],
+                deal_ids=[capture.deal_id] if capture.deal_id else [],
+            ),
         )
-        if len(touched) == 1:
-            captures.setdefault(touched.pop(), []).append(capture.id)
+    return _Links(documents, tasks, captures, in_project, project_task_ids)
 
-    plans: dict[Party, ErasurePlan] = {}
-    for party in parties:
-        kind, party_id = party
-        own = {party}
-        plan = ErasurePlan(
-            organizations=[party_id] if kind == "organization" else [],
-            contacts=list(graph.party_contacts.get(party, [])),
-            deals=[i for i in graph.party_deals.get(party, []) if graph.deal_parties[i] == own],
-            interactions=[
-                i
-                for i in graph.party_interactions.get(party, [])
-                if graph.interaction_parties[i] == own
-            ],
-            documents=documents.get(party, []),
-            tasks=tasks.get(party, []),
-            captures=captures.get(party, []),
-        )
-        plans[party] = plan
 
-    deal_ids = [i for p in plans.values() for i in p.deals]
+def _plan_for(party: Party, graph: _Graph, links: _Links) -> ErasurePlan:
+    """The party's own records. One that also touches another party stays, and so
+    does a document or task of a project."""
+    kind, party_id = party
+    own = {party}
+    return ErasurePlan(
+        organizations=[party_id] if kind == "organization" else [],
+        contacts=list(graph.party_contacts.get(party, [])),
+        deals=[i for i in graph.party_deals.get(party, []) if graph.deal_parties[i] == own],
+        interactions=[
+            i
+            for i in graph.party_interactions.get(party, [])
+            if graph.interaction_parties[i] == own
+        ],
+        documents=[i for i in links.documents.only(party) if i not in links.project_documents],
+        tasks=[i for i in links.tasks.only(party) if i not in links.project_tasks],
+        captures=links.captures.only(party),
+    )
+
+
+@dataclass(frozen=True)
+class _Contents:
+    """What hangs on the planned records, as rows."""
+
+    letters: Sequence[Any]
+    enrollments: Sequence[Any]
+    candidates: Sequence[Any]
+    # Document id → its storage keys and Paperless handover.
+    files: dict[UUID, Any]
+
+
+async def _load_contents(
+    session: AsyncSession, user_id: UUID, plans: Collection[ErasurePlan]
+) -> _Contents:
+    deal_ids = [i for p in plans for i in p.deals]
     letters = (
         await session.execute(
             select(Letter.id, Letter.deal_id).where(
@@ -621,12 +704,12 @@ async def plan_erasure(
             select(LeadCandidate.id, LeadCandidate.promoted_organization_id).where(
                 LeadCandidate.user_id == user_id,
                 LeadCandidate.promoted_organization_id.in_(
-                    [i for p in plans.values() for i in p.organizations]
+                    [i for p in plans for i in p.organizations]
                 ),
             )
         )
     ).all()
-    document_ids = [i for p in plans.values() for i in p.documents]
+    document_ids = [i for p in plans for i in p.documents]
     files = {
         row.id: row
         for row in await session.execute(
@@ -641,26 +724,47 @@ async def plan_erasure(
             .where(Document.user_id == user_id, Document.id.in_(document_ids))
         )
     }
+    return _Contents(letters, enrollments, candidates, files)
+
+
+def _add_contents(plan: ErasurePlan, contents: _Contents) -> None:
+    # The worker may have erased some since the links were read.
+    plan.documents = [i for i in plan.documents if i in contents.files]
+    plan.letters = [row.id for row in contents.letters if row.deal_id in plan.deals]
+    plan.enrollments = [row.id for row in contents.enrollments if row.deal_id in plan.deals]
+    plan.lead_candidates = [
+        row.id for row in contents.candidates if row.promoted_organization_id in plan.organizations
+    ]
+    for document_id in plan.documents:
+        stored = contents.files[document_id]
+        plan.storage_keys.append(stored.storage_key)
+        plan.storage_keys.append(stored.preview_key or f"{stored.storage_key}_preview")
+        if stored.paperless_document_id is not None:
+            plan.paperless_ids.append(stored.paperless_document_id)
+        # An upload under way has no id yet, but the file is on its way.
+        if stored.paperless_document_id is not None or stored.status in (
+            "uploading",
+            "processing",
+        ):
+            plan.paperless_copies += 1
+
+
+async def plan_erasure(
+    session: AsyncSession, user_id: UUID, parties: Sequence[Party]
+) -> dict[Party, ErasurePlan]:
+    """What approving each party would delete or mask. Reads only.
+
+    A record that also touches another party is not in the plan: it stays and
+    only loses the link. A document or task of a project stays too.
+    """
+    if not parties:
+        return {}
+    graph = await _load(session, user_id)
+    links = await _load_links(session, user_id, graph)
+    plans = {party: _plan_for(party, graph, links) for party in parties}
+    contents = await _load_contents(session, user_id, plans.values())
     for plan in plans.values():
-        # The worker may have erased some since the links were read.
-        plan.documents = [i for i in plan.documents if i in files]
-        plan.letters = [row.id for row in letters if row.deal_id in plan.deals]
-        plan.enrollments = [row.id for row in enrollments if row.deal_id in plan.deals]
-        plan.lead_candidates = [
-            row.id for row in candidates if row.promoted_organization_id in plan.organizations
-        ]
-        for document_id in plan.documents:
-            stored = files[document_id]
-            plan.storage_keys.append(stored.storage_key)
-            plan.storage_keys.append(stored.preview_key or f"{stored.storage_key}_preview")
-            if stored.paperless_document_id is not None:
-                plan.paperless_ids.append(stored.paperless_document_id)
-            # An upload under way has no id yet, but the file is on its way.
-            if stored.paperless_document_id is not None or stored.status in (
-                "uploading",
-                "processing",
-            ):
-                plan.paperless_copies += 1
+        _add_contents(plan, contents)
     return plans
 
 
