@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse } from 'msw'
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -58,7 +58,7 @@ async function open(search: (q: string) => SearchGroup[] | null = () => []) {
     </QueryClientProvider>,
   )
   await screen.findByText('Nothing is due for deletion.', undefined, slow)
-  return { searches, path: () => router.state.location.pathname, location: () => router.state.location }
+  return { router, searches, path: () => router.state.location.pathname, location: () => router.state.location }
 }
 
 describe('command palette', () => {
@@ -172,6 +172,69 @@ describe('command palette', () => {
     expect(await screen.findByRole('alert', undefined, slow)).toHaveTextContent('Search failed:')
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(path()).toBe('/contacts'))
+  }, 20000)
+
+  test('moves through the rows with Up and Down', async () => {
+    const { path } = await open()
+    await ctrlK()
+    await userEvent.keyboard('s')
+    const active = () => document.getElementById(field().getAttribute('aria-activedescendant') ?? '')
+    await waitFor(() => expect(active()).toBe(rows()[0]))
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowUp}')
+    expect(active()).toBe(rows()[1])
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(path()).toBe('/system'))
+  }, 20000)
+
+  test('opens the first row on Enter after a paste, which highlights none', async () => {
+    const { path } = await open(() => [group(hit('contacts', 'c-1', 'Jane Doe'))])
+    await ctrlK()
+    await userEvent.paste('jane')
+    await screen.findByRole('option', { name: 'Jane Doe' }, slow)
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(path()).toBe('/contacts/c-1'))
+    expect(queryField()).not.toBeInTheDocument()
+  }, 20000)
+
+  test('opens the first row on Enter after a Backspace', async () => {
+    const { path } = await open()
+    await ctrlK()
+    await userEvent.keyboard('contx{Backspace}{Enter}')
+    await waitFor(() => expect(path()).toBe('/contacts'))
+  }, 20000)
+
+  test('closes on a click outside', async () => {
+    await open()
+    await ctrlK()
+    await userEvent.click(document.querySelector('.modal-overlay')!)
+    await waitFor(() => expect(queryField()).not.toBeInTheDocument())
+  }, 20000)
+
+  test('stays closed with Shift or Alt, and ignores a keydown without a key', async () => {
+    await open()
+    await userEvent.keyboard('{Control>}{Shift>}k{/Shift}{/Control}')
+    await userEvent.keyboard('{Control>}{Alt>}k{/Alt}{/Control}')
+    expect(queryField()).not.toBeInTheDocument()
+
+    const errors: unknown[] = []
+    const onError = (e: ErrorEvent) => errors.push(e.error)
+    window.addEventListener('error', onError)
+    const event = new KeyboardEvent('keydown', { bubbles: true })
+    Object.defineProperty(event, 'key', { value: undefined })
+    document.body.dispatchEvent(event)
+    window.removeEventListener('error', onError)
+    expect(errors).toEqual([])
+  }, 20000)
+
+  test('closes when the browser goes back', async () => {
+    const { path, router } = await open()
+    await ctrlK()
+    await userEvent.keyboard('deals{Enter}')
+    await waitFor(() => expect(path()).toBe('/deals'))
+    await ctrlK()
+    act(() => router.history.back())
+    await waitFor(() => expect(path()).toBe('/retention'))
+    await waitFor(() => expect(queryField()).not.toBeInTheDocument())
   }, 20000)
 
   test('is a search field in the phone menu', async () => {

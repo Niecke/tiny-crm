@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouteContext } from '@tanstack/react-router'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useState } from 'react'
 import {
   Autocomplete,
   Dialog,
@@ -17,6 +17,7 @@ import type { SearchHit, SearchType } from '../api/types'
 import { matchPages } from '../nav'
 import { hitLink, hitMeta, isSearchable, searchQuery, typeLabels } from '../search'
 import { useDebounced } from '../useDebounced'
+import { useOpenOnEntry } from '../useOpenOnEntry'
 
 // The record types the palette lists; the rest are a "See all results" away.
 const RECORD_TYPES: SearchType[] = ['contacts', 'organizations', 'deals']
@@ -32,6 +33,8 @@ const hitKey = (hit: SearchHit) => `${hit.type}:${hit.id}`
 //
 // React Aria's Autocomplete keeps the focus in the field while the arrow keys
 // move through the list, and highlights the first row as the text is typed.
+// After a paste, a delete or an undo it highlights none; Enter then opens the
+// first row all the same.
 export function CommandSearch({
   onDone,
   autoFocus,
@@ -72,8 +75,22 @@ export function CommandSearch({
     else void navigate({ to: '/search', search: { q: text } })
   }
 
+  function onKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing || !(e.target instanceof HTMLInputElement)) return
+    const active = e.target.getAttribute('aria-activedescendant')
+    if (active && document.getElementById(active)) return
+    // The phone menu shows its nav, not rows, while nothing is typed.
+    if (children && !text) return
+    const first = pages[0] ? pageKey(pages[0].to) : groups[0] ? hitKey(groups[0].items[0]) : seeAll ? SEE_ALL : null
+    if (first === null) return
+    e.preventDefault()
+    e.stopPropagation()
+    open(first)
+  }
+
   return (
-    <div className="command-search">
+    // Capture: Autocomplete stops the field's keydown events.
+    <div className="command-search" onKeyDownCapture={onKeyDown}>
       <Autocomplete inputValue={input} onInputChange={setInput}>
         {/* Not ui/SearchField: its first Escape only clears the text, and the
             palette has to close on the first one. */}
@@ -138,14 +155,14 @@ const isMac = () => /^(Mac|iP)/.test(navigator.platform)
 // Ctrl+K, or Cmd+K on macOS, from anywhere in the app (#627). On macOS Ctrl+K
 // is left alone: in a text field it deletes to the end of the line.
 export function CommandPalette() {
-  const [isOpen, setOpen] = useState(false)
+  const [isOpen, setOpen] = useOpenOnEntry()
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       const mac = isMac()
       const modifier = mac ? e.metaKey : e.ctrlKey
       const other = mac ? e.ctrlKey : e.metaKey
-      if (e.key.toLowerCase() !== 'k' || !modifier || other || e.altKey || e.shiftKey) return
+      if (e.key?.toLowerCase() !== 'k' || !modifier || other || e.altKey || e.shiftKey) return
       e.preventDefault()
       e.stopPropagation()
       if (e.repeat) return
@@ -157,7 +174,7 @@ export function CommandPalette() {
     // would never bubble up to here.
     document.addEventListener('keydown', onKeyDown, true)
     return () => document.removeEventListener('keydown', onKeyDown, true)
-  }, [isOpen])
+  }, [isOpen, setOpen])
 
   return (
     <ModalOverlay className="modal-overlay" isOpen={isOpen} onOpenChange={setOpen} isDismissable>
