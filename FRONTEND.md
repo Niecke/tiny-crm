@@ -307,8 +307,9 @@ builds the code the way the app does. They sit next to what they test
 What is tested, in order of value: the pure logic (dates, money, labels — what
 the Flutter app's tests covered), the API client's token renewal
 (`src/api/client.test.ts`), and hooks that change the cache (`useMoveDeal`).
-Route pages are not unit-tested; the smoke test drives them through the real
-build.
+A few route pages have their own test, which renders them through the real
+route tree (`src/contactPage.test.tsx`); the smoke test drives the pages
+through the real build.
 
 The backend is faked at the network level with MSW, so `openapi-fetch` and
 the auth middleware run as they do in the browser. Handlers come from
@@ -380,7 +381,8 @@ auth is the part only a phone can prove.
   `$id/index` (detail) and `$id/edit`.
 - **Record pages** share one shape: facts (label above value) and a notes
   panel in the main column, linked records in tabs beside it, the tab in
-  `?tab=`. From 1440px both columns are wide (#401).
+  `?tab=`. From 1440px both columns are wide (#401). A large page keeps its
+  sections in `src/components/<record>/`.
 - **Lists** show how many rows they are not showing rather than stopping
   silently at the page limit.
 - **Archive, then delete** (#140). A record page offers Archive, with no
