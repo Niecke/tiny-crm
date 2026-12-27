@@ -8,8 +8,11 @@ import json
 from collections.abc import AsyncIterator, Iterator
 from typing import BinaryIO
 
+import pymupdf
 import pytest
 from httpx2 import AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.routers import documents
 from app.storage import StorageEraseError
@@ -280,6 +283,67 @@ async def test_a_missing_preview_is_a_404(
     assert response.status_code == 404
 
 
+def _huge_page_pdf() -> bytes:
+    with pymupdf.open() as doc:
+        doc.new_page(width=9000, height=9000)
+        pdf: bytes = doc.tobytes()
+        return pdf
+
+
+async def _replace_with_pdf(
+    client: AsyncClient, account: Account, document: dict[str, object], content: bytes
+) -> dict[str, object]:
+    response = await client.put(
+        f"/documents/{document['id']}/content",
+        files={"file": ("plan.pdf", content, "application/pdf")},
+        headers=account.headers,
+    )
+    assert response.status_code == 200, response.text
+    replaced: dict[str, object] = response.json()
+    return replaced
+
+
+async def test_a_pdf_with_a_huge_page_gets_a_small_preview(
+    client: AsyncClient, alice: Account, object_store: FakeStore
+) -> None:
+    uploaded = await _upload(
+        client, alice, filename="plan.pdf", content=_huge_page_pdf(), content_type="application/pdf"
+    )
+    replaced = await _replace_with_pdf(client, alice, uploaded, _huge_page_pdf())
+
+    assert uploaded["has_preview"] is True
+    assert replaced["has_preview"] is True
+    preview = await client.get(f"/documents/{uploaded['id']}/preview", headers=alice.headers)
+    assert preview.status_code == 200
+    pix = pymupdf.Pixmap(preview.content)
+    assert max(pix.width, pix.height) <= 1501
+
+
+async def test_a_pdf_that_cannot_be_rendered_is_stored_without_a_preview(
+    client: AsyncClient, alice: Account, object_store: FakeStore
+) -> None:
+    content = b"%PDF- and nothing else"
+    document = await _upload(
+        client, alice, filename="broken.pdf", content=content, content_type="application/pdf"
+    )
+
+    assert document["has_preview"] is False
+    assert object_store == {str(document["storage_key"]): content}
+
+
+async def test_replacing_with_a_pdf_that_cannot_be_rendered_drops_the_preview(
+    client: AsyncClient, alice: Account, object_store: FakeStore
+) -> None:
+    document = await _upload(
+        client, alice, filename="plan.pdf", content=_huge_page_pdf(), content_type="application/pdf"
+    )
+    assert document["has_preview"] is True
+
+    replaced = await _replace_with_pdf(client, alice, document, b"%PDF- and nothing else")
+
+    assert replaced["has_preview"] is False
+
+
 async def test_the_tag_filter_keeps_documents_carrying_every_given_tag(
     client: AsyncClient, alice: Account, object_store: dict[str, bytes]
 ) -> None:
@@ -297,3 +361,36 @@ async def test_the_tag_filter_keeps_documents_carrying_every_given_tag(
     assert both.json()["total"] == 1
     assert unknown.status_code == 200
     assert unknown.json()["total"] == 0
+
+
+async def transactions_left_open(session_factory: async_sessionmaker[AsyncSession]) -> int:
+    async with session_factory() as session:
+        count = await session.scalar(
+            text(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                "AND state LIKE 'idle in transaction%'"
+            )
+        )
+    return count or 0
+
+
+async def test_no_transaction_stays_open_while_a_preview_renders(
+    client: AsyncClient,
+    alice: Account,
+    object_store: FakeStore,
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    open_during_render: list[int] = []
+
+    async def render(source: object) -> bytes:
+        open_during_render.append(await transactions_left_open(session_factory))
+        return b"jpeg bytes"
+
+    monkeypatch.setattr(documents, "render_preview", render)
+    document = await _upload(
+        client, alice, filename="plan.pdf", content=b"%PDF-", content_type="application/pdf"
+    )
+    await _replace_with_pdf(client, alice, document, b"%PDF-")
+
+    assert open_during_render == [0, 0]
