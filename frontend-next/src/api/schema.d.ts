@@ -3648,6 +3648,24 @@ export interface components {
              */
             created_at: string;
         };
+        /** Body_import_business_card_business_cards_import_post */
+        Body_import_business_card_business_cards_import_post: {
+            /**
+             * Card
+             * @description The corrected card, as JSON
+             */
+            card: string;
+            /**
+             * Front
+             * @description The card's front, a JPEG
+             */
+            front?: string | null;
+            /**
+             * Back
+             * @description The card's back, a JPEG
+             */
+            back?: string | null;
+        };
         /** Body_import_contacts_vcard_contacts_import_vcard_post */
         Body_import_contacts_vcard_contacts_import_vcard_post: {
             /** File */
@@ -4050,16 +4068,12 @@ export interface components {
          *
          *     Either `organization` — a company to create and file the contact under —
          *     or `contact.organization_id` for one already on file, or neither. Never
-         *     both: that would be two answers to which company this is.
+         *     both: that would be two answers to which company this is. The card's photos
+         *     are not part of it: they are sent beside it, as files.
          */
         BusinessCardImport: {
             contact: components["schemas"]["ContactCreate"];
             organization?: components["schemas"]["OrganizationCreate"] | null;
-            /**
-             * Photos
-             * @default []
-             */
-            photos: string[];
             /** Scan Id */
             scan_id?: string | null;
         };
@@ -9976,7 +9990,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BusinessCardImport"];
+                "multipart/form-data": components["schemas"]["Body_import_business_card_business_cards_import_post"];
             };
         };
         responses: {

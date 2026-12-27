@@ -197,12 +197,14 @@ Postgres, never in the job's arguments, and are cleared in the same statement
 that records the result or the final failure. The nightly dump holds no rows of
 this table; a Hetzner server snapshot taken while a photo waits does.
 
-**The card is kept.** `import` also takes `photos`: up to two base64 JPEGs, front
-first, 5 MB each. They become one PDF, a page per side, filed on the new contact
-as the document `Business card – <name>`. A photo that is too large (413), not a
-JPEG (415), over 3000 pixels a side (413), with more than 100 scans (422),
-undecodable (422) or a third one (422) is refused before anything is written; if the object store refuses the file, the answer is **502** and no
-contact, company or document is filed. Without `photos` no document is made.
+**The card is kept.** `import` is multipart: `card`, the corrected card as JSON
+(at most 1 MiB, else 400), and the files `front` and `back`, both optional JPEGs
+of at most 5 MB. They become one PDF, a page per side, front first, filed on the
+new contact as the document `Business card – <name>`. A photo that is too large
+(413), not a JPEG (415), over 3000 pixels a side (413), with more than 100 scans
+(422) or undecodable (422) is refused before anything is written; if the object
+store refuses the file, the answer is **502** and no contact, company or document
+is filed. Without photos no document is made.
 
 The server has deleted its copy by the time of the review, so the screen sends
 the photos it still holds in the tab. After a reload, on another device or after
@@ -2090,8 +2092,11 @@ directly (`app/job_status.py`) — check them when upgrading it.
   body refuses one over 2 MiB with 413, before it is parsed or the caller authenticated,
   whether the length is declared or the body chunked. Routes that take files
   accept more: document upload and replace 27 MiB (for a 25 MB file), the vCard
-  and deal CSV imports 12 MiB (10 MB file), a card scan 12 MiB and a card import
-  about 15.3 MiB (two 5 MB photos), Brevo's mail webhook 10 MiB.
+  and deal CSV imports 12 MiB (10 MB file), a card scan and a card import 12 MiB
+  (two 5 MB photos), Brevo's mail webhook 10 MiB. The larger limits need a valid
+  access token (#628): without one such a route answers 401 above 2 MiB, so an
+  anonymous caller cannot make the API read more. The webhook is the exception:
+  it checks its own bearer secret before it reads the body.
 - **Per-account login backoff** (`app/auth/throttle.py`):
   after `LOGIN_BACKOFF_FREE_FAILURES` (3) failed logins for one address, each
   further failure locks it for 2, 4, 8, … seconds up to
@@ -2115,6 +2120,11 @@ directly (`app/job_status.py`) — check them when upgrading it.
   are never limited. The agent API falls under the same ceiling, charged once
   its token is verified; a request there that never reaches the token check
   (unknown path, wrong method, unreadable body) counts against the address.
+- **Unfinished requests** (#628): without a valid access token one address (an
+  IPv6 /64) may have 20 requests in progress (`RATE_LIMIT_IP_IN_FLIGHT`), a
+  signed-in user 40 (`RATE_LIMIT_USER_IN_FLIGHT`), no path exempt, counted per
+  pod; above that 429. Such a 429, and any answer given before the request's body
+  has arrived, closes the connection.
 - **Rate-limit counters** (`app/ratelimit_store.py`): in Redis (`REDIS_URL`),
   one ephemeral pod shared by the backend's pods. Without it, or while it is
   unreachable, each pod counts in its own memory: every limit still applies, per
@@ -2156,6 +2166,8 @@ All via env or `backend/.env` (see `.env.example`).
 | `LOGIN_MAX_FAILURES` / `LOGIN_FAILURE_WINDOW_SECONDS` | 10 / 300 | failed logins only |
 | `REDIS_URL` | unset | rate-limit counters shared between pods; unset = in memory, per process. The chart and the full compose stack set it |
 | `RATE_LIMIT_USER_PER_MINUTE` / `RATE_LIMIT_IP_PER_MINUTE` | 300 / 120 | ceiling over all requests |
+| `RATE_LIMIT_IP_IN_FLIGHT` | 20 | unfinished requests per address without a valid token, per process |
+| `RATE_LIMIT_USER_IN_FLIGHT` | 40 | unfinished requests per signed-in user, per process |
 | `RATE_LIMIT_UPLOADS` / `RATE_LIMIT_CAPTURES` / `RATE_LIMIT_WINDOW_SECONDS` | 30 / 60 / 600 | per user |
 | `S3_ENDPOINT_URL` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_BUCKET` / `S3_REGION` | Versity Gateway locally, Hetzner Object Storage in production | bucket versioning is checked at boot |
 | `SLACK_WEBHOOK_URL` | unset | for the users who chose Slack; without it a Slack delivery is a failed job, and a real `send_briefing.py` run exits 2 |

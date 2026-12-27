@@ -1,9 +1,15 @@
 """Limits on expensive endpoints and the ceiling over every request (#245)."""
 
+import asyncio
+
 import pytest
 from httpx2 import AsyncClient, Response
+from starlette.datastructures import Headers
+from starlette.responses import PlainTextResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import settings
+from app.ratelimit import InFlightCeilingMiddleware
 from app.routers.auth import REFRESH_COOKIE
 from tests.conftest import Account
 from tests.test_documents import object_store  # noqa: F401
@@ -180,3 +186,144 @@ async def test_agent_requests_that_skip_the_token_check_count_against_the_addres
         assert (await send()).status_code == expected
 
     _assert_limited(await send(), 60)
+
+
+class _Held:
+    """An app that answers only when told to, without reading the body."""
+
+    def __init__(self) -> None:
+        self.entered = 0
+        self.release = asyncio.Event()
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        self.entered += 1
+        await self.release.wait()
+        await PlainTextResponse("ok")(scope, receive, send)
+
+
+async def _call(
+    app: ASGIApp, ip: str, headers: dict[str, str] | None = None
+) -> tuple[int, Headers]:
+    sent: list[Message] = []
+
+    async def receive() -> Message:
+        return {"type": "http.request", "body": b"", "more_body": True}
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/auth/jwt/refresh",
+        "query_string": b"",
+        "client": (ip, 1234),
+        "headers": [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()],
+    }
+    await app(scope, receive, send)
+    return sent[0]["status"], Headers(raw=sent[0]["headers"])
+
+
+@pytest.mark.parametrize(
+    ("first", "same", "other"),
+    [
+        ("192.0.2.1", "192.0.2.1", "192.0.2.2"),
+        ("2001:db8::1", "2001:db8::ffff:2", "2001:db8:0:1::1"),
+        ("::ffff:192.0.2.1", "192.0.2.1", "::ffff:192.0.2.2"),
+    ],
+)
+async def test_one_address_can_hold_only_so_many_unfinished_requests(
+    first: str, same: str, other: str, alice: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "rate_limit_ip_in_flight", 2)
+    held = _Held()
+    app = InFlightCeilingMiddleware(held)
+    waiting = [asyncio.create_task(_call(app, first)) for _ in range(2)]
+    await asyncio.sleep(0)
+
+    status, headers = await _call(app, same)
+    assert (status, headers["connection"], headers["retry-after"]) == (429, "close", "1")
+
+    # Another address, and a signed-in user behind the same one, are not held up.
+    others = [
+        asyncio.create_task(_call(app, other)),
+        asyncio.create_task(_call(app, first, alice.headers)),
+    ]
+    await asyncio.sleep(0)
+    assert held.entered == 4
+    held.release.set()
+    assert [status for status, _ in await asyncio.gather(*waiting, *others)] == [200] * 4
+
+    # Finished requests give their places back.
+    assert (await _call(app, first))[0] == 200
+
+
+async def test_one_user_can_hold_only_so_many_unfinished_requests(
+    alice: Account, bob: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "rate_limit_user_in_flight", 2)
+    held = _Held()
+    app = InFlightCeilingMiddleware(held)
+    waiting = [asyncio.create_task(_call(app, "192.0.2.1", alice.headers)) for _ in range(2)]
+    await asyncio.sleep(0)
+
+    # The same user from another address is still the same user.
+    status, headers = await _call(app, "192.0.2.2", alice.headers)
+    assert (status, headers["connection"]) == (429, "close")
+
+    others = [
+        asyncio.create_task(_call(app, "192.0.2.1", bob.headers)),
+        asyncio.create_task(_call(app, "192.0.2.1")),
+    ]
+    await asyncio.sleep(0)
+    assert held.entered == 4
+    held.release.set()
+    assert [status for status, _ in await asyncio.gather(*waiting, *others)] == [200] * 4
+    assert (await _call(app, "192.0.2.1", alice.headers))[0] == 200
+
+
+async def test_a_cancelled_request_gives_its_place_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "rate_limit_ip_in_flight", 1)
+    held = _Held()
+    app = InFlightCeilingMiddleware(held)
+    task = asyncio.create_task(_call(app, "192.0.2.1"))
+    await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    held.release.set()
+    assert (await _call(app, "192.0.2.1"))[0] == 200
+
+
+@pytest.mark.parametrize(
+    ("headers", "closed"),
+    [
+        ({"Content-Length": "1000"}, True),
+        ({"Transfer-Encoding": "chunked"}, True),
+        ({"Content-Length": "0"}, False),
+        ({}, False),
+    ],
+)
+async def test_an_answer_before_the_body_has_arrived_closes_the_connection(
+    headers: dict[str, str], closed: bool
+) -> None:
+    held = _Held()
+    held.release.set()
+
+    _, answered = await _call(InFlightCeilingMiddleware(held), "192.0.2.1", headers)
+
+    assert ("connection" in answered) is closed
+
+
+async def test_the_app_caps_unfinished_requests(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "rate_limit_ip_in_flight", 0)
+    assert (await client.get("/health")).status_code == 429
+    # A preflight too, which CORS would otherwise answer before it is counted.
+    preflight = await client.options(
+        "/health",
+        headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "GET"},
+    )
+    assert preflight.status_code == 429

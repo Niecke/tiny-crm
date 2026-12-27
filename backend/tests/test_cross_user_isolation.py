@@ -6,6 +6,7 @@ able to read, change, delete or even see it, and an anonymous caller gets 401.
 New router? Add it to RESOURCES and it is covered.
 """
 
+import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -547,7 +548,7 @@ async def test_another_users_card_scan_is_not_closed_by_an_import(
     scan_id = await _card_scan(client, alice, monkeypatch)
     response = await client.post(
         "/business-cards/import",
-        json={"contact": {"name": "Ada"}, "scan_id": scan_id},
+        files={"card": (None, json.dumps({"contact": {"name": "Ada"}, "scan_id": scan_id}))},
         headers=bob.headers,
     )
     assert response.status_code == 201
