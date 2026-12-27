@@ -17,7 +17,7 @@ vi.mock('./theme', async (importOriginal) => ({ ...(await importOriginal<object>
 vi.mock('./token', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   getToken: () => token,
-  setTokens: () => {
+  setToken: () => {
     token = 'token'
   },
 }))
@@ -142,7 +142,7 @@ describe('card scan page', () => {
     token = null
     server.use(
       http.post('/auth/jwt/login', ({ response }) =>
-        response.untyped(Response.json({ access_token: 'a', refresh_token: 'r', token_type: 'bearer' })),
+        response.untyped(Response.json({ access_token: 'a', token_type: 'bearer' })),
       ),
     )
     const { queryClient } = open('/login?redirect=%2Fcontacts%2Fscan')

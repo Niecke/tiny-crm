@@ -1,0 +1,90 @@
+import type { LinkProps } from '@tanstack/react-router'
+import { useState } from 'react'
+
+// Every screen of the app, in the sidebar's groups. Contacts and Tasks have
+// entries of their own here; the Flutter app reached them only from other
+// screens.
+export const navGroups: { id: string; label: string; items: { label: string; to: LinkProps['to'] }[] }[] = [
+  {
+    id: 'today',
+    label: 'Today',
+    items: [
+      { label: 'Dashboard', to: '/' },
+      { label: 'Tasks', to: '/tasks' },
+      { label: 'Keep in touch', to: '/keep-in-touch' },
+      { label: 'Approvals', to: '/approvals' },
+      { label: 'Inbox', to: '/inbox' },
+    ],
+  },
+  {
+    id: 'sales',
+    label: 'Sales',
+    items: [
+      { label: 'Leads', to: '/leads' },
+      { label: 'Deals', to: '/deals' },
+      { label: 'Sequences', to: '/sequences' },
+      { label: 'Numbers', to: '/numbers' },
+    ],
+  },
+  {
+    id: 'relationships',
+    label: 'Relationships',
+    items: [
+      { label: 'Organizations', to: '/organizations' },
+      { label: 'Contacts', to: '/contacts' },
+      { label: 'Interactions', to: '/interactions' },
+      { label: 'Documents', to: '/documents' },
+    ],
+  },
+  {
+    id: 'business',
+    label: 'Business',
+    items: [
+      { label: 'Projects', to: '/projects' },
+      { label: 'Profiles & listings', to: '/profiles' },
+      { label: 'Watches', to: '/watches' },
+    ],
+  },
+  {
+    id: 'admin',
+    label: 'Admin',
+    items: [
+      { label: 'Data retention', to: '/retention' },
+      { label: 'Account', to: '/account' },
+      { label: 'System', to: '/system' },
+    ],
+  },
+]
+
+// The collapsed groups rather than the open ones, so a group added later
+// starts expanded.
+const STORAGE_KEY = 'tinycrm.nav-collapsed'
+
+function read(): string[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')
+    if (!Array.isArray(stored)) return []
+    return navGroups.map((group) => group.id).filter((id) => stored.includes(id))
+  } catch {
+    // Storage blocked or not JSON: every group starts expanded.
+    return []
+  }
+}
+
+// Which sidebar groups are collapsed, remembered per browser.
+export function useCollapsedGroups() {
+  const [collapsed, setState] = useState(read)
+
+  function setCollapsed(id: string, isCollapsed: boolean) {
+    const next = collapsed.filter((other) => other !== id)
+    if (isCollapsed) next.push(id)
+    setState(next)
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+    } catch {
+      // Storage blocked: it still collapses, a reload just forgets it.
+    }
+  }
+
+  return [collapsed, setCollapsed] as const
+}

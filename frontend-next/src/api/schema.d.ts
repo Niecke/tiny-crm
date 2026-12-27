@@ -3145,6 +3145,23 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AccessToken
+         * @description What a login or a refresh answers with (app/auth/sessions.py). The
+         *     refresh token is not in here: it travels in an HttpOnly cookie.
+         */
+        AccessToken: {
+            /** Access Token */
+            access_token: string;
+            /**
+             * Token Type
+             * @default bearer
+             * @constant
+             */
+            token_type: "bearer";
+            /** Expires In */
+            expires_in: number;
+        };
+        /**
          * ActivityMetrics
          * @description In the period.
          */
@@ -5910,7 +5927,7 @@ export interface components {
         };
         /**
          * MfaChallenge
-         * @description What a login answers instead of a TokenPair when the account has MFA on
+         * @description What a login answers instead of an AccessToken when the account has MFA on
          *     (app/auth/mfa.py). Trade `mfa_token` and a code at /auth/jwt/mfa.
          */
         MfaChallenge: {
@@ -7021,7 +7038,7 @@ export interface components {
         /** RefreshTokenBody */
         RefreshTokenBody: {
             /** Refresh Token */
-            refresh_token: string;
+            refresh_token?: string | null;
         };
         /** ResearchRunCreate */
         ResearchRunCreate: {
@@ -7973,24 +7990,6 @@ export interface components {
             metadata: {
                 [key: string]: unknown;
             };
-        };
-        /**
-         * TokenPair
-         * @description What a login or a refresh hands out (app/auth/sessions.py).
-         */
-        TokenPair: {
-            /** Access Token */
-            access_token: string;
-            /**
-             * Token Type
-             * @default bearer
-             * @constant
-             */
-            token_type: "bearer";
-            /** Expires In */
-            expires_in: number;
-            /** Refresh Token */
-            refresh_token: string;
         };
         /**
          * TrendMetrics
@@ -13353,7 +13352,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenPair"] | components["schemas"]["MfaChallenge"];
+                    "application/json": components["schemas"]["AccessToken"] | components["schemas"]["MfaChallenge"];
                 };
             };
             /** @description Bad Request */
@@ -13395,7 +13394,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenPair"];
+                    "application/json": components["schemas"]["AccessToken"];
                 };
             };
             /** @description Bad Request */
@@ -13434,9 +13433,9 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
-                "application/json": components["schemas"]["RefreshTokenBody"];
+                "application/json": components["schemas"]["RefreshTokenBody"] | null;
             };
         };
         responses: {
@@ -13446,7 +13445,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenPair"];
+                    "application/json": components["schemas"]["AccessToken"];
                 };
             };
             /** @description Unauthorized */
@@ -13476,9 +13475,9 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
-                "application/json": components["schemas"]["RefreshTokenBody"];
+                "application/json": components["schemas"]["RefreshTokenBody"] | null;
             };
         };
         responses: {

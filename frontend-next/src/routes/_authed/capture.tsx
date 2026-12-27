@@ -29,7 +29,7 @@ export const Route = createFileRoute('/_authed/capture')({
 // The three parameters as the one line the capture box takes. Android fills
 // them inconsistently — Chrome sends title + url, some apps put the url
 // inside `text` and nothing else — so the distinct non-empty parts are joined.
-export function composeRaw(parts: (string | undefined)[]): string {
+function composeRaw(parts: (string | undefined)[]): string {
   const seen: string[] = []
   for (const part of parts) {
     const trimmed = part?.trim() ?? ''

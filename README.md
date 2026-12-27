@@ -23,6 +23,30 @@ cp .env.example .env          # then edit secrets if needed
 uv sync                       # ← this is your "pip install"
 ```
 
+### Dependency cooldown
+
+uv ignores package versions published less than 2 days ago (`exclude-newer`
+under `[tool.uv]` in `backend/pyproject.toml` and `mcp/pyproject.toml`), so
+`uv lock`, `uv add` and `uv lock --upgrade` cannot pick up a release that
+is only hours old. Keep the value equal to `minimumReleaseAge` in
+`renovate.json`. Installing from the lock (`uv sync --frozen`, as CI and Docker
+do) resolves nothing and is not affected.
+
+For a security fix that cannot wait, exempt that one package in the project's
+`pyproject.toml`:
+
+```toml
+[tool.uv]
+exclude-newer-package = { <package> = false }
+```
+
+Add the line to the existing `[tool.uv]` table, run
+`uv lock --upgrade-package <package>` and commit `pyproject.toml` and `uv.lock`
+together. Once the release is more than 2 days old, remove the line and run
+`uv lock` again; removing it earlier downgrades the package. Use the setting,
+not the `--exclude-newer-package` command-line flag: the next plain `uv lock`
+undoes the flag.
+
 ### Run service
 
 Run the database server and the local S3 fixture (Versity Gateway)
@@ -55,13 +79,15 @@ switched off by `--no-access-log`. Access lines carry the request as fields of
 their own:
 
 ```json
-{"timestamp": 1791542947, "timestamp_str": "2026-10-09T10:49:07.656789+00:00", "log_level": "INFO", "logger": "app.access", "message": "GET /contacts/ 200", "source_ip": "10.42.0.1", "source_port": 38084, "http_method": "GET", "http_path": "/contacts/", "http_query": "search=acme", "http_version": "1.1", "http_status": 200, "http_duration_ms": 12.47, "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"}
+{"timestamp": 1791542947, "timestamp_str": "2026-10-09T10:49:07.656789+00:00", "log_level": "INFO", "logger": "app.access", "message": "GET /contacts/ 200", "source_ip": "10.42.0.1", "source_port": 38084, "http_method": "GET", "http_path": "/contacts/", "http_query": "search", "http_version": "1.1", "http_status": 200, "http_duration_ms": 12.47, "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"}
 ```
 
-`http_query` is there only when the request has a query string. Behind the
-ingress `source_ip` is the browser's address, not the proxy's, as long as
-`FORWARDED_ALLOW_IPS` covers the proxy; such a line has no `source_port`,
-because `X-Forwarded-For` does not carry one.
+`http_query` is there only when the request has a query string, and holds the
+parameter names only, each once, joined by `&`; values are never logged, and an
+unusual name is written as `***`. Behind the ingress `source_ip` is the
+browser's address, not the proxy's, as long as `FORWARDED_ALLOW_IPS` covers the
+proxy; such a line has no `source_port`, because `X-Forwarded-For` does not
+carry one.
 
 `http_duration_ms` is the time from the request reaching the app to the last
 byte of the response being handed to the server, CORS and the login throttle

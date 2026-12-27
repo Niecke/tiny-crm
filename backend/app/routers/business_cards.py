@@ -49,6 +49,7 @@ from app.jobs.business_cards import read_business_card
 from app.models.business_card import BusinessCardScanRow
 from app.models.contact import Contact
 from app.models.organization import Organization
+from app.pdf_preview import render_preview
 from app.routers.contacts import (
     _check_organization,
     _reject_orphan_rate,
@@ -398,7 +399,6 @@ async def import_business_card(
             status_code=422,
             detail="Send either a new organization or contact.organization_id, not both",
         )
-    await _check_organization(session, card.contact.organization_id, user)
     _reject_orphan_rate(card.contact.known_day_rate, card.contact.rate_currency)
     photos = [
         (side, await _read_photo(file, side))
@@ -406,6 +406,12 @@ async def import_business_card(
         if file is not None
     ]
     pdf = _card_document(photos)
+    preview_image = None
+    if pdf is not None:
+        # A render can take long: no database connection is held meanwhile.
+        await session.commit()
+        preview_image = await render_preview(pdf)
+    await _check_organization(session, card.contact.organization_id, user)
 
     values = card.contact.model_dump()
     if card.organization is not None:
@@ -421,7 +427,8 @@ async def import_business_card(
     if pdf is not None:
         await session.flush()
         try:
-            document = await store_pdf(user.id, f"Business card – {contact.name}", pdf, [contact])
+            title = f"Business card – {contact.name}"
+            document = await store_pdf(user.id, title, pdf, preview_image, [contact])
         except (BotoCoreError, ClientError):
             logger.exception("Could not store a business card's photos")
             raise HTTPException(

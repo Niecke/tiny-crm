@@ -8,19 +8,6 @@ from app.archive import Record
 from app.db import Base
 from app.models.organization import Organization
 
-# What kind of source this is. Free-form column constrained to the known set by
-# the Pydantic schema — same choice as Interaction.kind and Deal.stage.
-#
-# The two that matter most are *not* companies: a job board with a saved search
-# and a tender portal are sources you sweep, not parties you have a relationship
-# with. A careers page is the special case where the source does have an
-# organization behind it.
-WATCH_KINDS = ("job_board", "careers_page", "tender_portal", "other")
-
-# What a sweep turned up. "nothing" is the normal, valuable answer — it is what
-# makes a year of diligence on a quiet portal provable.
-CHECK_OUTCOMES = ("nothing", "found")
-
 
 class Watch(Record, Base):
     """A source swept on a cadence: a job board, a careers page, a tender portal.
@@ -35,6 +22,13 @@ class Watch(Record, Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), index=True)
     name: Mapped[str]
     url: Mapped[str]
+    # What kind of source this is. Free-form column constrained to WatchKind by
+    # the Pydantic schema — same choice as Interaction.kind and Deal.stage.
+    #
+    # The two that matter most are *not* companies: a job board with a saved
+    # search and a tender portal are sources you sweep, not parties you have a
+    # relationship with. A careers page is the special case where the source
+    # does have an organization behind it.
     kind: Mapped[str] = mapped_column(String, default="other", server_default="other", index=True)
 
     # The saved search in words: keywords, CPV codes, region — the filters the
@@ -96,7 +90,9 @@ class WatchCheck(Base):
     # CASCADE: the log is part of the watch, not an independent record.
     watch_id: Mapped[UUID] = mapped_column(ForeignKey("watches.id", ondelete="CASCADE"), index=True)
     checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    # One of CHECK_OUTCOMES.
+    # What the sweep turned up, one of CheckOutcome. "nothing" is the normal,
+    # valuable answer — it is what makes a year of diligence on a quiet portal
+    # provable.
     outcome: Mapped[str] = mapped_column(String, default="nothing", server_default="nothing")
     note: Mapped[str | None]
 

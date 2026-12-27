@@ -10,6 +10,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import settings
 from app.ratelimit import InFlightCeilingMiddleware
+from app.routers.auth import REFRESH_COOKIE
 from tests.conftest import Account
 from tests.test_documents import object_store  # noqa: F401
 
@@ -126,9 +127,12 @@ async def test_probes_and_the_refresh_are_never_limited(
         assert (await client.get("/version")).status_code == 200
     token = alice.refresh_token
     for _ in range(3):
-        response = await client.post("/auth/jwt/refresh", json={"refresh_token": token})
+        client.cookies.clear()
+        response = await client.post(
+            "/auth/jwt/refresh", headers={"Cookie": f"{REFRESH_COOKIE}={token}"}
+        )
         assert response.status_code == 200
-        token = response.json()["refresh_token"]
+        token = response.cookies[REFRESH_COOKIE]
 
 
 # --- the agent API ------------------------------------------------------------
@@ -254,6 +258,30 @@ async def test_one_address_can_hold_only_so_many_unfinished_requests(
     assert (await _call(app, first))[0] == 200
 
 
+async def test_one_user_can_hold_only_so_many_unfinished_requests(
+    alice: Account, bob: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "rate_limit_user_in_flight", 2)
+    held = _Held()
+    app = InFlightCeilingMiddleware(held)
+    waiting = [asyncio.create_task(_call(app, "192.0.2.1", alice.headers)) for _ in range(2)]
+    await asyncio.sleep(0)
+
+    # The same user from another address is still the same user.
+    status, headers = await _call(app, "192.0.2.2", alice.headers)
+    assert (status, headers["connection"]) == (429, "close")
+
+    others = [
+        asyncio.create_task(_call(app, "192.0.2.1", bob.headers)),
+        asyncio.create_task(_call(app, "192.0.2.1")),
+    ]
+    await asyncio.sleep(0)
+    assert held.entered == 4
+    held.release.set()
+    assert [status for status, _ in await asyncio.gather(*waiting, *others)] == [200] * 4
+    assert (await _call(app, "192.0.2.1", alice.headers))[0] == 200
+
+
 async def test_a_cancelled_request_gives_its_place_back(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "rate_limit_ip_in_flight", 1)
     held = _Held()
@@ -293,3 +321,9 @@ async def test_the_app_caps_unfinished_requests(
 ) -> None:
     monkeypatch.setattr(settings, "rate_limit_ip_in_flight", 0)
     assert (await client.get("/health")).status_code == 429
+    # A preflight too, which CORS would otherwise answer before it is counted.
+    preflight = await client.options(
+        "/health",
+        headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "GET"},
+    )
+    assert preflight.status_code == 429

@@ -1,0 +1,147 @@
+{{- if .Values.networkPolicy.enabled }}
+# Who may talk to whom (deploy/README.md, "Network policies"). Inert on a cluster
+# whose network plugin does not enforce NetworkPolicy. Kubelet probes need no
+# rule: traffic from a pod's own node is always allowed
+# (https://kubernetes.io/docs/concepts/services-networking/network-policies/).
+#
+# Deliberately no Helm hooks: on a first install these are applied before the
+# post-install migrate Job, and on an upgrade the previous release's policies
+# already admit component migrate.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "tinycrm.fullname" . }}-backend
+  labels:
+    {{- include "tinycrm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "tinycrm.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: backend
+  policyTypes:
+    - Ingress
+    - Egress
+  {{- if .Values.ingress.enabled }}
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.ingressNamespace }}
+      ports:
+        - protocol: TCP
+          port: 8000
+  {{- else }}
+  ingress: []
+  {{- end }}
+  egress:
+    {{- include "tinycrm.appEgress" . | nindent 4 }}
+    - to:
+        {{- include "tinycrm.networkPeer" (dict "root" $ "component" "redis") | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: 6379
+{{- if .Values.worker.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "tinycrm.fullname" . }}-worker
+  labels:
+    {{- include "tinycrm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "tinycrm.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: worker
+  policyTypes:
+    - Ingress
+    - Egress
+  # Nothing connects to the worker.
+  ingress: []
+  egress:
+    {{- include "tinycrm.appEgress" . | nindent 4 }}
+    {{- if .Values.backend.paperless.apiUrl }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.paperless.namespace }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.networkPolicy.paperless.port }}
+    {{- end }}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "tinycrm.fullname" . }}-redis
+  labels:
+    {{- include "tinycrm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "tinycrm.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: redis
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        {{- range list "backend" "admin-cli" }}
+        {{- include "tinycrm.networkPeer" (dict "root" $ "component" .) | nindent 8 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 6379
+  egress: []
+---
+# CloudNativePG creates the database pods, so they are selected by its label,
+# not by the chart's. Egress stays open: the instance manager talks to the
+# Kubernetes API, whose address differs per cluster. The operator must reach
+# 8000 and 5432, and the cluster's pods each other
+# (https://github.com/cloudnative-pg/cloudnative-pg/blob/release-1.30/docs/src/networking.md).
+# A new workload that uses the database needs a peer here.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "tinycrm.fullname" . }}-postgres
+  labels:
+    {{- include "tinycrm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: {{ include "tinycrm.postgresCluster" . }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        {{- range list "backend" "worker" "migrate" "google-sync" "backup" "admin-cli" }}
+        {{- include "tinycrm.networkPeer" (dict "root" $ "component" .) | nindent 8 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 5432
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: {{ include "tinycrm.postgresCluster" . }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.cnpgOperatorNamespace }}
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.monitoringNamespace }}
+      ports:
+        - protocol: TCP
+          port: 9187
+{{- end }}
