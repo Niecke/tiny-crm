@@ -5,6 +5,7 @@ from httpx2 import AsyncClient, Response
 from procrastinate.testing import InMemoryConnector
 
 from app.config import settings
+from app.routers.auth import REFRESH_COOKIE
 from tests.conftest import Account
 from tests.test_documents import object_store  # noqa: F401
 
@@ -190,9 +191,12 @@ async def test_probes_and_the_refresh_are_never_limited(
         assert (await client.get("/version")).status_code == 200
     token = alice.refresh_token
     for _ in range(3):
-        response = await client.post("/auth/jwt/refresh", json={"refresh_token": token})
+        client.cookies.clear()
+        response = await client.post(
+            "/auth/jwt/refresh", headers={"Cookie": f"{REFRESH_COOKIE}={token}"}
+        )
         assert response.status_code == 200
-        token = response.json()["refresh_token"]
+        token = response.cookies[REFRESH_COOKIE]
 
 
 # --- the agent API ------------------------------------------------------------

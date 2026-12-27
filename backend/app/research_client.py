@@ -7,8 +7,9 @@ OpenAI, Gemini, Anthropic, Ollama and vLLM all offer; no vendor SDK.
 * The base URL is the user's, so the server calls an address it was given.
   `check_url` refuses anything that does not resolve to a public address,
   unless RESEARCH_ALLOW_PRIVATE_HOSTS says otherwise, and redirects are not
-  followed. It resolves on its own, so a name that changes its answer between
-  the check and the request is not caught.
+  followed. The request goes to an address that was checked, so a name that
+  changes its answer afterwards gets nowhere; the name is kept for `Host` and
+  TLS.
 * `ResearchError` carries text that is safe to show the user. Logs get status
   codes only: never a key, a prompt, an answer or a response body.
 """
@@ -35,6 +36,8 @@ LLM_TIMEOUT_SECONDS = 120
 TEST_LLM_TIMEOUT_SECONDS = 20
 SEARCH_TIMEOUT_SECONDS = 20
 SEARCH_MAX_RESULTS = 5
+# For each address but the last, so that a dead one leaves time for the next.
+CONNECT_TIMEOUT_SECONDS = 5
 # The address is the user's: an answer of any size must not fill the memory.
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 
@@ -63,8 +66,12 @@ class ResearchClient(Protocol):
     async def search(self, query: str) -> list[SearchResult]: ...
 
 
-async def check_url(url: str) -> None:
-    """Raise ResearchError unless the server may call `url`."""
+async def check_url(url: str) -> list[str] | None:
+    """Raise ResearchError unless the server may call `url`.
+
+    Returns the addresses that were checked, which are the only ones to connect
+    to, or None if private hosts are allowed and the call is not pinned.
+    """
     try:
         parsed = httpx2.URL(url)
         # The name httpx2 connects to. `parsed.host` is the Unicode form, which
@@ -78,7 +85,7 @@ async def check_url(url: str) -> None:
     if parsed.userinfo or "?" in url or "#" in url:
         raise ResearchError("The base URL must not hold a user name, a query or a fragment")
     if settings.research_allow_private_hosts:
-        return
+        return None
     if parsed.scheme != "https":
         raise ResearchError("The base URL must use https")
     try:
@@ -87,12 +94,17 @@ async def check_url(url: str) -> None:
         )
     except (OSError, UnicodeError):
         raise ResearchError("The base URL's host name could not be resolved") from None
+    addresses: list[str] = []
     for *_, address in found:
         ip = ipaddress.ip_address(str(address[0]).split("%")[0])
         if not ip.is_global or ip.is_multicast:
             raise ResearchError(
                 "The base URL points at a private or local address, which this server does not call"
             )
+        addresses.append(str(ip))
+    if not addresses:
+        raise ResearchError("The base URL's host name could not be resolved")
+    return list(dict.fromkeys(addresses))
 
 
 def _status_error(service: str, status: int) -> ResearchError:
@@ -103,6 +115,70 @@ def _status_error(service: str, status: int) -> ResearchError:
     if status == 429:
         return ResearchError(f"{service} says the rate limit is reached (HTTP 429)")
     return ResearchError(f"{service} answered HTTP {status}")
+
+
+async def _read(
+    client: httpx2.AsyncClient,
+    service: str,
+    url: httpx2.URL | str,
+    body: dict[str, Any],
+    headers: dict[str, str],
+    timeout: float | httpx2.Timeout,
+    extensions: dict[str, str] | None = None,
+) -> bytes:
+    """POST `body` once and return the answer, within the size limit."""
+    content = bytearray()
+    async with client.stream(
+        "POST", url, json=body, headers=headers, timeout=timeout, extensions=extensions
+    ) as response:
+        if response.status_code != 200:
+            logger.warning("%s answered HTTP %s", service, response.status_code)
+            raise _status_error(service, response.status_code)
+        if response.headers.get("Content-Encoding", "identity") != "identity":
+            raise ResearchError(f"{service} sent an unusable answer")
+        async for chunk in response.aiter_bytes():
+            content += chunk
+            if len(content) > MAX_RESPONSE_BYTES:
+                raise ResearchError(f"{service} sent too large an answer")
+    return bytes(content)
+
+
+async def _read_pinned(
+    client: httpx2.AsyncClient,
+    service: str,
+    url: str,
+    addresses: list[str],
+    body: dict[str, Any],
+    headers: dict[str, str],
+    timeout: float,
+) -> bytes:
+    """`_read` from the first of `addresses` that takes a connection.
+
+    The URL names the address; `Host` and the TLS server name, which the
+    certificate is checked against, stay the host name's.
+    """
+    target = httpx2.URL(url)
+    headers = {**headers, "Host": target.netloc.decode("ascii")}
+    # `raw_host` for the reason given in check_url.
+    extensions = {"sni_hostname": target.raw_host.decode("ascii")}
+    *others, last = addresses
+    for address in others:
+        try:
+            return await _read(
+                client,
+                service,
+                target.copy_with(host=address),
+                body,
+                headers,
+                httpx2.Timeout(timeout, connect=CONNECT_TIMEOUT_SECONDS),
+                extensions,
+            )
+        except (httpx2.ConnectError, httpx2.ConnectTimeout):
+            # Nothing was sent yet, so the prompt cannot go out twice.
+            continue
+    return await _read(
+        client, service, target.copy_with(host=last), body, headers, timeout, extensions
+    )
 
 
 class HttpResearchClient:
@@ -125,31 +201,32 @@ class HttpResearchClient:
         self._transport = transport
 
     async def _post(
-        self, service: str, url: str, key: str | None, body: dict[str, Any], timeout: float
+        self,
+        service: str,
+        url: str,
+        key: str | None,
+        body: dict[str, Any],
+        timeout: float,
+        *,
+        addresses: list[str] | None = None,
     ) -> Any:
         # Uncompressed, so that the size limit holds for what is kept in memory.
         headers = {"Accept-Encoding": "identity"}
         if key:
             headers["Authorization"] = f"Bearer {key}"
-        unusable = ResearchError(f"{service} sent an unusable answer")
-        content = bytearray()
         try:
             # The outer timeout bounds the whole exchange: httpx2's own applies
             # to each read, which an answer trickling in never exceeds.
             async with asyncio.timeout(timeout):
                 async with httpx2.AsyncClient(
-                    transport=self._transport, timeout=timeout, follow_redirects=False
+                    transport=self._transport, follow_redirects=False
                 ) as client:
-                    async with client.stream("POST", url, json=body, headers=headers) as response:
-                        if response.status_code != 200:
-                            logger.warning("%s answered HTTP %s", service, response.status_code)
-                            raise _status_error(service, response.status_code)
-                        if response.headers.get("Content-Encoding", "identity") != "identity":
-                            raise unusable
-                        async for chunk in response.aiter_bytes():
-                            content += chunk
-                            if len(content) > MAX_RESPONSE_BYTES:
-                                raise ResearchError(f"{service} sent too large an answer")
+                    if addresses is None:
+                        content = await _read(client, service, url, body, headers, timeout)
+                    else:
+                        content = await _read_pinned(
+                            client, service, url, addresses, body, headers, timeout
+                        )
         except (TimeoutError, httpx2.TimeoutException):
             raise ResearchError(f"{service} did not answer in time") from None
         except (httpx2.HTTPError, httpx2.InvalidURL, ValueError) as exc:
@@ -159,12 +236,12 @@ class HttpResearchClient:
         try:
             return json.loads(content)
         except (ValueError, RecursionError):
-            raise unusable from None
+            raise ResearchError(f"{service} sent an unusable answer") from None
 
     async def complete_json(
         self, messages: list[dict[str, str]], schema: dict[str, Any]
     ) -> dict[str, Any]:
-        await check_url(self._base_url)
+        addresses = await check_url(self._base_url)
         # No temperature and no token limit: providers disagree on both, and
         # some refuse a value they do not support.
         body = {
@@ -181,6 +258,7 @@ class HttpResearchClient:
             self._api_key,
             body,
             self._llm_timeout,
+            addresses=addresses,
         )
         unusable = ResearchError(f"{_LLM} sent an unusable answer")
         try:

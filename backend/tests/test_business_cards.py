@@ -42,7 +42,7 @@ from app.config import settings
 from app.jobs import business_cards as card_jobs
 from app.models.business_card import BusinessCardScanRow
 from app.models.card_limits import CardLimits
-from app.routers import documents
+from app.routers import business_cards, documents
 from app.routers.business_cards import (
     MAX_IMPORT_BODY_BYTES,
     company_domain,
@@ -692,6 +692,26 @@ async def test_import_keeps_the_photos_as_one_pdf_on_the_contact(
         embedded = [pdf.extract_image(page.get_images()[0][0])["image"] for page in pdf]
     assert embedded == photos
     assert len(object_store) == 2
+
+
+async def test_import_holds_no_transaction_while_the_preview_renders(
+    client: AsyncClient,
+    alice: Account,
+    object_store: FakeStore,
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    open_during_render: list[int] = []
+
+    async def render(source: object) -> bytes:
+        open_during_render.append(await test_documents.transactions_left_open(session_factory))
+        return b"jpeg bytes"
+
+    monkeypatch.setattr(business_cards, "render_preview", render)
+    response = await _import(client, alice, FRONT)
+
+    assert response.status_code == 201, response.text
+    assert open_during_render == [0]
 
 
 async def test_import_without_photos_makes_no_document(

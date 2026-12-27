@@ -18,6 +18,11 @@ RUN echo "{\"version\":\"$GIT_COMMIT\"}" > public/version.json && \
 # Static files only: Node exists in the build stage and nowhere after it.
 FROM caddy:alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 
+# Alpine security updates land in the stable branch before caddy:alpine is
+# rebuilt on top of them, so take them here rather than wait — the same as the
+# backend image does.
+RUN apk upgrade --no-cache
+
 RUN addgroup -g 10001 -S caddy && adduser -u 10001 -D -S -G caddy caddy
 
 # The base image grants /usr/bin/caddy cap_net_bind_service. We listen on 8080 and

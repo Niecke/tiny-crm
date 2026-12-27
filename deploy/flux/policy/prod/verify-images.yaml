@@ -13,9 +13,12 @@ kind: ImageValidatingPolicy
 metadata:
   name: tinycrm-verify-images
 spec:
-  # Report only. [Deny] enforces.
-  validationActions: [Audit]
+  # Refuse the Pod. Docs: deploy/README.md, "Image signature policy" (#632).
+  validationActions: [Deny]
   # An unavailable Kyverno must not block the migration Job or the CronJobs.
+  # Fail would have no effect: Niecke/infrastructure forces Ignore on every
+  # webhook (forceFailurePolicyIgnore) and runs one Kyverno replica. It does
+  # not cover a failed lookup at GHCR or Sigstore: Deny refuses that.
   failurePolicy: Ignore
   webhookConfiguration:
     # Verification calls GHCR and Sigstore. The maximum, because with Ignore a
@@ -29,7 +32,18 @@ spec:
       - apiGroups: [""]
         apiVersions: ["v1"]
         operations: ["CREATE", "UPDATE"]
-        resources: ["pods"]
+        # The subresource is kubectl debug: "pods" alone does not cover it.
+        resources: ["pods", "pods/ephemeralcontainers"]
+  # An update that changes no image is not checked again. Otherwise a GHCR or
+  # Sigstore outage would block label and finalizer changes on running Pods,
+  # and mutateDigest would rewrite the image of a running Pod and restart it.
+  matchConditions:
+    - name: images-set-or-changed
+      expression: >-
+        request.operation != 'UPDATE' ||
+        object.spec.containers.map(c, c.image) != oldObject.spec.containers.map(c, c.image) ||
+        object.spec.?initContainers.orValue([]).map(c, c.image) != oldObject.spec.?initContainers.orValue([]).map(c, c.image) ||
+        object.spec.?ephemeralContainers.orValue([]).map(c, c.image) != oldObject.spec.?ephemeralContainers.orValue([]).map(c, c.image)
   # Pods only. Rules generated for Deployments, Jobs and CronJobs would check
   # objects helm-controller owns, and fight its drift detection once enforced.
   autogen:
@@ -39,8 +53,10 @@ spec:
   matchImageReferences:
     - glob: ghcr.io/niecke/tiny-crm/*
   validationConfigurations:
-    # The chart deploys tags: neither rewrite them to digests nor require one.
-    mutateDigest: false
+    # The chart deploys tags. The admitted Pod is pinned to the digest that was
+    # checked: otherwise the kubelet pulls the tag again and could get another
+    # image than the checked one. A digest is not required of the chart.
+    mutateDigest: true
     verifyDigest: false
     required: true
   attestors:

@@ -881,10 +881,18 @@ never one blob in memory. PDFs get a JPEG first-page preview — the one place
 the whole file is materialised, because pymupdf needs it, and bounded by the
 cap.
 
+The preview is at 1.5× the page size, its longest side at most 1500 px. It is
+rendered in a child process (`app/pdf_preview.py`) with an empty environment,
+5 s CPU, 256 MiB address space and a 10 s wall-clock limit, one at a time per
+API process. A PDF over these limits (a very large scan, for example 600 dpi in
+colour), one that cannot be read, one with a JPEG 2000 image that cannot be
+decoded, or one that waits 15 s for its turn is stored without a preview;
+uploading it again tries again. No database connection is held during a render.
+
 **Links are resolved before the body reaches S3.** The other order would leave
 an object in the bucket with no row that could ever delete it. Multipart has no
-list type, so link lists arrive as JSON arrays in form fields like `tags`; a
-malformed one is a 422.
+list type, so `tags` and the link lists arrive as JSON arrays in form fields; a
+malformed one is a 422, before anything is stored.
 
 Attaches many-to-many to **contacts, organizations, deals and projects** — one
 framework agreement covers two deals, and the same NDA is filed against both
@@ -1385,8 +1393,8 @@ entered again. **Test connection** tries the saved settings, LLM and search
 separately, at most once a minute.
 
 The base URL must be https and resolve to public addresses only, unless
-`RESEARCH_ALLOW_PRIVATE_HOSTS` is set; redirects are not followed. An answer
-over 4 MB is given up on.
+`RESEARCH_ALLOW_PRIVATE_HOSTS` is set, and the server connects to the address
+it checked; redirects are not followed. An answer over 4 MB is given up on.
 
 **A run** has a focus: the full profile, phone and address (plus e-mail), or —
 organizations only — key executives. Sent out: the record's name, the fields
@@ -1570,7 +1578,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | Route | What it does |
 |---|---|
 | `/` | Dashboard: four headline numbers from `GET /metrics/dashboard` (open pipeline and committed work per currency with their open-ended counts, deals won this quarter, stalled and overdue deals), each linking to the page that explains it, above today's tasks and plans from `GET /briefing` and the waiting queues, with a month calendar under the queues (Monday first, previous / next / Today; a solid dot on days with logged interactions, a ring on days with planned ones, the neighbouring months' days in the grid shown muted with their dots, and a day opens a popover listing its interactions with time (in the briefing's timezone, like today's list), kind, subject and links to the contacts and organizations); new deals per week for the last ten weeks run across the full width between the two. Task titles and interaction subjects link to their pages. The numbers fail on their own: today's list never waits for them. |
-| `/retention` | Data retention: outreach data marked for deletion, oldest last contact first, with Delete, Keep and Delete all (Personal data, above). Nav entry after Approvals with a count. |
+| `/retention` | Data retention: outreach data marked for deletion, oldest last contact first, with Delete, Keep and Delete all (Personal data, above). Nav entry under Admin with a count. |
 | `/numbers` | The dashboard's aggregates from `GET /metrics/dashboard`, with a Week / Month / Quarter / Year switch (`?period=`). One panel per question in DASHBOARD.md, each marked "Now" or the period. Attention counts link to the list behind them (`/deals` scoped "No next step", "Past expected close" or "Due for a revisit", `/contacts` awaiting a reply or untouched, the inbox, today's briefing). "Did it come off" lists why deals were lost and the results by source; "Am I doing the work" shows interactions by direction; **Delivery** shows running and completed projects with their value and links the quiet ones to `/projects?quiet=true`. The **Outreach** panel (`#outreach`, so `/numbers#outreach` scrolls to it) follows "Am I doing the work": last week and last 90 days side by side, open offers per currency, overdue tasks, new conversations by source and the four rates as "25% · 3 of 12" (a dash when there is nothing to divide by). It also shows sequences stopped by a reply and the sequence steps due by Sunday. It ignores the period switch and says so; keep-in-touch contacts due (linking to `/keep-in-touch`) and active partnerships ("1 of 3 · goal 1–2") are figures, and the LinkedIn figures are a `Pending` placeholder naming #550. Anything not measurable yet is a dashed skeleton naming the issue it waits on, never a zero. |
 | `/search` | Every type's hits for `?q=`, ten each, with "Show all" paging through one type. |
 | `/inbox` | The inbox: captures oldest-first beside a triage panel. **Open link** opens the profile in a new tab; one form files the person, opens a deal at stage Lead and logs that you wrote to them, then advances to the next capture. Filing a new person warns about contacts with the same email or a similar name, with **Use this contact** to file under one of them instead. Nav badge counts what is waiting. |
@@ -1582,9 +1590,18 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/organizations` | List beside detail: contacts at the company, add-someone-here, attached documents and interactions. |
 | `/projects` | Project list and detail with its contacts, tasks, documents and interactions. |
 | `/documents` | Upload, pdf.js viewer, markdown render, replace content, attach anywhere. |
-| `/keep-in-touch` | Who to write to (#551), nav entry after Contacts. `GET /keep-in-touch/` (paged) lists the due contacts, longest without contact first: name, organization, days since the last contact, the last interaction's topic, open deals, the reason in words, and for a reactivation a "Reactivate" badge with the lost deal or finished project linked. **Logged contact** opens `/interactions/new?contactId=…` (plus `dealId` for a lost deal) and returns here after saving, which takes the contact off the list; **Snooze 30 days** acts at once; **Stop** asks first. "Nobody is due." when empty. The dashboard's Waiting panel counts the same list. |
+| `/keep-in-touch` | Who to write to (#551), nav entry under Today. `GET /keep-in-touch/` (paged) lists the due contacts, longest without contact first: name, organization, days since the last contact, the last interaction's topic, open deals, the reason in words, and for a reactivation a "Reactivate" badge with the lost deal or finished project linked. **Logged contact** opens `/interactions/new?contactId=…` (plus `dealId` for a lost deal) and returns here after saving, which takes the contact off the list; **Snooze 30 days** acts at once; **Stop** asks first. "Nobody is due." when empty. The dashboard's Waiting panel counts the same list. |
 | `/interactions` | "Planned" vs. "Activity log". "Follow up" on a tile creates a task carrying the interaction and the person. A List / Calendar switch (`?view=calendar`) shows them by month (the dashboard's grid) or by week (`?span=week`, seven Monday-first columns). |
 | `/account`, `/account/password`, `/account/stage-probabilities`, `/account/letter-sender`, `/account/company`, `/health`, `/login` | The letter sender of the signed-in user and, for superusers, the company data (see Letters). Profile with the Appearance switch (Classic / New, see below), a *Notifications* panel (`#notifications`: the morning briefing on/off with an Email / Slack / Both switch, the Monday digest on/off, each saved at once, and a "Send now" button for each that queues the send and shows "Queued" or the error), password change, the default win probability per stage in play, health, sign-in. The account page's *Calendar feed* panel turns the private `.ics` link on, shows it once with a copy button, resets it or turns it off (both with a confirm), and shows when it was made and last fetched. |
+
+The sidebar groups the pages: **Today** (Dashboard, Tasks, Keep in touch,
+Approvals, Inbox), **Sales** (Leads, Deals, Sequences, Numbers),
+**Relationships** (Organizations, Contacts, Interactions, Documents),
+**Business** (Projects, Profiles & listings, Watches) and, smaller and at the
+bottom, **Admin** (Data retention, Account, System). Every group can be
+collapsed; the browser remembers which ones are, and a collapsed group shows the
+sum of its entries' counts on its heading. The phone's slide-in menu has the
+same groups and the same collapsed state.
 
 **Two looks** (#462). *Classic*, the warm beige design, is every account's
 default; *New* has cool neutral surfaces, an indigo accent and the Inter
@@ -1995,7 +2012,9 @@ here.
   `/users/me/briefing/send` and `/users/me/digest/send` ("Send now", once a
   minute). There is still no `PATCH /users/me` (#150).
 - **Sessions** (#133, `app/auth/sessions.py`): a login opens a row in
-  `auth_sessions` and returns a 15-minute access token plus a refresh token.
+  `auth_sessions`, returns a 15-minute access token and sets a refresh token in
+  the cookie `__Host-tinycrm_refresh` (`HttpOnly`, `Secure`, `SameSite=Strict`;
+  #635) — no response body carries it.
   The access token names its session (`sid`), and every request checks that
   the session still exists, so ending one takes effect at once. Refresh tokens
   rotate on every use and are verified by HMAC, not stored; one replaced less
@@ -2003,10 +2022,15 @@ here.
   request), anything older is treated as stolen and ends the session. The
   refresh lifetime is idle time — each refresh extends it.
   **Ended by:** sign-out (`/auth/jwt/logout`, takes the refresh token, always
-  204); a password change (every *other* session; the one that changed it
-  stays); a password reset (all of them). Both clients renew the access token
-  shortly before it expires and retry once on a 401, so a stale tab recovers
-  by itself.
+  204, deletes the cookie); a password change (every *other* session; the one
+  that changed it stays); a password reset (all of them). The client renews the
+  access token shortly before it expires and retries once on a 401, so a stale
+  tab recovers by itself. A refresh token in the JSON body is still accepted by
+  refresh and logout, for sessions from before the cookie.
+  **Same origin only:** all four `/auth/jwt/*` routes answer 403 when
+  `Sec-Fetch-Site` is present and neither `same-origin` nor `none`. Without
+  that header (older browsers), the host in `Origin`, else `Referer`, must be
+  the request's own. CORS does not allow credentials.
 - **Two-factor sign-in** (#18, `app/auth/mfa.py`): TOTP from an authenticator
   app, turned on from the account page (`/users/me/mfa/setup` → scan →
   `/users/me/mfa/confirm` with the password and the first code). With it on, a correct password
@@ -2118,8 +2142,7 @@ here.
   one ephemeral pod shared by the backend's pods. Without it, or while it is
   unreachable, each pod counts in its own memory: every limit still applies, per
   pod and from zero, and a lock held only in Redis does not apply. `/health`
-  does not depend on Redis, and `unlock` fails if it cannot reach it. The table
-  `auth_throttle` is no longer used and is dropped in the next release.
+  does not depend on Redis, and `unlock` fails if it cannot reach it.
 - **Insecure-default guard.** `check_secure_defaults()` runs in the lifespan
   hook. Development warns per problem; **production logs each at ERROR and
   aborts startup with exit code 3**. Covers the placeholder JWT secret,
@@ -2127,6 +2150,10 @@ here.
   The guard is inert unless `ENVIRONMENT=production` is set.
 - **SQL echo is off by default** — `echo=True` logs every statement with its
   bound parameters, i.e. contact names, emails and notes.
+- **The access log names query parameters, never their values** (#631,
+  `app/access_log.py`): they hold search terms with names and addresses, and the
+  OAuth `code` and `state` of `/google/callback`. A reverse proxy in front logs
+  its own copy unless told not to.
 - **CrowdSec AppSec allowlist** (#485, `backend/scripts/export_appsec_rules.py`):
   a rule file generated from the app's routes, the React routes and
   `frontend-next/public/` that flags any request to another path, or with
@@ -2219,7 +2246,10 @@ the frontend polls it to prompt a reload after a deploy.
   The Talos cluster has its own entry points, `deploy/flux/staging-talos/` and
   `deploy/flux/prod-talos/`, bootstrapped by hand at the cutover; the k3s VM
   never applies them. Production on Talos runs two backend and two frontend
-  pods, spread across nodes and protected by PodDisruptionBudgets.
+  pods, spread across nodes and protected by PodDisruptionBudgets. The chart
+  ships NetworkPolicies for the backend, worker, Postgres and Redis, which take
+  effect only on a cluster that enforces them (`deploy/README.md`, "Network
+  policies").
 - **Migrations** run as a Helm pre-upgrade hook (and a one-shot `migrate`
   service in compose), never from the backend image's `CMD` — under a rolling
   update every starting replica would race the same migration.
