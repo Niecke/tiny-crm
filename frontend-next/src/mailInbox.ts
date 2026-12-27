@@ -6,7 +6,6 @@ import type { components } from './api/schema'
 // The status never holds the address; only the response that turns the inbox
 // on or replaces the address does.
 export type MailInboxStatus = components['schemas']['MailInboxStatus']
-export type MailInboxCreated = components['schemas']['MailInboxCreated']
 
 export const MAX_SENDERS = 10
 

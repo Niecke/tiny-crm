@@ -7,7 +7,7 @@ import type { CaptureConvert, CaptureStatus } from './api/types'
 // lead and a logged message) or dismissed.
 
 // Oldest first — the API's order, and the order an inbox is worked in.
-export const INBOX_LIMIT = 100
+const INBOX_LIMIT = 100
 
 export const capturesQuery = (api: Api, status: CaptureStatus | 'archived', search: string) =>
   queryOptions({

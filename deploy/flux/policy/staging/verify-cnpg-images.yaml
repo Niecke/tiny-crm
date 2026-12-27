@@ -9,9 +9,9 @@ kind: ImageValidatingPolicy
 metadata:
   name: tinycrm-staging-verify-cnpg-postgres
 spec:
-  # Report only. [Deny] enforces, separately from tinycrm-verify-images: a wrong
-  # refusal here stops the database, not just a deploy.
-  validationActions: [Audit]
+  # Refuse the Pod. A wrong refusal here stops the database, not just a deploy:
+  # deploy/README.md, "Image signature policy", "Break glass".
+  validationActions: [Deny]
   failurePolicy: Ignore
   webhookConfiguration:
     # Verification calls GHCR and Sigstore. The maximum, because with Ignore a
@@ -25,7 +25,17 @@ spec:
       - apiGroups: [""]
         apiVersions: ["v1"]
         operations: ["CREATE", "UPDATE"]
-        resources: ["pods"]
+        # The subresource is kubectl debug: "pods" alone does not cover it.
+        resources: ["pods", "pods/ephemeralcontainers"]
+  # An update that changes no image is not checked again. Otherwise a GHCR or
+  # Sigstore outage would block label and finalizer changes on running Pods.
+  matchConditions:
+    - name: images-set-or-changed
+      expression: >-
+        request.operation != 'UPDATE' ||
+        object.spec.containers.map(c, c.image) != oldObject.spec.containers.map(c, c.image) ||
+        object.spec.?initContainers.orValue([]).map(c, c.image) != oldObject.spec.?initContainers.orValue([]).map(c, c.image) ||
+        object.spec.?ephemeralContainers.orValue([]).map(c, c.image) != oldObject.spec.?ephemeralContainers.orValue([]).map(c, c.image)
   autogen:
     podControllers:
       controllers: []
@@ -34,6 +44,8 @@ spec:
   matchImageReferences:
     - glob: ghcr.io/cloudnative-pg/postgresql*
   validationConfigurations:
+    # The Postgres image already has a digest, and the operator builds and
+    # compares its own Pods: nothing else should rewrite them.
     mutateDigest: false
     verifyDigest: false
     required: true
@@ -59,9 +71,9 @@ kind: ImageValidatingPolicy
 metadata:
   name: tinycrm-staging-verify-cnpg-operator
 spec:
-  # Report only. [Deny] enforces, separately from tinycrm-verify-images: a wrong
-  # refusal here stops the database, not just a deploy.
-  validationActions: [Audit]
+  # Refuse the Pod. A wrong refusal here stops the database, not just a deploy:
+  # deploy/README.md, "Image signature policy", "Break glass".
+  validationActions: [Deny]
   failurePolicy: Ignore
   webhookConfiguration:
     # Verification calls GHCR and Sigstore. The maximum, because with Ignore a
@@ -75,7 +87,17 @@ spec:
       - apiGroups: [""]
         apiVersions: ["v1"]
         operations: ["CREATE", "UPDATE"]
-        resources: ["pods"]
+        # The subresource is kubectl debug: "pods" alone does not cover it.
+        resources: ["pods", "pods/ephemeralcontainers"]
+  # An update that changes no image is not checked again. Otherwise a GHCR or
+  # Sigstore outage would block label and finalizer changes on running Pods.
+  matchConditions:
+    - name: images-set-or-changed
+      expression: >-
+        request.operation != 'UPDATE' ||
+        object.spec.containers.map(c, c.image) != oldObject.spec.containers.map(c, c.image) ||
+        object.spec.?initContainers.orValue([]).map(c, c.image) != oldObject.spec.?initContainers.orValue([]).map(c, c.image) ||
+        object.spec.?ephemeralContainers.orValue([]).map(c, c.image) != oldObject.spec.?ephemeralContainers.orValue([]).map(c, c.image)
   autogen:
     podControllers:
       controllers: []
@@ -84,6 +106,8 @@ spec:
   matchImageReferences:
     - glob: ghcr.io/cloudnative-pg/cloudnative-pg*
   validationConfigurations:
+    # The operator builds and compares its own Pods: nothing else should
+    # rewrite them.
     mutateDigest: false
     verifyDigest: false
     required: true

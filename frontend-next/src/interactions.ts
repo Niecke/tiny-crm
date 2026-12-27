@@ -4,6 +4,7 @@ import { type Api, unwrap } from './api/client'
 import type { InteractionCreate, InteractionRead } from './api/types'
 import { PAGE_SIZE } from './contacts'
 import { invalidateDeals } from './deals'
+import { invalidateTags } from './tags'
 
 type Kind = NonNullable<InteractionCreate['kind']>
 
@@ -156,7 +157,7 @@ export const invalidateInteractions = (queryClient: QueryClient) =>
     queryClient.invalidateQueries({ queryKey: ['leads'] }),
     queryClient.invalidateQueries({ queryKey: ['briefing'] }),
     queryClient.invalidateQueries({ queryKey: ['contacts', 'timeline'] }),
-    queryClient.invalidateQueries({ queryKey: ['tags'] }),
+    invalidateTags(queryClient),
     // A conversation takes the contact off the keep-in-touch list (#551).
     queryClient.invalidateQueries({ queryKey: ['keep-in-touch'] }),
   ])

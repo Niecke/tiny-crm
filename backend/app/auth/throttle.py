@@ -40,37 +40,19 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, String
-from sqlalchemy.orm import Mapped, mapped_column
-
 from app.config import settings
-from app.db import Base
 from app.ratelimit_store import get_store
 
 _LOGIN = "login"
 _RESET_MAIL = "reset-mail"
 
 
-# Unused since #245. Kept for one release, because the previous one still reads
-# and writes the table during a rolling update and after a rollback; the next
-# release drops the table and this model.
-class AuthThrottle(Base):
-    __tablename__ = "auth_throttle"
-
-    key: Mapped[str] = mapped_column(String(96), primary_key=True)
-    # Failed logins in the current run; unused for the reset-mail cooldown.
-    count: Mapped[int] = mapped_column(default=0, server_default="0")
-    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    last_event_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-
-
 def _key(kind: str, email: str) -> str:
     # Case-insensitive like fastapi-users' own lookup, so "Alice@" and "alice@"
     # share one budget. The kind is inside the MAC as well as in front of it,
-    # so the two rows of one address are unrelated values.
+    # so the two keys of one address are unrelated values.
     address = email.strip().lower()
     message = f"throttle:{kind}:{address}".encode()
     digest = hmac.new(settings.jwt_secret.encode(), message, hashlib.sha256).hexdigest()

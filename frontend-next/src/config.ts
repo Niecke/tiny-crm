@@ -5,9 +5,9 @@ export type AppConfig = {
   apiUrl: string
 }
 
-const fallback: AppConfig = { apiUrl: 'http://localhost:8000' }
-
 export async function loadConfig(): Promise<AppConfig> {
+  // Same origin, as in production; `npm run dev` proxies it (vite.config.ts).
+  const fallback: AppConfig = { apiUrl: `${window.location.origin}/api` }
   try {
     const res = await fetch(`${import.meta.env.BASE_URL}config.json`, { cache: 'no-cache' })
     if (!res.ok) return fallback

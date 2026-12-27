@@ -150,6 +150,9 @@ app.add_middleware(RequestCeilingMiddleware)
 
 # CORS lets the browser-hosted frontend call this API.
 # allow_origins=["*"] during local dev; set CORS_ORIGINS env var in prod.
+# No allow_credentials, on purpose: the refresh cookie is for the app's own
+# origin (production serves this API under it, `npm run dev` proxies to it), and
+# no other origin may make a browser send it and read the answer.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,

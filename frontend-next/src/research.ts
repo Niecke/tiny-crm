@@ -22,7 +22,7 @@ export const isActive = (run: ResearchRun | null | undefined) =>
   run?.status === 'queued' || run?.status === 'running'
 
 // How often the record page asks while a run is on its way.
-export const RUN_POLL_MS = 3000
+const RUN_POLL_MS = 3000
 
 export const latestRunQuery = (api: Api, targetType: ResearchTarget, targetId: string) =>
   queryOptions({

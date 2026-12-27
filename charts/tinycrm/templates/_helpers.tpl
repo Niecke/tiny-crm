@@ -131,6 +131,59 @@ spec:
 {{- end -}}
 
 {{/*
+NetworkPolicy peer: the pods of one component of this release. Arguments: dict
+"root" <root context> "component" <component label>.
+*/}}
+{{- define "tinycrm.networkPeer" -}}
+- podSelector:
+    matchLabels:
+      {{- include "tinycrm.selectorLabels" .root | nindent 6 }}
+      app.kubernetes.io/component: {{ .component }}
+{{- end -}}
+
+{{/*
+NetworkPolicy egress rules the backend and the worker share: cluster DNS,
+Postgres and the public internet. Private, shared and link-local ranges are left
+out, so no other in-cluster service is reachable, unless
+backend.research.allowPrivateHosts asks for a private LLM. No port limit on the
+public rule: a user's LLM URL may name any https port (app/research_client.py).
+*/}}
+{{- define "tinycrm.appEgress" -}}
+- to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+  ports:
+    - protocol: UDP
+      port: 53
+    - protocol: TCP
+      port: 53
+- to:
+    - podSelector:
+        matchLabels:
+          cnpg.io/cluster: {{ include "tinycrm.postgresCluster" . }}
+  ports:
+    - protocol: TCP
+      port: 5432
+- to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        {{- if not .Values.backend.research.allowPrivateHosts }}
+        except:
+          - 10.0.0.0/8
+          - 172.16.0.0/12
+          - 192.168.0.0/16
+          - 100.64.0.0/10
+          - 169.254.0.0/16
+        {{- end }}
+  ports:
+    - protocol: TCP
+{{- end -}}
+
+{{/*
 The ServiceAccount fields of a pod spec; no application pod needs the Kubernetes
 API. automountServiceAccountToken is set on the pod as well as on the account,
 because the pod field takes precedence over the account's.

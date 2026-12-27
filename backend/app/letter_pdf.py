@@ -21,7 +21,6 @@ import json
 import logging
 import re
 import string
-import sys
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -30,6 +29,7 @@ from typing import Any
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 
+from app.child_process import run_child
 from app.config import LetterSender
 
 logger = logging.getLogger(__name__)
@@ -425,15 +425,6 @@ def _slot() -> asyncio.Semaphore:
     return _render_slot
 
 
-async def _stop(proc: asyncio.subprocess.Process) -> None:
-    if proc.returncode is None:
-        try:
-            proc.kill()
-        except ProcessLookupError:
-            pass
-    await proc.wait()
-
-
 async def render_letter(data: dict[str, Any], *, timeout: float | None = None) -> bytes:
     """The PDF of `letter_data`. Raises `LetterRenderError`."""
     payload = json.dumps(data).encode()
@@ -447,36 +438,19 @@ async def render_letter(data: dict[str, Any], *, timeout: float | None = None) -
             "Other PDFs are still being rendered, try again in a moment", busy=True
         ) from None
     try:
-        # env={}: the child has neither the database URL nor any key. -I: it
-        # ignores the user site and the working directory too.
-        proc = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-I",
-            str(CHILD_SCRIPT),
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env={},
-        )
-        try:
-            stdout, stderr = await asyncio.wait_for(proc.communicate(payload), timeout=limit)
-        except TimeoutError:
-            await _stop(proc)
-            logger.error("letter render timed out after %ss", limit)
-            raise LetterRenderError("The PDF took too long to render", timeout=True) from None
-        except BaseException:
-            # Also a cancelled request: never leave the child running.
-            await _stop(proc)
-            raise
+        returncode, stdout, stderr = await run_child(CHILD_SCRIPT, payload, timeout=limit)
+    except TimeoutError:
+        logger.error("letter render timed out after %ss", limit)
+        raise LetterRenderError("The PDF took too long to render", timeout=True) from None
     finally:
         slot.release()
-    if proc.returncode != 0 or not stdout.startswith(b"%PDF-"):
+    if returncode != 0 or not stdout.startswith(b"%PDF-"):
         # The exit code and the last line of stderr (a traceback ends with the
         # error), never the letter text.
         lines = stderr.decode("utf-8", "replace").strip().splitlines()
         logger.error(
             "letter render failed: exit code %s, stderr %r",
-            proc.returncode,
+            returncode,
             lines[-1][:300] if lines else "",
         )
         raise LetterRenderError("The PDF could not be rendered")
