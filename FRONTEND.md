@@ -318,8 +318,8 @@ builds the code the way the app does. They sit next to what they test
 What is tested, in order of value: the pure logic (dates, money, labels — what
 the Flutter app's tests covered), the API client's token renewal
 (`src/api/client.test.ts`), and hooks that change the cache (`useMoveDeal`).
-Route pages are not unit-tested; the smoke test drives them through the real
-build.
+Selected route pages have a test through the real route tree (`letterPage`,
+`dealPage`); the smoke test drives the rest through the real build.
 
 The backend is faked at the network level with MSW, so `openapi-fetch` and
 the auth middleware run as they do in the browser. Handlers come from
