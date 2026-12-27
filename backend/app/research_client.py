@@ -48,6 +48,11 @@ _SEARCH = "The search provider"
 class ResearchError(RuntimeError):
     """Research could not be done. The text is safe to log and show."""
 
+    def __init__(self, message: str, *, about_one_run: bool = False) -> None:
+        super().__init__(message)
+        # True when it is about what was asked, and says nothing about the setup.
+        self.about_one_run = about_one_run
+
 
 @dataclass(frozen=True)
 class SearchResult:
@@ -139,7 +144,7 @@ async def _read(
         async for chunk in response.aiter_bytes():
             content += chunk
             if len(content) > MAX_RESPONSE_BYTES:
-                raise ResearchError(f"{service} sent too large an answer")
+                raise ResearchError(f"{service} sent too large an answer", about_one_run=True)
     return bytes(content)
 
 
@@ -268,7 +273,7 @@ class HttpResearchClient:
         except (KeyError, IndexError, TypeError, AttributeError):
             raise unusable from None
         if refusal:
-            raise ResearchError("The model refused to answer")
+            raise ResearchError("The model refused to answer", about_one_run=True)
         if not isinstance(content, str):
             raise unusable
         try:

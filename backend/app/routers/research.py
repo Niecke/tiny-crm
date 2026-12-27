@@ -13,7 +13,7 @@ import httpx2
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from procrastinate.exceptions import ProcrastinateException
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.archive import require_live
@@ -26,7 +26,7 @@ from app.jobs.research import run_research
 from app.models.proposal import AgentProposal
 from app.models.research import ACTIVE_STATUSES, ResearchRun, ResearchSettings
 from app.proposals import entity_label, load_target
-from app.research import provider_for, seal
+from app.research import note_outcome, provider_for, seal
 from app.research_client import TEST_LLM_TIMEOUT_SECONDS, ResearchError, check_url
 from app.schemas.research import (
     ProviderCheck,
@@ -81,6 +81,16 @@ def _origin(url: str) -> tuple[str, str, int | None]:
     return parsed.scheme, parsed.host, parsed.port
 
 
+async def _note_test(session: AsyncSession, user_id: UUID, error: str | None) -> None:
+    """Keep the test's result for the System page; never fails the test."""
+    try:
+        await note_outcome(session, user_id, error)
+        await session.commit()
+    except SQLAlchemyError as exc:
+        logger.warning("Outcome of the research test not recorded: %s", type(exc).__name__)
+        await session.rollback()
+
+
 @router.get("/settings", response_model=ResearchSettingsRead)
 async def get_settings(
     session: AsyncSession = Depends(get_session),
@@ -119,6 +129,9 @@ async def save_settings(
     row.api_base_url = body.api_base_url
     row.model_name = body.model_name
     row.search_provider = body.search_provider
+    # What failed was the old settings.
+    row.last_failed_at = None
+    row.last_error = None
     if body.api_key is not None:
         row.api_key_sealed = seal(body.api_key) if body.api_key else None
     if body.search_api_key is not None:
@@ -166,6 +179,7 @@ async def test_settings(
     except ResearchError as exc:
         failed = ProviderCheck(ok=False, error=str(exc))
         searches = row.search_provider == "tavily"
+        await _note_test(session, user.id, str(exc))
         return ResearchSettingsTest(llm=failed, search=failed if searches else None)
     try:
         await provider.client.complete_json(
@@ -182,6 +196,7 @@ async def test_settings(
             search = ProviderCheck(ok=True)
         except ResearchError as exc:
             search = ProviderCheck(ok=False, error=str(exc))
+    await _note_test(session, user.id, llm.error or (search.error if search else None))
     return ResearchSettingsTest(llm=llm, search=search)
 
 

@@ -31,7 +31,13 @@ from app.auth.sessions import close_sessions, read_access_token, session_is_open
 from app.auth.throttle import claim_reset_mail, clear_login
 from app.config import settings
 from app.db import Base, get_session
-from app.mail import MailNotConfiguredError, MailSender, get_mail_sender, invite_mail
+from app.mail import (
+    MailDeliveryError,
+    MailNotConfiguredError,
+    MailSender,
+    get_mail_sender,
+    invite_mail,
+)
 from app.schemas.user import MIN_PASSWORD_LENGTH
 
 logger = logging.getLogger(__name__)
@@ -188,7 +194,14 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, UUID]):
             raise MailNotConfiguredError(
                 "mail is not configured; set " + ", ".join(settings.missing_mail_settings())
             )
-        await self.mail_sender.send(invite_mail(user.email, user.name, self.password_token(user)))
+        # Imported here: app.integrations imports the model registry, which
+        # imports this module.
+        from app.integrations import recording
+
+        async with recording("mail", MailDeliveryError):
+            await self.mail_sender.send(
+                invite_mail(user.email, user.name, self.password_token(user))
+            )
         logger.info("Invite sent to user %s", user.id)
 
     async def validate_password(self, password: str, user: schemas.UC | User) -> None:

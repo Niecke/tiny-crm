@@ -197,12 +197,14 @@ Postgres, never in the job's arguments, and are cleared in the same statement
 that records the result or the final failure. The nightly dump holds no rows of
 this table; a Hetzner server snapshot taken while a photo waits does.
 
-**The card is kept.** `import` also takes `photos`: up to two base64 JPEGs, front
-first, 5 MB each. They become one PDF, a page per side, filed on the new contact
-as the document `Business card – <name>`. A photo that is too large (413), not a
-JPEG (415), over 3000 pixels a side (413), with more than 100 scans (422),
-undecodable (422) or a third one (422) is refused before anything is written; if the object store refuses the file, the answer is **502** and no
-contact, company or document is filed. Without `photos` no document is made.
+**The card is kept.** `import` is multipart: `card`, the corrected card as JSON
+(at most 1 MiB, else 400), and the files `front` and `back`, both optional JPEGs
+of at most 5 MB. They become one PDF, a page per side, front first, filed on the
+new contact as the document `Business card – <name>`. A photo that is too large
+(413), not a JPEG (415), over 3000 pixels a side (413), with more than 100 scans
+(422) or undecodable (422) is refused before anything is written; if the object
+store refuses the file, the answer is **502** and no contact, company or document
+is filed. Without photos no document is made.
 
 The server has deleted its copy by the time of the review, so the screen sends
 the photos it still holds in the tab. After a reload, on another device or after
@@ -1284,6 +1286,12 @@ two characters: one matches most of every table and no index helps it look.
 In the app, the box sits above every page. Typing lists the top hits per type;
 picking one opens it, and Enter (or "See all results") opens `/search?q=`.
 
+**Command palette (#627).** Ctrl+K (Cmd+K on macOS) opens a palette on any
+signed-in page. It lists the sidebar's pages, filtered as you type, and from two
+characters on up to five contacts, organizations and deals each; Enter opens the
+highlighted row, and "See all results" leads to the full search. On a phone the
+same field sits at the top of the menu.
+
 ---
 
 ## Archive instead of delete
@@ -1583,7 +1591,12 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/documents` | Upload, pdf.js viewer, markdown render, replace content, attach anywhere. |
 | `/keep-in-touch` | Who to write to (#551), nav entry under Today. `GET /keep-in-touch/` (paged) lists the due contacts, longest without contact first: name, organization, days since the last contact, the last interaction's topic, open deals, the reason in words, and for a reactivation a "Reactivate" badge with the lost deal or finished project linked. **Logged contact** opens `/interactions/new?contactId=…` (plus `dealId` for a lost deal) and returns here after saving, which takes the contact off the list; **Snooze 30 days** acts at once; **Stop** asks first. "Nobody is due." when empty. The dashboard's Waiting panel counts the same list. |
 | `/interactions` | "Planned" vs. "Activity log". "Follow up" on a tile creates a task carrying the interaction and the person. A List / Calendar switch (`?view=calendar`) shows them by month (the dashboard's grid) or by week (`?span=week`, seven Monday-first columns). |
-| `/account`, `/account/password`, `/account/stage-probabilities`, `/account/letter-sender`, `/account/company`, `/health`, `/login` | The letter sender of the signed-in user and, for superusers, the company data (see Letters). Profile with the Appearance switch (Classic / New, see below), a *Notifications* panel (`#notifications`: the morning briefing on/off with an Email / Slack / Both switch, the Monday digest on/off, each saved at once, and a "Send now" button for each that queues the send and shows "Queued" or the error), password change, the default win probability per stage in play, health, sign-in. The account page's *Calendar feed* panel turns the private `.ics` link on, shows it once with a copy button, resets it or turns it off (both with a confirm), and shows when it was made and last fetched. |
+| `/contacts` | Table of contacts with search over name, job title and organization, filters for status, relation, activity and tags, a sort and an Archived switch; Export vCards, import, Scan card and New contact. With a tag filter, "Keep in touch…" applies in bulk. |
+| `/tasks` | Open tasks, soonest due first, with search, Show done, tags, a sort by due date or priority and Archived; tick them off in the list. Nav badge counts tasks due today or overdue. |
+| `/sequences` | Deals in a running outreach sequence, grouped by the step they are on, with the due date or "Late since"; links to `/account/sequences` to edit the sequences. |
+| `/approvals` | What agents propose, in tabs Pending / Approved / Rejected / Invalid; nothing is saved until approved (Agent API, below). Nav badge counts what is pending. |
+| `/system` | The running frontend and backend builds and the health of API and database (from `GET /health` and `GET /version`), with a Recheck button; superusers also see Worker and jobs (Worker and job status, below). |
+| `/account`, `/account/password`, `/account/stage-probabilities`, `/account/letter-sender`, `/account/company`, `/account/mfa`, `/account/api-tokens`, `/account/ai-research`, `/account/blocked-companies`, `/account/sequences`, `/forgot-password`, `/reset-password`, `/login` | The letter sender of the signed-in user and, for superusers, the company data (see Letters). Profile with the Appearance switch (Classic / New, see below), a *Notifications* panel (`#notifications`: the morning briefing on/off with an Email / Slack / Both switch, the Monday digest on/off, each saved at once, and a "Send now" button for each that queues the send and shows "Queued" or the error), password change, the default win probability per stage in play, two-factor sign-in, API tokens for agents, your own AI provider for research, the blocked companies, the outreach sequences, sign-in, and asking for and using a password-reset link. The account page's *Calendar feed* panel turns the private `.ics` link on, shows it once with a copy button, resets it or turns it off (both with a confirm), and shows when it was made and last fetched. |
 
 The sidebar groups the pages: **Today** (Dashboard, Tasks, Keep in touch,
 Approvals, Inbox), **Sales** (Leads, Deals, Sequences, Numbers),
@@ -1939,7 +1952,7 @@ proposals they stage for approval, #321.
 
 ## Worker and job status
 
-The System page (`/next/system`, #207) shows a superuser a **Worker and jobs**
+The System page (`/system`, #207) shows a superuser a **Worker and jobs**
 section, refreshed every 10 seconds: each worker with its last heartbeat (stale
 after 30 s without one, "No worker running" when none is live), per queue the
 jobs waiting, running and failed, those that succeeded in the last 24 hours and
@@ -1978,6 +1991,66 @@ The API behind it, superusers only (403 for anyone else):
 `GET /admin/jobs/summary`, and `GET /admin/jobs?status=failed&limit=50`
 (any job status; `limit` up to 200). The queries read procrastinate's tables
 directly (`app/job_status.py`) — check them when upgrading it.
+
+---
+
+## Integrations
+
+The System page shows a superuser an **Integrations** panel (#605) above Worker
+and jobs: mail sending, the email inbox (filing by BCC and incoming mail),
+Paperless, AI research, business card scanning, letter PDFs, Google Contacts
+sync, the morning briefing and weekly digest, the Slack webhook, the object
+store and the background worker. It is refreshed every 30 seconds
+(`GET /admin/integrations`, which makes no call to the outside).
+
+**States.** *Not set up* names what is missing and, where only one side lacks
+it, whether that is the API or the worker. *Set up*. *Last call failed* shows
+when and a short error; the next successful call, or a successful test, clears
+it. For the object store, a refused read, write or erase is cleared only by a
+later one that works: the test proves none of these rights. Wrong credentials, a
+server error or throttling are about the store itself, so the test or any
+successful call clears them. Paperless is cleared only by an accepted upload or a
+test: asking about an earlier upload proves no right to add. A queue served by no
+pool, and a Google sync that failed before this panel existed, show no time.
+A Google dry run clears a failure only while matching is unconfirmed, and
+deactivated accounts are not counted. *Unknown* means no worker has ever reported: it has settings the API does
+not, so every worker writes the **names** of what it lacks to the database at
+start and then every minute. The worker entry lists each pool with its queues
+and slots, and is failing when a pool has been silent for more than 3 minutes
+or a queue is served by no pool. A pool renamed or removed in `WORKER_POOLS`
+counts as silent until its report is deleted a day later.
+
+**What is recorded** is the outcome of the real calls: sending a mail, posting
+to Slack, a scheduled briefing or digest (not "Send now"), a Paperless
+hand-over, reading a business card, rendering a letter, filing an incoming mail
+and every object-store call. A fault that is about one item — a photo that
+cannot be read, a file Paperless does not take or finds too large, a refused or
+oversized research answer, a missing object — is not one. There are two
+exceptions. Every failed letter render counts, except that of a busy renderer.
+And every mail Brevo refuses counts, including one refused for its recipient,
+until another mail or a test succeeds. A research run whose search finds nothing
+never asks the model, so it does not clear a failure. The
+briefing and the Slack webhook show a failure only while an active account uses
+that delivery, and the briefing needs the mail settings only if someone gets it
+by mail or Slack is not set up.
+A request with a wrong webhook token is not recorded either. Google Contacts
+and AI research are set up per user, so their outcome is kept **per account**,
+and the panel shows counts only, never whose. Recording never makes the call it
+is about fail.
+
+**Test** tries an integration at once, at most once a minute each, and sends or
+stores nothing: mail asks Brevo for its senders (the key, and that the
+from-address is not inactive), Paperless checks every permission with requests
+that create nothing, business cards looks the model up, the object store checks
+the bucket, and AI research tries the admin's own provider.
+
+A test can pass while real calls still fail, and it clears the failure all the
+same. Mail: nothing is sent, so a used-up quota is not noticed. Business cards:
+no card is read, so missing Anthropic credit, or a model that does not take the
+request, is not noticed. Object store: no object is read, written or erased.
+
+No value or part of a value of any setting is ever shown, and nobody else sees
+the panel.
 
 ---
 
@@ -2037,8 +2110,8 @@ directly (`app/job_status.py`) — check them when upgrading it.
   mail leaves. A network error, a 5xx or a 429 from Brevo is retried four times
   over six minutes; a refused key or sender fails the job at once; a mail still
   queued after 30 minutes (`MAIL_MAX_AGE_SECONDS`) is dropped. The pages are
-  frontend-next only: `/next/forgot-password` (linked from sign-in) and
-  `/next/reset-password#token=…` — the token in the fragment, so it never
+  `/forgot-password` (linked from sign-in) and
+  `/reset-password#token=…` — the token in the fragment, so it never
   reaches a server log. Invites use the same
   token. Links are single-use and expire after 12 hours
   (`PASSWORD_TOKEN_LIFETIME_SECONDS`). Redeeming one marks the address verified;
@@ -2092,8 +2165,11 @@ directly (`app/job_status.py`) — check them when upgrading it.
   body refuses one over 2 MiB with 413, before it is parsed or the caller authenticated,
   whether the length is declared or the body chunked. Routes that take files
   accept more: document upload and replace 27 MiB (for a 25 MB file), the vCard
-  and deal CSV imports 12 MiB (10 MB file), a card scan 12 MiB and a card import
-  about 15.3 MiB (two 5 MB photos), Brevo's mail webhook 10 MiB.
+  and deal CSV imports 12 MiB (10 MB file), a card scan and a card import 12 MiB
+  (two 5 MB photos), Brevo's mail webhook 10 MiB. The larger limits need a valid
+  access token (#628): without one such a route answers 401 above 2 MiB, so an
+  anonymous caller cannot make the API read more. The webhook is the exception:
+  it checks its own bearer secret before it reads the body.
 - **Per-account login backoff** (`app/auth/throttle.py`):
   after `LOGIN_BACKOFF_FREE_FAILURES` (3) failed logins for one address, each
   further failure locks it for 2, 4, 8, … seconds up to
@@ -2117,6 +2193,11 @@ directly (`app/job_status.py`) — check them when upgrading it.
   are never limited. The agent API falls under the same ceiling, charged once
   its token is verified; a request there that never reaches the token check
   (unknown path, wrong method, unreadable body) counts against the address.
+- **Unfinished requests** (#628): without a valid access token one address (an
+  IPv6 /64) may have 20 requests in progress (`RATE_LIMIT_IP_IN_FLIGHT`), a
+  signed-in user 40 (`RATE_LIMIT_USER_IN_FLIGHT`), no path exempt, counted per
+  pod; above that 429. Such a 429, and any answer given before the request's body
+  has arrived, closes the connection.
 - **Rate-limit counters** (`app/ratelimit_store.py`): in Redis (`REDIS_URL`),
   one ephemeral pod shared by the backend's pods. Without it, or while it is
   unreachable, each pod counts in its own memory: every limit still applies, per
@@ -2158,6 +2239,8 @@ All via env or `backend/.env` (see `.env.example`).
 | `LOGIN_MAX_FAILURES` / `LOGIN_FAILURE_WINDOW_SECONDS` | 10 / 300 | failed logins only |
 | `REDIS_URL` | unset | rate-limit counters shared between pods; unset = in memory, per process. The chart and the full compose stack set it |
 | `RATE_LIMIT_USER_PER_MINUTE` / `RATE_LIMIT_IP_PER_MINUTE` | 300 / 120 | ceiling over all requests |
+| `RATE_LIMIT_IP_IN_FLIGHT` | 20 | unfinished requests per address without a valid token, per process |
+| `RATE_LIMIT_USER_IN_FLIGHT` | 40 | unfinished requests per signed-in user, per process |
 | `RATE_LIMIT_UPLOADS` / `RATE_LIMIT_CAPTURES` / `RATE_LIMIT_WINDOW_SECONDS` | 30 / 60 / 600 | per user |
 | `S3_ENDPOINT_URL` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_BUCKET` / `S3_REGION` | Versity Gateway locally, Hetzner Object Storage in production | bucket versioning is checked at boot |
 | `SLACK_WEBHOOK_URL` | unset | for the users who chose Slack; without it a Slack delivery is a failed job, and a real `send_briefing.py` run exits 2 |
@@ -2188,15 +2271,17 @@ the frontend polls it to prompt a reload after a deploy.
 
 ## Tests
 
-- **Backend: 2,556 tests** (`cd backend && uv run pytest`). A scratch Postgres
+- **Backend** (`cd backend && uv run pytest`). A scratch Postgres
   database per session with its schema built once from the models; every table emptied
   before each test, and the session fails if the tests changed the schema; two
   accounts (Alice and Bob) with sessions opened directly, skipping the password hash.
   S3 is faked in memory for document tests. `uv run mypy app tests` is clean and
   gated in CI; `ruff check` and `ruff format --check` too.
-- **Frontend: 16 test files** (`cd frontend-next && npm test`, Vitest) covering
-  date and money formatting and labels, the API client's token renewal, and the
-  hooks that change the cache, with the API faked from its schema by MSW.
+- **Frontend** (`cd frontend-next && npm test`, Vitest) covering the pure logic
+  (dates, money, labels, search and filter helpers), the API client's token
+  renewal, the hooks that change the cache, and components and whole pages (forms,
+  dialogs, pickers, password reset, two-factor sign-in, card scan, data
+  retention), with the API faked from its schema by MSW.
 - **`ci/smoke.sh`** drives the real built images against Postgres and the S3 fixture:
   health, matching versions, the React bundle and its SPA fallback, admin
   creation, login, a 401 for anonymous requests, contact / document / deal /
@@ -2206,11 +2291,12 @@ the frontend polls it to prompt a reload after a deploy.
 
 ## Build and ship
 
-- **CI** (`.github/workflows/ci.yml`, on PR into `main`): backend tests +
-  frontend tests → build and push `ci-<short-head-sha>` → integration test with
-  `compose.ci.yml` and `ci/smoke.sh`, the application containers running with
-  the chart's hardening. A PR comment carries pass/fail counts,
-  failing test names and coverage.
+- **CI** (`.github/workflows/ci.yml`, on PR into `main`): backend tests and
+  frontend checks → build and push `ci-<short-head-sha>` → image scan (reports
+  only) and integration test with `compose.ci.yml` and `ci/smoke.sh`, the
+  application containers running with the chart's hardening. MCP server, Flux
+  entry point and Helm chart checks run too, without gating the builds. A PR comment carries pass/fail counts, failing test
+  names and coverage. Details in [README.md](README.md#cicd).
 - **Promote** (`.github/workflows/promote.yml`, on merge to `main`): re-tags
   the *same digest* that passed the integration test to `sha-<short-main-sha>`.
   Nothing is rebuilt, so nothing can drift between test and release. There is

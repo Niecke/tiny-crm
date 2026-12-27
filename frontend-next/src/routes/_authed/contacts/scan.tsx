@@ -6,7 +6,7 @@ import { FileTrigger } from 'react-aria-components'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import type { BusinessCardImport, BusinessCardScan } from '../../../api/types'
-import { canStore, cardScanQuery, cardScansQuery, cropPhoto, importCard, scanCard, toBase64 } from '../../../businessCards'
+import { canStore, cardScanQuery, cardScansQuery, cropPhoto, importCard, scanCard } from '../../../businessCards'
 import { type CardFiles, type CardPhoto as Photo, type HeldUpload, useCardUploads } from '../../../cardUploads'
 import { contactQuery, invalidateContacts, NO_CHANNEL_BASIS } from '../../../contacts'
 import { CardScanList } from '../../../components/CardScanList'
@@ -423,10 +423,7 @@ const hostOf = (website: string | null | undefined) => {
 const addressOf = (c: BusinessCardScan['contact']) =>
   [c.street, [c.postal_code, c.city].filter(Boolean).join(' '), c.country].filter(Boolean).join(', ')
 
-// The photos are added when saving, once they are encoded.
-type CardFields = Omit<BusinessCardImport, 'photos'>
-
-const toBody = (v: FormOutput): CardFields => ({
+const toBody = (v: FormOutput): BusinessCardImport => ({
   contact: {
     name: v.name,
     job_title: orNull(v.job_title),
@@ -485,12 +482,14 @@ function CardReview({
   const [wholeSides, setWholeSides] = useState<Side['label'][]>([])
   const chosen = sides.flatMap((side) => {
     const photo = wholeSides.includes(side.label) ? side.whole : (side.cropped ?? side.whole)
-    return canStore(photo, side.original) ? [photo] : []
+    return canStore(photo, side.original) ? [{ label: side.label, photo }] : []
   })
 
   const mutation = useMutation({
-    mutationFn: async (body: CardFields) =>
-      importCard(api, { ...body, scan_id: scanId, photos: await Promise.all(chosen.map(toBase64)) }),
+    mutationFn: (body: BusinessCardImport) => {
+      const photoOf = (label: Side['label']) => chosen.find((side) => side.label === label)?.photo ?? null
+      return importCard(api, { ...body, scan_id: scanId }, { front: photoOf('Front'), back: photoOf('Back') })
+    },
     onSuccess: async (contact) => {
       onImported()
       // Not awaited: the list is not on screen, and the contact should be.

@@ -652,6 +652,25 @@ The app enforces them itself (`backend/app/body_limit.py`; the figures are in
 limit there would have to be the largest one. A limit added in front of the app
 must allow at least 27 MiB on `/api`, or document uploads stop working.
 
+As a backstop for memory, the backend image starts uvicorn with
+`--limit-concurrency 100`. It counts open connections, idle keep-alive ones
+included, and answers **503** at once above the limit, the health probes too.
+Failing liveness probes make Kubernetes restart the pod. The figure is sized for
+production's 512Mi: staging's 256Mi can run out of memory before it is reached.
+
+So that one client cannot reach it, the app allows 20 unfinished requests without
+a valid access token per address (`RATE_LIMIT_IP_IN_FLIGHT`, an IPv6 /64 counting
+as one) and 40 per signed-in user (`RATE_LIMIT_USER_IN_FLIGHT`), and answers 429
+above that. It goes by the client address Traefik reports
+(`backend.forwardedAllowIps`). Several addresses or users together can still fill
+the limit.
+
+The log line to look for is `Exceeded concurrency limit.`:
+
+```bash
+kubectl -n tinycrm logs deploy/tinycrm-backend | grep "Exceeded concurrency limit"
+```
+
 ### The calendar feed and Traefik's access log
 
 The calendar feed's URL, `/api/calendar/{token}.ics`, contains its secret. The
@@ -816,6 +835,26 @@ Upgrading procrastinate can need a migration of its own. The backend tests
 say when, and `backend/alembic/versions/v2w3x4y5z6a7_procrastinate_schema.py`
 says how.
 
+### Which integrations are active
+
+The **System** page in the app shows a superuser every integration: set up, not
+set up (with the name of the missing setting), or set up with the last call
+failed (FEATURES.md, "Integrations"). No shell is needed.
+
+| Integration | Settings | How to turn it on |
+| --- | --- | --- |
+| Mail sending | `BREVO_API_KEY`, `MAIL_FROM_ADDRESS`, `APP_URL` | [Turning on mail](#turning-on-mail) |
+| Email inbox (BCC and incoming mail) | `INBOUND_MAIL_DOMAIN`, `INBOUND_MAIL_SECRET` | [Turning on filing by BCC](#turning-on-filing-by-bcc) |
+| Paperless | `PAPERLESS_API_URL`, `PAPERLESS_API_TOKEN`, `PAPERLESS_PUBLIC_URL` | [Turning on Paperless](#turning-on-paperless) |
+| AI research | `RESEARCH_ENCRYPTION_KEY`, then each user's own provider | [Turning on AI research](#turning-on-ai-research) |
+| Business card scanning | `ANTHROPIC_API_KEY` | [Turning on business card scanning](#turning-on-business-card-scanning) |
+| Letter PDFs | the company data under Account → Company | [Turning on letter PDFs](#turning-on-letter-pdfs) |
+| Google Contacts sync | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `GOOGLE_TOKEN_ENCRYPTION_KEY`, `APP_URL` | [Turning on Google Contacts sync](#turning-on-google-contacts-sync) |
+| Morning briefing and weekly digest | `SCHEDULED_BRIEFINGS_ENABLED`, and mail | [Turning on the morning briefing and the weekly digest](#turning-on-the-morning-briefing-and-the-weekly-digest) |
+| Slack webhook | `SLACK_WEBHOOK_URL` | [Turning on the morning briefing and the weekly digest](#turning-on-the-morning-briefing-and-the-weekly-digest) |
+| Object store | `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | [Changing a value in `tinycrm-values`](#changing-a-value-in-tinycrm-values) |
+| Background worker | `worker.enabled`, `WORKER_POOLS` | [The background worker](#the-background-worker) |
+
 ### Turning on the morning briefing and the weekly digest
 
 The briefing and the Monday outreach digest are sent by the **worker** (#550),
@@ -880,6 +919,9 @@ backend:
   businessCards:
     anthropicApiKey: sk-ant-...
 ```
+
+To check the key and the model, press **Test** on the System page, under
+Integrations: it looks the model up and reads no card.
 
 The worker reads the cards, so scanning needs `worker.enabled: true` (rendering
 fails with a key and no worker). Until they are read the photos wait in the
@@ -1100,8 +1142,10 @@ worker also gets the object-store keys, to read the file it uploads. If `apiUrl`
 is not a pod in the namespace `paperless` listening on port 8000, set
 `networkPolicy.paperless` to match ([Network policies](#network-policies)).
 
-**3. Check the token and the permissions** from the worker pod, which already has
-the URL, the token and the public host (its image has no `curl`):
+**3. Check the token and the permissions** with **Test** on the System page,
+under Integrations. It makes the requests below from the API pod. Without the
+app, run them from the worker pod, which already has the URL, the token and the
+public host (its image has no `curl`):
 
 ```bash
 kubectl -n tinycrm exec -i deploy/tinycrm-worker -- python - <<'EOF'
@@ -1177,6 +1221,9 @@ backend:
 
 The from-address is not secret; set `backend.mail.fromAddress` under `values:`
 in `deploy/flux/prod/helmrelease.yaml`.
+
+To check the key, press **Test** on the System page, under Integrations: it
+asks Brevo for the senders and sends nothing.
 
 Links point at `https://<ingress.host>/reset-password`: the page exists only
 in the React client, so rolling `frontend` back to a `sha-` tag from before

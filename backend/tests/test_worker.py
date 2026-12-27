@@ -12,7 +12,7 @@ import pytest
 from procrastinate.testing import InMemoryConnector
 from pydantic import ValidationError
 
-from app import worker
+from app import integrations, worker
 from app.config import DEFAULT_JWT_SECRET, Environment, Settings, WorkerPool, settings
 from app.jobs import CARDS_QUEUE, DEFAULT_QUEUE, MAIL_QUEUE, RESEARCH_QUEUE, jobs_app, ping
 
@@ -336,3 +336,40 @@ def test_a_pool_that_could_never_run_a_job_is_rejected(
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+async def test_each_pool_is_reported(
+    monkeypatch: pytest.MonkeyPatch, job_queue: InMemoryConnector, tmp_path: Path
+) -> None:
+    reported: list[list[str]] = []
+
+    async def report(pools: Any) -> None:
+        reported.append([pool.name for pool in pools])
+
+    monkeypatch.setattr(integrations, "report_pools", report)
+    stop = asyncio.Event()
+    running = asyncio.create_task(
+        worker.run([MAIL_POOL, DEFAULT_POOL], stop=stop, alive_file=tmp_path / "alive")
+    )
+    await _until(lambda: reported)
+    stop.set()
+
+    assert await asyncio.wait_for(running, 5) == 0
+    assert reported == [["mail", "default"]]
+
+
+async def test_a_report_that_fails_does_not_stop_the_worker(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    calls: list[int] = []
+
+    async def report(pools: Any) -> None:
+        calls.append(1)
+        raise OSError("no database")
+
+    monkeypatch.setattr(integrations, "report_pools", report)
+    reporting = asyncio.create_task(integrations.keep_reporting([MAIL_POOL], interval=0.01))
+    await _until(lambda: len(calls) >= 3)
+    reporting.cancel()
+
+    assert "Worker report not written: OSError" in caplog.text

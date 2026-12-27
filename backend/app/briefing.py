@@ -84,7 +84,14 @@ class SlackDeliveryError(RuntimeError):
 
     Raised as one of the two below, which say whether trying again can help,
     as `TransientMailError` and `PermanentMailError` do for mail.
+
+    `summary` is what may be kept in the database (app/integrations.py) when the
+    text quotes a reply.
     """
+
+    def __init__(self, message: str, *, summary: str | None = None) -> None:
+        super().__init__(message)
+        self.summary = summary
 
 
 class TransientSlackError(SlackDeliveryError):
@@ -1002,17 +1009,28 @@ def post_to_slack(webhook_url: str, payload: dict[str, Any]) -> None:
         # other answer is about this webhook and will not change.
         transient = exc.code == 429 or exc.code >= 500
         error = TransientSlackError if transient else PermanentSlackError
-        raise error(f"Slack refused the message: HTTP {exc.code} {detail}") from None
+        raise error(
+            f"Slack refused the message: HTTP {exc.code} {detail}",
+            summary=f"Slack refused the message: HTTP {exc.code}",
+        ) from None
     except urllib.error.URLError as exc:
         if not isinstance(exc.reason, OSError):
             # "unknown url type", no host: the webhook itself is wrong.
-            raise PermanentSlackError(f"SLACK_WEBHOOK_URL is not usable: {exc.reason}") from None
-        raise TransientSlackError(f"could not reach Slack: {exc.reason}") from None
+            raise PermanentSlackError(
+                f"SLACK_WEBHOOK_URL is not usable: {exc.reason}",
+                summary="SLACK_WEBHOOK_URL is not usable",
+            ) from None
+        raise TransientSlackError(
+            f"could not reach Slack: {exc.reason}",
+            summary=f"could not reach Slack: {type(exc.reason).__name__}",
+        ) from None
     except (TimeoutError, OSError, http.client.HTTPException) as exc:
         # A slow read raises outside URLError.
         raise TransientSlackError(f"could not reach Slack: {type(exc).__name__}") from None
     if reply.strip() != "ok":
-        raise PermanentSlackError(f"unexpected reply from Slack: {reply!r}")
+        raise PermanentSlackError(
+            f"unexpected reply from Slack: {reply!r}", summary="unexpected reply from Slack"
+        )
 
 
 def wants_slack(user: User) -> bool:

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, type LinkProps, useLocation, useRouteContext, useRouter } from '@tanstack/react-router'
-import { type ReactNode, useState } from 'react'
+import { Link, type LinkProps, useRouteContext, useRouter } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
 import {
   Button as AriaButton,
   Dialog,
@@ -17,7 +17,9 @@ import { navGroups, useCollapsedGroups } from '../nav'
 import { proposalCountQuery } from '../proposals'
 import { retentionCountQuery } from '../retention'
 import { dueCountQuery as dueTasksQuery } from '../tasks'
+import { useOpenOnEntry } from '../useOpenOnEntry'
 import { dueCountQuery } from '../watches'
+import { CommandPalette, CommandSearch } from './CommandPalette'
 import { GlobalSearch } from './GlobalSearch'
 import { QuickCaptureButton } from './QuickCapture'
 import { Button } from './ui/Button'
@@ -50,14 +52,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { data: due = 0 } = useQuery(dueCountQuery(api))
   // Open tasks due today or overdue, on the Tasks entry, like the watches.
   const { data: dueTasks = 0 } = useQuery(dueTasksQuery(api))
-  // The menu is open on the history entry it was opened on, and only there:
-  // any navigation closes it — the back button too, which never goes through
-  // a link in it, even back to an identical URL — without an effect to reset
-  // it. Every entry has its own key; the href is the fallback.
-  const entry = useLocation({ select: (l) => l.state.__TSR_key ?? l.href })
-  const [openedOn, setOpenedOn] = useState<string | null>(null)
-  const menuOpen = openedOn === entry
-  const setMenuOpen = (open: boolean) => setOpenedOn(open ? entry : null)
+  const [menuOpen, setMenuOpen] = useOpenOnEntry()
   // Held here rather than in NavLinks: the sidebar stays mounted on a phone,
   // and it and the menu must not drift apart.
   const [collapsed, setCollapsed] = useCollapsedGroups()
@@ -111,11 +106,17 @@ export function AppShell({ children }: { children: ReactNode }) {
                 ×
               </Button>
             </div>
-            <NavLinks {...navProps} onNavigate={() => setMenuOpen(false)} />
+            {/* The phone's way into the command palette: typing swaps the
+                nav for results. */}
+            <CommandSearch onDone={() => setMenuOpen(false)}>
+              <NavLinks {...navProps} onNavigate={() => setMenuOpen(false)} />
+            </CommandSearch>
             <Account />
           </Dialog>
         </Modal>
       </ModalOverlay>
+
+      <CommandPalette />
 
       <QuickCaptureButton className="quick-note-fab" />
       <main className="main">

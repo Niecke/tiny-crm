@@ -20,8 +20,15 @@ import app.models  # noqa: F401
 from app.auth.users import User, UserManager
 from app.config import settings
 from app.db import _session_factory
+from app.integrations import recording
 from app.jobs import MAIL_QUEUE, jobs_app
-from app.mail import MailNotConfiguredError, TransientMailError, get_mail_sender, reset_mail
+from app.mail import (
+    MailDeliveryError,
+    MailNotConfiguredError,
+    TransientMailError,
+    get_mail_sender,
+    reset_mail,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -83,5 +90,6 @@ async def send_password_reset(*, user_id: str, requested_at: str) -> None:
         manager = UserManager(SQLAlchemyUserDatabase(session, User), sender)
         mail = reset_mail(user.email, user.name, manager.password_token(user))
 
-    await sender.send(mail)
+    async with recording("mail", MailDeliveryError):
+        await sender.send(mail)
     logger.info("Password reset mail sent to user %s", user_id)
