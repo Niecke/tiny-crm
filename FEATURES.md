@@ -2112,6 +2112,10 @@ directly (`app/job_status.py`) — check them when upgrading it.
   The guard is inert unless `ENVIRONMENT=production` is set.
 - **SQL echo is off by default** — `echo=True` logs every statement with its
   bound parameters, i.e. contact names, emails and notes.
+- **The access log names query parameters, never their values** (#631,
+  `app/access_log.py`): they hold search terms with names and addresses, and the
+  OAuth `code` and `state` of `/google/callback`. A reverse proxy in front logs
+  its own copy unless told not to.
 - **CrowdSec AppSec allowlist** (#485, `backend/scripts/export_appsec_rules.py`):
   a rule file generated from the app's routes, the React routes and
   `frontend-next/public/` that flags any request to another path, or with
