@@ -3,14 +3,15 @@ name: CI
 # Pull requests into main run the whole pipeline: tests → build and push the
 # images → start those exact images and drive one real workflow through them.
 #
-# Only pull_request, deliberately: while a PR is open, every push to dev fires
-# `synchronize` on the same commit, so a push trigger would run everything
-# twice. Open the PR as a draft as soon as work starts and dev commits are
-# covered from the first push. workflow_dispatch runs the tests on demand.
+# No push trigger, deliberately: while a PR is open, every push to its branch
+# fires `synchronize`, so a push trigger would run everything twice per commit.
+# Open the PR as a draft as soon as work starts and its commits are covered
+# from the first push. workflow_dispatch runs the tests on demand.
 #
-# The tests, the test report, the three builds and the integration test are
-# required checks in .github/ruleset/protect_main.json — add new gating jobs
-# there too. "Backend tests" is the last of four backend jobs (lint, two test
+# The backend tests, the frontend and MCP server checks, the Flux entry points,
+# the Helm chart, the test report, the three builds and the integration test
+# are required checks in .github/ruleset/protect_main.json — add new gating
+# jobs there too. "Backend tests" is the last of four backend jobs (lint, two test
 # splits, then it): it fails when any of the others does, so the others need
 # not be required themselves.
 on:

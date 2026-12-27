@@ -1585,7 +1585,12 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/documents` | Upload, pdf.js viewer, markdown render, replace content, attach anywhere. |
 | `/keep-in-touch` | Who to write to (#551), nav entry under Today. `GET /keep-in-touch/` (paged) lists the due contacts, longest without contact first: name, organization, days since the last contact, the last interaction's topic, open deals, the reason in words, and for a reactivation a "Reactivate" badge with the lost deal or finished project linked. **Logged contact** opens `/interactions/new?contactId=…` (plus `dealId` for a lost deal) and returns here after saving, which takes the contact off the list; **Snooze 30 days** acts at once; **Stop** asks first. "Nobody is due." when empty. The dashboard's Waiting panel counts the same list. |
 | `/interactions` | "Planned" vs. "Activity log". "Follow up" on a tile creates a task carrying the interaction and the person. A List / Calendar switch (`?view=calendar`) shows them by month (the dashboard's grid) or by week (`?span=week`, seven Monday-first columns). |
-| `/account`, `/account/password`, `/account/stage-probabilities`, `/account/letter-sender`, `/account/company`, `/health`, `/login` | The letter sender of the signed-in user and, for superusers, the company data (see Letters). Profile with the Appearance switch (Classic / New, see below), a *Notifications* panel (`#notifications`: the morning briefing on/off with an Email / Slack / Both switch, the Monday digest on/off, each saved at once, and a "Send now" button for each that queues the send and shows "Queued" or the error), password change, the default win probability per stage in play, health, sign-in. The account page's *Calendar feed* panel turns the private `.ics` link on, shows it once with a copy button, resets it or turns it off (both with a confirm), and shows when it was made and last fetched. |
+| `/contacts` | Table of contacts with search over name, job title and organization, filters for status, relation, activity and tags, a sort and an Archived switch; Export vCards, import, Scan card and New contact. With a tag filter, "Keep in touch…" applies in bulk. |
+| `/tasks` | Open tasks, soonest due first, with search, Show done, tags, a sort by due date or priority and Archived; tick them off in the list. Nav badge counts tasks due today or overdue. |
+| `/sequences` | Deals in a running outreach sequence, grouped by the step they are on, with the due date or "Late since"; links to `/account/sequences` to edit the sequences. |
+| `/approvals` | What agents propose, in tabs Pending / Approved / Rejected / Invalid; nothing is saved until approved (Agent API, below). Nav badge counts what is pending. |
+| `/system` | The running frontend and backend builds and the health of API and database (from `GET /health` and `GET /version`), with a Recheck button; superusers also see Worker and jobs (Worker and job status, below). |
+| `/account`, `/account/password`, `/account/stage-probabilities`, `/account/letter-sender`, `/account/company`, `/account/mfa`, `/account/api-tokens`, `/account/ai-research`, `/account/blocked-companies`, `/account/sequences`, `/forgot-password`, `/reset-password`, `/login` | The letter sender of the signed-in user and, for superusers, the company data (see Letters). Profile with the Appearance switch (Classic / New, see below), a *Notifications* panel (`#notifications`: the morning briefing on/off with an Email / Slack / Both switch, the Monday digest on/off, each saved at once, and a "Send now" button for each that queues the send and shows "Queued" or the error), password change, the default win probability per stage in play, two-factor sign-in, API tokens for agents, your own AI provider for research, the blocked companies, the outreach sequences, sign-in, and asking for and using a password-reset link. The account page's *Calendar feed* panel turns the private `.ics` link on, shows it once with a copy button, resets it or turns it off (both with a confirm), and shows when it was made and last fetched. |
 
 The sidebar groups the pages: **Today** (Dashboard, Tasks, Keep in touch,
 Approvals, Inbox), **Sales** (Leads, Deals, Sequences, Numbers),
@@ -1941,7 +1946,7 @@ proposals they stage for approval, #321.
 
 ## Worker and job status
 
-The System page (`/next/system`, #207) shows a superuser a **Worker and jobs**
+The System page (`/system`, #207) shows a superuser a **Worker and jobs**
 section, refreshed every 10 seconds: each worker with its last heartbeat (stale
 after 30 s without one, "No worker running" when none is live), per queue the
 jobs waiting, running and failed, those that succeeded in the last 24 hours and
@@ -2039,8 +2044,8 @@ directly (`app/job_status.py`) — check them when upgrading it.
   mail leaves. A network error, a 5xx or a 429 from Brevo is retried four times
   over six minutes; a refused key or sender fails the job at once; a mail still
   queued after 30 minutes (`MAIL_MAX_AGE_SECONDS`) is dropped. The pages are
-  frontend-next only: `/next/forgot-password` (linked from sign-in) and
-  `/next/reset-password#token=…` — the token in the fragment, so it never
+  `/forgot-password` (linked from sign-in) and
+  `/reset-password#token=…` — the token in the fragment, so it never
   reaches a server log. Invites use the same
   token. Links are single-use and expire after 12 hours
   (`PASSWORD_TOKEN_LIFETIME_SECONDS`). Redeeming one marks the address verified;
@@ -2198,15 +2203,17 @@ the frontend polls it to prompt a reload after a deploy.
 
 ## Tests
 
-- **Backend: 2,556 tests** (`cd backend && uv run pytest`). A scratch Postgres
+- **Backend** (`cd backend && uv run pytest`). A scratch Postgres
   database per session with its schema built once from the models; every table emptied
   before each test, and the session fails if the tests changed the schema; two
   accounts (Alice and Bob) with sessions opened directly, skipping the password hash.
   S3 is faked in memory for document tests. `uv run mypy app tests` is clean and
   gated in CI; `ruff check` and `ruff format --check` too.
-- **Frontend: 16 test files** (`cd frontend-next && npm test`, Vitest) covering
-  date and money formatting and labels, the API client's token renewal, and the
-  hooks that change the cache, with the API faked from its schema by MSW.
+- **Frontend** (`cd frontend-next && npm test`, Vitest) covering the pure logic
+  (dates, money, labels, search and filter helpers), the API client's token
+  renewal, the hooks that change the cache, and components and whole pages (forms,
+  dialogs, pickers, password reset, two-factor sign-in, card scan, data
+  retention), with the API faked from its schema by MSW.
 - **`ci/smoke.sh`** drives the real built images against Postgres and the S3 fixture:
   health, matching versions, the React bundle and its SPA fallback, admin
   creation, login, a 401 for anonymous requests, contact / document / deal /
@@ -2216,11 +2223,12 @@ the frontend polls it to prompt a reload after a deploy.
 
 ## Build and ship
 
-- **CI** (`.github/workflows/ci.yml`, on PR into `main`): backend tests +
-  frontend tests → build and push `ci-<short-head-sha>` → integration test with
-  `compose.ci.yml` and `ci/smoke.sh`, the application containers running with
-  the chart's hardening. A PR comment carries pass/fail counts,
-  failing test names and coverage.
+- **CI** (`.github/workflows/ci.yml`, on PR into `main`): backend tests and
+  frontend checks → build and push `ci-<short-head-sha>` → image scan (reports
+  only) and integration test with `compose.ci.yml` and `ci/smoke.sh`, the
+  application containers running with the chart's hardening. MCP server, Flux
+  entry point and Helm chart checks run too, without gating the builds. A PR comment carries pass/fail counts, failing test
+  names and coverage. Details in [README.md](README.md#cicd).
 - **Promote** (`.github/workflows/promote.yml`, on merge to `main`): re-tags
   the *same digest* that passed the integration test to `sha-<short-main-sha>`.
   Nothing is rebuilt, so nothing can drift between test and release. There is
