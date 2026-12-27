@@ -66,8 +66,9 @@ EXPOSE 8000
 # 503, the health probes included. It is sized for production: the audit
 # measured 201 MB at rest under the chart's 512 MB limit, and 100 unfinished
 # anonymous bodies of 2 MiB are about 200 MB, which still fits. Staging's 256Mi
-# can run out of memory first. The app caps one address at 20 unfinished
-# anonymous requests (app/ratelimit.py), so no single client reaches the limit.
+# can run out of memory first. The app caps unfinished requests at 20 per
+# address without a valid token and 40 per user (app/ratelimit.py), so no single
+# client reaches the limit.
 #
 # Migrations deliberately do not run here. Under a rolling update, or with more
 # than one replica, every starting pod would race the same `alembic upgrade

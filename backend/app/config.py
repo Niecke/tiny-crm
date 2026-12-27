@@ -101,6 +101,7 @@ class Settings(BaseSettings):
     # Unfinished requests without a valid token, per address and pod (#628).
     # Keep it well below uvicorn's --limit-concurrency (Dockerfile).
     rate_limit_ip_in_flight: int = 20
+    rate_limit_user_in_flight: int = 40
     # Expensive endpoints, per user and window: document uploads (stored and
     # rendered) and new captures.
     rate_limit_uploads: int = 30

@@ -17,8 +17,9 @@ what stops that.
 window per user or, without a valid access token, per address. The agent API is
 charged in app/auth/agent.py, where its tokens are verified.
 
-**Unfinished requests** without a valid access token are capped per address by
-InFlightCeilingMiddleware: uvicorn counts connections for all clients together.
+**Unfinished requests** are capped per user or, without a valid access token,
+per address by InFlightCeilingMiddleware: uvicorn counts connections for all
+clients together.
 """
 
 from __future__ import annotations
@@ -325,13 +326,15 @@ def _has_body(headers: Headers) -> bool:
 
 
 class InFlightCeilingMiddleware:
-    """At most so many unfinished requests per address without a valid token (#628).
+    """At most so many unfinished requests per client (#628).
 
     uvicorn's --limit-concurrency counts every client's connections together, and
     a body that is never finished holds one, so without this one client could
-    fill it and have everyone else, the probes included, answered 503. No path is
-    exempt: any route that reads a body can be held open. Counted in this
-    process, as the connections are.
+    fill it and have everyone else, the probes included, answered 503. A valid
+    access token counts against its user (signature and expiry only, so a
+    signed-out token still counts against the same user), anything else against
+    the address. No path is exempt: any route that reads a body can be held open.
+    Counted in this process, as the connections are.
 
     A refusal, and any answer given before the body has arrived, also closes the
     connection, which the unsent rest would otherwise keep open.
@@ -346,12 +349,14 @@ class InFlightCeilingMiddleware:
             await self.app(scope, receive, send)
             return
         request = Request(scope)
-        if bearer_claims(request.headers.get("authorization", "")) is not None:
-            await self.app(scope, receive, send)
-            return
-
-        key = _network(_client_ip(request))
-        if self._open[key] >= settings.rate_limit_ip_in_flight:
+        claims = bearer_claims(request.headers.get("authorization", ""))
+        if claims is not None:
+            key = f"user:{claims.user_id}"
+            limit = settings.rate_limit_user_in_flight
+        else:
+            key = f"ip:{_network(_client_ip(request))}"
+            limit = settings.rate_limit_ip_in_flight
+        if self._open[key] >= limit:
             refusal = _too_many_response(1)
             refusal.headers["Connection"] = "close"
             await refusal(scope, receive, send)

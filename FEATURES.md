@@ -2121,9 +2121,10 @@ directly (`app/job_status.py`) — check them when upgrading it.
   its token is verified; a request there that never reaches the token check
   (unknown path, wrong method, unreadable body) counts against the address.
 - **Unfinished requests** (#628): without a valid access token one address (an
-  IPv6 /64) may have 20 requests in progress (`RATE_LIMIT_IP_IN_FLIGHT`), no path
-  exempt, counted per pod; above that 429. Such a 429, and any answer to such a
-  request before its body has arrived, closes the connection.
+  IPv6 /64) may have 20 requests in progress (`RATE_LIMIT_IP_IN_FLIGHT`), a
+  signed-in user 40 (`RATE_LIMIT_USER_IN_FLIGHT`), no path exempt, counted per
+  pod; above that 429. Such a 429, and any answer given before the request's body
+  has arrived, closes the connection.
 - **Rate-limit counters** (`app/ratelimit_store.py`): in Redis (`REDIS_URL`),
   one ephemeral pod shared by the backend's pods. Without it, or while it is
   unreachable, each pod counts in its own memory: every limit still applies, per
@@ -2166,6 +2167,7 @@ All via env or `backend/.env` (see `.env.example`).
 | `REDIS_URL` | unset | rate-limit counters shared between pods; unset = in memory, per process. The chart and the full compose stack set it |
 | `RATE_LIMIT_USER_PER_MINUTE` / `RATE_LIMIT_IP_PER_MINUTE` | 300 / 120 | ceiling over all requests |
 | `RATE_LIMIT_IP_IN_FLIGHT` | 20 | unfinished requests per address without a valid token, per process |
+| `RATE_LIMIT_USER_IN_FLIGHT` | 40 | unfinished requests per signed-in user, per process |
 | `RATE_LIMIT_UPLOADS` / `RATE_LIMIT_CAPTURES` / `RATE_LIMIT_WINDOW_SECONDS` | 30 / 60 / 600 | per user |
 | `S3_ENDPOINT_URL` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_BUCKET` / `S3_REGION` | Versity Gateway locally, Hetzner Object Storage in production | bucket versioning is checked at boot |
 | `SLACK_WEBHOOK_URL` | unset | for the users who chose Slack; without it a Slack delivery is a failed job, and a real `send_briefing.py` run exits 2 |
