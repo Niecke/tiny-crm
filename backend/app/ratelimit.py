@@ -195,14 +195,17 @@ def limit_per_user(name: str, setting: str) -> Callable[..., Awaitable[None]]:
     """
 
     async def enforce(user: User = Depends(current_active_user)) -> None:
-        wait = await get_store().hit(
-            f"{name}:{user.id}", getattr(settings, setting), settings.rate_limit_window_seconds
-        )
-        if wait is not None:
-            logger.warning("User %s is over the %s limit, retry in %ds", user.id, name, wait)
-            raise _too_many(wait)
+        await charge_user(name, user.id, getattr(settings, setting))
 
     return enforce
+
+
+async def charge_user(name: str, user_id: object, limit: int) -> None:
+    """Count one call against the user's `name` budget of `limit` per window."""
+    wait = await get_store().hit(f"{name}:{user_id}", limit, settings.rate_limit_window_seconds)
+    if wait is not None:
+        logger.warning("User %s is over the %s limit, retry in %ds", user_id, name, wait)
+        raise _too_many(wait)
 
 
 def _too_many_response(wait: int) -> JSONResponse:

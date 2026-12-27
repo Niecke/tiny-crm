@@ -5,6 +5,7 @@ it: the upload guards, turning a reading into drafts, finding the company that
 is already on file, and filing the card without leaving half of it behind.
 """
 
+import asyncio
 import base64
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -40,6 +41,8 @@ from app.business_cards import (
 )
 from app.config import settings
 from app.jobs import business_cards as card_jobs
+from app.models.business_card import BusinessCardScanRow
+from app.models.card_limits import CardLimits
 from app.routers import business_cards, documents
 from app.routers.business_cards import (
     MAX_PHOTOS_BODY_BYTES,
@@ -1189,6 +1192,106 @@ async def test_an_outage_is_not_worded_as_a_rejection() -> None:
 
     with pytest.raises(TransientCardReadError, match="temporarily unavailable"):
         await _claude(handler).read([CardImage(JPEG, "image/jpeg")])
+
+
+# --- The cap on waiting scans (#630) -----------------------------------------
+
+Sessions = async_sessionmaker[AsyncSession]
+
+_TWO_WAITING = "2 cards are still waiting to be read. Try again when some of them are done."
+
+
+@pytest.fixture
+async def two_may_wait(session_factory: Sessions) -> None:
+    async with session_factory() as session:
+        session.add(
+            CardLimits(id=1, scans_per_window=30, imports_per_window=30, max_waiting_scans=2)
+        )
+        await session.commit()
+
+
+async def _add_scan(sessions: Sessions, account: Account, status: str) -> None:
+    async with sessions() as session:
+        session.add(BusinessCardScanRow(user_id=account.id, status=status))
+        await session.commit()
+
+
+@pytest.mark.usefixtures("two_may_wait")
+async def test_only_so_many_scans_may_wait(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    reader: FakeReader,
+    job_queue: InMemoryConnector,
+    run_jobs: RunJobs,
+) -> None:
+    for _ in range(2):
+        await _scan_id(client, alice)
+
+    refused = await _upload(client, alice, front=JPEG)
+    assert refused.status_code == 429, refused.text
+    assert refused.json() == {"detail": _TWO_WAITING}
+    assert "Retry-After" not in refused.headers
+    assert len(await _listed(client, alice)) == 2
+    assert len(job_queue.jobs) == 2
+    await _scan_id(client, bob)
+
+    # Read, they wait no longer.
+    await run_jobs()
+    assert {s["status"] for s in await _listed(client, alice)} == {"ready"}
+    await _scan_id(client, alice)
+
+
+@pytest.mark.usefixtures("two_may_wait")
+async def test_a_scan_being_read_counts_and_a_failed_one_does_not(
+    client: AsyncClient, alice: Account, reader: FakeReader, session_factory: Sessions
+) -> None:
+    await _add_scan(session_factory, alice, "failed")
+    await _add_scan(session_factory, alice, "reading")
+    await _scan_id(client, alice)
+
+    assert (await _upload(client, alice, front=JPEG)).status_code == 429
+
+
+@pytest.mark.usefixtures("two_may_wait")
+async def test_discarding_a_waiting_scan_makes_room(
+    client: AsyncClient, alice: Account, reader: FakeReader
+) -> None:
+    first = await _scan_id(client, alice)
+    await _scan_id(client, alice)
+    assert (await _upload(client, alice, front=JPEG)).status_code == 429
+
+    discarded = await client.delete(f"/business-cards/scans/{first}", headers=alice.headers)
+    assert discarded.status_code == 204
+
+    await _scan_id(client, alice)
+
+
+@pytest.mark.usefixtures("two_may_wait")
+async def test_uploads_arriving_together_cannot_pass_the_cap(
+    client: AsyncClient, alice: Account, reader: FakeReader
+) -> None:
+    responses = await asyncio.gather(*(_upload(client, alice, front=JPEG) for _ in range(5)))
+
+    assert sorted(r.status_code for r in responses) == [202, 202, 429, 429, 429]
+    assert len(await _listed(client, alice)) == 2
+
+
+async def test_one_waiting_card_is_named_in_the_singular(
+    client: AsyncClient, alice: Account, reader: FakeReader, session_factory: Sessions
+) -> None:
+    async with session_factory() as session:
+        session.add(
+            CardLimits(id=1, scans_per_window=30, imports_per_window=30, max_waiting_scans=1)
+        )
+        await session.commit()
+    await _scan_id(client, alice)
+
+    refused = await _upload(client, alice, front=JPEG)
+
+    assert refused.json() == {
+        "detail": "1 card is still waiting to be read. Try again when it is done."
+    }
 
 
 @pytest.mark.parametrize(

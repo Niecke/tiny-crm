@@ -43,13 +43,15 @@ from app.business_cards import (
     sniff_image_type,
     usable_box,
 )
+from app.card_limits import card_limits
 from app.config import settings
-from app.db import get_session
+from app.db import get_session, one_at_a_time
 from app.jobs.business_cards import read_business_card
 from app.models.business_card import BusinessCardScanRow
 from app.models.contact import Contact
 from app.models.organization import Organization
 from app.pdf_preview import render_preview
+from app.ratelimit import charge_user
 from app.routers.contacts import (
     _check_organization,
     _reject_orphan_rate,
@@ -256,7 +258,51 @@ async def find_organization(
     return None
 
 
-@router.post("/scan", response_model=CardScanRead, status_code=202)
+# Two budgets (#630): every card takes one scan and one import.
+async def _charge_scan(
+    session: AsyncSession = Depends(get_session), user: User = Depends(current_active_user)
+) -> None:
+    await charge_user("card-scans", user.id, (await card_limits(session)).scans_per_window)
+
+
+async def _charge_import(
+    session: AsyncSession = Depends(get_session), user: User = Depends(current_active_user)
+) -> None:
+    await charge_user("card-imports", user.id, (await card_limits(session)).imports_per_window)
+
+
+async def _check_waiting_scans(session: AsyncSession, user: User) -> None:
+    """429 when the user has as many scans waiting to be read as allowed.
+
+    Holds a lock until the transaction ends, so the count still stands when the
+    caller's new scan is committed: uploads arriving together cannot all pass.
+    """
+    await one_at_a_time(session, f"card-scans:{user.id}")
+    limit = (await card_limits(session)).max_waiting_scans
+    waiting = await session.scalar(
+        select(func.count())
+        .select_from(BusinessCardScanRow)
+        .where(
+            BusinessCardScanRow.user_id == user.id,
+            BusinessCardScanRow.status.in_(("pending", "reading")),
+        )
+    )
+    if (waiting or 0) >= limit:
+        cards = "1 card is" if waiting == 1 else f"{waiting} cards are"
+        when = "it is done" if waiting == 1 else "some of them are done"
+        # No Retry-After: when there is room again depends on the worker.
+        raise HTTPException(
+            status_code=429,
+            detail=f"{cards} still waiting to be read. Try again when {when}.",
+        )
+
+
+@router.post(
+    "/scan",
+    response_model=CardScanRead,
+    status_code=202,
+    dependencies=[Depends(_charge_scan)],
+)
 @max_body(MAX_PHOTOS_BODY_BYTES, _PHOTOS_TOO_LARGE)
 async def scan_business_card(
     front: Annotated[UploadFile, File(description="Photo of the card's front")],
@@ -277,6 +323,7 @@ async def scan_business_card(
         )
     front_image = await _read_image(front, "front")
     back_image = await _read_image(back, "back") if back is not None else None
+    await _check_waiting_scans(session, user)
     scan = BusinessCardScanRow(
         user_id=user.id,
         front=front_image.data,
@@ -380,7 +427,12 @@ async def discard_card_scan(
     await session.commit()
 
 
-@router.post("/import", response_model=ContactRead, status_code=201)
+@router.post(
+    "/import",
+    response_model=ContactRead,
+    status_code=201,
+    dependencies=[Depends(_charge_import)],
+)
 @max_body(MAX_PHOTOS_BODY_BYTES, _PHOTOS_TOO_LARGE)
 async def import_business_card(
     card: Annotated[Json[BusinessCardImport], Form(description="The corrected card, as JSON")],

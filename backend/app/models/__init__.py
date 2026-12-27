@@ -24,6 +24,7 @@ from app.auth.mail_inbox import InboundMail, MailInbox
 from app.models import next_step  # noqa: F401
 from app.models.business_card import BusinessCardScanRow
 from app.models.capture import Capture
+from app.models.card_limits import CardLimits
 from app.models.contact import Contact
 from app.models.deal import Deal, DealStageEvent
 from app.models.document import Document
@@ -55,6 +56,7 @@ __all__ = [
     "BusinessCardScanRow",
     "CalendarFeed",
     "Capture",
+    "CardLimits",
     "CompanySettings",
     "Contact",
     "Deal",

@@ -9317,6 +9317,78 @@
         ]
       }
     },
+    "/admin/card-limits": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Read Card Limits",
+        "description": "The limits in force: the saved ones, else the defaults.",
+        "operationId": "read_card_limits_admin_card_limits_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardLimitsRead"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Put Card Limits",
+        "description": "Replace the limits. They apply from the next request. The last save wins.",
+        "operationId": "put_card_limits_admin_card_limits_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardLimitsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardLimitsRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/tags": {
       "get": {
         "tags": [
@@ -14686,6 +14758,63 @@
         "type": "object",
         "title": "CardContactDraft",
         "description": "The person on the card, as read. Unchecked: the operator corrects it\nbefore anything is filed."
+      },
+      "CardLimitsRead": {
+        "properties": {
+          "scans_per_window": {
+            "type": "integer",
+            "title": "Scans Per Window"
+          },
+          "imports_per_window": {
+            "type": "integer",
+            "title": "Imports Per Window"
+          },
+          "max_waiting_scans": {
+            "type": "integer",
+            "title": "Max Waiting Scans"
+          },
+          "window_seconds": {
+            "type": "integer",
+            "title": "Window Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scans_per_window",
+          "imports_per_window",
+          "max_waiting_scans",
+          "window_seconds"
+        ],
+        "title": "CardLimitsRead"
+      },
+      "CardLimitsUpdate": {
+        "properties": {
+          "scans_per_window": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Scans Per Window"
+          },
+          "imports_per_window": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Imports Per Window"
+          },
+          "max_waiting_scans": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Max Waiting Scans"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scans_per_window",
+          "imports_per_window",
+          "max_waiting_scans"
+        ],
+        "title": "CardLimitsUpdate"
       },
       "CardOrganizationDraft": {
         "properties": {

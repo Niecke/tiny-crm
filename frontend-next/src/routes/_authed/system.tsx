@@ -2,6 +2,7 @@ import { queryOptions, useIsFetching, useQuery, useQueryClient } from '@tanstack
 import { createFileRoute } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { type Api, unwrap } from '../../api/client'
+import { CardLimits } from '../../components/CardLimitsForm'
 import { Integrations } from '../../components/Integrations'
 import { Button } from '../../components/ui/Button'
 import { WorkerJobs } from '../../components/WorkerJobs'
@@ -257,6 +258,8 @@ function SystemPage() {
       <Integrations api={api} />
 
       <WorkerJobs api={api} />
+
+      <CardLimits api={api} />
     </div>
   )
 }

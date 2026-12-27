@@ -1,9 +1,11 @@
 """Limits on expensive endpoints and the ceiling over every request (#245)."""
 
 import asyncio
+import json
 
 import pytest
 from httpx2 import AsyncClient, Response
+from procrastinate.testing import InMemoryConnector
 from starlette.datastructures import Headers
 from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -71,6 +73,83 @@ async def test_captures_are_limited_per_user(
     assert (await _capture(client, bob)).status_code == 201
     # Reading is not creating.
     assert (await client.get("/captures/", headers=alice.headers)).status_code == 200
+
+
+# --- business cards (#630) -----------------------------------------------------
+
+
+@pytest.fixture
+async def two_cards(client: AsyncClient, root: Account, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "anthropic_api_key", "test-key")
+    saved = await client.put(
+        "/admin/card-limits",
+        json={"scans_per_window": 2, "imports_per_window": 2, "max_waiting_scans": 20},
+        headers=root.headers,
+    )
+    assert saved.status_code == 200, saved.text
+
+
+async def _scan(client: AsyncClient, account: Account) -> Response:
+    return await client.post(
+        "/business-cards/scan",
+        files={"front": ("front.jpg", b"\xff\xd8\xff card", "image/jpeg")},
+        headers=account.headers,
+    )
+
+
+async def _import(client: AsyncClient, account: Account, name: str = "Jo Doe") -> Response:
+    card = json.dumps({"contact": {"name": name}})
+    return await client.post("/business-cards/import", data={"card": card}, headers=account.headers)
+
+
+@pytest.mark.usefixtures("two_cards")
+async def test_card_scans_are_limited_per_user(
+    client: AsyncClient, alice: Account, bob: Account, job_queue: InMemoryConnector
+) -> None:
+    for _ in range(2):
+        assert (await _scan(client, alice)).status_code == 202
+
+    _assert_limited(await _scan(client, alice), settings.rate_limit_window_seconds)
+
+    assert len(job_queue.jobs) == 2
+    listed = await client.get("/business-cards/scans", headers=alice.headers)
+    assert listed.status_code == 200
+    assert len(listed.json()) == 2
+    assert (await _scan(client, bob)).status_code == 202
+
+
+@pytest.mark.usefixtures("two_cards")
+async def test_card_imports_are_limited_per_user(
+    client: AsyncClient, alice: Account, bob: Account
+) -> None:
+    for _ in range(2):
+        assert (await _import(client, alice)).status_code == 201
+
+    _assert_limited(await _import(client, alice, "Refused"), settings.rate_limit_window_seconds)
+
+    contacts = (await client.get("/contacts/", headers=alice.headers)).json()
+    assert [c["name"] for c in contacts["items"]] == ["Jo Doe", "Jo Doe"]
+    assert (await _import(client, bob)).status_code == 201
+
+
+@pytest.mark.usefixtures("two_cards")
+async def test_card_scans_and_imports_have_their_own_budgets(
+    client: AsyncClient, alice: Account
+) -> None:
+    for _ in range(2):
+        assert (await _scan(client, alice)).status_code == 202
+    assert (await _scan(client, alice)).status_code == 429
+
+    assert (await _import(client, alice)).status_code == 201
+
+
+@pytest.mark.usefixtures("two_cards")
+async def test_used_up_card_imports_do_not_block_scans(client: AsyncClient, alice: Account) -> None:
+    for _ in range(2):
+        assert (await _import(client, alice)).status_code == 201
+    assert (await _import(client, alice)).status_code == 429
+
+    assert (await _scan(client, alice)).status_code == 202
 
 
 # --- the general ceiling ------------------------------------------------------
