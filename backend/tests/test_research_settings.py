@@ -178,7 +178,7 @@ async def test_one_private_address_among_several_refuses_the_host(
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (a, 443)) for a in addresses]
 
     monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
-    await check_url("https://llm.example.com/v1")
+    assert await check_url("https://llm.example.com/v1") == ["93.184.216.34"]
 
     addresses.append("192.168.1.10")
     with pytest.raises(ResearchError):
@@ -196,9 +196,21 @@ async def test_the_name_resolved_is_the_name_connected_to(
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
 
     monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
-    await check_url("https://faß.example.com/v1")
+    assert await check_url("https://faß.example.com/v1") == ["93.184.216.34"]
 
     assert asked == ["xn--fa-hia.example.com"]
+
+
+async def test_a_name_without_addresses_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "research_allow_private_hosts", False)
+
+    async def resolve(*args: Any, **kwargs: Any) -> list[tuple[Any, ...]]:
+        return []
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
+
+    with pytest.raises(ResearchError, match="could not be resolved"):
+        await check_url("https://llm.example.com/v1")
 
 
 async def test_removing_the_settings(
