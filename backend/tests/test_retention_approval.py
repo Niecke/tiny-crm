@@ -20,6 +20,7 @@ from app import retention
 from app.auth.users import User
 from app.briefing import Briefing, DayWindow, briefing_mail, gather_briefing, render_slack
 from app.jobs import jobs_app
+from app.leads import company_key, is_blocked
 from app.models import (
     AgentProposal,
     AuditEvent,
@@ -31,6 +32,7 @@ from app.models import (
     GoogleContactLink,
     GooglePendingDelete,
     Interaction,
+    LeadBlock,
     LeadCandidate,
     Letter,
     Organization,
@@ -561,7 +563,11 @@ async def test_a_refused_file_erase_keeps_the_rows_and_is_retried_at_night(
     job_queue: InMemoryConnector,
     store: Store,
 ) -> None:
-    await seed_acme(session_factory, alice)
+    acme = await seed_acme(session_factory, alice)
+    async with session_factory() as session:
+        org = await session.get_one(Organization, acme.ids["organization"])
+        org.do_not_contact = True
+        await session.commit()
     await _due_contact(session_factory, alice, "other")
     store.broken = {"docs/offer"}
     await _nightly(run_jobs)
@@ -575,6 +581,7 @@ async def test_a_refused_file_erase_keeps_the_rows_and_is_retried_at_night(
     assert await _pending(client, alice) == 1
     for model in (Organization, Contact, Document, Letter, Interaction):
         assert await count(session_factory, model) == 1, model.__name__
+    assert await count(session_factory, LeadBlock) == 0
     assert _failed_jobs(job_queue) == ["erase_approved"]
     kept = await client.post(f"/retention/{entry['id']}/keep", headers=alice.headers)
     assert kept.status_code == 409
@@ -583,6 +590,88 @@ async def test_a_refused_file_erase_keeps_the_rows_and_is_retried_at_night(
     await _nightly(run_jobs, slot=1)
     assert await _entries(client, alice) == []
     assert await count(session_factory, Organization) == 0
+
+
+async def _due_organization(sessions: Sessions, account: Account, **fields: Any) -> None:
+    async with sessions() as session:
+        org = await organization(session, account, **fields)
+        await contact(session, account, organization_id=org.id, source="outbound")
+        await session.commit()
+
+
+async def test_erasing_a_do_not_contact_organization_leaves_its_block_as_it_is(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    await _due_organization(session_factory, alice, do_not_contact=True)
+    blocked_at = datetime(2025, 1, 2, tzinfo=UTC)
+    async with session_factory() as session:
+        await add(
+            session,
+            LeadBlock(
+                user_id=alice.id,
+                name_key=company_key("Acme"),
+                company_name="Acme",
+                reason="objection",
+                blocked_at=blocked_at,
+                note="letter of 1 Jan",
+            ),
+        )
+        await session.commit()
+    await _nightly(run_jobs)
+    [entry] = await _entries(client, alice)
+
+    await _approve(client, alice, entry["id"])
+    await run_jobs()
+
+    assert await count(session_factory, Organization) == 0
+    assert await count(session_factory, Contact) == 0
+    async with session_factory() as session:
+        [block] = await session.scalars(select(LeadBlock))
+        assert (block.company_name, block.reason, block.note) == (
+            "Acme",
+            "objection",
+            "letter of 1 Jan",
+        )
+        assert block.blocked_at == blocked_at
+
+
+async def test_erasing_a_do_not_contact_organization_without_a_block_adds_one(
+    client: AsyncClient,
+    session_factory: Sessions,
+    alice: Account,
+    bob: Account,
+    run_jobs: RunJobs,
+) -> None:
+    await _due_organization(session_factory, alice, do_not_contact=True)
+    await _nightly(run_jobs)
+    [entry] = await _entries(client, alice)
+    before = datetime.now(UTC)
+
+    await _approve(client, alice, entry["id"])
+    await run_jobs()
+
+    assert await count(session_factory, Organization) == 0
+    async with session_factory() as session:
+        [block] = await session.scalars(select(LeadBlock))
+        assert (block.company_name, block.reason) == ("Acme GmbH", "other")
+        assert block.note == "Added when the organization was deleted (data retention)"
+        assert before <= block.blocked_at <= datetime.now(UTC)
+        assert await is_blocked(session, alice.id, "ACME Ges.m.b.H.")
+        assert not await is_blocked(session, bob.id, "Acme GmbH")
+
+
+async def test_erasing_an_organization_that_may_be_contacted_adds_no_block(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    await _due_organization(session_factory, alice)
+    await _nightly(run_jobs)
+    [entry] = await _entries(client, alice)
+
+    await _approve(client, alice, entry["id"])
+    await run_jobs()
+
+    assert await count(session_factory, Organization) == 0
+    assert await count(session_factory, LeadBlock) == 0
 
 
 async def test_proposals_that_only_name_an_erased_record_go_too(

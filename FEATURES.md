@@ -1184,7 +1184,8 @@ with `do_not_contact = true` and a change-history entry. Posting a company that
 is already blocked updates its block; an `objection` is never replaced by
 `deleted` or `other` (409). `DELETE /leads/blocks/{id}` removes a block entered
 by mistake (another user's is a 404); the erased lead data does not come back.
-Deals, contacts and documents of an organization are not touched.
+Deals, contacts and documents of an organization are not touched. The marked
+organization counts as outreach for retention (Personal data, below).
 **Account → Blocked companies** lists the blocks with their expiry date, records
 a new one after a confirmation and removes one.
 
@@ -1493,7 +1494,10 @@ days at the latest (Business card scanning, above).
 
 **Outreach data** that never became a relationship is *marked* two years after
 the last contact, and deleted only once approved (#596; the rule is in GDPR.md,
-section 3, and `app/retention.py`). The page **Data retention** (`/retention`,
+section 3, and `app/retention.py`). An organization marked do not contact counts
+as outreach, since an objection erases the lead that showed it; approving its
+deletion keeps the company on the block list, adding a block (`reason: other`) if
+its name has none. The page **Data retention** (`/retention`,
 after Approvals, with a count) lists each entry — an organization with its
 contacts, a lone contact, or a lone deal — with its last contact and what would
 go. **Delete** (one) and **Delete all** ask first; **Keep** sets the keep flag.
