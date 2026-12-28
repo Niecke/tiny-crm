@@ -16,6 +16,7 @@ import re
 import secrets
 import unicodedata
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -116,13 +117,18 @@ def provider_for(
     return Provider(client, searches)
 
 
-async def note_outcome(session: AsyncSession, user_id: UUID, error: str | None) -> None:
+async def note_outcome(
+    session: AsyncSession, user_id: UUID, error: str | None, *, version: datetime
+) -> None:
     """Keep on the user's settings whether their provider just worked, for the
     System page (app/integration_overview.py). `error` must be safe to show.
+
+    `version` is the `updated_at` of the settings the call used, read before the
+    call: if they were saved again or removed meanwhile, nothing is written.
     The caller commits."""
     await session.execute(
         update(ResearchSettings)
-        .where(ResearchSettings.user_id == user_id)
+        .where(ResearchSettings.user_id == user_id, ResearchSettings.updated_at == version)
         .values(
             last_failed_at=None if error is None else func.now(),
             last_error=error,

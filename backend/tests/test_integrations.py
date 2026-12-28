@@ -15,7 +15,7 @@ from httpx2 import AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from app import integration_overview, integrations, storage
+from app import integration_overview, integrations, jobs, storage
 from app.auth.users import User
 from app.config import WorkerPool, settings
 from app.db import get_session
@@ -257,6 +257,55 @@ async def test_the_newest_report_counts(
     await report(session_factory, "new")
 
     assert (await read(client, root))["cards"]["state"] == "set_up"
+
+
+OTHER_QUEUES = [q for q in ALL_QUEUES if q != jobs.CARDS_QUEUE]
+
+
+async def test_a_pool_of_other_queues_does_not_speak_for_an_integration(
+    client: AsyncClient, root: Account, session_factory: Sessions, configured: None
+) -> None:
+    await report(session_factory, "cards", queues=[jobs.CARDS_QUEUE], age=timedelta(1))
+    await report(
+        session_factory,
+        "rest",
+        queues=OTHER_QUEUES,
+        missing={"cards": ["ANTHROPIC_API_KEY"]},
+    )
+
+    assert (await read(client, root))["cards"]["state"] == "set_up"
+
+
+async def test_an_older_report_of_the_serving_pool_still_counts(
+    client: AsyncClient, root: Account, session_factory: Sessions, configured: None
+) -> None:
+    await report(
+        session_factory,
+        "mail",
+        queues=[jobs.MAIL_QUEUE],
+        missing={"mail": ["BREVO_API_KEY"]},
+        age=timedelta(1),
+    )
+    await report(session_factory, "cards", queues=[jobs.CARDS_QUEUE])
+
+    mail = (await read(client, root))["mail"]
+
+    assert mail["state"] == "not_set_up"
+    assert mail["missing"] == [{"name": "BREVO_API_KEY", "where": "worker"}]
+
+
+async def test_with_no_pool_serving_the_queue_the_newest_report_counts(
+    client: AsyncClient, root: Account, session_factory: Sessions, configured: None
+) -> None:
+    await report(session_factory, "old", queues=OTHER_QUEUES, age=timedelta(1))
+    await report(
+        session_factory,
+        "new",
+        queues=OTHER_QUEUES,
+        missing={"cards": ["ANTHROPIC_API_KEY"]},
+    )
+
+    assert (await read(client, root))["cards"]["state"] == "not_set_up"
 
 
 async def test_a_failure_shows_until_the_next_success(
@@ -605,12 +654,12 @@ async def test_a_good_test_does_not_clear_a_refused_read(
 @pytest.mark.parametrize(
     "code", ["InvalidAccessKeyId", "SignatureDoesNotMatch", "SlowDown", "InternalError", "503"]
 )
-@pytest.mark.parametrize("operation", ["read", "erase"])
+@pytest.mark.parametrize("operation", ["read", "write", "erase"])
 async def test_a_good_test_clears_a_fault_of_the_store_itself(
     client: AsyncClient,
     root: Account,
     monkeypatch: pytest.MonkeyPatch,
-    operation: Literal["read", "erase"],
+    operation: Literal["read", "write", "erase"],
     code: str,
 ) -> None:
     error = s3_error(code)

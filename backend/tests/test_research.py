@@ -696,3 +696,45 @@ async def test_a_key_the_worker_cannot_read_is_noted(
         row = await session.get(ResearchSettings, alice.id)
         assert row is not None
         assert row.last_error == "A stored API key cannot be read; enter it again"
+
+
+@pytest.mark.parametrize("old_run", ["fails", "works"])
+async def test_a_run_of_replaced_settings_changes_nothing_on_the_new_ones(
+    client: AsyncClient,
+    alice: Account,
+    fake: FakeResearch,
+    run_jobs: RunJobs,
+    session_factory: async_sessionmaker[AsyncSession],
+    old_run: str,
+) -> None:
+    organization_id = await organization(client, alice)
+    await set_up(client, alice)
+    # A failure recorded on the new settings, which a good old run must leave.
+    new_error = "refused the API key" if old_run == "works" else None
+
+    async def replace_settings() -> None:
+        await set_up(client, alice, model_name="another-model")
+        if new_error is None:
+            return
+        async with session_factory() as session:
+            await session.execute(
+                update(ResearchSettings).values(
+                    last_failed_at=func.now(),
+                    last_error=new_error,
+                    updated_at=ResearchSettings.updated_at,
+                )
+            )
+            await session.commit()
+
+    fake.meanwhile = replace_settings
+    if old_run == "fails":
+        fake.llm_error = ResearchError("The LLM provider did not answer in time")
+
+    run = await run_one(client, alice, run_jobs, "organization", organization_id)
+
+    assert run["status"] == ("failed" if old_run == "fails" else "succeeded")
+    async with session_factory() as session:
+        row = await session.get(ResearchSettings, alice.id)
+        assert row is not None
+        assert row.last_error == new_error
+        assert (row.last_failed_at is not None) == (new_error is not None)
