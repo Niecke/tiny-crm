@@ -1,10 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
+import { useState } from 'react'
 import type { ContactRead, InteractionRead, TaskRead } from '../../api/types'
 import { contactTimelineQuery, type TimelineFilters } from '../../contacts'
 import type { useToggleHappened } from '../../interactions'
 import type { useToggleDone } from '../../tasks'
+import { QuickNoteDialog } from '../QuickNote'
 import { TimelineFeed } from '../TimelineFeed'
+import { Button } from '../ui/Button'
 import { Segmented } from '../ui/Segmented'
 
 export function TimelinePanel({
@@ -23,6 +26,7 @@ export function TimelinePanel({
   interactionToggle: ReturnType<typeof useToggleHappened>
 }) {
   const { api } = useRouteContext({ from: '/_authed' })
+  const [addingNote, setAddingNote] = useState(false)
   const timeline = useQuery(contactTimelineQuery(api, c.id, filter))
   const { toggle, pendingId, error: toggleError } = taskToggle
   const { toggle: toggleInteraction, pendingId: pendingInteraction, error: toggleInteractionError } = interactionToggle
@@ -38,6 +42,7 @@ export function TimelinePanel({
             { value: 'task', label: 'Tasks' },
             { value: 'deal', label: 'Deals' },
             { value: 'document', label: 'Documents' },
+            { value: 'note', label: 'Notes' },
             { value: 'change', label: 'Changes' },
           ]}
           value={type}
@@ -53,7 +58,11 @@ export function TimelinePanel({
         >
           Add task
         </Link>
+        <Button variant="quiet" onPress={() => setAddingNote(true)}>
+          Add note
+        </Button>
       </div>
+      <QuickNoteDialog isOpen={addingNote} onOpenChange={setAddingNote} link={{ contact: c }} />
       {toggleError && (
         <p className="form-error" role="alert">
           Could not update the task: {toggleError.message}

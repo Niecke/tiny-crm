@@ -32,7 +32,6 @@ async function open(search: (q: string) => SearchGroup[] | null = () => []) {
   const searches: string[] = []
   server.use(
     http.get('/users/me', ({ response }) => response(200).json(me())),
-    http.get('/captures/count', ({ response }) => response(200).json({ new: 0 })),
     http.get('/proposals/count', ({ response }) => response(200).json({ pending: 0 })),
     http.get('/retention/count', ({ response }) => response(200).json({ pending: 0 })),
     http.get('/tasks/', ({ response }) => response(200).json({ items: [], total: 0, skip: 0, limit: 1 })),

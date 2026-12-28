@@ -204,6 +204,35 @@ describe('contact page', () => {
     expect(await screen.findByText(/Repeated: “Call back” is due again/)).toBeInTheDocument()
   }, 20000)
 
+  test('lists a note on the timeline and filters for notes', async () => {
+    const asked: (string | null)[] = []
+    open()
+    server.use(
+      http.get('/contacts/{contact_id}/timeline', ({ request, response }) => {
+        asked.push(new URL(request.url).searchParams.get('types'))
+        return response(200).json(
+          page([
+            {
+              id: 'note-1',
+              item_type: 'note' as const,
+              timestamp: '2026-11-03T10:00:00Z',
+              title: 'Met at the meetup',
+              description: 'Wants a quote',
+              metadata: {},
+            },
+          ]),
+        )
+      }),
+    )
+    await loaded()
+    expect(await screen.findByRole('link', { name: 'Met at the meetup' }, slow)).toHaveAttribute('href', '/notes/note-1')
+    expect(screen.getByText('Note', { selector: '.badge' })).toBeInTheDocument()
+    expect(screen.getByText('Wants a quote')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: 'Notes' }))
+    await waitFor(() => expect(asked).toContain('note'))
+    expect(screen.getByRole('button', { name: 'Add note' })).toBeInTheDocument()
+  }, 20000)
+
   test('marks an interaction as happened', async () => {
     const { calls } = open({ url: '/contacts/contact-1?tab=interactions' })
     await loaded()

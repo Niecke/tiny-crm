@@ -12,7 +12,6 @@ import {
 } from 'react-aria-components'
 import { logout, meQuery } from '../auth'
 import { releaseSession } from '../session'
-import { captureCountQuery } from '../captures'
 import { navGroups, useCollapsedGroups } from '../nav'
 import { proposalCountQuery } from '../proposals'
 import { retentionCountQuery } from '../retention'
@@ -21,7 +20,7 @@ import { useOpenOnEntry } from '../useOpenOnEntry'
 import { dueCountQuery } from '../watches'
 import { CommandPalette, CommandSearch } from './CommandPalette'
 import { GlobalSearch } from './GlobalSearch'
-import { QuickCaptureButton } from './QuickCapture'
+import { QuickNoteButton } from './QuickNote'
 import { Button } from './ui/Button'
 
 // Baked in by the Dockerfile; unset on the dev server, where the footer shows
@@ -34,10 +33,6 @@ const appVersion = import.meta.env.VITE_APP_VERSION
 // sidebar on a desktop and floats bottom right on a phone.
 export function AppShell({ children }: { children: ReactNode }) {
   const { api } = useRouteContext({ from: '/_authed' })
-  // Waiting captures, on the Inbox entry: the inbox is the one list nothing
-  // else in the app would ever surface.
-  const { data: inbox } = useQuery(captureCountQuery(api))
-  const waiting = inbox?.new ?? 0
   // Changes an agent proposed, waiting for a yes or a no. Nothing else would
   // tell the operator they are there.
   // Asked again every minute: AI research adds to it from the background (#322).
@@ -62,7 +57,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const counts: Counts = {
     '/tasks': { count: dueTasks, label: `${dueTasks} due` },
     '/approvals': { count: approvals, label: `${approvals} pending` },
-    '/inbox': { count: waiting, label: `${waiting} waiting` },
     '/watches': { count: due, label: `${due} due` },
     '/retention': { count: deletions, label: `${deletions} due for deletion` },
   }
@@ -78,11 +72,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           variant="quiet"
           className="menu-button"
           onPress={() => setMenuOpen(true)}
-          aria-label={menuLabel(waiting, approvals, deletions)}
+          aria-label={menuLabel(approvals, deletions)}
         >
-          {waiting + approvals + deletions > 0 && (
+          {approvals + deletions > 0 && (
             <span className="nav-count" aria-hidden="true">
-              {waiting + approvals + deletions}
+              {approvals + deletions}
             </span>
           )}
           <span className="menu-icon" aria-hidden="true" />
@@ -91,7 +85,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <aside className="sidebar">
         <div className="brand">tinyCRM</div>
-        <QuickCaptureButton className="quick-note-sidebar" />
+        <QuickNoteButton className="quick-note-sidebar" />
         <NavLinks {...navProps} />
         <Account />
       </aside>
@@ -119,7 +113,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <CommandPalette />
 
-      <QuickCaptureButton className="quick-note-fab" />
+      <QuickNoteButton className="quick-note-fab" />
       <main className="main">
         {/* Above every page, so finding something never starts with
             guessing which list it is in. */}
@@ -132,9 +126,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   )
 }
 
-function menuLabel(waiting: number, approvals: number, deletions: number): string {
+function menuLabel(approvals: number, deletions: number): string {
   const parts = [
-    waiting > 0 && `${waiting} waiting in the inbox`,
     approvals > 0 && `${approvals} pending approval`,
     deletions > 0 && `${deletions} due for deletion`,
   ].filter(Boolean)

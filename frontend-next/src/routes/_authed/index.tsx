@@ -211,20 +211,12 @@ function Queues({ briefing }: { briefing: BriefingRead | undefined }) {
   // briefing leaves out a contact whose only reason is a lost deal it lists.
   const keepInTouch = useQuery(keepInTouchQuery(api))
 
-  const captures = briefing?.captures_waiting
-  const oldest = captures?.reduce((max, c) => Math.max(max, c.days_waiting), 0)
   const watches = briefing?.watches_due
   const neverSwept = watches?.filter((w) => w.never_swept).length
 
   return (
     <aside className="panel queues" aria-label="Waiting">
       <ul className="rows">
-        <Queue
-          label="Inbox"
-          count={captures?.length}
-          hint={oldest ? `oldest waiting ${daysText(oldest)}` : undefined}
-          alert
-        />
         <Queue
           label="Sources to sweep"
           count={watches?.length}

@@ -8,6 +8,7 @@ import { DealInteractions } from './DealInteractions'
 import { DealLetters } from './DealLetters'
 import { DealProjects } from './DealProjects'
 import { DealTasks } from './DealTasks'
+import { LinkedNotes } from './LinkedNotes'
 
 // The deal page's linked records, one tab each. A section goes inside its
 // TabPanel, never around it: React Aria also renders the children of Tabs in a
@@ -65,6 +66,9 @@ export function DealTabs({
       </TabPanel>
       <TabPanel id="projects" className="panel-body">
         <DealProjects api={api} dealId={dealId} />
+      </TabPanel>
+      <TabPanel id="notes" className="panel-body">
+        <LinkedNotes link={{ deal: { id: dealId, title: deal.title } }} />
       </TabPanel>
     </Tabs>
   )

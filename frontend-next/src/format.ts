@@ -36,7 +36,7 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-// Whole calendar days from `iso` to today, in the browser's timezone: captured
+// Whole calendar days from `iso` to today, in the browser's timezone: written
 // yesterday at 23:50 is one day ago this morning, as the briefing counts it.
 export function daysSince(iso: string, now: Date = new Date()): number {
   const then = new Date(iso)
