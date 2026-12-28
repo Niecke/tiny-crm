@@ -1608,6 +1608,8 @@ a {
   gap: var(--space-4);
   padding: var(--space-5);
   outline: none;
+  /* A confirmation names its record, and a note's title can be a long link. */
+  overflow-wrap: anywhere;
 }
 
 .dialog-title {
@@ -3497,6 +3499,11 @@ textarea.input {
 .popover.global-search-popover {
   width: max(var(--trigger-width), min(520px, calc(100vw - 2 * var(--space-4))));
   max-height: min(480px, 70vh);
+}
+
+/* A shared link has no place to break by itself. */
+.global-search-popover .listbox-item {
+  overflow-wrap: anywhere;
 }
 
 .global-search-section + .global-search-section,
