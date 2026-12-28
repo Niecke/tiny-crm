@@ -48,11 +48,11 @@ from app.models.attention import (
     untouched,
     window_start,
 )
-from app.models.capture import Capture
 from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.document import Document, document_contacts
 from app.models.interaction import Interaction, interaction_contacts
+from app.models.note import Note
 from app.models.organization import Organization
 from app.models.project import Project
 from app.models.task import Task
@@ -549,6 +549,21 @@ def _timeline_documents(contact_id: UUID, user_id: UUID, archived: bool) -> Sele
     )
 
 
+def _timeline_notes(contact_id: UUID, user_id: UUID, archived: bool) -> Select[Any]:
+    # The first line is the title, the rest the description, NULL without one.
+    newline = literal("\n")
+    at = func.strpos(Note.body, newline)
+    rest = case((at > 0, func.substr(Note.body, at + 1)))
+    return select(
+        Note.id.label("id"),
+        literal("note").label("item_type"),
+        Note.created_at.label("timestamp"),
+        func.split_part(Note.body, newline, 1).label("title"),
+        rest.label("description"),
+        func.jsonb_build_object().label("metadata"),
+    ).where(Note.contact_id == contact_id, Note.user_id == user_id, archived_is(Note, archived))
+
+
 def _timeline_changes(contact_id: UUID, user_id: UUID, archived: bool) -> Select[Any]:
     # History is never archived, so `archived` does not filter it.
     return select(
@@ -582,6 +597,7 @@ _TIMELINE_BUILDERS: dict[TimelineItemType, TimelineBuilder] = {
     "task": _timeline_tasks,
     "deal": _timeline_deals,
     "document": _timeline_documents,
+    "note": _timeline_notes,
     "change": _timeline_changes,
 }
 
@@ -740,8 +756,8 @@ async def apply_merge(
     # Through the ORM rather than bulk UPDATEs, so every moved record gets its
     # version bump — a form still open on the old contact is refused (409)
     # instead of putting the record back — and its own history entry.
-    moved: list[Deal | Task | Capture] = []
-    for model in (Deal, Task, Capture):
+    moved: list[Deal | Task | Note] = []
+    for model in (Deal, Task, Note):
         moved.extend(
             await session.scalars(
                 select(model).where(model.contact_id == duplicate.id, model.user_id == user.id)

@@ -19,9 +19,8 @@ from app.briefing import Briefing, DayWindow, gather_briefing
 from app.config import settings
 from app.db import get_session
 from app.keep_in_touch import DueContact
-from app.models import Capture, Deal, Interaction, Task, Watch
+from app.models import Deal, Interaction, Task, Watch
 from app.schemas.briefing import (
-    BriefingCapture,
     BriefingDeal,
     BriefingInteraction,
     BriefingKeepInTouch,
@@ -82,19 +81,6 @@ def _watch(watch: Watch, window: DayWindow) -> BriefingWatch:
         next_due_at=watch.next_due_at,
         never_swept=watch.last_checked_at is None,
         days_late=window.days_late(watch.next_due_at),
-    )
-
-
-def _capture(capture: Capture, window: DayWindow) -> BriefingCapture:
-    return BriefingCapture(
-        id=capture.id,
-        display_name=capture.display_name,
-        url=capture.url,
-        note=capture.note,
-        created_at=capture.created_at,
-        # `days_late` measures calendar days before today, which is the same
-        # question asked of a creation date — as the Slack line does.
-        days_waiting=window.days_late(capture.created_at),
     )
 
 
@@ -175,7 +161,6 @@ def to_read(briefing: Briefing) -> BriefingRead:
             _interaction(i, window) for i in briefing.unconfirmed_interactions
         ],
         watches_due=[_watch(w, window) for w in briefing.watches_due],
-        captures_waiting=[_capture(c, window) for c in briefing.captures_waiting],
         stalled_deals=[_deal(d, window) for d in briefing.stalled_deals],
         overdue_deals=[_overdue_deal(d, window) for d in briefing.overdue_deals],
         tender_deadlines=[_tender_deadline(d, window) for d in briefing.tender_deadlines],

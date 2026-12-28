@@ -103,7 +103,7 @@ async def test_every_table_answers_one_query(
     await create_resource(
         client, alice, "/profiles/", {"name": "Stripes agency", "notes": "zebra desk"}
     )
-    await create_resource(client, alice, "/captures/", {"raw": "zebra founder, ask about Q4"})
+    await create_resource(client, alice, "/notes/", {"body": "zebra founder, ask about Q4"})
     async with session_factory() as session:
         session.add(
             Document(
@@ -124,7 +124,7 @@ async def test_every_table_answers_one_query(
         assert len(group["items"]) == 1
     contact = _group(body, "contacts")["items"][0]
     assert contact["subtitle"] == "Zebra Labs"
-    assert _group(body, "captures")["items"][0]["subtitle"] == "Waiting"
+    assert _group(body, "notes")["items"][0]["subtitle"] is None
 
 
 async def test_dates_are_sent_as_values_for_the_client_to_format(
@@ -206,22 +206,29 @@ async def test_a_hit_loads_only_what_its_subtitle_shows(
     assert not [s for s in reads if "FROM contacts" in s or "FROM organizations" in s], reads
 
 
-async def test_captures_are_found_by_raw_text_whatever_their_status(
+async def test_notes_are_found_by_any_line_and_titled_by_the_first(
     client: AsyncClient, alice: Account
 ) -> None:
-    capture = await create_resource(
-        client, alice, "/captures/", {"raw": "https://www.linkedin.com/in/jane-doe-4b21"}
+    org = await create_resource(client, alice, "/organizations/", {"name": "Okapi Labs"})
+    deal = await create_resource(client, alice, "/deals/", {"title": "Migration"})
+    await create_resource(
+        client,
+        alice,
+        "/notes/",
+        {
+            "body": "Met at the meetup\nhttps://www.linkedin.com/in/jane-doe-4b21",
+            "organization_id": org["id"],
+            "deal_id": deal["id"],
+        },
     )
-    dismissed = await client.post(f"/captures/{capture['id']}/dismiss", headers=alice.headers)
-    assert dismissed.status_code == 200
 
-    group = _group(await _search(client, alice, "4b21"), "captures")
+    group = _group(await _search(client, alice, "4b21"), "notes")
+
     assert group["total"] == 1
     hit = group["items"][0]
-    # Titled by the guessed name, found by the link it was parked as.
-    assert hit["title"] == "Jane Doe"
-    assert hit["subtitle"] == "Dismissed"
-    assert hit["match"]["field"] == "Captured"
+    assert hit["title"] == "Met at the meetup"
+    assert hit["subtitle"] == "Okapi Labs · Migration"
+    assert hit["match"]["field"] == "Note"
 
 
 async def test_every_term_has_to_match(client: AsyncClient, alice: Account) -> None:
@@ -323,7 +330,7 @@ async def test_nobody_finds_another_tenants_rows(
     client: AsyncClient, alice: Account, bob: Account
 ) -> None:
     await create_resource(client, alice, "/contacts/", {"name": "Secret Client"})
-    await create_resource(client, alice, "/captures/", {"raw": "secret lead"})
+    await create_resource(client, alice, "/notes/", {"body": "secret lead"})
 
     body = await _search(client, bob, "secret")
     assert all(g["total"] == 0 and g["items"] == [] for g in body["groups"])

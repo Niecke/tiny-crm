@@ -17,11 +17,11 @@ from app.auth.users import User
 from app.db import count_rows, get_session
 from app.models import (
     AuditEvent,
-    Capture,
     Contact,
     Deal,
     Document,
     Interaction,
+    Note,
     Organization,
     Profile,
     Project,
@@ -43,7 +43,7 @@ MODELS: dict[str, type[Record]] = {
     "document": Document,
     "watch": Watch,
     "profile": Profile,
-    "capture": Capture,
+    "note": Note,
 }
 
 

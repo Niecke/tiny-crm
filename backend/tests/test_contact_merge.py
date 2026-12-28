@@ -39,13 +39,9 @@ async def test_everything_on_the_duplicate_moves_to_the_survivor(
 
     deal = await create_resource(client, alice, "/deals/", {"title": "Deal", "contact_id": dup_id})
     task = await create_resource(client, alice, "/tasks/", {"title": "Task", "contact_id": dup_id})
-    capture = await create_resource(client, alice, "/captures/", {"raw": "Ada Lovelace"})
-    converted = await client.post(
-        f"/captures/{capture['id']}/convert",
-        json={"contact_id": dup_id},
-        headers=alice.headers,
+    note = await create_resource(
+        client, alice, "/notes/", {"body": "Ada Lovelace", "contact_id": dup_id}
     )
-    assert converted.status_code == 201, converted.text
     only_dup = await create_resource(
         client,
         alice,
@@ -78,7 +74,7 @@ async def test_everything_on_the_duplicate_moves_to_the_survivor(
 
     assert (await _get(client, alice, f"/deals/{deal['id']}"))["contact_id"] == keep_id
     assert (await _get(client, alice, f"/tasks/{task['id']}"))["contact_id"] == keep_id
-    assert (await _get(client, alice, f"/captures/{capture['id']}"))["contact_id"] == keep_id
+    assert (await _get(client, alice, f"/notes/{note['id']}"))["contact_id"] == keep_id
     assert (await _get(client, alice, f"/interactions/{only_dup['id']}"))["contact_ids"] == [
         keep_id
     ]
@@ -89,7 +85,7 @@ async def test_everything_on_the_duplicate_moves_to_the_survivor(
 
     timeline = await _get(client, alice, f"/contacts/{keep_id}/timeline")
     kinds = {item["item_type"] for item in timeline["items"]}
-    assert {"interaction", "deal", "task", "document"} <= kinds
+    assert {"interaction", "deal", "task", "document", "note"} <= kinds
 
 
 async def test_blanks_are_filled_and_the_survivors_own_values_kept(

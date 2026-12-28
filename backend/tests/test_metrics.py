@@ -27,7 +27,6 @@ from app.config import settings
 from app.main import app
 from app.metrics import Period
 from app.models import (
-    Capture,
     Contact,
     Deal,
     DealStageEvent,
@@ -651,9 +650,6 @@ async def test_attention_counts_match_the_briefing_and_link_to_their_lists(
         Interaction(
             user_id=alice.id, subject="Never confirmed", occurred_at=berlin("2026-09-01T10:00")
         ),
-        Capture(user_id=alice.id, raw="Jane", name="Jane", created_at=berlin("2026-08-26T09:00")),
-        Capture(user_id=alice.id, raw="John", name="John", created_at=berlin("2026-09-03T09:00")),
-        Capture(user_id=alice.id, raw="Done", name="Done", status="dismissed"),
     )
 
     attention = (await _metrics(client, alice))["attention"]
@@ -678,11 +674,6 @@ async def test_attention_counts_match_the_briefing_and_link_to_their_lists(
             "count": 1,
             "list": {"path": "/briefing/", "params": {}, "field": "unconfirmed_interactions"},
             "oldest_days": None,
-        },
-        "captures_waiting": {
-            "count": 2,
-            "list": {"path": "/captures/", "params": {"status": "new"}, "field": None},
-            "oldest_days": 9,
         },
         "revisit_deals": {
             "count": 0,
@@ -906,27 +897,6 @@ async def test_activity_counts_what_happened_in_the_period(
         ),
         _deal(alice, "New this week", since=berlin("2026-09-02T10:00")),
         _deal(alice, "New last month", since=berlin("2026-08-20T10:00")),
-        Capture(
-            user_id=alice.id,
-            raw="a",
-            name="a",
-            status="converted",
-            triaged_at=berlin("2026-09-02T10:00"),
-        ),
-        Capture(
-            user_id=alice.id,
-            raw="b",
-            name="b",
-            status="dismissed",
-            triaged_at=berlin("2026-09-03T10:00"),
-        ),
-        Capture(
-            user_id=alice.id,
-            raw="c",
-            name="c",
-            status="dismissed",
-            triaged_at=berlin("2026-08-03T10:00"),
-        ),
         Task(user_id=alice.id, title="This week", created=berlin("2026-09-01T10:00")),
         # Created long ago, finished this week: completed here, created there.
         Task(
@@ -970,15 +940,12 @@ async def test_activity_counts_what_happened_in_the_period(
             {"direction": "internal", "count": 0},
         ],
         "deals_opened": 1,
-        "captures_converted": 1,
-        "captures_dismissed": 1,
         "tasks_created": 1,
         "tasks_completed": 1,
     }
 
     quarter = (await _metrics(client, alice, "quarter"))["activity"]
     assert quarter["deals_opened"] == 2
-    assert quarter["captures_dismissed"] == 2
     assert quarter["tasks_created"] == 2
     assert quarter["tasks_completed"] == 3
     assert {k["kind"]: k["count"] for k in quarter["interactions_by_kind"]}["email"] == 2
@@ -1247,14 +1214,6 @@ def _everything(account: Account) -> list[Any]:
             done=True,
             occurred_at=berlin("2026-08-28T10:00"),
         ),
-        Capture(user_id=account.id, raw="Jane", name="Jane", created_at=berlin("2026-09-01T09:00")),
-        Capture(
-            user_id=account.id,
-            raw="Kim",
-            name="Kim",
-            status="converted",
-            triaged_at=berlin("2026-09-02T09:00"),
-        ),
     ]
 
 
@@ -1281,8 +1240,6 @@ async def test_another_users_rows_are_absent_from_every_total(
     assert alice_body["pipeline"]["by_stage"]
     assert alice_body["velocity"]["entered"]
     assert alice_body["velocity"]["sales_cycle"]["deals"] == 1
-    assert alice_body["attention"]["captures_waiting"]["count"] == 1
-    assert alice_body["activity"]["captures_converted"] == 1
     assert alice_body["activity"]["tasks_completed"] == 1
     assert alice_body["outcomes"]["won"][0]["count"] == 1
     assert alice_body["outcomes"]["lost"][0]["count"] == 1

@@ -39,12 +39,6 @@ rules:
     - URI
     match:
       type: regex
-      value: \A/api/captures/[^/]+/?\z
-      not: true
-  - zones:
-    - URI
-    match:
-      type: regex
       value: \A/api/contacts/[^/]+/?\z
       not: true
   - zones:
@@ -82,6 +76,12 @@ rules:
     match:
       type: regex
       value: \A/api/letters/[^/]+/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/notes/[^/]+/?\z
       not: true
   - zones:
     - URI
@@ -274,24 +274,6 @@ rules:
     - URI
     match:
       type: regex
-      value: \A/api/captures/?\z
-      not: true
-  - zones:
-    - URI
-    match:
-      type: regex
-      value: \A/api/captures/[^/]+/?\z
-      not: true
-  - zones:
-    - URI
-    match:
-      type: regex
-      value: \A/api/captures/count/?\z
-      not: true
-  - zones:
-    - URI
-    match:
-      type: regex
       value: \A/api/contacts/?\z
       not: true
   - zones:
@@ -473,6 +455,18 @@ rules:
     match:
       type: regex
       value: \A/api/metrics/dashboard/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/notes/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/notes/[^/]+/?\z
       not: true
   - zones:
     - URI
@@ -1596,12 +1590,6 @@ rules:
     - URI
     match:
       type: regex
-      value: \A/api/captures/[^/]+/?\z
-      not: true
-  - zones:
-    - URI
-    match:
-      type: regex
       value: \A/api/contacts/[^/]+/?\z
       not: true
   - zones:
@@ -1627,6 +1615,12 @@ rules:
     match:
       type: regex
       value: \A/api/letters/[^/]+/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/notes/[^/]+/?\z
       not: true
   - zones:
     - URI
@@ -1748,36 +1742,6 @@ rules:
     match:
       type: regex
       value: \A/api/business\-cards/scan/?\z
-      not: true
-  - zones:
-    - URI
-    match:
-      type: regex
-      value: \A/api/captures/?\z
-      not: true
-  - zones:
-    - URI
-    match:
-      type: regex
-      value: \A/api/captures/[^/]+/archive/?\z
-      not: true
-  - zones:
-    - URI
-    match:
-      type: regex
-      value: \A/api/captures/[^/]+/convert/?\z
-      not: true
-  - zones:
-    - URI
-    match:
-      type: regex
-      value: \A/api/captures/[^/]+/dismiss/?\z
-      not: true
-  - zones:
-    - URI
-    match:
-      type: regex
-      value: \A/api/captures/[^/]+/restore/?\z
       not: true
   - zones:
     - URI
@@ -1952,6 +1916,24 @@ rules:
     match:
       type: regex
       value: \A/api/letters/[^/]+/send/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/notes/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/notes/[^/]+/archive/?\z
+      not: true
+  - zones:
+    - URI
+    match:
+      type: regex
+      value: \A/api/notes/[^/]+/restore/?\z
       not: true
   - zones:
     - URI

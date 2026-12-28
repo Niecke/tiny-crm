@@ -23,7 +23,6 @@ from app.jobs import jobs_app
 from app.models import (
     AgentProposal,
     AuditEvent,
-    Capture,
     Contact,
     Deal,
     DealStageEvent,
@@ -33,6 +32,7 @@ from app.models import (
     Interaction,
     LeadCandidate,
     Letter,
+    Note,
     Organization,
     PaperlessHandover,
     Project,
@@ -131,7 +131,7 @@ async def test_the_list_says_what_an_approval_removes(
         "letters": 1,
         "documents": 1,
         "tasks": 1,
-        "captures": 1,
+        "notes": 2,
         "lead_candidates": 1,
         "deals": 1,
     }
@@ -197,7 +197,7 @@ async def test_approving_erases_the_party_and_masks_its_deal(
         Letter,
         Document,
         Task,
-        Capture,
+        Note,
         LeadCandidate,
         AuditEvent,
         AgentProposal,
@@ -408,8 +408,14 @@ async def test_records_that_stay_are_taken_off_the_masked_deal(
         task = await add(
             session, Task(user_id=alice.id, title="t", contact_id=other.id, deal_id=sale.id)
         )
-        capture = await add(
-            session, Capture(user_id=alice.id, raw="r", contact_id=other.id, deal_id=sale.id)
+        note = await add(
+            session, Note(user_id=alice.id, body="r", contact_id=other.id, deal_id=sale.id)
+        )
+        # Names the erased person and a company that stays: it stays too.
+        firm = await add(session, Organization(user_id=alice.id, name="Stays GmbH"))
+        shared_note = await add(
+            session,
+            Note(user_id=alice.id, body="s", organization_id=firm.id, contact_id=gone.id),
         )
         await session.commit()
     await _nightly(run_jobs)
@@ -426,7 +432,9 @@ async def test_records_that_stay_are_taken_off_the_masked_deal(
         assert kept_paper.deals == []
         assert (kept_call.version, kept_paper.version) == (call.version + 1, paper.version + 1)
         assert (await session.get_one(Task, task.id)).deal_id is None
-        assert (await session.get_one(Capture, capture.id)).deal_id is None
+        assert (await session.get_one(Note, note.id)).deal_id is None
+        kept_note = await session.get_one(Note, shared_note.id)
+        assert (kept_note.organization_id, kept_note.contact_id) == (firm.id, None)
 
 
 async def test_the_erase_locks_what_it_judges(

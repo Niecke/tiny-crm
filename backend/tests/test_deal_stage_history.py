@@ -171,17 +171,9 @@ async def test_deleting_a_deal_takes_its_history_with_it(
     assert await _events(session_factory, deal["id"]) == []
 
 
-async def test_deals_from_a_capture_or_a_watch_enter_the_pipeline_on_record(
+async def test_deals_from_a_watch_enter_the_pipeline_on_record(
     client: AsyncClient, alice: Account, session_factory: Sessions
 ) -> None:
-    capture = await create_resource(client, alice, "/captures/", {"raw": "Jane Doe"})
-    converted = await client.post(
-        f"/captures/{capture['id']}/convert",
-        json={"contact": {"name": "Jane Doe"}, "deal": {"title": "Outreach - Jane Doe"}},
-        headers=alice.headers,
-    )
-    assert converted.status_code == 201, converted.text
-
     watch = await create_resource(
         client,
         alice,
@@ -195,7 +187,7 @@ async def test_deals_from_a_capture_or_a_watch_enter_the_pipeline_on_record(
     )
     assert checked.status_code == 201, checked.text
 
-    for deal_id in (converted.json()["deal"]["id"], checked.json()["check"]["created_deal_id"]):
+    for deal_id in (checked.json()["check"]["created_deal_id"],):
         deal = (await client.get(f"/deals/{deal_id}", headers=alice.headers)).json()
         assert deal["stage"] == "lead"
         assert deal["stage_changed_at"] is not None

@@ -1,0 +1,245 @@
+"""Notes: free text, written in seconds, linked now, later or never."""
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from httpx2 import AsyncClient
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.models.note import Note
+from app.schemas.note import NOTE_MAX_LENGTH
+from tests.conftest import Account, create_resource, erase
+
+# Field on the note, and how to make something it can point at.
+LINKS = (
+    ("contact_id", "/contacts/", {"name": "Ada Lovelace"}, "contact_name", "Ada Lovelace"),
+    (
+        "organization_id",
+        "/organizations/",
+        {"name": "Engines Ltd"},
+        "organization_name",
+        "Engines Ltd",
+    ),
+    ("deal_id", "/deals/", {"title": "Difference engine"}, "deal_title", "Difference engine"),
+)
+LINK_IDS = [field for field, *_ in LINKS]
+
+
+async def _note(client: AsyncClient, account: Account, body: str, **links: str) -> dict[str, Any]:
+    return await create_resource(client, account, "/notes/", {"body": body, **links})
+
+
+async def _list(client: AsyncClient, account: Account, **params: str) -> list[str]:
+    response = await client.get("/notes/", params=params, headers=account.headers)
+    assert response.status_code == 200, response.text
+    return [item["body"] for item in response.json()["items"]]
+
+
+async def test_a_note_needs_only_its_text(client: AsyncClient, alice: Account) -> None:
+    created = await _note(client, alice, "Ask about Q4")
+
+    assert created["body"] == "Ask about Q4"
+    assert created["title"] == "Ask about Q4"
+    assert created["contact_id"] is None
+    assert created["organization_id"] is None
+    assert created["deal_id"] is None
+    assert created["archived_at"] is None
+
+    fetched = await client.get(f"/notes/{created['id']}", headers=alice.headers)
+    assert fetched.json() == created
+
+
+async def test_line_breaks_are_kept_and_the_ends_trimmed(
+    client: AsyncClient, alice: Account
+) -> None:
+    created = await _note(client, alice, "  Met at the meetup\r\n\r\n  - follow up\n\n")
+
+    assert created["body"] == "Met at the meetup\n\n  - follow up"
+    assert created["title"] == "Met at the meetup"
+
+
+@pytest.mark.parametrize("payload", [{}, {"body": ""}, {"body": " \n\t "}, {"body": None}])
+async def test_a_note_without_text_is_rejected(
+    payload: dict[str, Any], client: AsyncClient, alice: Account
+) -> None:
+    response = await client.post("/notes/", json=payload, headers=alice.headers)
+
+    assert response.status_code == 422
+
+
+async def test_the_length_of_a_note_is_capped(client: AsyncClient, alice: Account) -> None:
+    await _note(client, alice, "x" * NOTE_MAX_LENGTH)
+
+    response = await client.post(
+        "/notes/", json={"body": "x" * (NOTE_MAX_LENGTH + 1)}, headers=alice.headers
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("field,path,payload,name_field,name", LINKS, ids=LINK_IDS)
+async def test_a_link_can_be_set_changed_and_cleared(
+    field: str,
+    path: str,
+    payload: dict[str, str],
+    name_field: str,
+    name: str,
+    client: AsyncClient,
+    alice: Account,
+) -> None:
+    first = await create_resource(client, alice, path, payload)
+    second = await create_resource(client, alice, path, {k: f"{v} II" for k, v in payload.items()})
+
+    note = await _note(client, alice, "Linked", **{field: first["id"]})
+    assert (note[field], note[name_field]) == (first["id"], name)
+    url = f"/notes/{note['id']}"
+
+    changed = await client.patch(url, json={field: second["id"]}, headers=alice.headers)
+    assert changed.status_code == 200, changed.text
+    assert (changed.json()[field], changed.json()[name_field]) == (second["id"], f"{name} II")
+
+    # Editing the text leaves the link alone.
+    edited = await client.patch(url, json={"body": "Edited"}, headers=alice.headers)
+    assert (edited.json()["body"], edited.json()[field]) == ("Edited", second["id"])
+
+    cleared = await client.patch(url, json={field: None}, headers=alice.headers)
+    assert (cleared.json()[field], cleared.json()[name_field]) == (None, None)
+
+
+@pytest.mark.parametrize("field,path,payload,name_field,name", LINKS, ids=LINK_IDS)
+async def test_a_missing_or_foreign_link_is_not_found(
+    field: str,
+    path: str,
+    payload: dict[str, str],
+    name_field: str,
+    name: str,
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+) -> None:
+    foreign = await create_resource(client, bob, path, payload)
+    note = await _note(client, alice, "Mine")
+
+    for target in (foreign["id"], str(uuid4())):
+        created = await client.post(
+            "/notes/", json={"body": "x", field: target}, headers=alice.headers
+        )
+        assert created.status_code == 404
+        patched = await client.patch(
+            f"/notes/{note['id']}", json={field: target}, headers=alice.headers
+        )
+        assert patched.status_code == 404
+
+    assert await _list(client, alice) == ["Mine"]
+
+
+async def test_the_text_cannot_be_cleared(client: AsyncClient, alice: Account) -> None:
+    note = await _note(client, alice, "Keep me")
+
+    for body in (None, "  "):
+        response = await client.patch(
+            f"/notes/{note['id']}", json={"body": body}, headers=alice.headers
+        )
+        assert response.status_code == 422, body
+
+
+async def test_a_stale_save_is_refused(client: AsyncClient, alice: Account) -> None:
+    note = await _note(client, alice, "First")
+    url = f"/notes/{note['id']}"
+    saved = await client.patch(
+        url, json={"body": "Second", "version": note["version"]}, headers=alice.headers
+    )
+    assert saved.status_code == 200
+
+    stale = await client.patch(
+        url, json={"body": "Third", "version": note["version"]}, headers=alice.headers
+    )
+
+    assert stale.status_code == 409
+    assert await _list(client, alice) == ["Second"]
+
+
+async def test_the_list_is_newest_first_and_paged(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+) -> None:
+    start = datetime.now(UTC)
+    for minutes, body in enumerate(("oldest", "middle", "newest")):
+        note = await _note(client, alice, body)
+        async with session_factory() as session:
+            await session.execute(
+                update(Note)
+                .where(Note.id == UUID(note["id"]))
+                .values(created_at=start + timedelta(minutes=minutes))
+            )
+            await session.commit()
+
+    assert await _list(client, alice) == ["newest", "middle", "oldest"]
+
+    page = await client.get("/notes/", params={"skip": 1, "limit": 1}, headers=alice.headers)
+    assert page.json()["total"] == 3
+    assert [n["body"] for n in page.json()["items"]] == ["middle"]
+
+
+async def test_every_filter_narrows_the_list(client: AsyncClient, alice: Account) -> None:
+    ids = {
+        field: (await create_resource(client, alice, path, payload))["id"]
+        for field, path, payload, *_ in LINKS
+    }
+    for field, target in ids.items():
+        await _note(client, alice, field, **{field: target})
+    await _note(client, alice, "loose\nwith a second line")
+    put_away = await _note(client, alice, "put away")
+    await client.post(f"/notes/{put_away['id']}/archive", headers=alice.headers)
+
+    for field, target in ids.items():
+        assert await _list(client, alice, **{field: target}) == [field]
+    assert await _list(client, alice, unlinked="true") == ["loose\nwith a second line"]
+    assert await _list(client, alice, search="SECOND LINE") == ["loose\nwith a second line"]
+    assert await _list(client, alice, archived="true") == ["put away"]
+    assert len(await _list(client, alice)) == 4
+
+
+async def test_an_archived_note_is_read_only_until_restored(
+    client: AsyncClient, alice: Account
+) -> None:
+    note = await _note(client, alice, "Done with this")
+    url = f"/notes/{note['id']}"
+
+    refused = await client.delete(url, headers=alice.headers)
+    assert refused.status_code == 409
+
+    await client.post(f"{url}/archive", headers=alice.headers)
+    edit = await client.patch(url, json={"body": "Changed"}, headers=alice.headers)
+    assert edit.status_code == 409
+    assert edit.json()["detail"] == "Note is archived"
+
+    restored = await client.post(f"{url}/restore", headers=alice.headers)
+    assert restored.json()["archived_at"] is None
+
+    assert (await erase(client, alice, url)).status_code == 204
+    assert (await client.get(url, headers=alice.headers)).status_code == 404
+
+
+@pytest.mark.parametrize("field,path,payload,name_field,name", LINKS, ids=LINK_IDS)
+async def test_deleting_a_linked_record_leaves_the_note(
+    field: str,
+    path: str,
+    payload: dict[str, str],
+    name_field: str,
+    name: str,
+    client: AsyncClient,
+    alice: Account,
+) -> None:
+    target = await create_resource(client, alice, path, payload)
+    note = await _note(client, alice, "Survivor", **{field: target["id"]})
+
+    assert (await erase(client, alice, f"{path}{target['id']}")).status_code == 204
+
+    fetched = await client.get(f"/notes/{note['id']}", headers=alice.headers)
+    assert fetched.status_code == 200
+    assert fetched.json()[field] is None

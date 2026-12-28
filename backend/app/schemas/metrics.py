@@ -218,7 +218,6 @@ class AttentionMetrics(BaseModel):
     overdue_tasks: AttentionRow
     # Planned before today, never marked as happened.
     unconfirmed_interactions: AttentionRow
-    captures_waiting: AttentionRow
     # Lost, with a revisit date today or earlier.
     revisit_deals: AttentionRow
     # Sent a letter or mail in the last 90 days and heard nothing back.
@@ -249,9 +248,6 @@ class ActivityMetrics(BaseModel):
     # before directions existed read as outbound.
     interactions_by_direction: list[InteractionDirectionCount]
     deals_opened: int
-    # Captures triaged in the period, by outcome.
-    captures_converted: int
-    captures_dismissed: int
     tasks_created: int
     # Ticked off in the period and still done. Beside `tasks_created`, so a
     # backlog that grows shows as the gap between the two.

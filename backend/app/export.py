@@ -39,7 +39,6 @@ from app.audit import AuditEvent
 from app.auth.api_tokens import ApiToken
 from app.auth.users import User
 from app.models.business_card import BusinessCardScanRow
-from app.models.capture import Capture
 from app.models.contact import Contact
 from app.models.deal import Deal, DealStageEvent
 from app.models.document import EXTENSIONS, Document
@@ -47,6 +46,7 @@ from app.models.interaction import Interaction
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.letter import Letter
 from app.models.letter_sender import UserLetterSender
+from app.models.note import Note
 from app.models.organization import Organization
 from app.models.profile import Profile
 from app.models.project import Project
@@ -56,7 +56,6 @@ from app.models.task import Task
 from app.models.watch import Watch, WatchCheck
 from app.routers import organizations, projects, proposals, sequences, watches
 from app.schemas.audit import AuditEventRead
-from app.schemas.capture import CaptureRead
 from app.schemas.contact import ContactRead
 from app.schemas.deal import DealRead
 from app.schemas.document import DocumentRead
@@ -64,6 +63,7 @@ from app.schemas.interaction import InteractionRead
 from app.schemas.lead import LeadBlockRead, LeadCandidateRead
 from app.schemas.letter import LetterRead
 from app.schemas.letter_sender import UserLetterSenderRead
+from app.schemas.note import NoteRead
 from app.schemas.profile import ProfileRead
 from app.schemas.sequence import SequenceTemplateRead
 from app.schemas.task import TaskRead
@@ -161,7 +161,7 @@ async def _records(session: AsyncSession, user: User) -> dict[str, list[Row]]:
             [watches._to_read(w, found, checks) for w, found, checks in watch_rows.all()]
         ),
         "watch_checks": _dump([WatchCheckRead.model_validate(r) for r in await rows(WatchCheck)]),
-        "captures": _dump([CaptureRead.model_validate(r) for r in await rows(Capture)]),
+        "notes": _dump([NoteRead.model_validate(r) for r in await rows(Note)]),
         # Drafts not yet reviewed. Without the photos, which are only kept until
         # read and which rows() does not load (they are deferred).
         "business_card_scans": [

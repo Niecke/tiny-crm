@@ -16,7 +16,7 @@ EntityType = Literal[
     "document",
     "watch",
     "profile",
-    "capture",
+    "note",
 ]
 
 # What happened. "update" carries the fields it changed; archive and restore

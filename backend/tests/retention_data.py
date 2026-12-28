@@ -8,7 +8,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models import (
-    Capture,
     Contact,
     Deal,
     DealStageEvent,
@@ -16,6 +15,7 @@ from app.models import (
     Interaction,
     LeadCandidate,
     Letter,
+    Note,
     Organization,
     Task,
 )
@@ -127,8 +127,12 @@ async def seed_acme(sessions: Sessions, account: Account) -> Acme:
         task = await add(
             session, Task(user_id=account.id, title="Ring Maria", contact_id=person.id)
         )
-        capture = await add(
-            session, Capture(user_id=account.id, raw="Maria Muster", contact_id=person.id)
+        note = await add(
+            session, Note(user_id=account.id, body="Maria Muster", contact_id=person.id)
+        )
+        # Filed under the company alone, not under anyone in it.
+        company_note = await add(
+            session, Note(user_id=account.id, body="Acme pays late", organization_id=org.id)
         )
         lead = await add(
             session,
@@ -149,7 +153,8 @@ async def seed_acme(sessions: Sessions, account: Account) -> Acme:
             "letter": letter.id,
             "document": offer.id,
             "task": task.id,
-            "capture": capture.id,
+            "note": note.id,
+            "company_note": company_note.id,
             "lead": lead.id,
         }
     return acme
