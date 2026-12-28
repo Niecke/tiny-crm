@@ -45,6 +45,9 @@ spec:
         # Written by release.yml from a vX.Y.Z tag — a merge to main never
         # moves production. Rolling back is reverting that Deploy commit.
         tag: 0.16.0
+      resources:
+        limits:
+          memory: 512Mi
     frontend:
       image:
         tag: 0.16.0
