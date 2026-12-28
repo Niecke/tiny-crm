@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
+from httpx2 import AsyncClient
 from sqlalchemy import select
 
 from app.jobs import jobs_app
@@ -69,13 +70,22 @@ async def test_an_outreach_organization_is_due_two_years_after_the_last_contact(
 
 @pytest.mark.parametrize(
     "sign",
-    ["outbound deal", "letter on deal", "outbound contact", "lead candidate", "letter entry"],
+    [
+        "outbound deal",
+        "letter on deal",
+        "outbound contact",
+        "lead candidate",
+        "letter entry",
+        "do not contact",
+    ],
 )
 async def test_each_outreach_sign_alone_makes_a_party_due(
     session_factory: Sessions, alice: Account, sign: str
 ) -> None:
     async with session_factory() as session:
-        org = await organization(session, alice, created_at=naive(JUST_OVER))
+        org = await organization(
+            session, alice, created_at=naive(JUST_OVER), do_not_contact=sign == "do not contact"
+        )
         if sign in ("outbound deal", "letter on deal"):
             sale = await deal(
                 session,
@@ -105,13 +115,86 @@ async def test_each_outreach_sign_alone_makes_a_party_due(
                     promoted_organization_id=org.id,
                 ),
             )
-        else:
+        elif sign == "letter entry":
             await interaction(
                 session, alice, kind="letter", organizations=[org], occurred_at=JUST_OVER
             )
         await session.commit()
 
     assert (await _status(session_factory, alice))[("organization", org.id)].due
+
+
+@pytest.mark.parametrize(("moment", "due"), [(JUST_OVER, True), (JUST_INSIDE, False)])
+async def test_a_do_not_contact_organization_is_due_two_years_after_the_last_contact(
+    session_factory: Sessions, alice: Account, moment: datetime, due: bool
+) -> None:
+    async with session_factory() as session:
+        await organization(session, alice, created_at=naive(moment), do_not_contact=True)
+        await session.commit()
+
+    await _refresh(session_factory, alice)
+
+    assert await count(session_factory, RetentionMark) == int(due)
+
+
+async def test_an_organization_is_still_listed_after_its_objection_erased_the_lead(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    async with session_factory() as session:
+        org = await organization(session, alice)
+        await contact(session, alice, organization_id=org.id)
+        await add(
+            session,
+            LeadCandidate(
+                user_id=alice.id,
+                company_name="Acme GmbH",
+                source="WKO",
+                collected_on=date(2020, 1, 1),
+                promoted_organization_id=org.id,
+            ),
+        )
+        await session.commit()
+
+    blocked = await client.post(
+        "/leads/blocks", json={"company_name": "Acme"}, headers=alice.headers
+    )
+    assert blocked.status_code == 201, blocked.text
+    assert await count(session_factory, LeadCandidate) == 0
+    await jobs_app.configure_task("purge_lead_data").defer_async(timestamp=0)
+    await run_jobs()
+
+    listed = await client.get("/retention/", headers=alice.headers)
+    [entry] = listed.json()["items"]
+    assert (entry["kind"], entry["name"]) == ("organization", "Acme GmbH")
+    assert entry["counts"]["contacts"] == 1
+
+
+async def test_an_objection_keeps_the_date_the_lead_was_last_contacted(
+    client: AsyncClient, session_factory: Sessions, alice: Account
+) -> None:
+    async with session_factory() as session:
+        org = await organization(session, alice, created_at=naive(JUST_OVER))
+        await add(
+            session,
+            LeadCandidate(
+                user_id=alice.id,
+                company_name="Acme GmbH",
+                source="WKO",
+                collected_on=date(2020, 1, 1),
+                status="contacted",
+                contacted_at=JUST_INSIDE,
+                promoted_organization_id=org.id,
+            ),
+        )
+        await session.commit()
+
+    blocked = await client.post(
+        "/leads/blocks", json={"company_name": "Acme"}, headers=alice.headers
+    )
+    assert blocked.status_code == 201, blocked.text
+
+    status = (await _status(session_factory, alice))[("organization", org.id)]
+    assert (status.last_contact, status.due) == (JUST_INSIDE, False)
 
 
 async def test_a_party_with_no_outreach_sign_is_never_marked(
@@ -150,6 +233,8 @@ async def test_a_party_with_no_outreach_sign_is_never_marked(
         ("inbound interaction", "inbound"),
         ("inbound contact", "inbound"),
         ("inbound deal", "inbound"),
+        ("do not contact, won deal", "won_deal"),
+        ("do not contact, organization keep", "keep_flag"),
     ],
 )
 async def test_each_keep_reason_alone_prevents_a_mark(
@@ -170,7 +255,8 @@ async def test_each_keep_reason_alone_prevents_a_mark(
         org = await organization(
             session,
             alice,
-            retention_keep=case == "organization keep",
+            retention_keep=case.endswith("organization keep"),
+            do_not_contact=case.startswith("do not contact"),
             first_contact_basis="existing_relationship"
             if case == "organization relationship"
             else "postal_or_in_person_only",
@@ -180,7 +266,7 @@ async def test_each_keep_reason_alone_prevents_a_mark(
             session,
             alice,
             organization_id=org.id,
-            stage="won" if case == "won deal" else "lead",
+            stage="won" if case in ("won deal", "do not contact, won deal") else "lead",
         )
         # The outreach sign that stays whatever the case sets.
         await add(session, Letter(user_id=alice.id, deal_id=sale.id))

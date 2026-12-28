@@ -151,7 +151,7 @@ async def block_company(
 
     Posting an already blocked company updates that block; an objection is never
     overwritten by another reason. A promoted candidate leaves its organization
-    in place, marked do-not-contact.
+    in place, marked do-not-contact, with a note dated when it was last contacted.
     """
     # The import's lock, so an import cannot insert the candidate again between
     # the delete and the commit.
@@ -192,6 +192,25 @@ async def block_company(
                 before = snapshot(org)
                 org.do_not_contact = True
                 record_update(session, user, org, before)
+            # Retention counts from the last contact (`app.retention`), and the
+            # candidate that knows it goes now.
+            contacted = [
+                c.contacted_at
+                for c in candidates
+                if c.promoted_organization_id == org.id and c.contacted_at is not None
+            ]
+            if contacted:
+                session.add(
+                    Interaction(
+                        user_id=user.id,
+                        kind="note",
+                        direction="internal",
+                        subject="Last contact before the objection",
+                        occurred_at=max(contacted),
+                        done=True,
+                        organizations=[org],
+                    )
+                )
     for candidate in candidates:
         await session.delete(candidate)
     # Proposals hold the same lead data (name, address, report) in any status,

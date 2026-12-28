@@ -61,6 +61,7 @@ def _organization(**fields: Any) -> tuple[Party, _Graph]:
         id=uuid4(),
         retention_keep=False,
         first_contact_basis=None,
+        do_not_contact=False,
         created_at=OLD.replace(tzinfo=None),
     )
     vars(row).update(fields)
