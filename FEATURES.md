@@ -2032,6 +2032,8 @@ server error or throttling are about the store itself, so the test or any
 successful call clears them. Paperless is cleared only by an accepted upload or a
 test: asking about an earlier upload proves no right to add. A queue served by no
 pool, and a Google sync that failed before this panel existed, show no time.
+What the worker lacks is read, for each integration, from the newest report of a
+pool serving that integration's queue (of any pool, if none serves it).
 A Google dry run clears a failure only while matching is unconfirmed, and
 deactivated accounts are not counted. *Unknown* means no worker has ever reported: it has settings the API does
 not, so every worker writes the **names** of what it lacks to the database at
@@ -2049,7 +2051,8 @@ oversized research answer, a missing object — is not one. There are two
 exceptions. Every failed letter render counts, except that of a busy renderer.
 And every mail Brevo refuses counts, including one refused for its recipient,
 until another mail or a test succeeds. A research run whose search finds nothing
-never asks the model, so it does not clear a failure. The
+never asks the model, so it does not clear a failure. A research run or
+settings test that ends after other settings were saved records nothing. The
 briefing and the Slack webhook show a failure only while an active account uses
 that delivery, and the briefing needs the mail settings only if someone gets it
 by mail or Slack is not set up.

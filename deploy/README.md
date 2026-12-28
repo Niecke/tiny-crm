@@ -934,7 +934,7 @@ not delete that document.
 The model that reads them is `backend.businessCards.model` (default
 `claude-opus-5-5`). It is not secret, so set it under `values:` in
 `deploy/flux/prod/helmrelease.yaml` — or in `tinycrm-values`, if you would
-rather not commit it. Either change rolls the worker pods with the new
+rather not commit it. Either change rolls the backend and worker pods with the new
 `BUSINESS_CARD_MODEL`; no new image or release is needed. Each scan shows the
 model and tokens it used on the review screen, to compare the cost.
 
