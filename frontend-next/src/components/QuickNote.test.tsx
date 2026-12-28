@@ -1,8 +1,9 @@
-import { QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider, QueryObserver } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRouteWithContext, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
+import { notesQuery } from '../notes'
 import { note } from '../test/fixtures'
 import { withQueryClient } from '../test/query'
 import { http, server, testApi } from '../test/server'
@@ -10,6 +11,7 @@ import { type NoteLink, QuickNoteDialog } from './QuickNote'
 
 // The dialog alone, under a route with the id it takes its context from.
 function open(link?: NoteLink) {
+  const onOpenChange = vi.fn()
   const calls: string[] = []
   const bodies: unknown[] = []
   server.use(
@@ -32,7 +34,7 @@ function open(link?: NoteLink) {
   const page = createRoute({
     getParentRoute: () => authed,
     path: '/',
-    component: () => <QuickNoteDialog isOpen onOpenChange={() => undefined} link={link} />,
+    component: () => <QuickNoteDialog isOpen onOpenChange={onOpenChange} link={link} />,
   })
   const { queryClient } = withQueryClient()
   const router = createRouter({
@@ -45,7 +47,7 @@ function open(link?: NoteLink) {
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   )
-  return { calls, bodies }
+  return { calls, bodies, onOpenChange, queryClient }
 }
 
 const field = () => screen.findByRole('textbox', { name: 'Note' }, { timeout: 5000 })
@@ -83,6 +85,47 @@ describe('quick note', () => {
     answer()
     await waitFor(async () => expect(await field()).toHaveValue(''))
     expect(await field()).not.toHaveAttribute('readonly')
+  }, 20000)
+
+  test('closes on Escape from the note field', async () => {
+    const { onOpenChange } = open()
+    await userEvent.type(await field(), 'Draft')
+    await userEvent.keyboard('{Escape}')
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  }, 20000)
+
+  test('takes the next note while the lists still reload', async () => {
+    const { queryClient } = open()
+    await field()
+    // A list on screen whose reload is never answered.
+    let lists = 0
+    server.use(
+      http.get('/notes/', async ({ response }) => {
+        if (++lists > 1) await new Promise(() => undefined)
+        return response(200).json({ items: [], total: 0, skip: 0, limit: 25 })
+      }),
+    )
+    const unsubscribe = new QueryObserver(queryClient, notesQuery(testApi(), {})).subscribe(() => undefined)
+    await waitFor(() => expect(lists).toBe(1))
+
+    await userEvent.type(await field(), 'First')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(lists).toBe(2))
+    await waitFor(async () => expect(await field()).toHaveValue(''))
+    expect(await field()).not.toHaveAttribute('readonly')
+    unsubscribe()
+  }, 20000)
+
+  test('says when a note is too long to save', async () => {
+    const { bodies } = open()
+    await userEvent.click(await field())
+    await userEvent.paste('x'.repeat(20_001))
+
+    expect(screen.getByText(/at most 20.000 characters/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    expect(bodies).toEqual([])
   }, 20000)
 
   test('undoes the last one by archiving, then deleting', async () => {

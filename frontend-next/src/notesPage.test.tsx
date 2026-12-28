@@ -72,6 +72,27 @@ describe('notes pages', () => {
     await waitFor(() => expect(asked.at(-1)!.get('unlinked')).toBe('true'))
   }, 20000)
 
+  test('leads back to the list as it was filtered', async () => {
+    open('/notes?unlinked=true')
+    await userEvent.click(await screen.findByRole('link', { name: 'Quote sent' }, slow))
+    expect(await screen.findByRole('link', { name: '← Notes' }, slow)).toHaveAttribute('href', '/notes?unlinked=true')
+  }, 20000)
+
+  test('takes a new link for a note too long to save, but no longer text', async () => {
+    const long = { ...linked, body: 'x'.repeat(20_001) }
+    const { saved } = open('/notes/note-2', long)
+    const text = await screen.findByRole('textbox', { name: 'Note' }, slow)
+    expect(screen.queryByText(/at most/)).not.toBeInTheDocument()
+
+    await userEvent.type(text, 'y')
+    expect(screen.getByText(/at most 20.000 characters/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+
+    await userEvent.type(text, '{Backspace}')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saved).toEqual([{ contact_id: 'contact-1', organization_id: null, deal_id: null, version: 1 }]))
+  }, 20000)
+
   test('saves the text, a new link and a cleared one', async () => {
     const { saved } = open('/notes/note-2')
     const text = await screen.findByRole('textbox', { name: 'Note' }, slow)

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
 import { QuickNoteDialog } from '../../components/QuickNote'
 import { Button } from '../../components/ui/Button'
-import { createNote, invalidateNotes, noteQuery } from '../../notes'
+import { createNote, invalidateNotes, noteLengthError, noteQuery } from '../../notes'
 
 // Where Android's share sheet lands: /capture?title=…&text=…&url=…,
 // declared as the share_target in public/manifest.json. "Share → tinyCRM"
@@ -48,7 +48,11 @@ function SharedCapture() {
   const body = composeBody([title, text, url])
 
   const save = useMutation({
-    mutationFn: () => createNote(api, { body }),
+    mutationFn: async () => {
+      const tooLong = noteLengthError(body)
+      if (tooLong) throw new Error(tooLong)
+      return createNote(api, { body })
+    },
     onSuccess: async (note) => {
       await invalidateNotes(queryClient)
       await navigate({ search: { saved: note.id }, replace: true })

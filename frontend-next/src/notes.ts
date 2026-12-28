@@ -16,6 +16,19 @@ export type NoteFilters = {
 // What a note can be about, as the API names the three fields.
 export type NoteLinkFilter = { contact_id?: string; organization_id?: string; deal_id?: string }
 
+// The longest text a save accepts: NOTE_MAX_LENGTH in the API.
+export const NOTE_MAX_LENGTH = 20_000
+
+// Why `body` cannot be saved for its length, if it cannot. Counted as the API
+// counts: stripped, in characters and not in UTF-16 units.
+export function noteLengthError(body: string): string | undefined {
+  const text = body.trim()
+  if (text.length <= NOTE_MAX_LENGTH) return undefined
+  const length = [...text].length
+  if (length <= NOTE_MAX_LENGTH) return undefined
+  return `A note can have at most ${NOTE_MAX_LENGTH.toLocaleString()} characters. This one has ${length.toLocaleString()}.`
+}
+
 // Newest first, the API's order.
 export const notesQuery = (api: Api, { q, unlinked, archived, page = 1 }: NoteFilters) =>
   queryOptions({

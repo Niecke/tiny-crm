@@ -8,7 +8,7 @@ import { ContactPicker, DealPicker, OrganizationPicker } from '../../../componen
 import { StaleSaveNotice } from '../../../components/StaleSaveNotice'
 import { Button } from '../../../components/ui/Button'
 import { TextField } from '../../../components/ui/TextField'
-import { archiveNote, deleteNote, invalidateNotes, noteAddresses, noteQuery, restoreNote, updateNote } from '../../../notes'
+import { archiveNote, deleteNote, invalidateNotes, noteAddresses, noteLengthError, noteQuery, restoreNote, updateNote } from '../../../notes'
 import { useArchive } from '../../../useArchive'
 import { formError, useEditVersion } from '../../../useEditVersion'
 import { useLeave } from '../../../useLeave'
@@ -113,13 +113,19 @@ function NoteForm({
   const [organizationId, setOrganizationId] = useState(initial.organization_id ?? null)
   const [dealId, setDealId] = useState(initial.deal_id ?? null)
   const addresses = noteAddresses(body)
+  // Only an edited text is sent, so only an edited one can be too long.
+  const bodyError = !body.trim()
+    ? 'A note needs some text.'
+    : body === initial.body
+      ? undefined
+      : noteLengthError(body)
 
   return (
     <form
       className="panel form"
       onSubmit={(e) => {
         e.preventDefault()
-        if (!body.trim()) return
+        if (bodyError) return
         onSubmit({
           // Only when edited: a note carried over from the Inbox can be longer
           // than a save accepts, and must still take a link.
@@ -135,8 +141,8 @@ function NoteForm({
         rows={10}
         value={body}
         onChange={setBody}
-        isInvalid={!body.trim()}
-        errorMessage="A note needs some text."
+        isInvalid={Boolean(bodyError)}
+        errorMessage={bodyError}
       />
       {addresses.length > 0 && (
         <ul className="note-links" aria-label="Links in this note">
@@ -174,7 +180,7 @@ function NoteForm({
         <Button variant="quiet" onPress={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" isDisabled={pending || !body.trim()}>
+        <Button type="submit" isDisabled={pending || Boolean(bodyError)}>
           {pending ? 'Saving…' : 'Save'}
         </Button>
       </div>

@@ -18,7 +18,8 @@ export const Route = createFileRoute('/_authed/notes/')({
 
 function NotesList() {
   const { api } = Route.useRouteContext()
-  const { q = '', unlinked = false, archived = false, page = 1 } = Route.useSearch()
+  const filters = Route.useSearch()
+  const { q = '', unlinked = false, archived = false, page = 1 } = filters
   const navigate = Route.useNavigate()
   const [adding, setAdding] = useState(false)
 
@@ -79,7 +80,7 @@ function NotesList() {
       ) : (
         <>
           <div className="panel panel-body" data-stale={isPlaceholderData || undefined}>
-            <NoteRows notes={data.items} />
+            <NoteRows notes={data.items} search={filters} />
           </div>
           <Pagination
             page={page}

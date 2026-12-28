@@ -1,11 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
-import { type KeyboardEvent, useState } from 'react'
+import { useState } from 'react'
 import type { NoteRead } from '../api/types'
-import { archiveNote, createNote, deleteNote, invalidateNotes } from '../notes'
+import { archiveNote, createNote, deleteNote, invalidateNotes, noteLengthError } from '../notes'
 import { Button } from './ui/Button'
 import { Modal } from './ui/Modal'
-import { TextField } from './ui/TextField'
+import { TextField, type TextFieldProps } from './ui/TextField'
 
 // What a note opened from a record page is filed under.
 export type NoteLink = {
@@ -57,11 +57,13 @@ export function QuickNoteDialog({
         organization_id: link?.organization?.id,
         deal_id: link?.deal?.id,
       }),
-    onSuccess: async (note) => {
+    onSuccess: (note) => {
       setSaved((prev) => [note, ...prev])
       setBody('')
       setRound((n) => n + 1)
-      await invalidateNotes(queryClient)
+      // Not awaited: the field stays read-only until the save counts as done,
+      // and the next note must not wait for the lists to reload.
+      void invalidateNotes(queryClient)
     },
   })
 
@@ -87,14 +89,21 @@ export function QuickNoteDialog({
     }
   }
 
+  const tooLong = noteLengthError(body)
+
   // Empty does nothing: it is a double tap, not an error.
   function submit() {
-    if (body.trim() && !save.isPending) save.mutate()
+    if (body.trim() && !tooLong && !save.isPending) save.mutate()
   }
 
   // Enter is a new line; with Ctrl or ⌘ it saves.
-  function onKeyDown(e: KeyboardEvent) {
-    if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey)) return
+  // React Aria stops a handled key here, so every other one is passed on, or
+  // Escape would not close the dialog.
+  function onKeyDown(e: Parameters<NonNullable<TextFieldProps['onKeyDown']>>[0]) {
+    if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey)) {
+      e.continuePropagation()
+      return
+    }
     e.preventDefault()
     submit()
   }
@@ -126,6 +135,8 @@ export function QuickNoteDialog({
           onKeyDown={onKeyDown}
           isReadOnly={save.isPending}
           autoFocus
+          isInvalid={Boolean(tooLong)}
+          errorMessage={tooLong}
         />
 
         {(save.error ?? undo.error) && (
@@ -154,7 +165,7 @@ export function QuickNoteDialog({
           <Button variant="quiet" onPress={() => close(false)}>
             Done
           </Button>
-          <Button type="submit" isDisabled={!body.trim() || save.isPending}>
+          <Button type="submit" isDisabled={!body.trim() || Boolean(tooLong) || save.isPending}>
             {save.isPending ? 'Saving…' : 'Save'}
           </Button>
         </div>
