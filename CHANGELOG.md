@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.17.0](https://github.com/Niecke/tiny-crm/compare/v0.16.0...v0.17.0) (2026-12-28)
+
+
+### Features
+
+* **security:** add NetworkPolicies for backend, worker, Postgres and Redis ([#657](https://github.com/Niecke/tiny-crm/issues/657)) ([ecfe4bb](https://github.com/Niecke/tiny-crm/commit/ecfe4bb14771e99e3953a768d992a4a3cc793678))
+* **security:** move the refresh token to an HttpOnly cookie ([#660](https://github.com/Niecke/tiny-crm/issues/660)) ([bb6ab5b](https://github.com/Niecke/tiny-crm/commit/bb6ab5b7d134ada28aa3fbc318eeb3aeec124776))
+* show the state of every integration on the System page ([#666](https://github.com/Niecke/tiny-crm/issues/666)) ([5c73619](https://github.com/Niecke/tiny-crm/commit/5c7361943bb7507b03840c2a6b60c244a1f3c407))
+* **ui:** command palette (Ctrl+K) for pages and records ([#667](https://github.com/Niecke/tiny-crm/issues/667)) ([1fcdcbf](https://github.com/Niecke/tiny-crm/commit/1fcdcbf491803c3c02accbc37a17200bb0fc91fc))
+* **ui:** group the sidebar into collapsible sections ([#665](https://github.com/Niecke/tiny-crm/issues/665)) ([fe13857](https://github.com/Niecke/tiny-crm/commit/fe138575e659856216f3660a0ddb2e12da656754))
+
+
+### Bug Fixes
+
+* **chart:** keep the calendar feed secret out of Traefik's access log ([#659](https://github.com/Niecke/tiny-crm/issues/659)) ([cc930fb](https://github.com/Niecke/tiny-crm/commit/cc930fb66b567ab11e388c1177e4e250c93368c6))
+* **deploy:** raise the backend memory limit to 512Mi ([#684](https://github.com/Niecke/tiny-crm/issues/684)) ([ac22db1](https://github.com/Niecke/tiny-crm/commit/ac22db11a38a6e0fb5d95511886a9605ca24c0fa))
+* **documents:** answer 422 for malformed tags on upload ([#655](https://github.com/Niecke/tiny-crm/issues/655)) ([2e98301](https://github.com/Niecke/tiny-crm/commit/2e98301321c7e19bf8eedd40a6ac5d76573e8afd))
+* **frontend:** patch Alpine packages in the image and accept Caddy binary findings for now ([#664](https://github.com/Niecke/tiny-crm/issues/664)) ([8ea5bad](https://github.com/Niecke/tiny-crm/commit/8ea5bad81a97416a69d93f1e0914ac542cef9de1))
+* **integrations:** judge each integration by its own worker and current settings ([#685](https://github.com/Niecke/tiny-crm/issues/685)) ([1957fdb](https://github.com/Niecke/tiny-crm/commit/1957fdb082a23e5dcf36c3cbbc180c697939cd23))
+* **security:** check the token before reading large bodies and send card photos as files ([#650](https://github.com/Niecke/tiny-crm/issues/650)) ([02e5dd2](https://github.com/Niecke/tiny-crm/commit/02e5dd2d87810f1731d56c1f1b1b1d13125a0fcf))
+* **security:** limit page size and memory when rendering PDF previews ([#649](https://github.com/Niecke/tiny-crm/issues/649)) ([6828082](https://github.com/Niecke/tiny-crm/commit/68280824284b510a31b5418a0dac0458e6b366a1))
+* **security:** log query parameter names without their values ([#652](https://github.com/Niecke/tiny-crm/issues/652)) ([5398bd3](https://github.com/Niecke/tiny-crm/commit/5398bd354d745d95f3eb2c117fc9702608b91afb))
+* **security:** rate-limit business-card scans and imports per user ([#651](https://github.com/Niecke/tiny-crm/issues/651)) ([ed8ddfe](https://github.com/Niecke/tiny-crm/commit/ed8ddfe7eaa561136efeba4eb210829b400abdc4))
+* **security:** research client connects to the address that was checked ([#658](https://github.com/Niecke/tiny-crm/issues/658)) ([735af42](https://github.com/Niecke/tiny-crm/commit/735af42d933da25561ab199ef9247e43ae31fcd0))
+* **ui:** restyle the collapsible sidebar group headings ([#680](https://github.com/Niecke/tiny-crm/issues/680)) ([6e26cf3](https://github.com/Niecke/tiny-crm/commit/6e26cf3faa98b7984d57c7c60f72ee1d9814ddc6))
+* **ui:** right-align the Export all data button on the Account page ([#673](https://github.com/Niecke/tiny-crm/issues/673)) ([2be9c30](https://github.com/Niecke/tiny-crm/commit/2be9c30b40a8942fd6559952d7718972fe5e40dc))
+
 ## [0.16.0](https://github.com/Niecke/tiny-crm/compare/v0.15.0...v0.16.0) (2026-12-24)
 
 
