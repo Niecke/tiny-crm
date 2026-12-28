@@ -11,7 +11,7 @@ deal belongs to the party of its organization and of its contact; an
 interaction, document, task or capture to the parties of what it is linked to.
 Anonymized deals are ignored everywhere.
 
-Imports from `app.leads` (the shared clock), never the other way round.
+Imports from `app.leads` (the shared clock and name key), never the other way round.
 """
 
 from collections.abc import Collection, Sequence
@@ -28,7 +28,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.audit import AuditEvent
 from app.config import settings
 from app.google_sync import queue_google_deletes
-from app.leads import CANDIDATE_RETENTION_YEARS, add_years, as_utc, letter_moment, years_before
+from app.leads import (
+    CANDIDATE_RETENTION_YEARS,
+    add_years,
+    as_utc,
+    company_key,
+    letter_moment,
+    years_before,
+)
 from app.models.capture import Capture
 from app.models.contact import Contact
 from app.models.deal import OPEN_STAGES, WON_STAGES, Deal, DealStageEvent
@@ -45,7 +52,7 @@ from app.models.interaction import (
     interaction_organizations,
     interaction_projects,
 )
-from app.models.lead import LeadCandidate
+from app.models.lead import LeadBlock, LeadCandidate
 from app.models.letter import Letter
 from app.models.organization import Organization
 from app.models.paperless import PaperlessHandover
@@ -217,6 +224,7 @@ async def _load(session: AsyncSession, user_id: UUID) -> _Graph:
                 Organization.retention_keep,
                 Organization.first_contact_basis,
                 Organization.created_at,
+                Organization.do_not_contact,
             ).where(Organization.user_id == user_id)
         )
     }
@@ -411,6 +419,8 @@ def _is_outreach(records: _Records, facts: _Facts) -> bool:
         any(d.source == "outbound" or d.id in facts.letters for d in records.deals)
         or any(c.source == "outbound" for c in records.contacts)
         or (organization is not None and organization.id in facts.promoted)
+        # An objection erases the lead candidate, which may have been the only sign.
+        or (organization is not None and organization.do_not_contact)
         or any(
             i.done and i.direction == "outbound" and i.kind == "letter"
             for i in records.interactions
@@ -933,6 +943,7 @@ async def _erase_rows(
 
     await _detach_deals(session, user_id, plan.deals)
     await _mask_deals(session, user_id, plan.deals, now)
+    await _keep_blocked(session, user_id, plan.organizations, plan.lead_candidates, now)
 
     for parent, parent_ids in (
         (LeadCandidate, plan.lead_candidates),
@@ -946,6 +957,49 @@ async def _erase_rows(
     await session.execute(
         delete(RetentionMark).where(RetentionMark.id == mark_id, RetentionMark.user_id == user_id)
     )
+
+
+async def _keep_blocked(
+    session: AsyncSession,
+    user_id: UUID,
+    organization_ids: list[UUID],
+    candidate_ids: list[UUID],
+    now: datetime,
+) -> None:
+    """Put the do-not-contact ones among the organizations on the block list
+    before they go, so that the company is not collected again: under its own
+    name and under those of its lead candidates, which can differ. An existing
+    block stays as it is."""
+    marked = select(Organization.id).where(
+        Organization.user_id == user_id,
+        Organization.id.in_(organization_ids),
+        Organization.do_not_contact,
+    )
+    names = list(
+        await session.scalars(select(Organization.name).where(Organization.id.in_(marked)))
+    )
+    names += await session.scalars(
+        select(LeadCandidate.company_name).where(
+            LeadCandidate.user_id == user_id,
+            LeadCandidate.id.in_(candidate_ids),
+            LeadCandidate.promoted_organization_id.in_(marked),
+        )
+    )
+    # Not `block_company`: that also erases lead data and updates a block, and
+    # its lock comes before the row locks already held here.
+    for name in names:
+        await session.execute(
+            insert(LeadBlock)
+            .values(
+                user_id=user_id,
+                name_key=company_key(name),
+                company_name=name,
+                reason="other",
+                blocked_at=now,
+                note="Added when the organization was deleted (data retention)",
+            )
+            .on_conflict_do_nothing(constraint="uq_lead_blocks_user_name_key")
+        )
 
 
 async def _delete_proposals(session: AsyncSession, user_id: UUID, record_ids: list[UUID]) -> None:
