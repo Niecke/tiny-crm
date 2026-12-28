@@ -75,7 +75,7 @@ function SharedCapture() {
               <p className="share-mark" aria-hidden="true">
                 ✓
               </p>
-              <h1>{result.data.title}</h1>
+              <h1 className="note-title">{result.data.title}</h1>
               <p className="muted">is in your notes.</p>
             </>
           ) : (

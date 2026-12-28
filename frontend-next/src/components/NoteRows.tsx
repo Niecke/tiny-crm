@@ -16,7 +16,7 @@ export function NoteRows({ notes, hideAbout }: { notes: NoteRead[]; hideAbout?: 
         return (
           <li key={n.id}>
             <span className="row-main">
-              <Link to="/notes/$noteId" params={{ noteId: n.id }} className="row-link">
+              <Link to="/notes/$noteId" params={{ noteId: n.id }} className="row-link note-title">
                 {n.title}
               </Link>
               {rest && <span className="row-meta note-preview">{rest}</span>}

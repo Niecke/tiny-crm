@@ -193,7 +193,7 @@ function renderTitle(
       )
     case 'note':
       return (
-        <Link to="/notes/$noteId" params={{ noteId: item.id }} className="row-link">
+        <Link to="/notes/$noteId" params={{ noteId: item.id }} className="row-link note-title">
           {item.title}
         </Link>
       )

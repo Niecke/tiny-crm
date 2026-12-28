@@ -125,14 +125,14 @@ export function QuickNoteDialog({
 
         {last && (
           <div className="quick-saved" aria-live="polite">
-            <p className="muted small">
+            <p className="muted small note-title">
               {saved.length} saved — last: <strong>{last.title}</strong>
             </p>
             <span className="quick-saved-actions">
               <Button variant="quiet" className="link-button" onPress={() => undo.mutate(last.id)} isDisabled={undo.isPending}>
                 Undo
               </Button>
-              <Link to="/notes/$noteId" params={{ noteId: last.id }} className="row-link" onClick={() => close(false)}>
+              <Link to="/notes/$noteId" params={{ noteId: last.id }} className="button button-quiet link-button" onClick={() => close(false)}>
                 Open
               </Link>
             </span>
