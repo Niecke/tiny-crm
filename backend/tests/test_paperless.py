@@ -726,6 +726,71 @@ async def test_asking_about_an_earlier_upload_does_not_clear_a_refused_one(
     assert row.last_ok_at is None or row.last_ok_at < row.last_failed_at
 
 
+async def test_a_duplicate_hit_does_not_clear_a_refused_upload(
+    client: AsyncClient,
+    alice: Account,
+    paperless: FakePaperless,
+    run_jobs: RunJobs,
+    session_factory: Sessions,
+) -> None:
+    paperless.errors["upload"] = PermanentPaperlessError("Paperless answered HTTP 403")
+    await _send(client, alice, await _document(client, alice))
+    await run_jobs()
+
+    paperless.existing[CHECKSUM] = 41
+    held = await _document(client, alice)
+    await _send(client, alice, held)
+    await run_jobs()
+
+    assert (await _handover(client, alice, held))["status"] == "done"
+    row = await _outcome(session_factory)
+    assert row is not None and row.last_failed_at is not None
+    assert row.last_ok_at is None or row.last_ok_at < row.last_failed_at
+
+
+@pytest.mark.parametrize("path", ["duplicate", "poll"])
+async def test_reading_from_paperless_records_no_success(
+    client: AsyncClient,
+    alice: Account,
+    paperless: FakePaperless,
+    run_jobs: RunJobs,
+    session_factory: Sessions,
+    path: str,
+) -> None:
+    document = await _document(client, alice)
+    await _send(client, alice, document)
+    if path == "duplicate":
+        paperless.existing[CHECKSUM] = 41
+    else:
+        # As if an earlier job had posted it: this one only asks about the task.
+        await _force(session_factory, document, status="processing", task_id="task-1")
+    await run_jobs()
+
+    assert (await _handover(client, alice, document))["status"] == "done"
+    assert paperless.uploads == []
+    assert await _outcome(session_factory) is None
+
+
+async def test_an_accepted_upload_clears_a_refused_one(
+    client: AsyncClient,
+    alice: Account,
+    paperless: FakePaperless,
+    run_jobs: RunJobs,
+    session_factory: Sessions,
+) -> None:
+    paperless.errors["upload"] = PermanentPaperlessError("Paperless answered HTTP 403")
+    await _send(client, alice, await _document(client, alice))
+    await run_jobs()
+
+    del paperless.errors["upload"]
+    await _send(client, alice, await _document(client, alice))
+    await run_jobs()
+
+    row = await _outcome(session_factory)
+    assert row is not None and row.last_failed_at is not None and row.last_ok_at is not None
+    assert row.last_ok_at > row.last_failed_at
+
+
 async def test_a_file_paperless_does_not_take_says_nothing_about_the_setup(
     client: AsyncClient,
     alice: Account,
