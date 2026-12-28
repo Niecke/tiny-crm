@@ -81,7 +81,8 @@ export function QuickNoteDialog({
     onOpenChange(open)
     if (!open) {
       setSaved([])
-      save.reset()
+      // A save still running keeps the field read-only if reopened.
+      if (!save.isPending) save.reset()
       undo.reset()
     }
   }
@@ -115,7 +116,17 @@ export function QuickNoteDialog({
             Linked to <strong>{linkedTo}</strong>
           </p>
         )}
-        <TextField key={round} label="Note" rows={5} value={body} onChange={setBody} onKeyDown={onKeyDown} autoFocus />
+        {/* Read-only while saving: the field is cleared when the answer arrives. */}
+        <TextField
+          key={round}
+          label="Note"
+          rows={5}
+          value={body}
+          onChange={setBody}
+          onKeyDown={onKeyDown}
+          isReadOnly={save.isPending}
+          autoFocus
+        />
 
         {(save.error ?? undo.error) && (
           <p className="form-error" role="alert">

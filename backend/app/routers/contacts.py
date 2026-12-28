@@ -553,7 +553,8 @@ def _timeline_notes(contact_id: UUID, user_id: UUID, archived: bool) -> Select[A
     # The first line is the title, the rest the description, NULL without one.
     newline = literal("\n")
     at = func.strpos(Note.body, newline)
-    rest = case((at > 0, func.substr(Note.body, at + 1)))
+    # Without the blank lines around it, which would fill the preview.
+    rest = case((at > 0, func.btrim(func.substr(Note.body, at + 1), " \t\r\n")))
     return select(
         Note.id.label("id"),
         literal("note").label("item_type"),

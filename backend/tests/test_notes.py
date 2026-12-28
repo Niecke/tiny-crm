@@ -1,14 +1,18 @@
 """Notes: free text, written in seconds, linked now, later or never."""
 
+import io
+import json
+import zipfile
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from httpx2 import AsyncClient
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.audit import AuditEvent
 from app.models.note import Note
 from app.schemas.note import NOTE_MAX_LENGTH
 from tests.conftest import Account, create_resource, erase
@@ -243,3 +247,41 @@ async def test_deleting_a_linked_record_leaves_the_note(
     fetched = await client.get(f"/notes/{note['id']}", headers=alice.headers)
     assert fetched.status_code == 200
     assert fetched.json()[field] is None
+
+
+async def test_history_is_stored_as_capture_and_read_as_note(
+    client: AsyncClient,
+    alice: Account,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    # The previous release, back after a rollback, knows only "capture".
+    note = await _note(client, alice, "Ask about Q4")
+    response = await client.patch(
+        f"/notes/{note['id']}", json={"body": "Ask about Q1"}, headers=alice.headers
+    )
+    assert response.status_code == 200, response.text
+
+    async with session_factory() as session:
+        stored = await session.scalars(select(AuditEvent.entity_type))
+        assert stored.all() == ["capture"]
+
+    history = await client.get(f"/history/note/{note['id']}", headers=alice.headers)
+    assert [e["entity_type"] for e in history.json()["items"]] == ["note"]
+    export = await client.get("/users/me/export", headers=alice.headers)
+    with zipfile.ZipFile(io.BytesIO(export.content)) as archive:
+        exported = json.loads(archive.read("history.json"))
+    assert [e["entity_type"] for e in exported] == ["note"]
+
+    await erase(client, alice, f"/notes/{note['id']}")
+    async with session_factory() as session:
+        assert (await session.scalars(select(AuditEvent))).all() == []
+
+
+async def test_the_timeline_preview_skips_blank_lines(client: AsyncClient, alice: Account) -> None:
+    contact = await create_resource(client, alice, "/contacts/", {"name": "Ada Lovelace"})
+    await _note(client, alice, "Call\n\n\n\nAsk about budget", contact_id=contact["id"])
+
+    response = await client.get(f"/contacts/{contact['id']}/timeline", headers=alice.headers)
+
+    [item] = response.json()["items"]
+    assert (item["title"], item["description"]) == ("Call", "Ask about budget")

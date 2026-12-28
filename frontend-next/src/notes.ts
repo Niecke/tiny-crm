@@ -44,10 +44,14 @@ export const noteQuery = (api: Api, id: string) =>
   })
 
 // The notes on one record page.
-export const linkedNotesQuery = (api: Api, link: NoteLinkFilter) =>
+export const linkedNotesQuery = (api: Api, link: NoteLinkFilter, page = 1) =>
   queryOptions({
-    queryKey: ['notes', 'linked', link],
-    queryFn: () => unwrap(api.GET('/notes/', { params: { query: { ...link, limit: 50 } } })),
+    queryKey: ['notes', 'linked', link, page],
+    queryFn: () =>
+      unwrap(
+        api.GET('/notes/', { params: { query: { ...link, skip: (page - 1) * PAGE_SIZE, limit: PAGE_SIZE } } }),
+      ),
+    placeholderData: keepPreviousData,
   })
 
 export const createNote = (api: Api, body: NoteCreate) => unwrap(api.POST('/notes/', { body }))
@@ -83,14 +87,17 @@ export function noteAddresses(body: string): string[] {
   return [...new Set(found.map(trimAddress))]
 }
 
+// Counts the brackets once: a long run of them must not be rescanned per
+// character.
 function trimAddress(url: string): string {
+  const opened = url.split('(').length
+  let closed = url.split(')').length
   let end = url.length
   while (end > 0) {
     const last = url[end - 1]
-    const head = url.slice(0, end)
     // A closing bracket belongs to the address only if it opened one.
-    const unopened = last === ')' && head.split(')').length > head.split('(').length
-    if (!unopened && !".,;:!?'”’]}".includes(last)) break
+    if (last === ')' && closed > opened) closed -= 1
+    else if (!".,;:!?'”’]}".includes(last)) break
     end -= 1
   }
   return url.slice(0, end)

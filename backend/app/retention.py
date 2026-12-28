@@ -909,7 +909,7 @@ async def _erase_rows(
         "interaction": plan.interactions,
         "document": plan.documents,
         "task": plan.tasks,
-        "note": plan.notes,
+        Note.audit_name: plan.notes,
     }
     for entity, ids in audited.items():
         await session.execute(

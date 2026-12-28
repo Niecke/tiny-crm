@@ -244,7 +244,7 @@ function OrganizationDetail() {
           </TabPanel>
 
           <TabPanel id="notes" className="panel-body">
-            <LinkedNotes link={{ organization: { id: organizationId, name: o.name } }} />
+            <LinkedNotes key={organizationId} link={{ organization: { id: organizationId, name: o.name } }} />
           </TabPanel>
         </Tabs>
       </div>

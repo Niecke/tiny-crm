@@ -25,6 +25,12 @@ class Note(Record, Base):
     # during a rollout.
     __tablename__ = "captures"
 
+    # History is stored under the old name for the same reason: after an image
+    # rollback the previous release rejects a row it does not know, and its
+    # data export fails. The API says "note" (schemas/audit.py); the release
+    # that drops the old columns renames the stored rows.
+    audit_name = "capture"
+
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), index=True)
 

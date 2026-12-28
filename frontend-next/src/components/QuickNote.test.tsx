@@ -63,6 +63,28 @@ describe('quick note', () => {
     expect(await field()).toHaveFocus()
   }, 20000)
 
+  test('takes no typing while a save is under way, so none is lost', async () => {
+    open()
+    let answer = () => {}
+    const held = new Promise<void>((resolve) => (answer = resolve))
+    server.use(
+      http.post('/notes/', async ({ response }) => {
+        await held
+        return response(201).json(note())
+      }),
+    )
+    await userEvent.type(await field(), 'First')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(async () => expect(await field()).toHaveAttribute('readonly'))
+    await userEvent.type(await field(), 'Second')
+    expect(await field()).toHaveValue('First')
+
+    answer()
+    await waitFor(async () => expect(await field()).toHaveValue(''))
+    expect(await field()).not.toHaveAttribute('readonly')
+  }, 20000)
+
   test('undoes the last one by archiving, then deleting', async () => {
     const { calls } = open()
     await userEvent.type(await field(), 'Typo')

@@ -137,6 +137,27 @@ describe('deal page', () => {
   )
 
   test(
+    'pages through more notes than one page holds',
+    async () => {
+      fakeApi(deal())
+      server.use(
+        http.get('/notes/', ({ request, response }) => {
+          const skip = Number(new URL(request.url).searchParams.get('skip') ?? 0)
+          const title = skip ? 'The oldest one' : 'The newest one'
+          return response(200).json({ items: [note({ id: `n-${skip}`, body: title, title })], total: 26, skip, limit: 25 })
+        }),
+      )
+      renderDealPage()
+      await loaded()
+      await countsOn('Notes', 26)
+      await openTab('Notes')
+      await userEvent.click(screen.getByRole('button', { name: /Next/ }))
+      expect(await screen.findByRole('link', { name: 'The oldest one' }, wait)).toBeInTheDocument()
+    },
+    TIMEOUT,
+  )
+
+  test(
     'each linked list is requested once, also after switching tabs',
     async () => {
       const d = deal()

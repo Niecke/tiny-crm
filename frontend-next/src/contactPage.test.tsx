@@ -233,6 +233,31 @@ describe('contact page', () => {
     expect(screen.getByRole('button', { name: 'Add note' })).toBeInTheDocument()
   }, 20000)
 
+  test('does not carry a half-written note over to another contact', async () => {
+    const { router } = open()
+    server.use(
+      http.get('/contacts/{contact_id}', ({ params, response }) =>
+        response(200).json(contact({ id: params.contact_id })),
+      ),
+    )
+    const addNote = async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Add note' }, slow))
+      return screen.findByRole('textbox', { name: 'Note' }, slow)
+    }
+    const go = (contactId: string) => router.navigate({ to: '/contacts/$contactId', params: { contactId } })
+    await loaded()
+    // Both contacts cached, so the page stays mounted between them.
+    await go('contact-2')
+    await loaded()
+    await go('contact-1')
+    await loaded()
+    await userEvent.type(await addNote(), 'About the first')
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await go('contact-2')
+
+    expect(await addNote()).toHaveValue('')
+  }, 30000)
+
   test('marks an interaction as happened', async () => {
     const { calls } = open({ url: '/contacts/contact-1?tab=interactions' })
     await loaded()

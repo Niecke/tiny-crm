@@ -68,7 +68,7 @@ export function DealTabs({
         <DealProjects api={api} dealId={dealId} />
       </TabPanel>
       <TabPanel id="notes" className="panel-body">
-        <LinkedNotes link={{ deal: { id: dealId, title: deal.title } }} />
+        <LinkedNotes key={dealId} link={{ deal: { id: dealId, title: deal.title } }} />
       </TabPanel>
     </Tabs>
   )

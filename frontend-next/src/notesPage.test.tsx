@@ -127,6 +127,10 @@ describe('notes pages', () => {
     expect(router.state.location.pathname).toBe('/notes/note-2')
   }, 20000)
 
+  test('trims a long run of closing brackets from an address at once', () => {
+    expect(noteAddresses(`https://a.example/x_(y)${')'.repeat(100_000)}`)).toEqual(['https://a.example/x_(y)'])
+  }, 2000)
+
   test('keeps the punctuation around an address out of the link', () => {
     expect(noteAddresses('(see https://a.example/x_(y)), and http://b.example.')).toEqual([
       'https://a.example/x_(y)',

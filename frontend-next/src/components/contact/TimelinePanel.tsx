@@ -62,7 +62,7 @@ export function TimelinePanel({
           Add note
         </Button>
       </div>
-      <QuickNoteDialog isOpen={addingNote} onOpenChange={setAddingNote} link={{ contact: c }} />
+      <QuickNoteDialog key={c.id} isOpen={addingNote} onOpenChange={setAddingNote} link={{ contact: c }} />
       {toggleError && (
         <p className="form-error" role="alert">
           Could not update the task: {toggleError.message}

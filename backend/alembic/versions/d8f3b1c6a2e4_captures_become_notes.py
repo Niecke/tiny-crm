@@ -7,11 +7,11 @@ for the previous release until a later one drops them.
 A note is one text, so `raw` takes in the guessed name, the link and the note
 where it did not already contain them, and the three columns are cleared. That
 makes the step safe to repeat: a row with one of them set afterwards was written
-by the previous release. Dismissed entries become archived notes, and their
-history follows them to the new entity type.
+by the previous release. Dismissed entries become archived notes. History rows
+keep the entity type "capture", which the previous release can read.
 
-The downgrade restores the index, the entity type and the column. The merged
-text and the archived rows stay as they are.
+The downgrade restores the index and the column. The merged text and the
+archived rows stay as they are.
 
 Revision ID: d8f3b1c6a2e4
 Revises: c6e2a9d4f7b1
@@ -92,7 +92,6 @@ def upgrade() -> None:
         "UPDATE captures SET archived_at = coalesce(triaged_at, updated_at) "
         "WHERE status = 'dismissed' AND archived_at IS NULL"
     )
-    op.execute("UPDATE audit_events SET entity_type = 'note' WHERE entity_type = 'capture'")
     _search_index(["raw"])
 
 
@@ -102,7 +101,6 @@ def downgrade() -> None:
     The merged text and the archived rows stay as they are.
     """
     _search_index(["name", "raw", "url", "note"])
-    op.execute("UPDATE audit_events SET entity_type = 'capture' WHERE entity_type = 'note'")
     op.drop_index(op.f("ix_captures_organization_id"), table_name="captures")
     op.drop_constraint("captures_organization_id_fkey", "captures", type_="foreignkey")
     op.drop_column("captures", "organization_id")

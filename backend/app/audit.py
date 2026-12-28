@@ -134,8 +134,11 @@ Snapshot = dict[str, Any]
 
 
 def entity_type(row: Versioned) -> str:
-    """The name a history entry files `row` under: "contact", "deal", ..."""
-    return type(row).__name__.lower()
+    """The name a history entry files `row` under: "contact", "deal", ...
+
+    A model sets `audit_name` when the stored name is not its own — see Note.
+    """
+    return getattr(type(row), "audit_name", None) or type(row).__name__.lower()
 
 
 def check_version(row: Versioned, expected: int | None, label: str) -> None:
