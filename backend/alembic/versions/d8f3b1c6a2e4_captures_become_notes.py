@@ -54,7 +54,9 @@ def upgrade() -> None:
     )
 
     # concat_ws skips NULLs, which is what each CASE yields for a part that is
-    # blank or already in the text.
+    # blank or already in the text. The Inbox guessed a name by lifting the first
+    # link out of the line and joining what was around it, so a name is also
+    # already there when each of its words is in the line without that link.
     op.execute(
         r"""
         UPDATE captures SET
@@ -62,7 +64,13 @@ def upgrade() -> None:
                 concat_ws(
                     E'\n',
                     CASE WHEN btrim(name, E' \t\r\n') <> ''
-                          AND strpos(lower(raw), lower(name)) = 0 THEN name END,
+                          AND strpos(lower(raw), lower(name)) = 0
+                          AND NOT regexp_split_to_array(lower(name), '[\s–—|•·,;:/-]+')
+                              <@ regexp_split_to_array(
+                                  lower(regexp_replace(raw, 'https?://[^\s<>"'']+', ' ')),
+                                  '[\s–—|•·,;:/-]+'
+                              )
+                        THEN name END,
                     raw,
                     CASE WHEN btrim(url, E' \t\r\n') <> ''
                           AND strpos(raw, url) = 0 THEN url END,

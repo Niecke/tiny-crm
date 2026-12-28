@@ -15,12 +15,18 @@ import { useLeave } from '../../../useLeave'
 
 // A note's page is its form: open it to read it, change it, or link it.
 export const Route = createFileRoute('/_authed/notes/$noteId')({
-  component: EditNote,
+  component: NotePage,
 })
 
-function EditNote() {
-  const { api } = Route.useRouteContext()
+// One editor per note: going from one note to another keeps the route mounted,
+// and the form's text and version must not follow along to the other note.
+function NotePage() {
   const { noteId } = Route.useParams()
+  return <EditNote key={noteId} noteId={noteId} />
+}
+
+function EditNote({ noteId }: { noteId: string }) {
+  const { api } = Route.useRouteContext()
   const filters = Route.useSearch()
   const queryClient = useQueryClient()
   const note = useQuery(noteQuery(api, noteId))
@@ -113,8 +119,15 @@ function NoteForm({
       className="panel form"
       onSubmit={(e) => {
         e.preventDefault()
-        if (body.trim())
-          onSubmit({ body, contact_id: contactId, organization_id: organizationId, deal_id: dealId })
+        if (!body.trim()) return
+        onSubmit({
+          // Only when edited: a note carried over from the Inbox can be longer
+          // than a save accepts, and must still take a link.
+          body: body === initial.body ? undefined : body,
+          contact_id: contactId,
+          organization_id: organizationId,
+          deal_id: dealId,
+        })
       }}
     >
       <TextField

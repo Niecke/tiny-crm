@@ -98,6 +98,29 @@ describe('notes pages', () => {
     )
   }, 20000)
 
+  test('starts the form again for another note, also after going back', async () => {
+    const { saved, router } = open('/notes/note-2')
+    const other = note({ id: 'note-3', body: 'Call back', title: 'Call back' })
+    server.use(
+      http.get('/notes/{note_id}', ({ params, response }) =>
+        response(200).json(params.note_id === other.id ? other : linked),
+      ),
+    )
+    const text = () => screen.getByRole('textbox', { name: 'Note' })
+    await screen.findByRole('textbox', { name: 'Note' }, slow)
+
+    await router.navigate({ to: '/notes/$noteId', params: { noteId: other.id } })
+    await waitFor(() => expect(text()).toHaveValue(other.body), slow)
+    router.history.back()
+    await waitFor(() => expect(text()).toHaveValue(linked.body), slow)
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    // The untouched text is not sent; the links are the first note's own.
+    await waitFor(() =>
+      expect(saved).toEqual([{ contact_id: 'contact-1', organization_id: null, deal_id: null, version: 1 }]),
+    )
+  }, 20000)
+
   test('sends an old inbox link to the note', async () => {
     const { router } = open('/inbox/note-2')
     await screen.findByRole('textbox', { name: 'Note' }, slow)
