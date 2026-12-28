@@ -98,7 +98,6 @@ filtered list — a number the operator cannot act on is decoration.
 | Open deals with no next step | The `?stalled=true` filter. **Needs #116** |
 | Open deals past `expected_close_date` | The `?overdue=true` filter — a forecast that has expired. **Needs #117** |
 | Lost deals due to be revisited | The `?revisit=true` filter: lost, `revisit_at <= today` (#118) |
-| Captures waiting, and the age of the oldest | `status == "new"`. Available today; the briefing already computes it ([briefing.py:179](backend/app/briefing.py#L179)) |
 | Overdue tasks | Available today, same source as the briefing |
 | Planned interactions never confirmed | Available today — the log is lying until these are resolved |
 | Contacts untouched for 90 days | The `?attention=untouched` filter. Worth touching: `lifecycle_status` `prospect` or `customer` and not `do_not_contact`. Untouched: no live, non-`internal`, past interaction since local midnight 90 days ago, and the contact was created before that. An entry counts if it is `done` or was filed after the fact (agent and API logs leave `done` false); a plan never confirmed does not |
@@ -114,7 +113,6 @@ the cause was three months ago.
 | Interactions logged this period, by kind | `GROUP BY kind` over the window |
 | Outbound vs inbound | The same interactions `GROUP BY direction` (#135): outbound, inbound and internal, zeros included. Entries from before the column read as outbound |
 | New deals opened this period | By `created_at` |
-| Captures converted vs dismissed | Triage throughput — whether the inbox is worked or merely filled |
 | Tasks completed this period | Against tasks created, so a rising backlog is visible as a trend rather than as a number. From `Task.completed_at`, stamped when `done` turns true and cleared when it turns back |
 
 ### F · Delivery
@@ -212,7 +210,7 @@ Notes on the shape:
   establishes the pattern. The whole endpoint should be a handful of queries
   executed concurrently, not a loop over deals.
 - **Today's lists are not this endpoint's job.** Overdue tasks, today's plan,
-  unconfirmed interactions, sources due and waiting captures come from
+  unconfirmed interactions and sources due come from
   `GET /briefing` — the morning briefing as data, which the React dashboard
   already renders. Group D may *count* the same things, but it must count them
   with `gather_briefing`'s queries, not a second implementation.

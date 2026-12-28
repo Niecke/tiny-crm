@@ -239,11 +239,9 @@ pure helpers. S3 is faked in memory for the document tests; the real S3 round-tr
 
 ## The morning briefing
 
-Overdue tasks, today's plan, the sources due to be swept and the people still
-waiting to be written to, sent by mail or posted to Slack on weekday mornings — the same
+Overdue tasks, today's plan and the sources due to be swept, sent by mail or posted to Slack on weekday mornings — the same
 information the dashboard's "Upcoming" panel holds, pushed, so it is visible
-without an open browser tab. A waiting capture is the one thing here with no due
-date and no other way to resurface, which is why it is in the message at all.
+without an open browser tab.
 
 `backend/app/briefing.py` gathers and renders it, and the worker sends it
 (`app/jobs/briefing.py`): by mail, in Slack or both, as each user chooses
