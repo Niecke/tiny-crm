@@ -660,6 +660,52 @@ async def test_erasing_a_do_not_contact_organization_without_a_block_adds_one(
         assert not await is_blocked(session, bob.id, "Acme GmbH")
 
 
+async def test_erasing_a_do_not_contact_organization_blocks_its_leads_names_too(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    async with session_factory() as session:
+        org = await organization(session, alice, do_not_contact=True)
+        await add(
+            session,
+            LeadCandidate(
+                user_id=alice.id,
+                company_name="Other IT GmbH",
+                source="WKO",
+                collected_on=date(2020, 1, 1),
+                promoted_organization_id=org.id,
+            ),
+        )
+        await contact(session, alice, organization_id=org.id)
+        await session.commit()
+    await _nightly(run_jobs)
+    [entry] = await _entries(client, alice)
+
+    await _approve(client, alice, entry["id"])
+    await run_jobs()
+
+    async with session_factory() as session:
+        assert await is_blocked(session, alice.id, "Acme GmbH")
+        assert await is_blocked(session, alice.id, "Other IT")
+
+
+async def test_a_do_not_contact_organization_kept_after_the_approval_adds_no_block(
+    client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
+) -> None:
+    await _due_organization(session_factory, alice, do_not_contact=True)
+    await _nightly(run_jobs)
+    [entry] = await _entries(client, alice)
+    await _approve(client, alice, entry["id"])
+    async with session_factory() as session:
+        [org] = await session.scalars(select(Organization))
+        org.retention_keep = True
+        await session.commit()
+
+    await run_jobs()
+
+    assert await count(session_factory, Organization) == 1
+    assert await count(session_factory, LeadBlock) == 0
+
+
 async def test_erasing_an_organization_that_may_be_contacted_adds_no_block(
     client: AsyncClient, session_factory: Sessions, alice: Account, run_jobs: RunJobs
 ) -> None:

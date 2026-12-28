@@ -162,11 +162,12 @@ and have to be deleted there by hand; the worker log lists their ids. If a store
 file cannot be erased, the entry stays with the failure and the next night tries
 again. Approval cannot be undone except from a backup.
 
-**A do-not-contact organization stays on the block list.** If its name has no
-block, approving adds one (reason *Other*, dated the day of the deletion), so the
-company is not collected again. The name is then kept for the usual 3 years. A
-block that is there already is not changed, so it can expire soon after the
-deletion. Blocks match by name only, not by domain or Firmenbuch number.
+**A do-not-contact organization stays on the block list.** If its name, or the
+name of a lead candidate linked to it, has no block, approving adds one (reason
+*Other*, dated the day of the deletion), so the company is not collected again.
+The name is then kept for the usual 3 years. A block that is there already is not
+changed, so it can expire soon after the deletion. Blocks match by name only, not
+by domain or Firmenbuch number.
 
 **Looking ahead.** `python -m app.cli retention-report [--as-of YYYY-MM-DD]`
 lists, per user and as ids and counts only, what the next run would mark or
@@ -181,7 +182,9 @@ writes nothing.
 2. This deletes the lead candidates of the company, in any spelling and legal form
    (`app.leads.company_key`), and keeps only the block: name, reason, date, note.
 3. If the candidate had become an organization, the organization stays and gets
-   **do not contact**. The change is in its history. It is listed on **Data
+   **do not contact**. The change is in its history. If the candidate had a
+   "contacted" date, the organization also gets a note with that date ("Last
+   contact before the objection"). It is listed on **Data
    retention** for deletion 2 years after the last contact, unless a reason to
    keep it holds (section 3).
 4. **By hand:** close open deals, and delete contacts, documents and notes you do

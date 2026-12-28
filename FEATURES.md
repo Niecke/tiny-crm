@@ -1180,7 +1180,9 @@ enforce the list — every write path must call `is_blocked` before inserting.
 the block and **deletes the caller's candidates of that company** (same
 `company_key`, any spelling) in one transaction, under the import's advisory
 lock. A promoted candidate leaves its organization in place, archived or not,
-with `do_not_contact = true` and a change-history entry. Posting a company that
+with `do_not_contact = true` and a change-history entry. If the candidate had a
+`contacted_at`, the organization also gets an internal note with that date, so
+that retention still counts from it. Posting a company that
 is already blocked updates its block; an `objection` is never replaced by
 `deleted` or `other` (409). `DELETE /leads/blocks/{id}` removes a block entered
 by mistake (another user's is a 404); the erased lead data does not come back.
@@ -1496,8 +1498,8 @@ days at the latest (Business card scanning, above).
 the last contact, and deleted only once approved (#596; the rule is in GDPR.md,
 section 3, and `app/retention.py`). An organization marked do not contact counts
 as outreach, since an objection erases the lead that showed it; approving its
-deletion keeps the company on the block list, adding a block (`reason: other`) if
-its name has none. The page **Data retention** (`/retention`,
+deletion keeps the company on the block list, adding a block (`reason: other`) for
+its name and those of its lead candidates where there is none. The page **Data retention** (`/retention`,
 after Approvals, with a count) lists each entry — an organization with its
 contacts, a lone contact, or a lone deal — with its last contact and what would
 go. **Delete** (one) and **Delete all** ask first; **Keep** sets the keep flag.

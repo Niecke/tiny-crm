@@ -943,7 +943,7 @@ async def _erase_rows(
 
     await _detach_deals(session, user_id, plan.deals)
     await _mask_deals(session, user_id, plan.deals, now)
-    await _keep_blocked(session, user_id, plan.organizations, now)
+    await _keep_blocked(session, user_id, plan.organizations, plan.lead_candidates, now)
 
     for parent, parent_ids in (
         (LeadCandidate, plan.lead_candidates),
@@ -960,16 +960,29 @@ async def _erase_rows(
 
 
 async def _keep_blocked(
-    session: AsyncSession, user_id: UUID, organization_ids: list[UUID], now: datetime
+    session: AsyncSession,
+    user_id: UUID,
+    organization_ids: list[UUID],
+    candidate_ids: list[UUID],
+    now: datetime,
 ) -> None:
     """Put the do-not-contact ones among the organizations on the block list
-    before they go, so that the company is not collected again. An existing
+    before they go, so that the company is not collected again: under its own
+    name and under those of its lead candidates, which can differ. An existing
     block stays as it is."""
-    names = await session.scalars(
-        select(Organization.name).where(
-            Organization.user_id == user_id,
-            Organization.id.in_(organization_ids),
-            Organization.do_not_contact,
+    marked = select(Organization.id).where(
+        Organization.user_id == user_id,
+        Organization.id.in_(organization_ids),
+        Organization.do_not_contact,
+    )
+    names = list(
+        await session.scalars(select(Organization.name).where(Organization.id.in_(marked)))
+    )
+    names += await session.scalars(
+        select(LeadCandidate.company_name).where(
+            LeadCandidate.user_id == user_id,
+            LeadCandidate.id.in_(candidate_ids),
+            LeadCandidate.promoted_organization_id.in_(marked),
         )
     )
     # Not `block_company`: that also erases lead data and updates a block, and

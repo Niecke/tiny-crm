@@ -169,6 +169,34 @@ async def test_an_organization_is_still_listed_after_its_objection_erased_the_le
     assert entry["counts"]["contacts"] == 1
 
 
+async def test_an_objection_keeps_the_date_the_lead_was_last_contacted(
+    client: AsyncClient, session_factory: Sessions, alice: Account
+) -> None:
+    async with session_factory() as session:
+        org = await organization(session, alice, created_at=naive(JUST_OVER))
+        await add(
+            session,
+            LeadCandidate(
+                user_id=alice.id,
+                company_name="Acme GmbH",
+                source="WKO",
+                collected_on=date(2020, 1, 1),
+                status="contacted",
+                contacted_at=JUST_INSIDE,
+                promoted_organization_id=org.id,
+            ),
+        )
+        await session.commit()
+
+    blocked = await client.post(
+        "/leads/blocks", json={"company_name": "Acme"}, headers=alice.headers
+    )
+    assert blocked.status_code == 201, blocked.text
+
+    status = (await _status(session_factory, alice))[("organization", org.id)]
+    assert (status.last_contact, status.due) == (JUST_INSIDE, False)
+
+
 async def test_a_party_with_no_outreach_sign_is_never_marked(
     session_factory: Sessions, alice: Account
 ) -> None:
