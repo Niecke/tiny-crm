@@ -656,7 +656,7 @@ As a backstop for memory, the backend image starts uvicorn with
 `--limit-concurrency 100`. It counts open connections, idle keep-alive ones
 included, and answers **503** at once above the limit, the health probes too.
 Failing liveness probes make Kubernetes restart the pod. The figure is sized for
-production's 512Mi: staging's 256Mi can run out of memory before it is reached.
+the backend's 512Mi limit, the same in production and staging.
 
 So that one client cannot reach it, the app allows 20 unfinished requests without
 a valid access token per address (`RATE_LIMIT_IP_IN_FLIGHT`, an IPv6 /64 counting
@@ -994,7 +994,7 @@ to roll back to a release that reads it (that release does not see what was
 edited in the app). A later release removes the setting. On a fresh install, use
 the two pages.
 
-Staging's backend limit is 256 Mi: a render runs in a child process that needs
+The backend's memory limit is 512 Mi: a render runs in a child process that needs
 about 50 MiB, so watch the pod's memory after the rollout.
 PDF previews also run in a child process: about 70 MiB for a normal page, up to
 about 200 MiB at its limit.
