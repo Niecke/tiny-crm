@@ -49,6 +49,17 @@ POOL_SILENT_AFTER = timedelta(minutes=3)
 # Every queue a task is put on; one served by no pool would fill up unseen.
 QUEUES = (jobs.MAIL_QUEUE, jobs.DEFAULT_QUEUE, jobs.CARDS_QUEUE, jobs.RESEARCH_QUEUE)
 
+# The queue each integration's jobs run on: only a pool serving it can say what
+# the integration lacks in the worker.
+INTEGRATION_QUEUES = {
+    "mail": jobs.MAIL_QUEUE,
+    "briefing": jobs.MAIL_QUEUE,
+    "slack": jobs.MAIL_QUEUE,
+    "paperless": jobs.DEFAULT_QUEUE,
+    "cards": jobs.CARDS_QUEUE,
+    "research": jobs.RESEARCH_QUEUE,
+}
+
 TEST_TIMEOUT_SECONDS = 10
 BREVO_SENDERS_URL = "https://api.brevo.com/v3/senders"
 
@@ -225,14 +236,20 @@ async def overview(session: AsyncSession, user: User) -> list[IntegrationRead]:
         )
 
     reports = list(await session.scalars(select(WorkerPoolReport)))
-    newest = max(reports, key=lambda r: r.reported_at, default=None)
-    worker: dict[str, list[str]] = newest.missing if newest is not None else {}
-    no_report = newest is None
+    no_report = not reports
+
+    def worker_lacks(key: str) -> list[str]:
+        """From the newest report of a pool serving the integration's queue, or
+        of any pool if none does (the worker entry then shows the queue)."""
+        queue = INTEGRATION_QUEUES[key]
+        serving = [r for r in reports if queue in r.queues] or reports
+        newest = max(serving, key=lambda r: r.reported_at, default=None)
+        return newest.missing.get(key, []) if newest is not None else []
 
     def from_both(
         key: IntegrationKey, api: list[str], *, testable: bool = False
     ) -> IntegrationRead:
-        missing = _missing(api, worker.get(key, []))
+        missing = _missing(api, worker_lacks(key))
         return _entry(
             key,
             outcome(key),
@@ -290,9 +307,9 @@ async def overview(session: AsyncSession, user: User) -> list[IntegrationRead]:
 
     # Mail is needed by whoever gets the briefing or digest by mail, and by an
     # installation that has no Slack to send it to instead.
-    briefing_missing = _missing([], worker.get("briefing", []))
-    if by_mail or digest or worker.get("slack"):
-        briefing_missing += _missing(settings.missing_mail_settings(), worker.get("mail", []))
+    briefing_missing = _missing([], worker_lacks("briefing"))
+    if by_mail or digest or worker_lacks("slack"):
+        briefing_missing += _missing(settings.missing_mail_settings(), worker_lacks("mail"))
 
     return [
         from_both("mail", settings.missing_mail_settings(), testable=True),
@@ -326,7 +343,7 @@ async def overview(session: AsyncSession, user: User) -> list[IntegrationRead]:
         _entry(
             "slack",
             outcome(*slack_keys),
-            missing=[MissingSetting(name=n, where="worker") for n in worker.get("slack", [])],
+            missing=[MissingSetting(name=n, where="worker") for n in worker_lacks("slack")],
             unknown=no_report,
         ),
         _entry("object_store", outcome(*OBJECT_STORE_KEYS), testable=True),
