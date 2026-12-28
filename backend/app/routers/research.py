@@ -81,10 +81,12 @@ def _origin(url: str) -> tuple[str, str, int | None]:
     return parsed.scheme, parsed.host, parsed.port
 
 
-async def _note_test(session: AsyncSession, user_id: UUID, error: str | None) -> None:
+async def _note_test(
+    session: AsyncSession, user_id: UUID, error: str | None, version: datetime
+) -> None:
     """Keep the test's result for the System page; never fails the test."""
     try:
-        await note_outcome(session, user_id, error)
+        await note_outcome(session, user_id, error, version=version)
         await session.commit()
     except SQLAlchemyError as exc:
         logger.warning("Outcome of the research test not recorded: %s", type(exc).__name__)
@@ -171,6 +173,7 @@ async def test_settings(
         raise HTTPException(
             status_code=429, detail="TEST_TOO_SOON", headers={"Retry-After": str(wait)}
         )
+    version = row.updated_at
     # Ends the read transaction: the database connection must not be held
     # through the slow calls below.
     await session.commit()
@@ -179,7 +182,7 @@ async def test_settings(
     except ResearchError as exc:
         failed = ProviderCheck(ok=False, error=str(exc))
         searches = row.search_provider == "tavily"
-        await _note_test(session, user.id, str(exc))
+        await _note_test(session, user.id, str(exc), version)
         return ResearchSettingsTest(llm=failed, search=failed if searches else None)
     try:
         await provider.client.complete_json(
@@ -196,7 +199,8 @@ async def test_settings(
             search = ProviderCheck(ok=True)
         except ResearchError as exc:
             search = ProviderCheck(ok=False, error=str(exc))
-    await _note_test(session, user.id, llm.error or (search.error if search else None))
+    error = llm.error or (search.error if search else None)
+    await _note_test(session, user.id, error, version)
     return ResearchSettingsTest(llm=llm, search=search)
 
 

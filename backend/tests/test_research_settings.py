@@ -323,3 +323,25 @@ async def test_the_time_of_a_failed_test_is_kept_until_a_good_one_or_a_save(
     await client.post(TEST, headers=alice.headers)
     await set_up(client, alice)
     assert await kept() == (False, None)
+
+
+async def test_a_test_of_replaced_settings_does_not_mark_the_new_ones(
+    client: AsyncClient,
+    alice: Account,
+    fake_research: FakeResearch,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await set_up(client, alice)
+
+    async def replace_settings() -> None:
+        await set_up(client, alice, model_name="another-model")
+
+    fake_research.meanwhile = replace_settings
+    fake_research.llm_error = ResearchError("refused the API key")
+
+    body = (await client.post(TEST, headers=alice.headers)).json()
+
+    assert body["llm"] == {"ok": False, "error": "refused the API key"}
+    row = await stored(session_factory, alice)
+    assert row is not None
+    assert (row.last_failed_at, row.last_error) == (None, None)

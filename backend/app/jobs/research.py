@@ -55,11 +55,11 @@ async def _fail(run_id: UUID, error: str) -> None:
         await session.commit()
 
 
-async def _note(user_id: UUID, error: str | None) -> None:
+async def _note(user_id: UUID, error: str | None, version: datetime) -> None:
     """`note_outcome` in a transaction of its own; it never fails the run."""
     try:
         async with _session_factory() as session:
-            await note_outcome(session, user_id, error)
+            await note_outcome(session, user_id, error, version=version)
             await session.commit()
     except Exception as exc:
         logger.warning("Outcome of AI research not recorded: %s", type(exc).__name__)
@@ -83,6 +83,7 @@ async def _run(run_id: UUID) -> None:
         require_live(row, entity_label(target_type))
         subject = await subject_of(session, target_type, row)
         user_id = run.user_id
+        version = settings_row.updated_at
         try:
             provider = provider_for(settings_row)
         except ResearchError as exc:
@@ -93,18 +94,18 @@ async def _run(run_id: UUID) -> None:
             run.status = "running"
             await session.commit()
     if unusable is not None:
-        await _note(user_id, str(unusable))
+        await _note(user_id, str(unusable), version)
         raise unusable
 
     try:
         findings = await research(provider, subject, focus)
     except ResearchError as exc:
         if not exc.about_one_run:
-            await _note(user_id, str(exc))
+            await _note(user_id, str(exc), version)
         raise
     # Without a call to the model, its key has not been shown to work.
     if findings.asked:
-        await _note(user_id, None)
+        await _note(user_id, None, version)
 
     async with _session_factory() as session:
         run = await _locked_run(session, run_id)
