@@ -5,6 +5,7 @@ import type { InteractionCreate, InteractionRead } from './api/types'
 import { PAGE_SIZE } from './contacts'
 import { invalidateDeals } from './deals'
 import { invalidateTags } from './tags'
+import { useToggleKey, usePendingId } from './useToggleKey'
 
 type Kind = NonNullable<InteractionCreate['kind']>
 
@@ -163,9 +164,12 @@ export const invalidateInteractions = (queryClient: QueryClient) =>
   ])
 
 // Happened / not happened, from any list.
-export function useToggleHappened(api: Api) {
+export function useToggleHappened(api: Api, scope?: string) {
   const queryClient = useQueryClient()
+  const mutationKey = useToggleKey('interaction', scope)
+  const pendingId = usePendingId(mutationKey)
   const mutation = useMutation({
+    mutationKey,
     mutationFn: (i: InteractionRead) =>
       unwrap(
         api.PATCH('/interactions/{interaction_id}', {
@@ -176,5 +180,5 @@ export function useToggleHappened(api: Api) {
     // Marking a letter or email sent moves its draft deals to lead.
     onSuccess: () => Promise.all([invalidateInteractions(queryClient), invalidateDeals(queryClient)]),
   })
-  return { toggle: mutation.mutate, pendingId: mutation.isPending ? mutation.variables?.id : undefined, error: mutation.error }
+  return { toggle: mutation.mutate, pendingId, error: mutation.error }
 }

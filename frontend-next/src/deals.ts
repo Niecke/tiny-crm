@@ -254,6 +254,8 @@ export function probabilityFact(d: DealRead): { value: string; stageDefault: boo
 }
 
 export type DealFilters = { q?: string; scope?: string; kind?: DealKind; archived?: boolean; page?: number }
+// The deal pages' search params: the filters of the list, and which view of it.
+export type DealSearch = DealFilters & { view?: 'list' }
 
 const scopeQuery = (scope: string | undefined) => {
   const s = scopeOf(scope)

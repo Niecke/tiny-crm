@@ -319,8 +319,8 @@ What is tested, in order of value: the pure logic (dates, money, labels — what
 the Flutter app's tests covered), the API client's token renewal
 (`src/api/client.test.ts`), and hooks that change the cache (`useMoveDeal`).
 A few route pages have their own test, which renders them through the real
-route tree (`src/contactPage.test.tsx`); the smoke test drives the pages
-through the real build.
+route tree (for example `src/contactPage.test.tsx` and `src/dealPage.test.tsx`);
+the smoke test drives the pages through the real build.
 
 The backend is faked at the network level with MSW, so `openapi-fetch` and
 the auth middleware run as they do in the browser. Handlers come from
