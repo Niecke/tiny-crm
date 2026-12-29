@@ -26,6 +26,7 @@ from app.config import settings
 from app.integrations import record_failure, record_ok
 from app.mail import brevo_code
 from app.models.google import GoogleAccount
+from app.models.google_mail import GoogleMailSync
 from app.models.integration import IntegrationOutcome, WorkerPoolReport
 from app.models.letter_sender import CompanySettings
 from app.models.research import ResearchSettings
@@ -271,6 +272,15 @@ async def overview(session: AsyncSession, user: User) -> list[IntegrationRead]:
         GoogleAccount.last_error,
         GoogleAccount.last_synced_at,
     )
+    gmail_outcome, gmail_detail = await _accounts(
+        session,
+        active_ids,
+        GoogleMailSync.last_failed_at,
+        GoogleMailSync.last_error,
+        GoogleMailSync.last_synced_at,
+    )
+    if gmail_detail == "No account connected":
+        gmail_detail = "No account reads mail"
     research_outcome, research_detail = await _accounts(
         session, active_ids, ResearchSettings.last_failed_at, ResearchSettings.last_error
     )
@@ -314,9 +324,10 @@ async def overview(session: AsyncSession, user: User) -> list[IntegrationRead]:
     return [
         from_both("mail", settings.missing_mail_settings(), testable=True),
         _entry(
-            "inbox",
-            outcome("inbound_mail"),
-            missing=from_api(settings.missing_inbound_mail_settings()),
+            "gmail",
+            gmail_outcome,
+            missing=from_api(settings.missing_google_settings()),
+            detail=gmail_detail,
         ),
         from_both("paperless", settings.missing_paperless_settings(), testable=True),
         research,

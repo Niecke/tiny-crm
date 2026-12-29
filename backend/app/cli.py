@@ -7,7 +7,7 @@
     python -m app.cli unlock you@example.com                       # end a login lock
     python -m app.cli disable-mfa you@example.com                  # lost authenticator
     python -m app.cli ping-worker                                  # is the worker running?
-    python -m app.cli google-sync                                  # sync Google Contacts
+    python -m app.cli google-sync                                  # Google Contacts and Gmail
     python -m app.cli import-leads you@example.com lead-gen.db     # dry run
     python -m app.cli import-leads you@example.com - --apply < lead-gen.db
     python -m app.cli redact-lead-reports you@example.com          # dry run
@@ -57,6 +57,8 @@ from app.auth.throttle import clear_login, clear_reset_mail
 from app.auth.users import User, UserManager
 from app.config import settings
 from app.db import _session_factory
+from app.gmail_client import http_gmail_client
+from app.gmail_sync import sync_all_mail
 from app.google_client import http_client
 from app.google_sync import sync_all
 from app.importers.lead_database import LeadDatabaseError, import_leads, read_leads
@@ -294,12 +296,17 @@ async def _google_sync() -> None:
     if client is None:
         missing = ", ".join(settings.missing_google_settings())
         raise _fail(f"Google Contacts sync is not configured ({missing})")
+    gmail = http_gmail_client()
     try:
         synced, failed = await sync_all(_session_factory, client)
+        typer.echo(f"Google Contacts: {synced} account(s) synced, {failed} failed.")
+        # Whatever the contacts did: one failing does not hold up the other.
+        read, unread = await sync_all_mail(_session_factory, client, gmail)
+        typer.echo(f"Gmail: {read} account(s) read, {unread} failed.")
     finally:
+        await gmail.aclose()
         await client.aclose()
-    typer.echo(f"Google Contacts: {synced} account(s) synced, {failed} failed.")
-    if failed:
+    if failed or unread:
         # The reasons are in the log above and on each account page.
         raise typer.Exit(code=1)
 
@@ -498,11 +505,13 @@ def ping_worker(
 
 @cli.command("google-sync")
 def google_sync() -> None:
-    """Sync every connected Google account whose first dry run was confirmed.
+    """Sync contacts, then read mail, for every account that turned them on.
 
-    What the CronJob runs. Exits non-zero when any account failed, so a broken
-    sync shows up as a failed Job instead of as contacts quietly drifting apart;
-    the reason is in the log and on the owner's account page.
+    What the CronJob runs: the contacts of every connected Google account whose
+    first dry run was confirmed, and the Gmail of everyone who turned mail
+    reading on. Exits non-zero when any account failed, so a broken sync shows
+    up as a failed Job instead of as contacts quietly drifting apart; the reason
+    is in the log and on the owner's account page.
     """
     asyncio.run(_google_sync())
 

@@ -32,6 +32,9 @@
       "handlers": [],
       "propagate": false
     },
+    "httpx2": {
+      "level": "WARNING"
+    },
     "sqlalchemy.engine": {
       "handlers": ["default"],
       "level": "WARNING",

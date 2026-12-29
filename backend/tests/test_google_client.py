@@ -10,6 +10,7 @@ import httpx2
 import pytest
 
 from app.google_client import (
+    GMAIL_SCOPE,
     EtagMismatch,
     GoogleApiError,
     GoogleAuthError,
@@ -49,7 +50,7 @@ def _error(status: int, reason: str) -> httpx2.Response:
 
 
 def test_the_consent_url_asks_for_offline_contacts_access() -> None:
-    url = _client(lambda r: httpx2.Response(500)).authorization_url("the-state")
+    url = _client(lambda r: httpx2.Response(500)).authorization_url("the-state", mail=False)
 
     query = parse_qs(urlsplit(url).query)
     assert url.startswith("https://accounts.google.com/o/oauth2/v2/auth?")
@@ -58,6 +59,26 @@ def test_the_consent_url_asks_for_offline_contacts_access() -> None:
     assert query["prompt"] == ["consent"]
     assert query["state"] == ["the-state"]
     assert query["redirect_uri"] == ["https://crm.example.com/api/google/callback"]
+    assert GMAIL_SCOPE not in query["scope"][0].split()
+
+
+def test_the_consent_url_adds_gmail_only_when_asked() -> None:
+    url = _client(lambda r: httpx2.Response(500)).authorization_url("the-state", mail=True)
+
+    query = parse_qs(urlsplit(url).query)
+    assert set(query["scope"][0].split()) >= {
+        "https://www.googleapis.com/auth/contacts",
+        GMAIL_SCOPE,
+    }
+    assert query["include_granted_scopes"] == ["true"]
+    assert "login_hint" not in query
+
+
+def test_the_consent_url_can_name_the_account() -> None:
+    client = _client(lambda r: httpx2.Response(500))
+    url = client.authorization_url("the-state", mail=True, login_hint="me@example.com")
+
+    assert parse_qs(urlsplit(url).query)["login_hint"] == ["me@example.com"]
 
 
 async def test_the_code_exchange_reads_the_address_from_the_id_token() -> None:
@@ -67,7 +88,13 @@ async def test_the_code_exchange_reads_the_address_from_the_id_token() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
         assert parse_qs(request.content.decode())["grant_type"] == ["authorization_code"]
         return httpx2.Response(
-            200, json={"access_token": "a", "refresh_token": "r", "id_token": id_token}
+            200,
+            json={
+                "access_token": "a",
+                "refresh_token": "r",
+                "id_token": id_token,
+                "scope": "openid https://www.googleapis.com/auth/contacts",
+            },
         )
 
     granted = await _client(handler).exchange_code("code")
@@ -77,6 +104,7 @@ async def test_the_code_exchange_reads_the_address_from_the_id_token() -> None:
         "r",
         "ada@gmail.example",
     )
+    assert granted.scopes == {"openid", "https://www.googleapis.com/auth/contacts"}
 
 
 async def test_an_invalid_grant_is_an_auth_error() -> None:

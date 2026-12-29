@@ -1,4 +1,5 @@
-"""An in-memory Google account for the sync tests: OAuth plus the People API.
+"""An in-memory Google account for the sync tests: OAuth, the People API and
+Gmail (FakeGmail, implementing app.gmail_client.GmailClient).
 
 Implements app.google_client.PeopleClient against a dict of people, with the
 behaviour the sync relies on — sync tokens that hand out only what changed
@@ -9,9 +10,11 @@ sent to Google and what was not.
 
 from __future__ import annotations
 
+import base64
 import copy
+import re
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -19,7 +22,10 @@ from cryptography.fernet import Fernet
 from httpx2 import AsyncClient
 
 from app.config import settings
+from app.gmail_client import Added, HistoryExpired, Message
 from app.google_client import (
+    GMAIL_SCOPE,
+    SCOPES,
     Connections,
     EtagMismatch,
     GoogleAuthError,
@@ -59,6 +65,12 @@ class FakeGoogle:
         # The batch update fails, and the contact is "edited" in Google
         # between the read and the write, so the first single update fails too.
         self.etag_race: str | None = None
+        # The Gmail box of the consent screen: left unticked, and what Google
+        # remembers of earlier grants (include_granted_scopes).
+        self.refuse_mail = False
+        self.mail_granted = False
+        self.asked_mail = False
+        self.login_hint: str | None = None
         self._seq = 0
         self._next_id = 0
 
@@ -120,14 +132,21 @@ class FakeGoogle:
 
     # --- OAuth ---------------------------------------------------------------
 
-    def authorization_url(self, state: str) -> str:
+    def authorization_url(self, state: str, *, mail: bool, login_hint: str | None = None) -> str:
+        self.asked_mail = mail
+        self.login_hint = login_hint
         return f"https://accounts.google.example/auth?state={state}"
 
     async def exchange_code(self, code: str) -> GrantedTokens:
         self.calls.append(("exchange", code))
         if code != GOOD_CODE:
             raise GoogleError("Google answered HTTP 400 to the code exchange (invalid_grant)")
-        return GrantedTokens(self.refresh_token, "access-1", self.email)
+        if self.refuse_mail:
+            self.mail_granted = False
+        elif self.asked_mail:
+            self.mail_granted = True
+        scopes = frozenset(SCOPES) | ({GMAIL_SCOPE} if self.mail_granted else set())
+        return GrantedTokens(self.refresh_token, "access-1", self.email, scopes)
 
     async def refresh(self, refresh_token: str) -> str:
         self.calls.append(("refresh", refresh_token))
@@ -231,6 +250,148 @@ class FakeGoogle:
         pass
 
 
+def _b64(text: str, charset: str = "utf-8") -> str:
+    return base64.urlsafe_b64encode(text.encode(charset)).decode().rstrip("=")
+
+
+def text_part(
+    text: str, mime_type: str = "text/plain", charset: str = "utf-8", filename: str = ""
+) -> dict[str, Any]:
+    return {
+        "mimeType": mime_type,
+        "filename": filename,
+        "headers": [{"name": "Content-Type", "value": f'{mime_type}; charset="{charset}"'}],
+        "body": {"data": _b64(text, charset)},
+    }
+
+
+class FakeGmail:
+    """One mailbox. Addresses in headers are what a search matches."""
+
+    def __init__(self, address: str = "alice@gmail.example") -> None:
+        self.aliases = [address]
+        self.messages: dict[str, Message] = {}
+        self.history: list[tuple[int, str]] = []
+        self.history_id = 100
+        # Data of the parts held back from their message, by attachment id.
+        self.attachments: dict[str, str] = {}
+        self.expired = False
+        self.calls: list[tuple[str, str]] = []
+        # Raised by the next fetch of the headers of this message id.
+        self.fail: dict[str, Exception] = {}
+        self._next_id = 0
+
+    # --- Test helpers ----------------------------------------------------------
+
+    def add(
+        self,
+        sender: str = "anna@acme.example",
+        to: str = "alice@gmail.example",
+        *,
+        cc: str = "",
+        bcc: str = "",
+        subject: str = "Our offer",
+        text: str = "Hello",
+        labels: tuple[str, ...] = ("INBOX",),
+        message_id: str | None = None,
+        headers: dict[str, str] | None = None,
+        payload: dict[str, Any] | None = None,
+        sent_at: datetime | None = None,
+    ) -> str:
+        """A mail arriving (or, with SENT among the labels, sent) now."""
+        self._next_id += 1
+        gmail_id = f"m{self._next_id}"
+        named = {
+            "From": sender,
+            "To": to,
+            "Cc": cc,
+            "Bcc": bcc,
+            "Subject": subject,
+            "Message-ID": f"<{gmail_id}@mail.example>" if message_id is None else message_id,
+            **(headers or {}),
+        }
+        when = sent_at or datetime.now(UTC) - timedelta(minutes=1)
+        self.messages[gmail_id] = {
+            "id": gmail_id,
+            "labelIds": list(labels),
+            "internalDate": str(int(when.timestamp() * 1000)),
+            "payload": {
+                **(payload or text_part(text)),
+                # A single-part mail's Content-Type is among the mail's own headers.
+                "headers": [{"name": k, "value": v} for k, v in named.items() if v]
+                + (payload or {}).get("headers", []),
+            },
+        }
+        self.history_id += 1
+        self.history.append((self.history_id, gmail_id))
+        return gmail_id
+
+    def sent(self, to: str = "anna@acme.example", **fields: Any) -> str:
+        fields.setdefault("labels", ("SENT",))
+        return self.add("alice@gmail.example", to, **fields)
+
+    def called(self, name: str) -> list[str]:
+        return [argument for call, argument in self.calls if call == name]
+
+    # --- GmailClient ---------------------------------------------------------
+
+    async def profile_history_id(self, access: str) -> str:
+        self.calls.append(("profile", ""))
+        return str(self.history_id)
+
+    async def own_addresses(self, access: str) -> list[str]:
+        return list(self.aliases)
+
+    async def added_since(self, access: str, history_id: str) -> Added:
+        self.calls.append(("history", history_id))
+        if self.expired:
+            self.expired = False
+            raise HistoryExpired("Google answered HTTP 404 to history.list", 404)
+        ids = [i for seq, i in self.history if seq > int(history_id)]
+        return Added(ids, str(self.history_id))
+
+    async def search(self, access: str, query: str) -> list[str]:
+        self.calls.append(("search", query))
+        after = re.search(r"after:(\d+)", query)
+        assert after is not None, query
+        wanted = re.search(r"\{from:(\S+) ", query)
+        found = []
+        for gmail_id, message in self.messages.items():
+            if int(message["internalDate"]) < int(after[1]) * 1000:
+                continue
+            if set(message["labelIds"]) & {"SPAM", "TRASH"}:
+                continue
+            headers = " ".join(
+                h["value"].lower()
+                for h in message["payload"]["headers"]
+                if h["name"] in ("From", "To", "Cc", "Bcc")
+            )
+            if wanted is None or wanted[1] in headers:
+                found.append(gmail_id)
+        return found[::-1]
+
+    async def headers(self, access: str, message_id: str) -> Message | None:
+        self.calls.append(("headers", message_id))
+        if error := self.fail.pop(message_id, None):
+            raise error
+        message = self.messages.get(message_id)
+        if message is None:
+            return None
+        payload = {"headers": message["payload"]["headers"]}
+        return copy.deepcopy({**message, "payload": payload})
+
+    async def message(self, access: str, message_id: str) -> Message | None:
+        self.calls.append(("message", message_id))
+        return copy.deepcopy(self.messages.get(message_id))
+
+    async def attachment(self, access: str, message_id: str, attachment_id: str) -> str | None:
+        self.calls.append(("attachment", attachment_id))
+        return self.attachments.get(attachment_id)
+
+    async def aclose(self) -> None:
+        pass
+
+
 def invalid_grant() -> GoogleAuthError:
     return GoogleAuthError("Google no longer accepts the stored authorization — reconnect Google")
 
@@ -252,9 +413,18 @@ def google(client: AsyncClient, google_settings: None) -> Iterator[FakeGoogle]:
     yield fake
 
 
-async def start_connect(client: AsyncClient, account: Account) -> tuple[str, str]:
+@pytest.fixture
+def gmail() -> FakeGmail:
+    return FakeGmail()
+
+
+async def start_connect(
+    client: AsyncClient, account: Account, mail: bool = False
+) -> tuple[str, str]:
     """GET /google/connect as `account`: the state and the browser's nonce cookie."""
-    started = await client.get("/google/connect", headers=account.headers)
+    started = await client.get(
+        "/google/connect", params={"mail": str(mail).lower()}, headers=account.headers
+    )
     assert started.status_code == 200, started.text
     state = started.json()["authorization_url"].split("state=", 1)[1]
     # Set Secure, which the test client (http://test) would not send back.
@@ -263,9 +433,11 @@ async def start_connect(client: AsyncClient, account: Account) -> tuple[str, str
     return state, nonce
 
 
-async def connect(client: AsyncClient, account: Account, code: str = GOOD_CODE) -> str:
+async def connect(
+    client: AsyncClient, account: Account, code: str = GOOD_CODE, *, mail: bool = False
+) -> str:
     """Go through the consent dance as `account`; the callback's Location."""
-    state, nonce = await start_connect(client, account)
+    state, nonce = await start_connect(client, account, mail)
     callback = await client.get(
         "/google/callback",
         params={"state": state, "code": code},

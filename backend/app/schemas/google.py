@@ -5,6 +5,16 @@ from uuid import UUID
 from pydantic import BaseModel
 
 
+class GoogleMailStatus(BaseModel):
+    """Gmail reading (#622), off until the user turns it on."""
+
+    enabled: bool = False
+    last_synced_at: datetime | None = None
+    last_error: str | None = None
+    # Contact addresses whose earlier mail is still to be filed.
+    backfill_pending: int = 0
+
+
 class GoogleStatus(BaseModel):
     """The account page's Google card."""
 
@@ -19,6 +29,7 @@ class GoogleStatus(BaseModel):
     conflict_count: int = 0
     # False until a dry run has been confirmed; no sync writes anything before.
     matching_confirmed: bool = False
+    mail: GoogleMailStatus = GoogleMailStatus()
 
 
 class GoogleConnect(BaseModel):

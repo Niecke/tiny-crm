@@ -295,25 +295,35 @@ where the data came from (the proposal's reason names the source). A rejected
 proposal is kept with the name in it. *Operator to review* this section, and to
 record the purpose and legal basis, before using the focus.
 
-## 9. Incoming mail from contacts
+## 9. Mail with contacts, read from Gmail
 
-A user can have Gmail forward incoming mail to their private inbox address
-(FEATURES.md, "Filing by BCC, and incoming mail"). It is off until the operator
-configures inbound mail and the user turns the inbox on and sets up Gmail.
+A user can let the CRM read their Gmail (FEATURES.md, "Gmail reading"). It is
+off until the operator sets up the Google client and the user turns it on and
+grants `gmail.readonly` on Google's screen.
 
-**What passes through Brevo.** Every forwarded mail is received and parsed by
-Brevo and posted to the CRM, whoever sent it.
+**Source.** The user's own mailbox at Google, over Google's API. No other
+processor sees the mail on its way into the CRM.
 
-**What is stored.** A mail from a known contact is stored as an interaction
-(sender's contact, subject, text, date; no attachments). It is exported,
-archived and erased like any other interaction. Mail from anyone else, and
-automatic mail, also reaches Brevo and the webhook but is not stored, and the
-log holds no address, subject or text of it. A narrow Gmail filter keeps such
-mail from being sent at all; the panel recommends one.
+**What is read.** For new mail, the headers of every message, to decide whether
+it concerns a contact. For earlier mail, only the messages Google's search
+returns for a contact's address, back 730 days (the retention of section 3).
+The body is requested only for a message that will be filed.
 
-**Accuracy.** The CRM does not verify who wrote a forwarded mail. A mail with a
-forged `From` that Gmail accepts and forwards is stored under that contact. The
-user can delete the entry like any other.
+**What is stored.** Mail sent to a contact, or received from one, as an
+interaction: subject, text, date, direction and the contacts; no attachments,
+HTML or other headers. It is exported, archived and erased like any other
+interaction. To file a mail only once, a hash of its Message-ID is kept, also
+after the interaction was deleted. Mail with anyone else, and automatic mail, is
+not stored, and the log holds no address, subject or text of any mail.
 
-**To fill in.** The processing agreement with Brevo (Art. 28) and how long Brevo
-keeps the mail: *operator to fill in*.
+**Accuracy.** The CRM does not verify who wrote a received mail. A mail with a
+forged `From` that Gmail accepts is stored under that contact. The user can
+delete the entry like any other.
+
+**Retention.** An inbound mail counts as "they got in touch" (section 3), also
+one filed from the past, so such a contact is not proposed for deletion.
+
+**Earlier mail filed through Brevo** (before #622) stays as it was filed.
+
+**To fill in.** The terms under which Google processes the mail (Art. 28) and
+the transfer basis: *operator to fill in*.

@@ -2,7 +2,8 @@ import { queryOptions } from '@tanstack/react-query'
 import { type Api, unwrap } from './api/client'
 import type { components } from './api/schema'
 
-// Two-way sync with Google Contacts (backend/app/google_sync.py).
+// The Google connection: two-way sync with Google Contacts
+// (backend/app/google_sync.py) and Gmail reading.
 export type SyncReport = components['schemas']['SyncReport']
 
 // What the sync tags a CRM contact with when its Google contact is deleted or
@@ -20,8 +21,12 @@ export const googleStatusQuery = (api: Api) =>
     queryFn: () => unwrap(api.GET('/google/status')),
   })
 
-export const googleConnectUrl = async (api: Api) =>
-  (await unwrap(api.GET('/google/connect'))).authorization_url
+// With `mail`, Google is asked to allow reading Gmail as well.
+export const googleConnectUrl = async (api: Api, mail = false) =>
+  (await unwrap(api.GET('/google/connect', { params: { query: { mail } } }))).authorization_url
+
+// Stops mail reading (backend/app/gmail_sync.py). Filed mails stay.
+export const turnOffMail = (api: Api) => unwrap(api.DELETE('/google/mail'))
 
 export const disconnectGoogle = (api: Api) => unwrap(api.DELETE('/google/connection'))
 
@@ -31,9 +36,20 @@ export const runGoogleSync = (api: Api, dryRun: boolean) =>
 export const confirmGoogleMatching = (api: Api) => unwrap(api.POST('/google/sync/confirm'))
 
 // The account page is where Google's consent screen sends the browser back to,
-// with ?google=connected or ?google=error.
+// with ?google=connected, ?google=mail_denied, ?google=other_account or
+// ?google=error.
 export function connectOutcome(google: string | undefined): { tone: 'success' | 'danger'; text: string } | null {
-  if (google === 'connected') return { tone: 'success', text: 'Google is connected. Run a dry run to see what the first sync would do.' }
+  if (google === 'connected') return { tone: 'success', text: 'Google is connected.' }
+  if (google === 'mail_denied')
+    return {
+      tone: 'danger',
+      text: 'Google is connected, but mail reading stays off: access to Gmail was not allowed. Turn it on again and tick the Gmail box.',
+    }
+  if (google === 'other_account')
+    return {
+      tone: 'danger',
+      text: 'Nothing changed: you chose a different Google account. To read mail, choose the connected one. To switch accounts, disconnect Google first.',
+    }
   if (google === 'error') return { tone: 'danger', text: 'Google was not connected. Nothing was stored — try again.' }
   return null
 }

@@ -1,6 +1,8 @@
-"""Google Contacts sync (#232): connect, disconnect, status and the sync itself.
+"""The Google connection: connect, disconnect, status, the contacts sync (#232)
+and mail reading (#622).
 
-The sync is app/google_sync.py; these routes are its account-page controls.
+The sync is app/google_sync.py, the mail app/gmail_sync.py; these routes are
+their account-page controls.
 Without the Google settings every route but /status answers 503 and names
 what is missing, as business-card scanning does without its API key.
 
@@ -15,6 +17,7 @@ asked can finish the dance.
 
 import logging
 from urllib.parse import urlencode
+from uuid import UUID
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Response
 from fastapi.responses import RedirectResponse
@@ -25,6 +28,7 @@ from app.auth import current_active_user
 from app.auth.users import User
 from app.config import settings
 from app.db import get_session
+from app.gmail_sync import backfill_pending
 from app.google_client import GoogleError, PeopleClient, get_people_client
 from app.google_sync import (
     STATE_LIFETIME,
@@ -40,7 +44,8 @@ from app.google_sync import (
     sync_user,
 )
 from app.models.google import GoogleAccount
-from app.schemas.google import GoogleConnect, GoogleStatus, SyncReport
+from app.models.google_mail import GoogleMailSync
+from app.schemas.google import GoogleConnect, GoogleMailStatus, GoogleStatus, SyncReport
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +64,19 @@ def _configured(client: PeopleClient | None) -> PeopleClient:
     return client
 
 
-def _status(account: GoogleAccount | None) -> GoogleStatus:
+async def _mail_status(session: AsyncSession, user_id: UUID) -> GoogleMailStatus:
+    reading = await session.get(GoogleMailSync, user_id)
+    if reading is None:
+        return GoogleMailStatus()
+    return GoogleMailStatus(
+        enabled=True,
+        last_synced_at=reading.last_synced_at,
+        last_error=reading.last_error,
+        backfill_pending=await backfill_pending(session, user_id),
+    )
+
+
+async def _status(session: AsyncSession, account: GoogleAccount | None) -> GoogleStatus:
     configured = not settings.missing_google_settings()
     if account is None:
         return GoogleStatus(
@@ -74,6 +91,7 @@ def _status(account: GoogleAccount | None) -> GoogleStatus:
         last_error=account.last_error,
         conflict_count=account.conflict_count,
         matching_confirmed=account.matching_confirmed_at is not None,
+        mail=await _mail_status(session, account.user_id),
     )
 
 
@@ -89,21 +107,25 @@ async def google_status(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
 ) -> GoogleStatus:
-    """The connected account and how its last sync went."""
-    return _status(await _account(session, user))
+    """The connected account and how its last sync and mail reading went."""
+    return await _status(session, await _account(session, user))
 
 
 @router.get("/connect", response_model=GoogleConnect)
 async def google_connect(
     response: Response,
+    mail: bool = Query(default=False, description="Also ask to read Gmail."),
+    session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
     client: PeopleClient | None = Depends(get_people_client),
 ) -> GoogleConnect:
     """The Google consent URL to send the browser to.
 
-    Asks for contacts access offline (a refresh token, for the CronJob), with
-    the consent screen every time so a reconnect gets a fresh token too. Sets
-    a short-lived cookie the callback checks the state against.
+    Asks for contacts access, with ?mail=true also to read Gmail, offline (a
+    refresh token, for the CronJob), with the consent screen every time so a
+    reconnect gets a fresh token too. With ?mail=true the connected account is
+    named to Google, as only that one is accepted then. Sets a short-lived cookie the callback
+    checks the state against.
     """
     client = _configured(client)
     nonce = new_nonce()
@@ -116,7 +138,10 @@ async def google_connect(
         # Lax: Google's redirect back is a top-level GET, which carries it.
         samesite="lax",
     )
-    return GoogleConnect(authorization_url=client.authorization_url(issue_state(user, nonce)))
+    state = issue_state(user, nonce, mail=mail)
+    account = await _account(session, user) if mail else None
+    url = client.authorization_url(state, mail=mail, login_hint=account.email if account else None)
+    return GoogleConnect(authorization_url=url)
 
 
 def _back_to_account(outcome: str) -> RedirectResponse:
@@ -138,13 +163,16 @@ async def google_callback(
 
     Unauthenticated by nature; the `state` says whose account this is, and a
     missing, expired or forged one stores nothing. Always ends on the account
-    page, with ?google=connected or ?google=error.
+    page, with ?google=connected, ?google=mail_denied (connected, but not
+    allowed to read mail), ?google=other_account (mail was asked for and another
+    account chosen; nothing stored) or ?google=error.
     """
     client = _configured(client)
-    user_id = read_state(state, nonce)
-    if user_id is None:
+    asked = read_state(state, nonce)
+    if asked is None:
         logger.warning("Google callback with an invalid state or nonce; nothing stored")
         return _done("error")
+    user_id, mail = asked
     user = await session.get(User, user_id)
     if user is None or not user.is_active:
         return _done("error")
@@ -153,11 +181,11 @@ async def google_callback(
         logger.info("Google consent for user %s ended without a grant: %s", user_id, error)
         return _done("error")
     try:
-        await connect(session, user_id, client, code)
+        outcome = await connect(session, user_id, client, code, mail=mail)
     except GoogleError as exc:
         logger.warning("Connecting Google for user %s failed: %s", user_id, exc)
         return _done("error")
-    return _done("connected")
+    return _done(outcome)
 
 
 def _done(outcome: str) -> RedirectResponse:
@@ -177,6 +205,21 @@ async def google_disconnect(
     so reconnecting the same account does not duplicate anything."""
     if not await disconnect(session, user.id, client):
         raise HTTPException(status_code=404, detail="Google is not connected")
+    return Response(status_code=204)
+
+
+@router.delete("/mail", status_code=204)
+async def google_mail_off(
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> Response:
+    """Stop reading mail. Filed mails and the contacts sync stay, and so does
+    what Google granted, until Google is disconnected."""
+    reading = await session.get(GoogleMailSync, user.id)
+    if reading is None:
+        raise HTTPException(status_code=404, detail="Mail reading is not on")
+    await session.delete(reading)
+    await session.commit()
     return Response(status_code=204)
 
 
@@ -222,4 +265,4 @@ async def google_sync_confirm(
     account = await confirm_matching(session, user.id)
     if account is None:
         raise HTTPException(status_code=404, detail="Google is not connected")
-    return _status(account)
+    return await _status(session, account)
