@@ -1,9 +1,11 @@
 """Notes: free text, written in seconds, linked now, later or never."""
 
+import importlib.util
 import io
 import json
 import zipfile
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -285,3 +287,52 @@ async def test_the_timeline_preview_skips_blank_lines(client: AsyncClient, alice
 
     [item] = response.json()["items"]
     assert (item["title"], item["description"]) == ("Call", "Ask about budget")
+
+
+def _merge_text() -> str:
+    """The statement with which the migration folds an Inbox entry into one text."""
+    versions = Path(__file__).resolve().parent.parent / "alembic" / "versions"
+    spec = importlib.util.spec_from_file_location(
+        "captures_become_notes", versions / "d8f3b1c6a2e4_captures_become_notes.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return str(module.MERGE_TEXT)
+
+
+@pytest.mark.parametrize(
+    ("raw", "name", "body"),
+    [
+        # Corrected by hand: the same words, but not what the Inbox guessed.
+        ("Doe Jane", "Jane Doe", "Jane Doe\nDoe Jane"),
+        ("Doe https://example.com/x Jane", "Jane Doe", "Jane Doe\nDoe https://example.com/x Jane"),
+        # The Inbox's own guesses, which the text already says.
+        ("Jane https://example.com/x, Doe", "Jane Doe", "Jane https://example.com/x, Doe"),
+        ("Jane | https://example.com/x.", "Jane .", "Jane | https://example.com/x."),
+        ("https://example.com/x - Jane   Doe", "Jane Doe", "https://example.com/x - Jane   Doe"),
+        ("Jane Doe", "Jane Doe", "Jane Doe"),
+        # A name read from a profile address is not in the text.
+        (
+            "https://linkedin.com/in/jane-doe",
+            "Jane Doe",
+            "Jane Doe\nhttps://linkedin.com/in/jane-doe",
+        ),
+    ],
+)
+async def test_the_migration_keeps_a_corrected_name(
+    session_factory: async_sessionmaker[AsyncSession],
+    alice: Account,
+    raw: str,
+    name: str,
+    body: str,
+) -> None:
+    async with session_factory() as session:
+        session.add(Note(user_id=alice.id, body=raw, name=name))
+        await session.commit()
+        await (await session.connection()).exec_driver_sql(_merge_text())
+        await session.commit()
+
+    async with session_factory() as session:
+        [merged] = (await session.scalars(select(Note))).all()
+    assert (merged.body, merged.name) == (body, None)

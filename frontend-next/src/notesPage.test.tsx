@@ -142,6 +142,23 @@ describe('notes pages', () => {
     )
   }, 20000)
 
+  test('goes back to an earlier search', async () => {
+    const { router } = open('/notes?q=first')
+    const field = () => screen.getByRole('searchbox', { name: 'Search notes' })
+    await screen.findByRole('searchbox', { name: 'Search notes' }, slow)
+
+    await router.navigate({ to: '/notes', search: { q: 'first', page: 2 } })
+    await userEvent.clear(field())
+    await userEvent.type(field(), 'second')
+    await waitFor(() => expect(router.state.location.search).toEqual({ q: 'second' }), slow)
+
+    router.history.back()
+    await waitFor(() => expect(field()).toHaveValue('first'), slow)
+    // Past the debounce, which used to put the newer search back.
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    expect(router.state.location.search).toEqual({ q: 'first' })
+  }, 20000)
+
   test('sends an old inbox link to the note', async () => {
     const { router } = open('/inbox/note-2')
     await screen.findByRole('textbox', { name: 'Note' }, slow)

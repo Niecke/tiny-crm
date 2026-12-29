@@ -32,6 +32,57 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+# concat_ws skips NULLs, which is what each CASE yields for a part that is
+# blank or already in the text. The Inbox guessed a name by lifting the first
+# link out of the line, trimming the separators around it and joining the rest,
+# so a name equal to that guess is also already there. Any other name was typed
+# by hand and is kept, even if it only reorders the words of the line.
+MERGE_TEXT = r"""
+    UPDATE captures SET
+        raw = replace(
+            concat_ws(
+                E'\n',
+                CASE WHEN btrim(name, E' \t\r\n') <> ''
+                      AND strpos(lower(raw), lower(name)) = 0
+                      AND lower(name) IS DISTINCT FROM (
+                          SELECT lower(btrim(regexp_replace(
+                              concat_ws(
+                                  ' ',
+                                  nullif(regexp_replace(
+                                      left(raw, strpos(raw, link) - 1),
+                                      '^[\s–—|•·,;:/-]+|[\s–—|•·,;:/-]+$', '', 'g'
+                                  ), ''),
+                                  nullif(regexp_replace(
+                                      substr(raw, strpos(raw, link) + length(link)),
+                                      '^[\s–—|•·,;:/-]+|[\s–—|•·,;:/-]+$', '', 'g'
+                                  ), '')
+                              ),
+                              '\s{2,}', ' ', 'g'
+                          )))
+                          FROM (SELECT (regexp_match(
+                              raw, 'https?://[^\s<>"'']+[^\s<>"''.,;:!?)\]}]'
+                          ))[1] AS link) AS found
+                          WHERE link IS NOT NULL
+                      )
+                    THEN name END,
+                raw,
+                CASE WHEN btrim(url, E' \t\r\n') <> ''
+                      AND strpos(raw, url) = 0 THEN url END,
+                CASE WHEN btrim(note, E' \t\r\n') <> ''
+                      AND strpos(raw, note) = 0 THEN note END
+            ),
+            E'\r\n',
+            E'\n'
+        ),
+        name = NULL,
+        url = NULL,
+        note = NULL,
+        version = version + 1
+    WHERE name IS NOT NULL OR url IS NOT NULL OR note IS NOT NULL
+       OR strpos(raw, E'\r\n') > 0
+"""
+
+
 def _search_index(columns: list[str]) -> None:
     document = " || ' ' || ".join(f"coalesce({column}, '')" for column in columns)
     op.execute("DROP INDEX IF EXISTS ix_captures_search")
@@ -53,41 +104,7 @@ def upgrade() -> None:
         op.f("ix_captures_organization_id"), "captures", ["organization_id"], unique=False
     )
 
-    # concat_ws skips NULLs, which is what each CASE yields for a part that is
-    # blank or already in the text. The Inbox guessed a name by lifting the first
-    # link out of the line and joining what was around it, so a name is also
-    # already there when each of its words is in the line without that link.
-    op.execute(
-        r"""
-        UPDATE captures SET
-            raw = replace(
-                concat_ws(
-                    E'\n',
-                    CASE WHEN btrim(name, E' \t\r\n') <> ''
-                          AND strpos(lower(raw), lower(name)) = 0
-                          AND NOT regexp_split_to_array(lower(name), '[\s–—|•·,;:/-]+')
-                              <@ regexp_split_to_array(
-                                  lower(regexp_replace(raw, 'https?://[^\s<>"'']+', ' ')),
-                                  '[\s–—|•·,;:/-]+'
-                              )
-                        THEN name END,
-                    raw,
-                    CASE WHEN btrim(url, E' \t\r\n') <> ''
-                          AND strpos(raw, url) = 0 THEN url END,
-                    CASE WHEN btrim(note, E' \t\r\n') <> ''
-                          AND strpos(raw, note) = 0 THEN note END
-                ),
-                E'\r\n',
-                E'\n'
-            ),
-            name = NULL,
-            url = NULL,
-            note = NULL,
-            version = version + 1
-        WHERE name IS NOT NULL OR url IS NOT NULL OR note IS NOT NULL
-           OR strpos(raw, E'\r\n') > 0
-        """
-    )
+    op.execute(MERGE_TEXT)
     op.execute(
         "UPDATE captures SET archived_at = coalesce(triaged_at, updated_at) "
         "WHERE status = 'dismissed' AND archived_at IS NULL"

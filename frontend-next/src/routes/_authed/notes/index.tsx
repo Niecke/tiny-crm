@@ -26,13 +26,24 @@ function NotesList() {
   const [input, setInput] = useState(q)
   const search = useDebounced(input.trim())
 
+  // Back and forward change `q` while the page stays open; the field follows.
+  // A `q` the field sent itself equals its debounced text and is left alone, or
+  // a keystroke typed meanwhile would be lost.
+  const [seenQ, setSeenQ] = useState(q)
+  if (q !== seenQ) {
+    setSeenQ(q)
+    if (q !== search) setInput(q)
+  }
+
+  // Only once the debounce has caught up with the field: until then `search` is
+  // the text from before the address changed, and sending it would undo that.
   useEffect(() => {
-    if (search !== q)
+    if (search !== q && search === input.trim())
       void navigate({ search: (prev) => ({ ...prev, q: search || undefined, page: undefined }), replace: true })
-  }, [search, q, navigate])
+  }, [search, input, q, navigate])
 
   const { data, error, isPending, isPlaceholderData } = useQuery(
-    notesQuery(api, { q: search, unlinked, archived, page }),
+    notesQuery(api, { q, unlinked, archived, page }),
   )
 
   return (
@@ -69,8 +80,8 @@ function NotesList() {
         <p className="form-error">{error.message}</p>
       ) : data.items.length === 0 && page === 1 ? (
         <p className="muted">
-          {search
-            ? `No note matches “${search}”.`
+          {q
+            ? `No note matches “${q}”.`
             : unlinked
               ? 'Every note is linked.'
               : archived
