@@ -262,7 +262,7 @@ they are read; **Review** opens a draft. The photos are shown beside it, and
 
 `GET /google/status` · `GET /google/connect` · `GET /google/callback` ·
 `DELETE /google/connection` · `POST /google/sync[?dry_run=true]` ·
-`POST /google/sync/confirm` · screen: Account → **Google Contacts** (#232)
+`POST /google/sync/confirm` · screen: Account → **Google** (#232)
 
 **Both ways, but not everything.** Every live CRM contact is pushed to the
 connected Google account and gets the sync label there (`GOOGLE_SYNC_LABEL`,
@@ -276,7 +276,8 @@ restored.
 the browser there; Google comes back to `/google/callback`, which knows whose
 account it is from a signed, ten-minute `state` — valid only in the browser
 that asked, which holds its nonce in a cookie — and lands on
-`/account?google=connected` (or `=error`, storing nothing). The refresh token is
+`/account?google=connected` (or `=mail_denied`, see Gmail reading, or `=error`,
+storing nothing). The refresh token is
 Fernet-sealed with `GOOGLE_TOKEN_ENCRYPTION_KEY` — its own key, so rotating
 `JWT_SECRET` does not disconnect anyone. Disconnecting revokes it and forgets
 the account but **keeps the links**: reconnecting the same Google account
@@ -337,6 +338,59 @@ retried once. 429s and 5xx are retried with backoff. A failed run stores its
 reason in `last_error` (shown in red on the account card; an `invalid_grant`
 says to reconnect), answers **502**, and makes the CronJob's run fail. Without
 the `GOOGLE_*` settings every route but `/status` is a **503** naming them.
+
+---
+
+## Gmail reading
+
+`GET /google/connect?mail=true` · `DELETE /google/mail` · screen: Account →
+**Google** → Mail (#622, replaces filing by BCC and forwarding, #463 and #602)
+
+**Opt-in.** "Connect Google" asks for contacts only. "Turn on mail reading"
+asks for `gmail.readonly` as well. An existing contacts connection keeps working
+without a reconnect. If the Gmail box is left unticked on Google's screen,
+contacts stay connected, reading stays off and the account page says why.
+"Turn off mail reading" leaves the contacts sync and the filed mails alone;
+disconnecting Google, or connecting another account, stops reading too.
+
+**The run.** The `google-sync` CronJob (every 15 minutes) reads mail after the
+contacts, per user and under its own lock. The first run takes Gmail's history
+cursor; later ones file what was added since. If the cursor has expired, the run
+takes a new one and searches from a day before the last good run. There is no
+"check now" button.
+
+**What is filed**, once each, as a done `email` interaction:
+
+- A mail with the `SENT` label: **outbound**, linked to every live contact whose
+  `email` or `email_secondary` is in To, Cc or Bcc. With no such contact it is
+  not filed. The label decides, not `From`, which can be forged.
+- A mail whose `From` is a live contact: **inbound**, linked to every live
+  contact holding that address, not to others in To or Cc. It ends a running
+  sequence as replied.
+- Nothing else: not mail from anyone else, drafts, spam, trash or chats, and not
+  automatic mail in either direction (`Auto-Submitted` other than `no`,
+  `X-Autoreply`, `X-Autorespond`, `Precedence` `auto_reply`, `bulk` or `list`,
+  or `List-Id`). Only the headers are read to decide; the body of a mail that
+  matches no contact is never requested.
+
+The subject is `(no subject)` when empty. The notes are the plain text, else the
+HTML turned into text, cut at 50,000 characters with `[truncated]`. Attachments
+are ignored. `occurred_at` is when Gmail got the mail, at most now.
+
+**Once.** A mail is recognised by its Message-ID (kept as a hash), which also
+covers what Brevo filed before. A mail whose interaction was deleted does not
+come back.
+
+**Earlier mail.** A contact who is created, imported, restored or given a new
+address gets the mails of the last 730 days with that address on the next run.
+If such a mail is already filed for someone else, the new contact is linked to
+that entry. Older entries do not end a sequence started since. After 10 minutes
+a run starts no further address; the account page shows how many are left.
+
+**Failures** stop only that user's run: the reason is on the account page and
+the System page, the CronJob's run fails, and the mail is read again next time.
+Calls stay under 5,000 quota units a minute. Logs hold no address, subject, body
+or token.
 
 ---
 
@@ -787,62 +841,8 @@ account page; see "Auth and hardening" for the token.
 
 ---
 
-**Filing by BCC, and incoming mail** (#463, #602). A user turns on a private inbox address
-(`<32 hex characters>@<INBOUND_MAIL_DOMAIN>`) in the *Email inbox* panel on the
-account page and puts it in BCC when writing from their mail client. Brevo's
-inbound parsing posts the message to `POST /inbound-mail/brevo`, which files it
-as one done, outbound `email` interaction: the subject (`(no subject)` when
-empty), the text as notes (the extracted Markdown, else the plain text, never
-the HTML; cut at 50,000 characters with `[truncated]`), `occurred_at` from the
-Date header (now when missing, unreadable or in the future). It goes through the
-same path as `POST /interactions/`, without follow-up task or deal links.
-
-- **Sender.** Mail from the account email or one of the listed *Other
-  addresses I send from* (at most 10) is sent mail, filed as above. Mail from
-  anyone else is incoming mail (below).
-- **Matching** of sent mail. Every live contact of the user whose `email` or
-  `email_secondary` equals a To or Cc address is linked, ignoring case and
-  surrounding spaces; the user's own addresses are skipped. No contact is
-  created. With no match the entry is filed unlinked, found under
-  **Unlinked**. A contact who was only in BCC cannot be matched.
-- **Once.** A second delivery of the same message (by Message-ID, else sender,
-  date, subject and recipients) files nothing, also after the entry was deleted.
-- **Attachments** are ignored.
-- **Size.** A mail, sent or incoming, whose webhook call is over 10 MiB is
-  refused and not filed.
-
-**Incoming mail** (#602) reaches the same address by Gmail forwarding. It is
-filed with the same fields and limits as one done, **inbound** `email`
-interaction when `From` is the `email` or `email_secondary` of a live contact of
-the user, ignoring case and surrounding spaces. Every such contact is linked;
-other people in To or Cc are not. A user's own address counts as sent, also when
-a contact holds it. Like any inbound entry it ends a running sequence as
-replied.
-
-- **Dropped.** Mail from anyone else (unknown, an archived contact, another
-  user's contact) stores nothing, leaves *Last used* alone and is logged with
-  the user id only. So is a contact's automatic mail: `Auto-Submitted` other
-  than `no`, `X-Autoreply`, `X-Autorespond`, `Precedence` `auto_reply`, `bulk`
-  or `list`, or `List-Id`, so that out-of-office replies and newsletters never
-  end a sequence. This includes mail a contact sends through a mailing list.
-- **Once.** The same Message-ID is filed once, so a BCC'd mail that comes back
-  (reply-all, mailing list) is not filed again.
-- **Gmail's confirmation.** A mail from `forwarding-noreply@google.com` is not
-  filed. Its code and its confirm link (only
-  `https://mail.google.com/mail/vf-…` or
-  `https://mail-settings.google.com/mail/vf-…`, never the cancel link) are kept,
-  the latest one only, and shown in the panel for 24 hours.
-- **Gmail setup**, listed in the panel: Settings → See all settings →
-  Forwarding and POP/IMAP → Add a forwarding address; confirm with the code or
-  link; then a filter on the contacts' addresses or domains with *Forward it
-  to*. A filter is better than forwarding everything, since all forwarded mail
-  passes through Brevo.
-
-The webhook answers 503 unless configured, 401 without the right bearer token,
-204 when handled (skipped mails included) and 429 on an unexpected error, which
-Brevo retries. The panel's `GET|POST|PATCH|DELETE /users/me/mail-inbox` needs a
-signed-in session: `POST` turns the inbox on or replaces the address (shown
-once), `PATCH` sets the other sender addresses, `DELETE` turns it off.
+**Gmail reading** (#622). Mail to and from contacts is filed without BCC or
+forwarding, once the user turns it on: see [Gmail reading](#gmail-reading).
 
 ---
 
@@ -1464,17 +1464,16 @@ the bucket is still in `documents.json` and is named in the manifest's
 
 Left out on purpose: the password hash, the MFA secret and recovery codes, API
 token hashes, refresh sessions, and the Google connection (OAuth tokens and the
-sync's bookkeeping), and the AI research settings with their keys. They are credentials, not data about anyone, and a copy in
-a downloaded file is a copy that can leak. Earlier versions of a replaced
-document file are not exported either: the export is the current state plus
-the change history. Nor are the mail inbox (token hash, sender addresses and
-Gmail's latest forwarding confirmation) and the record of filed mails (hashes
-only).
+bookkeeping of the contacts sync and of Gmail reading), and the AI research
+settings with their keys. They are credentials, not data about anyone, and a
+copy in a downloaded file is a copy that can leak. Earlier versions of a
+replaced document file are not exported either: the export is the current state
+plus the change history. Nor are the record of filed mails (hashes only) and the
+unused mail inbox table.
 
-**Mail filed by BCC or forwarded** (#463, #602) passes through Brevo, which
-receives and parses it, before it reaches the CRM. The filed text is an ordinary
-interaction: exported, archived and erased like any other. Forwarded mail from
-people who are not contacts also reaches Brevo, but is not stored.
+**Mail read from Gmail** (#622) goes from Google to the CRM and to nobody else.
+The filed text is an ordinary interaction: exported, archived and erased like
+any other. Mail filed earlier through Brevo stays as it is.
 
 **Erase.** Archive the record, then **Delete permanently** (`DELETE`). That
 removes the row and its change history (Change history, above). For a document
@@ -2023,9 +2022,8 @@ here.
 ## Integrations
 
 The System page shows a superuser an **Integrations** panel (#605) above Worker
-and jobs: mail sending, the email inbox (filing by BCC and incoming mail),
-Paperless, AI research, business card scanning, letter PDFs, Google Contacts
-sync, the morning briefing and weekly digest, the Slack webhook, the object
+and jobs: mail sending, Gmail reading, Paperless, AI research, business card
+scanning, letter PDFs, Google Contacts sync, the morning briefing and weekly digest, the Slack webhook, the object
 store and the background worker. It is refreshed every 30 seconds
 (`GET /admin/integrations`, which makes no call to the outside).
 
@@ -2050,8 +2048,8 @@ counts as silent until its report is deleted a day later.
 
 **What is recorded** is the outcome of the real calls: sending a mail, posting
 to Slack, a scheduled briefing or digest (not "Send now"), a Paperless
-hand-over, reading a business card, rendering a letter, filing an incoming mail
-and every object-store call. A fault that is about one item — a photo that
+hand-over, reading a business card, rendering a letter and every object-store
+call. A fault that is about one item — a photo that
 cannot be read, a file Paperless does not take or finds too large, a refused or
 oversized research answer, a missing object — is not one. There are two
 exceptions. Every failed letter render counts, except that of a busy renderer.
@@ -2062,8 +2060,7 @@ settings test that ends after other settings were saved records nothing. The
 briefing and the Slack webhook show a failure only while an active account uses
 that delivery, and the briefing needs the mail settings only if someone gets it
 by mail or Slack is not set up.
-A request with a wrong webhook token is not recorded either. Google Contacts
-and AI research are set up per user, so their outcome is kept **per account**,
+Google Contacts, Gmail reading and AI research are set up per user, so their outcome is kept **per account**,
 and the panel shows counts only, never whose. Recording never makes the call it
 is about fail.
 
@@ -2165,19 +2162,13 @@ the panel.
   `/calendar/***`, and the chart turns Traefik's access log off for
   `/api/calendar`; any other proxy logs its own copy unless told not to
   ([deploy/README.md](deploy/README.md#the-calendar-feed-and-traefiks-access-log)).
-- **Mail inbox token** (#463, `app/auth/mail_inbox.py`, table `mail_inboxes`):
-  one per user, `secrets.token_hex(16)` as the local part of the inbox address,
-  matched case-insensitively, stored as its SHA-256 only and shown once. It only
-  files mail and stores Gmail's forwarding confirmation (#602; codes and links
-  are never logged), and only through the webhook, which has its own bearer token
-  (`INBOUND_MAIL_SECRET`, compared in constant time; Brevo signs nothing).
-  A sender address can be forged, so the random address is the real
-  credential for mail sent to it directly. It does not protect mail forwarded
-  by Gmail: anyone who knows the user's Gmail address can write to it with a
-  contact's address in `From`, and if Gmail accepts and forwards the mail, it
-  is filed as inbound and ends a running sequence. Only Gmail's sender checks
-  stand against that; the CRM checks no SPF, DKIM or DMARC result. A password *reset* turns the inbox off; a password *change*
-  leaves it. Addresses, tokens, subjects and bodies are never logged.
+- **Gmail reading** (#622): a restricted, read-only scope, asked for only when
+  the user turns reading on; the refresh token is sealed like the contacts
+  sync's. Whether a mail is outbound comes from Gmail's `SENT` label. `From`
+  can be forged: a mail Gmail accepts with a contact's address in it is filed as
+  inbound and ends a running sequence. Only Gmail's sender checks stand against
+  that; the CRM checks no SPF, DKIM or DMARC result. Addresses, tokens, subjects
+  and bodies are never logged.
 - **Login throttle** (`app/ratelimit.py`): sliding window of *failed* logins per
   client address, `LOGIN_MAX_FAILURES` (10) per `LOGIN_FAILURE_WINDOW_SECONDS`
   (300). Over budget → 429 with `Retry-After`. An attempt takes its place in
@@ -2195,10 +2186,9 @@ the panel.
   whether the length is declared or the body chunked. Routes that take files
   accept more: document upload and replace 27 MiB (for a 25 MB file), the vCard
   and deal CSV imports 12 MiB (10 MB file), a card scan and a card import 12 MiB
-  (two 5 MB photos), Brevo's mail webhook 10 MiB. The larger limits need a valid
-  access token (#628): without one such a route answers 401 above 2 MiB, so an
-  anonymous caller cannot make the API read more. The webhook is the exception:
-  it checks its own bearer secret before it reads the body.
+  (two 5 MB photos). The larger limits need a valid access token (#628): without
+  one such a route answers 401 above 2 MiB, so an anonymous caller cannot make
+  the API read more.
 - **Per-account login backoff** (`app/auth/throttle.py`):
   after `LOGIN_BACKOFF_FREE_FAILURES` (3) failed logins for one address, each
   further failure locks it for 2, 4, 8, … seconds up to
@@ -2283,10 +2273,9 @@ All via env or `backend/.env` (see `.env.example`).
 | `SEND_NOW_COOLDOWN_SECONDS` | 60 | between two "Send now" per user and kind |
 | `BRIEFING_TIMEZONE` | `Europe/Berlin` | the zone of the schedules and of "today" |
 | `APP_URL` | unset | the links in the briefing and the mails |
-| `INBOUND_MAIL_DOMAIN` / `INBOUND_MAIL_SECRET` | unset | filing sent mail by BCC and forwarded incoming mail: the domain of the inbox addresses and the webhook's bearer token; without both the webhook and `POST /users/me/mail-inbox` answer 503 |
 | `ANTHROPIC_API_KEY` | unset | reads scanned business cards; the API and the worker both need it, and without it scanning answers 503 |
 | `BUSINESS_CARD_MODEL` | `claude-opus-5-5` | the Claude model that reads the cards |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | unset | the Google OAuth client; without them (and the two below, and `APP_URL`) Google sync answers 503 |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | unset | the Google OAuth client; without them (and the two below, and `APP_URL`) Google sync and Gmail reading answer 503 |
 | `GOOGLE_REDIRECT_URI` | unset | `https://<host>/api/google/callback`, as registered on the OAuth client |
 | `GOOGLE_TOKEN_ENCRYPTION_KEY` | unset | Fernet key sealing the refresh tokens; a malformed one is reported at startup |
 | `GOOGLE_SYNC_LABEL` | `tinyCRM` | the Google contact group that marks what is synced |

@@ -18,7 +18,8 @@ file is the standing context that does not belong in any single issue.
 - Teams, roles, per-record permissions (rows are `user_id`-scoped, but there is one operator)
 - Lead scoring, territories, workflow builders
 - Built-in invoicing and time tracking (separate concern)
-- Full mailbox sync (IMAP/Graph) — the cheap 80% is tracked instead
+- Full mailbox sync (IMAP/Graph) — of the user's Gmail, only mail with known
+  contacts is read and kept (#622)
 - Crawling or scraping any watched source (the watch list is a habit, not a scraper)
 
 ## Guiding principles

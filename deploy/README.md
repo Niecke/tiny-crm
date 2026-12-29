@@ -844,7 +844,7 @@ failed (FEATURES.md, "Integrations"). No shell is needed.
 | Integration | Settings | How to turn it on |
 | --- | --- | --- |
 | Mail sending | `BREVO_API_KEY`, `MAIL_FROM_ADDRESS`, `APP_URL` | [Turning on mail](#turning-on-mail) |
-| Email inbox (BCC and incoming mail) | `INBOUND_MAIL_DOMAIN`, `INBOUND_MAIL_SECRET` | [Turning on filing by BCC](#turning-on-filing-by-bcc) |
+| Gmail reading | as Google Contacts sync, and each user turns it on | [Turning on Gmail reading](#turning-on-gmail-reading) |
 | Paperless | `PAPERLESS_API_URL`, `PAPERLESS_API_TOKEN`, `PAPERLESS_PUBLIC_URL` | [Turning on Paperless](#turning-on-paperless) |
 | AI research | `RESEARCH_ENCRYPTION_KEY`, then each user's own provider | [Turning on AI research](#turning-on-ai-research) |
 | Business card scanning | `ANTHROPIC_API_KEY` | [Turning on business card scanning](#turning-on-business-card-scanning) |
@@ -1010,13 +1010,13 @@ answer 503; nothing else changes. Turning it on is three steps, by hand.
 
 - Create a project (or reuse one) and enable the **People API** under APIs &
   Services → Library.
-- OAuth consent screen: user type *External*, app name tinyCRM, the scopes
-  `.../auth/contacts`, `openid` and `email`. Then **publish it** ("In
-  production"). In *Testing* status Google lets refresh tokens lapse after
-  seven days and every sync starts failing with `invalid_grant`. Publishing
-  an app that only its owner uses needs no verification beyond the
-  unverified-app warning on the consent screen, which the owner clicks
-  through once.
+- OAuth consent screen: user type *Internal*, app name tinyCRM, the scopes
+  `.../auth/contacts`, `openid` and `email`, and for Gmail reading
+  `.../auth/gmail.readonly`. *Internal* needs a project that belongs to a Google
+  Workspace organization, and only its members can connect, the staging test
+  account included. It needs no verification, and there is no *Testing* status
+  in which refresh tokens lapse. An *External* app would need a security
+  assessment for the restricted Gmail scope.
 - Credentials → Create OAuth client ID → *Web application*, with one
   authorised redirect URI per environment:
   - `https://crm.niecke-it.de/api/google/callback` (prod)
@@ -1059,8 +1059,8 @@ kubectl -n tinycrm create job google-sync-now --from=cronjob/tinycrm-google-sync
 kubectl -n tinycrm logs job/google-sync-now
 ```
 
-A failed Job means at least one account's sync failed; the reason is in the
-log and on that account's page.
+A failed Job means at least one account's sync or mail reading failed; the
+reason is in the log and on that account's page.
 
 ### Turning on AI research
 
@@ -1229,68 +1229,36 @@ Links point at `https://<ingress.host>/reset-password`: the page exists only
 in the React client, so rolling `frontend` back to a `sha-` tag from before
 the cutover lands invites on an app that has no such page.
 
-### Turning on filing by BCC
+### Turning on Gmail reading
 
-A user can put a private address in BCC and the sent mail is filed as an
-interaction (`app/inbound_mail.py`). Brevo's
-[inbound parsing](https://developers.brevo.com/docs/inbound-parse-webhooks)
-receives the mail and posts it to the backend. Until both values below are set,
-the feature is off.
+Files the mail a user exchanges with their contacts (`app/gmail_sync.py`,
+FEATURES.md "Gmail reading"). It uses the OAuth client and the CronJob of
+[Google Contacts sync](#turning-on-google-contacts-sync), so set that up first:
+`googleSync.enabled` must be on in each environment. Then, once per Google Cloud
+project:
 
-Once per environment:
+1. Enable the **Gmail API** under APIs & Services → Library.
+2. On the OAuth consent screen add the scope `.../auth/gmail.readonly`, with
+   user type *Internal*.
 
-1. Choose a subdomain that receives no other mail, one per environment:
-   `inbox.example.com` for production, `inbox-staging.example.com` for staging.
-2. In Brevo, add and verify that domain.
-3. Give it two MX records: priority 10 `inbound1.sendinblue.com.` and priority
-   20 `inbound2.sendinblue.com.`.
-4. Generate a token, `openssl rand -hex 32`, and put both values where the
-   chart reads them. The secret goes into the `tinycrm-values` Secret (see
-   [Changing a value in `tinycrm-values`](#changing-a-value-in-tinycrm-values));
-   the domain is not secret and may go under `values:` in the HelmRelease:
+Each user then turns it on under Account → Google → **Turn on mail reading**.
+With Gmail granted, changing the Google password ends the whole connection,
+contacts included, until the user connects again.
 
-   ```yaml
-   backend:
-     inboundMail:
-       domain: inbox.example.com
-       secret: ...
-   ```
+Check on staging with real mail, since Google does not document all of it:
 
-5. [Create the webhook](https://developers.brevo.com/reference/create-webhook),
-   with the same token:
+- a sent mail with a contact only in BCC is linked to them;
+- a mail written as a draft and then sent is filed;
+- a mail from a contact is filed as inbound, an out-of-office reply is not;
+- a mail Brevo filed before is not filed again.
 
-   ```bash
-   curl https://api.brevo.com/v3/webhooks \
-     -H "api-key: $BREVO_API_KEY" -H "content-type: application/json" \
-     -d '{
-       "type": "inbound",
-       "events": ["inboundEmailProcessed"],
-       "domain": "inbox.example.com",
-       "url": "https://crm.example.com/api/inbound-mail/brevo",
-       "auth": {"type": "bearer", "token": "..."}
-     }'
-   ```
+**After the release that brought Gmail reading**, clean up what filing by BCC
+used, by hand:
 
-6. Turn the inbox on under Account and send one real mail with the address in
-   BCC. Do this on staging first: that Brevo lists a BCC'd address among the
-   envelope recipients is what the filing depends on.
-7. Incoming mail (#602): on staging, set up a real Gmail forward as the *Email
-   inbox* panel describes, and check what neither Google nor Brevo documents
-   fully:
-   - the confirmation comes from `forwarding-noreply@google.com`, and the panel
-     shows its code or link;
-   - a forwarded mail from a contact is filed as inbound, so the copy keeps the
-     original `From`, and Brevo lists the inbox address in `Recipients`;
-   - a mail sent with the inbox in BCC and then received back is filed once, so
-     the Message-ID is unchanged;
-   - an out-of-office reply from a contact is not filed.
-
-   Google Workspace admins can turn automatic forwarding off for users.
-
-Brevo does not sign its payloads; the bearer token is the webhook's only
-credential. To rotate it, change the value in `tinycrm-values` (see
-[Changing a value in `tinycrm-values`](#changing-a-value-in-tinycrm-values)), then
-update the webhook's `auth`.
+- delete the inbound webhook in Brevo (sending mail stays as it is);
+- remove the MX records of the inbox subdomains;
+- remove `backend.inboundMail` from `tinycrm-values` and the HelmReleases;
+- remove the Gmail forwarding filter and forwarding address.
 
 ### Running admin CLI commands
 
