@@ -105,6 +105,35 @@ describe('lead candidate fields', () => {
   })
 })
 
+describe('profile proposals', () => {
+  test('are worded the way the profile pages word them', () => {
+    expect(fieldLabel('profile', 'profile_url')).toBe('Profile URL')
+    expect(fieldLabel('profile', 'last_reviewed_on')).toBe('Last reviewed')
+    expect(fieldLabel('profile', 'recurrence_rule')).toBe('Review')
+    expect(fieldLabel('profile', 'recurrence_interval')).toBe('Review interval')
+    expect(actionTitle({ action: 'create', entity_type: 'profile' })).toBe('New profile')
+  })
+
+  test('word type, status and cadence on both sides of an update', () => {
+    const rows = diffRows(
+      proposal({
+        entity_type: 'profile',
+        proposed_payload: { type: 'job_board', status: 'cv_submitted', recurrence_rule: 'yearly' },
+        current: { type: 'agency', status: 'cv_submitted', recurrence_rule: 'monthly', version: 1 },
+      }),
+    )
+    expect(rows.map((r) => [r.current, r.proposed, r.changed])).toEqual([
+      ['Agency / recruiter', 'Job board / project platform', true],
+      ['CV submitted', 'CV submitted', false],
+      ['Monthly', 'Yearly', true],
+    ])
+  })
+
+  test('leave the cadence of a task as it was', () => {
+    expect(fieldLabel('task', 'recurrence_rule')).toBe('Recurrence rule')
+  })
+})
+
 describe('actionTitle', () => {
   test('says what and to which kind of record', () => {
     expect(actionTitle({ action: 'create', entity_type: 'contact' })).toBe('New contact')

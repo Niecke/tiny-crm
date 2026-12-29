@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.audit import AuditEvent
 from app.leads import company_key
-from app.models import Contact, Deal, DealStageEvent, Organization, Task
+from app.models import Contact, Deal, DealStageEvent, Organization, Profile, Task
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.proposal import AgentProposal
 from tests.conftest import Account, create_resource
@@ -111,6 +111,7 @@ def linked(entity_type: str, payload: dict[str, Any], contact_id: str) -> dict[s
             "lead_candidate",
             {"company_name": "Foo GmbH", "source": "WKO", "collected_on": "2026-12-01"},
         ),
+        ("profile", {"name": "freelancermap", "type": "job_board"}),
     ],
 )
 async def test_every_entity_type_can_be_proposed_as_a_create(
@@ -2017,3 +2018,252 @@ async def test_an_approved_inbound_interaction_stops_the_sequence(
         "/sequences/enrollments", params={"deal_id": deal["id"]}, headers=alice.headers
     )
     assert ended.json()["items"][0]["status"] == "replied"
+
+
+# --- Profiles & listings (#686) ----------------------------------------------
+
+
+async def review_tasks(session_factory: async_sessionmaker[AsyncSession]) -> list[Task]:
+    async with session_factory() as session:
+        return list(await session.scalars(select(Task).where(Task.profile_id.is_not(None))))
+
+
+async def approve(client: AsyncClient, account: Account, proposal_id: str) -> Any:
+    return await client.post(f"{INBOX}{proposal_id}/approve", headers=account.headers)
+
+
+async def test_approving_a_profile_files_it_and_starts_the_review_series(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    contact_id = await contact(client, alice)
+    proposal_id, entity_id = await reserve(
+        client,
+        agent,
+        "profile",
+        {
+            "name": "freelancermap",
+            "type": "job_board",
+            "contact_id": contact_id,
+            "recurrence_interval": 2,
+            "last_reviewed_on": "2026-03-15",
+        },
+    )
+    assert await count(session_factory, Profile) == 0
+    assert await count(session_factory, Task) == 0
+
+    response = await approve(client, alice, proposal_id)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["target_id"] == entity_id
+    profile = (await client.get(f"/profiles/{entity_id}", headers=alice.headers)).json()
+    assert (profile["name"], profile["type"]) == ("freelancermap", "job_board")
+    [task] = await review_tasks(session_factory)
+    assert task.title == "Review profile: freelancermap"
+    assert task.tags == ["profile-review"]
+    assert (task.recurrence_rule, task.recurrence_interval) == ("monthly", 2)
+    assert str(task.profile_id) == entity_id
+    assert str(task.contact_id) == contact_id
+    assert task.due_date == datetime(2026, 5, 15, 9, 0, tzinfo=UTC)
+
+
+async def test_rejecting_a_profile_create_leaves_nothing(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    proposal_id = await staged(client, agent, "profile", "create", {"name": "GULP"})
+    response = await client.post(f"{INBOX}{proposal_id}/reject", headers=alice.headers)
+    assert response.status_code == 200
+    assert await count(session_factory, Profile) == 0
+    assert await count(session_factory, Task) == 0
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("type", "marketplace"),
+        ("status", "active"),
+        ("day_rate", "-1"),
+        ("currency", "euro"),
+        ("recurrence_interval", 0),
+        ("password", "hunter2"),
+        ("last_reviewed_on", "9999-12-31"),
+        ("last_reviewed_on", "0001-01-01"),
+    ],
+)
+async def test_an_invalid_profile_payload_is_refused_and_not_stored(
+    client: AsyncClient,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+    field: str,
+    value: Any,
+) -> None:
+    response = await submit(client, agent, "profile", "create", {"name": "GULP", field: value})
+    assert response.status_code == 422, response.text
+    assert [e["loc"] for e in response.json()["detail"]] == [["payload", field]]
+    assert await count(session_factory, AgentProposal) == 0
+
+
+async def test_a_profile_update_changes_only_what_it_names_and_renames_the_review(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    profile = await create_resource(
+        client, alice, "/profiles/", {"name": "GULP", "day_rate": "850", "login": "me"}
+    )
+    proposal_id = await staged(
+        client, agent, "profile", "update", {"name": "GULP by Randstad"}, profile["id"]
+    )
+
+    assert (await approve(client, alice, proposal_id)).status_code == 200
+
+    after = (await client.get(f"/profiles/{profile['id']}", headers=alice.headers)).json()
+    assert after["name"] == "GULP by Randstad"
+    assert (after["day_rate"], after["login"]) == (profile["day_rate"], "me")
+    [task] = await review_tasks(session_factory)
+    assert task.title == "Review profile: GULP by Randstad"
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["name", "type", "status", "currency", "recurrence_rule", "recurrence_interval"],
+)
+async def test_a_profile_update_cannot_null_a_required_field(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+    field: str,
+) -> None:
+    profile = await create_resource(client, alice, "/profiles/", {"name": "GULP"})
+    response = await submit(client, agent, "profile", "update", {field: None}, profile["id"])
+    assert response.status_code == 422, response.text
+    assert await count(session_factory, AgentProposal) == 0
+
+
+@pytest.mark.parametrize("day", ["9999-12-31", "0001-01-01"])
+async def test_a_profile_update_cannot_set_an_out_of_range_review_date(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+    day: str,
+) -> None:
+    profile = await create_resource(client, alice, "/profiles/", {"name": "GULP"})
+    response = await submit(
+        client, agent, "profile", "update", {"last_reviewed_on": day}, profile["id"]
+    )
+    assert response.status_code == 422, response.text
+    assert [e["loc"] for e in response.json()["detail"]] == [["payload", "last_reviewed_on"]]
+    assert await count(session_factory, AgentProposal) == 0
+
+
+async def test_a_stale_profile_version_is_409_and_stays_pending(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    profile = await create_resource(client, alice, "/profiles/", {"name": "GULP"})
+    proposal_id = await staged(
+        client, agent, "profile", "update", {"status": "paused"}, profile["id"]
+    )
+    path = f"/profiles/{profile['id']}"
+    await client.patch(path, json={"notes": "changed"}, headers=alice.headers)
+
+    response = await client.post(
+        f"{INBOX}{proposal_id}/approve",
+        json={"version": profile["version"]},
+        headers=alice.headers,
+    )
+
+    assert response.status_code == 409, response.text
+    assert (await status_of(session_factory, proposal_id)).status == "pending"
+
+
+async def test_archiving_a_profile_leaves_its_review_task_open(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    profile = await create_resource(client, alice, "/profiles/", {"name": "GULP"})
+    proposal_id = await staged(client, agent, "profile", "archive", target_id=profile["id"])
+
+    assert (await approve(client, alice, proposal_id)).status_code == 200
+
+    after = (await client.get(f"/profiles/{profile['id']}", headers=alice.headers)).json()
+    assert after["archived_at"] is not None
+    [task] = await review_tasks(session_factory)
+    assert task.done is False
+    assert task.archived_at is None
+
+
+async def test_approving_a_profile_approves_its_pending_company_and_contact(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    org = await reserve(client, agent, "organization", {"name": "Randstad"})
+    person = await reserve(client, agent, "contact", {"name": "Maria", "organization_id": org[1]})
+    listing = await reserve(
+        client,
+        agent,
+        "profile",
+        {"name": "GULP", "organization_id": org[1], "contact_id": person[1]},
+    )
+
+    response = await approve(client, alice, listing[0])
+
+    assert response.status_code == 200, response.text
+    assert (await client.get(f"{INBOX}count", headers=alice.headers)).json() == {"pending": 0}
+    profile = (await client.get(f"/profiles/{listing[1]}", headers=alice.headers)).json()
+    assert (profile["organization_id"], profile["contact_id"]) == (org[1], person[1])
+
+
+async def test_rejecting_the_company_invalidates_the_profile(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    org = await reserve(client, agent, "organization", {"name": "Randstad"})
+    listing = await reserve(client, agent, "profile", {"name": "GULP", "organization_id": org[1]})
+
+    await client.post(f"{INBOX}{org[0]}/reject", headers=alice.headers)
+
+    assert (await status_of(session_factory, listing[0])).status == "invalid"
+
+
+async def test_a_profile_proposal_cannot_touch_another_users_records(
+    client: AsyncClient, bob: Account, agent: dict[str, str]
+) -> None:
+    org_id = await organization(client, bob)
+    contact_id = await contact(client, bob)
+    profile = await create_resource(client, bob, "/profiles/", {"name": "GULP"})
+    for payload in ({"organization_id": org_id}, {"contact_id": contact_id}):
+        response = await submit(client, agent, "profile", "create", {"name": "X", **payload})
+        assert response.status_code == 404
+    update = await submit(client, agent, "profile", "update", {"name": "X"}, profile["id"])
+    assert update.status_code == 404
+
+
+async def test_an_edited_profile_is_applied_and_stored(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    proposal_id, entity_id = await reserve(client, agent, "profile", {"name": "GLUP"})
+
+    response = await client.post(
+        f"{INBOX}{proposal_id}/approve",
+        json={"payload": {"name": "GULP", "type": "job_board"}},
+        headers=alice.headers,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["applied_payload"] == {"name": "GULP", "type": "job_board"}
+    profile = (await client.get(f"/profiles/{entity_id}", headers=alice.headers)).json()
+    assert (profile["name"], profile["type"]) == ("GULP", "job_board")

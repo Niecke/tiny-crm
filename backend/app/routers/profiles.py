@@ -10,7 +10,7 @@ from app.archive import archived_is, live, require_archived, require_live, set_a
 from app.audit import check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
 from app.auth.users import User
-from app.db import contains, count_rows, get_session
+from app.db import contains, count_rows, get_session, reserved_id
 from app.links import load_scoped
 from app.models.contact import Contact
 from app.models.organization import Organization
@@ -134,22 +134,18 @@ async def get_profile(
     return await _get_owned(session, profile_id, user)
 
 
-@router.post("/", response_model=ProfileRead, status_code=201)
-async def create_profile(
-    body: ProfileCreate,
-    session: AsyncSession = Depends(get_session),
-    user: User = Depends(current_active_user),
+async def apply_create(
+    session: AsyncSession, body: ProfileCreate, user: User, *, id: UUID | None = None
 ) -> Profile:
-    """File a profile, and start its review series in the same commit.
+    """Add a profile and its review series, without committing.
 
-    The review is an ordinary recurring task, so it shows up wherever tasks do
-    — the list, the briefing, the nav's due count — with no second schedule to
-    keep in sync. Completing it stamps `last_reviewed_on` (see tasks.py).
+    Split from the route so that approving an agent proposal (#321) runs exactly
+    this, in the same transaction that marks the proposal approved.
     """
     data = body.model_dump()
     await _check_links(session, data, user)
 
-    profile = Profile(**data, user_id=user.id)
+    profile = Profile(**data, user_id=user.id, **reserved_id(id))
     session.add(profile)
     await session.flush()
     # created_at is set by the database, and review_due_on counts from it.
@@ -167,18 +163,14 @@ async def create_profile(
             contact_id=profile.contact_id,
         )
     )
-    await session.commit()
-    await session.refresh(profile)
+    await session.flush()
     return profile
 
 
-@router.patch("/{profile_id}", response_model=ProfileRead)
-async def update_profile(
-    profile_id: UUID,
-    body: ProfileUpdate,
-    session: AsyncSession = Depends(get_session),
-    user: User = Depends(current_active_user),
+async def apply_update(
+    session: AsyncSession, profile_id: UUID, body: ProfileUpdate, user: User
 ) -> Profile:
+    """Change a profile without committing; see `apply_create`."""
     profile = await _get_owned(session, profile_id, user)
     require_live(profile, "Profile")
 
@@ -203,6 +195,36 @@ async def update_profile(
             task.recurrence_interval = profile.recurrence_interval
             record_update(session, user, task, task_before)
 
+    await session.flush()
+    return profile
+
+
+@router.post("/", response_model=ProfileRead, status_code=201)
+async def create_profile(
+    body: ProfileCreate,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> Profile:
+    """File a profile, and start its review series in the same commit.
+
+    The review is an ordinary recurring task, so it shows up wherever tasks do
+    — the list, the briefing, the nav's due count — with no second schedule to
+    keep in sync. Completing it stamps `last_reviewed_on` (see tasks.py).
+    """
+    profile = await apply_create(session, body, user)
+    await session.commit()
+    await session.refresh(profile)
+    return profile
+
+
+@router.patch("/{profile_id}", response_model=ProfileRead)
+async def update_profile(
+    profile_id: UUID,
+    body: ProfileUpdate,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> Profile:
+    profile = await apply_update(session, profile_id, body, user)
     await session.commit()
     await session.refresh(profile)
     return profile

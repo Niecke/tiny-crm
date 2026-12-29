@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.auth.api_tokens import ApiToken
 from app.auth.users import User
 from app.main import app
-from app.models import Contact, Deal, DealStageEvent, Interaction, Organization, Task
+from app.models import Contact, Deal, DealStageEvent, Interaction, Organization, Profile, Task
 from app.routers.briefing import current_time
 from tests.conftest import Account
 
@@ -189,6 +189,30 @@ async def test_search_finds_contacts_organizations_and_open_deals(
     # Compact: no nulls, no match excerpts or dates.
     assert set(body["hits"][1]) == {"type", "id", "title"}
     assert set(body["hits"][0]) == {"type", "id", "title", "subtitle"}
+
+
+async def test_search_finds_the_callers_live_profiles(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    alice_token: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    def profile(account: Account, name: str, **fields: Any) -> Profile:
+        return Profile(user_id=account.id, name=name, recurrence_rule="monthly", **fields)
+
+    await seed(
+        session_factory,
+        profile(alice, "Gulp listing", type="job_board"),
+        profile(alice, "Gulp archived", archived_at=NOW),
+        profile(bob, "Gulp of Bob"),
+    )
+
+    response = await client.get("/v1/agent/search", params={"q": "gulp"}, headers=alice_token)
+
+    assert [(h["type"], h["title"], h["subtitle"]) for h in response.json()["hits"]] == [
+        ("profile", "Gulp listing", "Job board")
+    ]
 
 
 async def test_search_limit_applies_per_type(

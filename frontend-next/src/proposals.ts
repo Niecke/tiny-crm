@@ -6,7 +6,8 @@ import { dealQuery } from './deals'
 import { interactionQuery } from './interactions'
 import { leadQuery } from './leads'
 import { organizationQuery } from './organizations'
-import { taskQuery } from './tasks'
+import { profileQuery, statusLabel, typeLabel } from './profiles'
+import { recurrenceOptions, taskQuery } from './tasks'
 
 // What agents propose (backend/app/proposals.py): a create, update or archive
 // that waits here until the operator approves, edits or rejects it.
@@ -60,6 +61,8 @@ export function targetRecord(queryClient: QueryClient, api: Api, type: ProposalE
       return queryClient.fetchQuery(interactionQuery(api, id))
     case 'lead_candidate':
       return queryClient.fetchQuery(leadQuery(api, id))
+    case 'profile':
+      return queryClient.fetchQuery(profileQuery(api, id))
     case 'sequence_enrollment':
       // Only ever a create: there is no record to edit.
       return Promise.resolve(null)
@@ -74,6 +77,7 @@ const entityLabels: Record<ProposalEntity, string> = {
   interaction: 'interaction',
   lead_candidate: 'lead candidate',
   sequence_enrollment: 'sequence',
+  profile: 'profile',
 }
 
 const fieldNames: Record<string, string> = {
@@ -93,11 +97,27 @@ const fieldNames: Record<string, string> = {
   collected_on: 'Collected',
   source_url: 'Source URL',
   entry_angle: 'Report',
+  profile_url: 'Profile URL',
+  last_reviewed_on: 'Last reviewed',
+  last_contact_on: 'Last contact',
+}
+
+// On a profile the cadence is how often it is reviewed, not how a task repeats.
+const profileFieldNames: Record<string, string> = {
+  recurrence_rule: 'Review',
+  recurrence_interval: 'Review interval',
+}
+
+// Stored values of a profile that read as the profile pages word them.
+const profileValueLabels: Record<string, (value: string) => string> = {
+  type: typeLabel,
+  status: statusLabel,
+  recurrence_rule: (value) => recurrenceOptions.find((o) => o.value === value)?.label ?? value,
 }
 
 // "job_title" -> "Job title". A few fields read better than their key does.
-export function fieldLabel(_entityType: ProposalEntity, key: string): string {
-  const known = fieldNames[key]
+export function fieldLabel(entityType: ProposalEntity, key: string): string {
+  const known = (entityType === 'profile' ? profileFieldNames[key] : undefined) ?? fieldNames[key]
   if (known) return known
   const words = key.replace(/_/g, ' ')
   return words.charAt(0).toUpperCase() + words.slice(1)
@@ -125,13 +145,15 @@ export function diffRows(proposal: ProposalRead, labels: Record<string, string> 
   const current = proposal.current
   return Object.entries(proposed).map(([key, value]) => {
     const field = fieldLabel(proposal.entity_type, key)
+    const word = proposal.entity_type === 'profile' ? profileValueLabels[key] : undefined
+    const show = (v: unknown) => (word && typeof v === 'string' ? word(v) : formatValue(v, labels))
     if (proposal.action === 'create' || !current) {
-      return { field, current: null, proposed: formatValue(value, labels), changed: true }
+      return { field, current: null, proposed: show(value), changed: true }
     }
     return {
       field,
-      current: formatValue(current[key], labels),
-      proposed: formatValue(value, labels),
+      current: show(current[key]),
+      proposed: show(value),
       changed: JSON.stringify(current[key] ?? null) !== JSON.stringify(value ?? null),
     }
   })

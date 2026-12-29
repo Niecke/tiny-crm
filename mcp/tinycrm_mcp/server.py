@@ -136,12 +136,14 @@ def _detail(response: httpx2.Response) -> str:
 
 @server.tool()
 async def tinycrm_search(query: str, limit: int = 5) -> dict[str, Any]:
-    """Find contacts, organizations and open deals matching every word of `query`.
+    """Find contacts, organizations, open deals and profiles matching every word of
+    `query`.
 
     Returns `{q, hits: [{type, id, title, subtitle?}]}` where type is `contact`,
-    `organization` or `deal`. Use the id with tinycrm_get_contact,
-    tinycrm_get_organization or tinycrm_get_deal. `limit` is the most hits per type
-    (1-20, default 5).
+    `organization`, `deal` or `profile` (a listing on a platform or with an
+    agency). Use the id with tinycrm_get_contact, tinycrm_get_organization or
+    tinycrm_get_deal; there is no get tool for a profile. `limit` is the most hits
+    per type (1-20, default 5).
     """
     return await _get("/search", {"q": query, "limit": limit})
 
