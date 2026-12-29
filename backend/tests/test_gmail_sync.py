@@ -169,6 +169,34 @@ async def test_turning_reading_off_during_a_run_ends_it_quietly(
     assert (await box.status())["enabled"] is False
 
 
+@pytest.mark.parametrize("email", ["alice@gmail.example", "new@gmail.example"])
+@pytest.mark.parametrize("fails", [False, True])
+async def test_reading_set_up_anew_during_a_run_is_left_alone(
+    box: Mailbox, monkeypatch: pytest.MonkeyPatch, email: str, fails: bool
+) -> None:
+    await box.contact()
+    await box.turn_on()
+    box.gmail.add(ANNA)
+    real = box.gmail.message
+
+    async def replaced(access: str, message_id: str) -> object:
+        await box.client.delete("/google/connection", headers=box.account.headers)
+        box.google.email = email
+        await connect(box.client, box.account, mail=True)
+        if fails:
+            raise GoogleError("Google answered HTTP 401 to messages.get")
+        return await real(access, message_id)
+
+    monkeypatch.setattr(box.gmail, "message", replaced)
+
+    await box.run()
+
+    assert await box.filed() == []
+    assert await cursor(box) is None
+    status = await box.status()
+    assert (status["enabled"], status["last_synced_at"], status["last_error"]) == (True, None, None)
+
+
 # --- earlier mail ---------------------------------------------------------------------
 
 

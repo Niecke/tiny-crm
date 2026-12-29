@@ -63,7 +63,8 @@ _clock = time.monotonic
 
 
 class _TurnedOff(Exception):
-    """Reading was turned off, or Google disconnected, during the run."""
+    """Reading was turned off, or Google disconnected, during the run; it may
+    be on again since, for this or another account."""
 
 
 def searchable(address: str) -> bool:
@@ -118,6 +119,8 @@ class _Run:
         self.session = session
         self.user = user
         self.sync = sync
+        # What the run started with: turned off and on again is another row.
+        self.instance = (sync.account_id, sync.created_at)
         self.gmail = gmail
         self.refresh = refresh
         self.access = access
@@ -125,16 +128,29 @@ class _Run:
         self.own = own
         self.filed = 0
 
+    async def still_on(self) -> None:
+        """Stop the run unless reading is as it started. The row is locked, so
+        it stays that way until the commit."""
+        # Not flushed: a new cursor must not reach a replacement's row.
+        with self.session.no_autoflush:
+            on = await self.session.scalar(
+                select(GoogleMailSync.user_id)
+                .where(
+                    GoogleMailSync.user_id == self.user.id,
+                    GoogleMailSync.account_id == self.instance[0],
+                    GoogleMailSync.created_at == self.instance[1],
+                )
+                .with_for_update(read=True)
+            )
+        if on is None:
+            raise _TurnedOff
+
     async def checkpoint(self) -> None:
         """Commit what is done so far, then take the run's lock again."""
+        await self.still_on()
         await self.session.commit()
         if not await try_one_at_a_time(self.session, lock_key(self.user.id)):
             raise GoogleError("Another run of mail reading started meanwhile — it carries on")
-        on = await self.session.scalar(
-            select(GoogleMailSync.user_id).where(GoogleMailSync.user_id == self.user.id)
-        )
-        if on is None:
-            raise _TurnedOff
         if _clock() - self.access_since > ACCESS_SECONDS:
             self.access = await self.refresh()
             self.access_since = _clock()
@@ -227,6 +243,7 @@ async def sync_mail(
     account = await session.get(GoogleAccount, sync.account_id)
     user = await session.get(User, user_id)
     assert account is not None and user is not None, "the row cascades with both"
+    instance = (sync.account_id, sync.created_at)
 
     try:
         refresh_token = unseal(account.refresh_token_sealed)
@@ -243,15 +260,17 @@ async def sync_mail(
         run = _Run(session, user, sync, gmail, lambda: people.refresh(refresh_token), access, own)
         await run.new_mail()
         await run.backfill()
+        await run.still_on()
     except _TurnedOff:
         await session.rollback()
-        logger.info("Mail reading of user %s was turned off during the run", user_id)
+        logger.info("Mail reading of user %s was turned off or replaced during the run", user_id)
         return
     except Exception as exc:
         # Every finished mail is committed; the one that failed is read again.
         await session.rollback()
         failed = await session.get(GoogleMailSync, user_id)
-        if failed is not None:
+        # A replacement's row says nothing about this run.
+        if failed is not None and (failed.account_id, failed.created_at) == instance:
             failed.last_error = describe(exc)
             failed.last_failed_at = datetime.now(UTC)
         await session.commit()

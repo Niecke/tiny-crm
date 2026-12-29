@@ -23,7 +23,7 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from datetime import UTC, datetime
 from email.errors import MessageError
 from email.header import decode_header, make_header
@@ -185,15 +185,20 @@ def _html_to_text(html: str) -> str:
 
 def _leaves(part: dict[str, Any]) -> Iterator[dict[str, Any]]:
     """The parts of the mail itself, depth first; not those of a mail attached
-    to it."""
-    yield part
-    if part.get("mimeType") != "message/rfc822":
-        for child in part.get("parts") or []:
-            yield from _leaves(child)
+    to it. No recursion: anyone can send a mail nested deeper than that goes."""
+    waiting = [part]
+    while waiting:
+        part = waiting.pop()
+        yield part
+        if part.get("mimeType") != "message/rfc822":
+            waiting.extend(reversed(part.get("parts") or []))
 
 
-def _decode(part: dict[str, Any]) -> str:
-    data = str((part.get("body") or {}).get("data") or "")
+# Fetches the data of a part by its attachment id.
+Fetch = Callable[[str], Awaitable[str | None]]
+
+
+def _decode(part: dict[str, Any], data: str) -> str:
     raw = base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
     try:
         return raw.decode("utf-8")
@@ -207,24 +212,29 @@ def _decode(part: dict[str, Any]) -> str:
             return raw.decode("utf-8", errors="replace")
 
 
-def _body(payload: dict[str, Any], mime_type: str) -> str | None:
+async def _body(payload: dict[str, Any], mime_type: str, fetch: Fetch) -> str | None:
     """The text of the first such part that is not an attachment."""
     for part in _leaves(payload):
-        if (
-            part.get("mimeType") == mime_type
-            and not part.get("filename")
-            # A part held back as an attachment has an id here and no data.
-            and (part.get("body") or {}).get("data")
-        ):
-            return _decode(part)
+        if part.get("mimeType") != mime_type or part.get("filename"):
+            continue
+        disposition = _first(_headers(part), "content-disposition")
+        if disposition.strip().lower().startswith("attachment"):
+            continue
+        body = part.get("body") or {}
+        data = body.get("data")
+        # A large body has no data here, only an id to fetch it by.
+        if not data and body.get("attachmentId"):
+            data = await fetch(str(body["attachmentId"]))
+        if data:
+            return _decode(part, str(data))
     return None
 
 
-def _notes(payload: dict[str, Any]) -> str | None:
+async def _notes(payload: dict[str, Any], fetch: Fetch) -> str | None:
     """The text of the mail, never its HTML."""
-    text = _body(payload, "text/plain")
+    text = await _body(payload, "text/plain", fetch)
     if not (text and text.strip()):
-        html = _body(payload, "text/html")
+        html = await _body(payload, "text/html", fetch)
         text = _html_to_text(html) if html else None
     if not (text and text.strip()):
         return None
@@ -352,6 +362,11 @@ async def file_message(
         full = await client.message(access, message_id)
         if full is None:
             return False
+
+        async def fetch(attachment_id: str) -> str | None:
+            return await client.attachment(access, message_id, attachment_id)
+
+        notes = await _notes(full.get("payload") or {}, fetch)
         # Claimed first: a concurrent run finds the row and files nothing.
         record_id = await session.scalar(
             insert(InboundMail)
@@ -369,7 +384,7 @@ async def file_message(
                     direction=direction,
                     done=True,
                     subject=subject or NO_SUBJECT,
-                    notes=_notes(full.get("payload") or {}),
+                    notes=notes,
                     occurred_at=_occurred_at(full.get("internalDate")),
                     contact_ids=contact_ids,
                 ),

@@ -11,6 +11,7 @@ under QUOTA_PER_MINUTE by waiting before a call that would pass it.
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable
@@ -20,6 +21,8 @@ from typing import Any, Protocol
 import httpx2
 
 from app.google_client import GoogleApiError, GoogleHttp
+
+logger = logging.getLogger(__name__)
 
 GMAIL_URL = "https://gmail.googleapis.com/gmail/v1/users/me"
 PAGE_SIZE = 500
@@ -32,6 +35,7 @@ HISTORY_COST = 2
 LIST_COST = 5
 HEADERS_COST = 20
 MESSAGE_COST = 60
+ATTACHMENT_COST = 20
 
 # A message as the API sends it: id, labelIds, internalDate, payload.
 Message = dict[str, Any]
@@ -70,7 +74,13 @@ class GmailClient(Protocol):
         ...
 
     async def message(self, access: str, message_id: str) -> Message | None:
-        """The whole message; None if it is gone."""
+        """The whole message; None if it is gone, or nested too deeply to be
+        read."""
+        ...
+
+    async def attachment(self, access: str, message_id: str, attachment_id: str) -> str | None:
+        """The base64url data of a part Gmail holds back from the message, as it
+        does with a large body; None if it is gone."""
         ...
 
 
@@ -184,7 +194,27 @@ class HttpGmailClient(GoogleHttp):
         return await self._message(access, message_id, HEADERS_COST, "metadata")
 
     async def message(self, access: str, message_id: str) -> Message | None:
-        return await self._message(access, message_id, MESSAGE_COST, "full")
+        try:
+            return await self._message(access, message_id, MESSAGE_COST, "full")
+        except RecursionError:
+            # Anyone can send a mail whose parts nest deeper than the JSON
+            # decoder goes. Raising would stop every later run at this mail.
+            logger.warning("A mail is nested too deeply to be read; skipped")
+            return None
+
+    async def attachment(self, access: str, message_id: str, attachment_id: str) -> str | None:
+        try:
+            body = await self._get(
+                "messages.attachments.get",
+                ATTACHMENT_COST,
+                f"messages/{message_id}/attachments/{attachment_id}",
+                access,
+            )
+        except GoogleApiError as exc:
+            if exc.status == 404:
+                return None
+            raise
+        return str(body.get("data") or "")
 
 
 def http_gmail_client() -> HttpGmailClient:

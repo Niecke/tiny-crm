@@ -192,3 +192,22 @@ async def test_every_call_is_paced_by_its_cost() -> None:
     await client.message("access", "m1")
 
     assert spent == [1, 2, 5, 20, 60]
+
+
+async def test_an_attachment_is_its_data_and_none_once_gone() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.endswith("/messages/m1/attachments/a1"):
+            return httpx2.Response(200, json={"size": 2, "data": "aGk"})
+        return httpx2.Response(404)
+
+    client = _client(httpx2.MockTransport(handler))
+    assert await client.attachment("t", "m1", "a1") == "aGk"
+    assert await client.attachment("t", "m1", "a2") is None
+
+
+async def test_a_message_too_deep_to_decode_is_none() -> None:
+    depth = 200_000
+    content = '{"parts":[' * depth + "{}" + "]}" * depth
+
+    client = _client(httpx2.MockTransport(lambda _: httpx2.Response(200, text=content)))
+    assert await client.message("t", "m1") is None

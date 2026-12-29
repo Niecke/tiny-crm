@@ -273,6 +273,8 @@ class FakeGmail:
         self.messages: dict[str, Message] = {}
         self.history: list[tuple[int, str]] = []
         self.history_id = 100
+        # Data of the parts held back from their message, by attachment id.
+        self.attachments: dict[str, str] = {}
         self.expired = False
         self.calls: list[tuple[str, str]] = []
         # Raised by the next fetch of the headers of this message id.
@@ -375,13 +377,16 @@ class FakeGmail:
         message = self.messages.get(message_id)
         if message is None:
             return None
-        result = copy.deepcopy(message)
-        result["payload"] = {"headers": result["payload"]["headers"]}
-        return result
+        payload = {"headers": message["payload"]["headers"]}
+        return copy.deepcopy({**message, "payload": payload})
 
     async def message(self, access: str, message_id: str) -> Message | None:
         self.calls.append(("message", message_id))
         return copy.deepcopy(self.messages.get(message_id))
+
+    async def attachment(self, access: str, message_id: str, attachment_id: str) -> str | None:
+        self.calls.append(("attachment", attachment_id))
+        return self.attachments.get(attachment_id)
 
     async def aclose(self) -> None:
         pass

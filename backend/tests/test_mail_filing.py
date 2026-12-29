@@ -295,7 +295,12 @@ def multipart(*parts: dict[str, Any], mime_type: str = "multipart/mixed") -> dic
 
 async def test_plain_text_is_preferred_and_attachments_are_ignored(box: Mailbox) -> None:
     await box.contact()
-    held_back = {"mimeType": "text/plain", "filename": "", "body": {"attachmentId": "x"}}
+    held_back = {
+        "mimeType": "text/plain",
+        "filename": "",
+        "headers": [{"name": "Content-Disposition", "value": "attachment"}],
+        "body": {"attachmentId": "x"},
+    }
     box.gmail.add(
         ANNA,
         payload=multipart(
@@ -311,6 +316,39 @@ async def test_plain_text_is_preferred_and_attachments_are_ignored(box: Mailbox)
 
     [entry] = await read(box)
     assert entry["notes"] == "the text"
+    assert box.gmail.called("attachment") == []
+
+
+@pytest.mark.parametrize("mime_type", ["text/plain", "text/html"])
+async def test_a_body_held_back_from_the_message_is_fetched(box: Mailbox, mime_type: str) -> None:
+    await box.contact()
+    part = text_part("a large text", mime_type)
+    box.gmail.attachments["big"] = part["body"]["data"]
+    part["body"] = {"attachmentId": "big", "size": 12}
+    box.gmail.add(ANNA, payload=multipart(part))
+
+    [entry] = await read(box)
+    assert entry["notes"] == "a large text"
+    assert box.gmail.called("attachment") == ["big"]
+
+
+async def test_a_deeply_nested_mail_does_not_stop_the_run(
+    box: Mailbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await box.contact()
+    payload = text_part("deep down")
+    for _ in range(5000):
+        payload = multipart(payload)
+    gmail_id = box.gmail.add(ANNA, payload=payload)
+
+    async def message(access: str, message_id: str) -> dict[str, Any]:
+        # Not copied, as the fake does: that recurses too.
+        return box.gmail.messages[gmail_id]
+
+    monkeypatch.setattr(box.gmail, "message", message)
+
+    [entry] = await read(box)
+    assert entry["notes"] == "deep down"
 
 
 async def test_an_html_only_mail_becomes_plain_text(box: Mailbox) -> None:
