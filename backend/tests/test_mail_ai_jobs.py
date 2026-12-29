@@ -328,13 +328,36 @@ async def test_no_request_starts_once_the_cap_is_reached(
         await session.execute(
             update(MailEvaluation)
             .where(MailEvaluation.status == "done")
-            .values(created_at=datetime.now(UTC) - timedelta(days=32))
+            .values(charged_at=datetime.now(UTC) - timedelta(days=32))
         )
         await session.commit()
     await make_due(mailbox)
     await sweep(run_jobs)
 
     assert len(suggest.prompts) == 2
+
+
+async def test_the_cap_counts_the_month_of_the_request(
+    mailbox: Mailbox,
+    suggest: FakeInference,
+    run_jobs: Run,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await file_mail(mailbox)
+    await mail_ai_jobs.sweep_mail_evaluations(0)
+    # Held back since last month, and sent now.
+    async with mailbox.sessions() as session:
+        await session.execute(
+            update(MailEvaluation).values(created_at=datetime.now(UTC) - timedelta(days=32))
+        )
+        await session.commit()
+    await run_jobs()
+    monkeypatch.setattr(settings, "mail_ai_monthly_cap_eur", Decimal("0.000098"))
+    await file_mail(mailbox)
+
+    await sweep(run_jobs)
+
+    assert len(suggest.prompts) == 1
 
 
 async def test_the_log_has_cost_and_nothing_of_the_mail(

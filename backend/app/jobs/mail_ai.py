@@ -83,7 +83,7 @@ def _month_start(now: datetime) -> datetime:
 async def _cap_reached(session: AsyncSession) -> bool:
     spent: Decimal | None = await session.scalar(
         select(func.coalesce(func.sum(MailEvaluation.cost_eur), 0)).where(
-            MailEvaluation.created_at >= _month_start(datetime.now(UTC))
+            MailEvaluation.charged_at >= _month_start(datetime.now(UTC))
         )
     )
     return (spent or Decimal(0)) >= settings.mail_ai_monthly_cap_eur
@@ -175,6 +175,7 @@ async def _record_usage(evaluation_id: UUID, usage: Usage, *, unusable: bool) ->
         row.input_tokens += usage.input_tokens
         row.output_tokens += usage.output_tokens
         row.cost_eur += _cost(usage)
+        row.charged_at = datetime.now(UTC)
         if unusable:
             row.unusable_answers += 1
             if row.status == "pending" and row.unusable_answers >= MAX_UNUSABLE_ANSWERS:

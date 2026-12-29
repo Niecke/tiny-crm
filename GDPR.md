@@ -343,8 +343,10 @@ deal it states, an objection to being contacted.
 default Hetzner's Inference API): the subject and new text of a mail that is at
 most 7 days old, which can hold any personal data its writer put there, with the
 names of the contacts and organizations it concerns, their open deals and open
-tasks. No addresses, phone numbers, notes or attachments are sent apart from
-what the text itself holds.
+tasks. "New text" means without quoted history and signature; when nothing is
+left after cutting them, the whole text is sent, both included (at most 20,000
+characters either way). No addresses, phone numbers, notes or attachments are
+sent apart from what the text itself holds.
 
 **Processor.** Hetzner states that inference runs in Germany and Finland and
 that prompts and answers are neither stored nor used for training

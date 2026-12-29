@@ -46,6 +46,7 @@ def upgrade() -> None:
         sa.Column("output_tokens", sa.Integer(), server_default="0", nullable=False),
         sa.Column("cost_eur", sa.Numeric(12, 6), server_default="0", nullable=False),
         sa.Column("proposal_count", sa.Integer(), server_default="0", nullable=False),
+        sa.Column("charged_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("error", sa.String(), nullable=True),
         sa.Column(
             "created_at",

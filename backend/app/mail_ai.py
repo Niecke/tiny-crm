@@ -27,12 +27,13 @@ from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.archive import live
 from app.auth.users import User
 from app.config import settings
+from app.models.contact import Contact
 from app.models.deal import OPEN_STAGES, Deal
 from app.models.interaction import Interaction
 from app.models.organization import Organization
@@ -422,11 +423,12 @@ def _deal_update(action: Action, context: Context, base: Accepted) -> Accepted |
     if deal is None:
         return None
     changes: dict[str, str] = {}
-    if new_stage := action.stage.strip():
+    # The current stage, also one that could not be proposed, is no change.
+    new_stage = action.stage.strip()
+    if new_stage and new_stage != deal.stage:
         if new_stage not in _PROPOSABLE_STAGES:
             return None
-        if new_stage != deal.stage:
-            changes["stage"] = new_stage
+        changes["stage"] = new_stage
     if action.expected_close_date.strip():
         close = _date(action.expected_close_date)
         if close is None:
@@ -592,6 +594,16 @@ async def load_context(session: AsyncSession, user: User, interaction: Interacti
             )
         )
     deal_ids = [d.id for d in deals]
+    # A task from a mail with several contacts may name none of them and no deal;
+    # it is then about the contacts of its mail.
+    their_mails = (
+        select(Interaction.id, Contact.id)
+        .join(Interaction.contacts)
+        .where(Interaction.user_id == user.id, Contact.id.in_(contact_ids))
+    )
+    mail_refs: dict[UUID, list[str]] = {}
+    for mail_id, contact_id in await session.execute(their_mails):
+        mail_refs.setdefault(mail_id, []).append(refs[contact_id])
     tasks = list(
         await session.scalars(
             select(Task)
@@ -599,7 +611,15 @@ async def load_context(session: AsyncSession, user: User, interaction: Interacti
                 Task.user_id == user.id,
                 live(Task),
                 Task.done.is_(False),
-                or_(Task.deal_id.in_(deal_ids), Task.contact_id.in_(contact_ids)),
+                or_(
+                    Task.deal_id.in_(deal_ids),
+                    Task.contact_id.in_(contact_ids),
+                    and_(
+                        Task.contact_id.is_(None),
+                        Task.deal_id.is_(None),
+                        Task.interaction_id.in_(their_mails.with_only_columns(Interaction.id)),
+                    ),
+                ),
             )
             .order_by(Task.due_date.asc().nulls_last(), Task.id)
         )
@@ -607,7 +627,10 @@ async def load_context(session: AsyncSession, user: User, interaction: Interacti
     for n, task in enumerate(tasks, 1):
         contact_ref = refs.get(task.contact_id, "") if task.contact_id else ""
         deal_ref = refs.get(task.deal_id, "") if task.deal_id else ""
-        context.task_titles |= {(ref, _key(task.title)) for ref in (contact_ref, deal_ref) if ref}
+        about = [ref for ref in (contact_ref, deal_ref) if ref]
+        if task.contact_id is None and task.deal_id is None and task.interaction_id:
+            about = mail_refs.get(task.interaction_id, [])
+        context.task_titles |= {(ref, _key(task.title)) for ref in about}
         if n <= MAX_TASKS:
             context.tasks.append(
                 TaskInfo(
@@ -618,12 +641,23 @@ async def load_context(session: AsyncSession, user: User, interaction: Interacti
                     deal=deal_ref,
                 )
             )
-    await _add_pending(session, user, context, refs)
+    await _add_pending(session, user, context, refs, mail_refs)
     return context
 
 
+def _uuid(value: Any) -> UUID | None:
+    try:
+        return UUID(str(value))
+    except ValueError:
+        return None
+
+
 async def _add_pending(
-    session: AsyncSession, user: User, context: Context, refs: dict[UUID, str]
+    session: AsyncSession,
+    user: User,
+    context: Context,
+    refs: dict[UUID, str],
+    mail_refs: dict[UUID, list[str]],
 ) -> None:
     pending = await session.scalars(
         select(AgentProposal).where(
@@ -636,13 +670,13 @@ async def _add_pending(
         payload = proposal.proposed_payload
         if proposal.entity_type == "task" and proposal.action == "create":
             title = _key(str(payload.get("title", "")))
-            for name in ("contact_id", "deal_id"):
-                try:
-                    ref = refs.get(UUID(str(payload.get(name))))
-                except ValueError:
-                    continue
-                if ref:
-                    context.task_titles.add((ref, title))
+            contact_id = _uuid(payload.get("contact_id"))
+            deal_id = _uuid(payload.get("deal_id"))
+            about = [refs[i] for i in (contact_id, deal_id) if i in refs]
+            if contact_id is None and deal_id is None:
+                if mail_id := _uuid(payload.get("interaction_id")):
+                    about = mail_refs.get(mail_id, [])
+            context.task_titles |= {(ref, title) for ref in about}
             continue
         ref = refs.get(proposal.target_id) if proposal.target_id else None
         if ref is None or proposal.action != "update":

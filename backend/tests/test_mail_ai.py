@@ -180,6 +180,14 @@ def test_the_subject_can_be_quoted_and_whitespace_does_not_matter() -> None:
     assert found[0].quote == "send the offer"
 
 
+def test_repeating_the_current_stage_keeps_the_other_changes() -> None:
+    [update] = accept(
+        action("deal_update", QUOTE, deal="D1", stage="lead", expected_close_date="2027-02-01")
+    )
+
+    assert update.changes == {"expected_close_date": "2027-02-01"}
+
+
 def test_a_due_date_before_the_mail_is_removed() -> None:
     [task] = accept(action("task", QUOTE, title="x", due_date="2026-12-28"))
 
@@ -434,6 +442,53 @@ async def test_pending_proposals_are_not_suggested_again(
 
     # "Call Anna" is an open task.
     assert staged == [3, 0]
+
+
+@pytest.mark.parametrize("approved", [False, True])
+async def test_a_task_about_several_contacts_is_not_suggested_again(
+    client: AsyncClient, alice: Account, session_factory: Sessions, approved: bool
+) -> None:
+    contacts = [
+        str((await create_resource(client, alice, "/contacts/", {"name": name}))["id"])
+        for name in ("Anna", "Ben")
+    ]
+    mails = []
+    for _ in range(2):
+        values = {
+            "kind": "email",
+            "direction": "inbound",
+            "subject": "Our offer",
+            "notes": TEXT,
+            "occurred_at": datetime.now(UTC).isoformat(),
+            "contact_ids": contacts,
+        }
+        created = await create_resource(client, alice, "/interactions/", values)
+        mails.append({"interaction": str(created["id"])})
+    items = [
+        Action(**action("task", QUOTE, title="Send the offer")),
+        Action(**action("needs_human", "The invoice is wrong", title="Invoice")),
+    ]
+
+    async def evaluate(ids: dict[str, str]) -> int:
+        async with session_factory() as session:
+            user, found = await loaded(session, alice, ids)
+            accepted = accepted_actions(items, mail(), found)
+            count = await stage_actions(
+                session, user, uuid.UUID(ids["interaction"]), accepted, found
+            )
+            await session.commit()
+        return count
+
+    assert await evaluate(mails[0]) == 2
+    if approved:
+        page = (await client.get("/proposals/", headers=alice.headers)).json()
+        for proposal in page["items"]:
+            response = await client.post(
+                f"/proposals/{proposal['id']}/approve", headers=alice.headers
+            )
+            assert response.status_code == 200, response.text
+
+    assert await evaluate(mails[1]) == 0
 
 
 async def test_deleting_the_mail_deletes_its_proposals(

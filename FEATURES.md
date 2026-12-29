@@ -412,7 +412,9 @@ active user with mail reading on. The 730 days of earlier mail are therefore not
 evaluated. A mail is evaluated once, whatever is retried or run twice.
 
 **What is sent** (`app/mail_ai.py`): the subject and the new text of the mail
-(quoted history and signature cut, at most 20,000 characters), its direction and
+(quoted history and signature cut, at most 20,000 characters; when nothing is
+left after cutting, for example on an attachment-only reply, the whole text with
+quoted history and signature, up to the same limit), its direction and
 date, and of the records around it the names of the contacts and their
 organizations, up to 10 open deals of theirs (title, stage, value, currency,
 expected close) and up to 20 open tasks (title, due date). Records are named by

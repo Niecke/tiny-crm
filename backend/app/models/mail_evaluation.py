@@ -36,6 +36,8 @@ class MailEvaluation(Base):
     output_tokens: Mapped[int] = mapped_column(default=0, server_default="0")
     cost_eur: Mapped[Decimal] = mapped_column(Numeric(12, 6), default=0, server_default="0")
     proposal_count: Mapped[int] = mapped_column(default=0, server_default="0")
+    # When a cost was last added; the monthly cap counts the row in that month.
+    charged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # A fixed text, safe to show.
     error: Mapped[str | None] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
