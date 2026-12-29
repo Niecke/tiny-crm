@@ -32,7 +32,7 @@ const entry = (overrides: Partial<RetentionEntry> = {}): RetentionEntry => ({
     letters: 1,
     documents: 1,
     tasks: 0,
-    captures: 0,
+    notes: 0,
     lead_candidates: 0,
     deals: 1,
   },
@@ -95,6 +95,12 @@ describe('data retention page', () => {
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(calls).toEqual(['approve mark-1']))
+  }, 20000)
+
+  test('counts the notes an approval removes', async () => {
+    open([entry({ counts: { ...entry().counts, notes: 2 } })])
+    const row = (await screen.findByRole('link', { name: 'Acme Solar GmbH' }, slow)).closest('li')!
+    expect(row).toHaveTextContent('2 notes')
   }, 20000)
 
   test('deletes all with the number that was shown', async () => {

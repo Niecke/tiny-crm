@@ -60,7 +60,7 @@ from app.archive import live
 from app.briefing import DayWindow, briefing_queries
 from app.db import count_rows
 from app.keep_in_touch import due_contacts, happened
-from app.models import Capture, Contact, Deal, DealStageEvent, Interaction, Project, Task
+from app.models import Contact, Deal, DealStageEvent, Interaction, Project, Task
 from app.models.attention import (
     QUIET_DAYS,
     REPLY_DAYS,
@@ -574,10 +574,6 @@ async def attention_metrics(
     day = period.day
     briefing = briefing_queries(user_id, day)
 
-    oldest_capture = await session.scalar(
-        briefing.captures_waiting.with_only_columns(func.min(Capture.created_at)).order_by(None)
-    )
-
     contacts = select(Contact).where(Contact.user_id == user_id, live(Contact))
 
     return AttentionMetrics(
@@ -596,11 +592,6 @@ async def attention_metrics(
         unconfirmed_interactions=AttentionRow(
             count=await count_rows(session, briefing.unconfirmed_interactions),
             list=ListQuery(path="/briefing/", field="unconfirmed_interactions"),
-        ),
-        captures_waiting=AttentionRow(
-            count=await count_rows(session, briefing.captures_waiting),
-            list=ListQuery(path="/captures/", params={"status": "new"}),
-            oldest_days=None if oldest_capture is None else day.days_late(oldest_capture),
         ),
         revisit_deals=AttentionRow(
             count=await count_rows(session, briefing.revisit_deals),
@@ -641,12 +632,6 @@ async def activity_metrics(session: AsyncSession, user_id: UUID, period: Period)
             Deal.user_id == user_id, period.contains(Deal.created_at), live(Deal)
         )
     )
-    triaged_rows = await session.execute(
-        select(Capture.status, func.count())
-        .where(Capture.user_id == user_id, period.contains(Capture.triaged_at), live(Capture))
-        .group_by(Capture.status)
-    )
-    triaged: dict[str, int] = {status: n for status, n in triaged_rows}
     tasks_created = await session.scalar(
         select(func.count()).where(
             Task.user_id == user_id, period.contains(Task.created), live(Task)
@@ -673,8 +658,6 @@ async def activity_metrics(session: AsyncSession, user_id: UUID, period: Period)
             for direction in get_args(InteractionDirection)
         ],
         deals_opened=deals_opened or 0,
-        captures_converted=triaged.get("converted", 0),
-        captures_dismissed=triaged.get("dismissed", 0),
         tasks_created=tasks_created or 0,
         tasks_completed=tasks_completed or 0,
     )

@@ -239,92 +239,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/captures/": {
+    "/notes/": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** List Captures */
-        get: operations["list_captures_captures__get"];
+        /** List Notes */
+        get: operations["list_notes_notes__get"];
         put?: never;
-        /**
-         * Create Capture
-         * @description Park one line. The only required field is `raw`.
-         *
-         *     Name and link are guessed here rather than in the client so the share
-         *     target, the quick-add box and a curl from a phone shortcut all file the
-         *     same thing.
-         */
-        post: operations["create_capture_captures__post"];
+        /** Create Note */
+        post: operations["create_note_notes__post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/captures/count": {
+    "/notes/{note_id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * Count Captures
-         * @description How many are waiting, and how long the oldest has been.
-         *
-         *     One query for the badge rather than a page of rows nobody renders.
-         */
-        get: operations["count_captures_captures_count_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/captures/{capture_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Capture */
-        get: operations["get_capture_captures__capture_id__get"];
+        /** Get Note */
+        get: operations["get_note_notes__note_id__get"];
         put?: never;
         post?: never;
         /**
-         * Delete Capture
-         * @description Remove it outright — what Undo in the quick-add box calls.
-         *
-         *     Distinct from /dismiss, which keeps the row as a decision that was made.
-         *     A typo is not a decision.
-         *
-         *     The one delete that does not ask for archiving first, and only while the
-         *     capture is still `new`: nothing has been made of it and nothing points at
-         *     it, so there is no trail to lose, and Undo that took two steps would not be
-         *     one. Once worked, a capture is erased like everything else.
+         * Delete Note
+         * @description Erase the note for good. Only once it has been archived.
          */
-        delete: operations["delete_capture_captures__capture_id__delete"];
+        delete: operations["delete_note_notes__note_id__delete"];
         options?: never;
         head?: never;
-        /**
-         * Update Capture
-         * @description Fix up a capture before working it.
-         *
-         *     Re-editing `raw` does *not* re-run the parser: by the time anyone is
-         *     editing, the name and url on the row are the corrected ones, and silently
-         *     overwriting them from a re-typed line is exactly the cleverness `raw`
-         *     exists to avoid.
-         */
-        patch: operations["update_capture_captures__capture_id__patch"];
+        /** Update Note */
+        patch: operations["update_note_notes__note_id__patch"];
         trace?: never;
     };
-    "/captures/{capture_id}/convert": {
+    "/notes/{note_id}/archive": {
         parameters: {
             query?: never;
             header?: never;
@@ -333,24 +288,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Convert Capture
-         * @description Work one capture: who they are, the lead it opens, the message you sent.
-         *
-         *     One endpoint rather than four calls because the four belong together. A
-         *     contact created without its deal is a name nobody follows up; a deal
-         *     created without the capture being stamped comes straight back in tomorrow's
-         *     inbox as still waiting. Everything here commits or nothing does — the same
-         *     shape as POST /watches/{id}/check.
-         */
-        post: operations["convert_capture_captures__capture_id__convert_post"];
+        /** Archive Note */
+        post: operations["archive_note_notes__note_id__archive_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/captures/{capture_id}/dismiss": {
+    "/notes/{note_id}/restore": {
         parameters: {
             query?: never;
             header?: never;
@@ -359,59 +305,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Dismiss Capture
-         * @description Decide not to pursue this one.
-         *
-         *     Kept rather than deleted: "I looked at this and said no" is an answer, and
-         *     an inbox that forgets its own rejections offers them again next month.
-         *     Use DELETE for a typo, which is not a decision.
-         */
-        post: operations["dismiss_capture_captures__capture_id__dismiss_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/captures/{capture_id}/archive": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Archive Capture
-         * @description Put the capture away, whatever was decided about it.
-         *
-         *     Different from /dismiss, which is itself a decision and stays in the inbox's
-         *     history. This takes the row out of the inbox and its history alike, and
-         *     leaves its status as it was.
-         */
-        post: operations["archive_capture_captures__capture_id__archive_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/captures/{capture_id}/restore": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Restore Capture
-         * @description Bring an archived capture back, with the status it was put away in.
-         */
-        post: operations["restore_capture_captures__capture_id__restore_post"];
+        /** Restore Note */
+        post: operations["restore_note_notes__note_id__restore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3238,10 +3133,6 @@ export interface components {
             interactions_by_direction: components["schemas"]["InteractionDirectionCount"][];
             /** Deals Opened */
             deals_opened: number;
-            /** Captures Converted */
-            captures_converted: number;
-            /** Captures Dismissed */
-            captures_dismissed: number;
             /** Tasks Created */
             tasks_created: number;
             /** Tasks Completed */
@@ -3667,7 +3558,6 @@ export interface components {
             overdue_deals: components["schemas"]["AttentionRow"];
             overdue_tasks: components["schemas"]["AttentionRow"];
             unconfirmed_interactions: components["schemas"]["AttentionRow"];
-            captures_waiting: components["schemas"]["AttentionRow"];
             revisit_deals: components["schemas"]["AttentionRow"];
             awaiting_reply: components["schemas"]["AttentionRow"];
             untouched_contacts: components["schemas"]["AttentionRow"];
@@ -3691,7 +3581,7 @@ export interface components {
              * Entity Type
              * @enum {string}
              */
-            entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "project" | "document" | "watch" | "profile" | "capture";
+            entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "project" | "document" | "watch" | "profile" | "note";
             /**
              * Entity Id
              * Format: uuid
@@ -3846,27 +3736,6 @@ export interface components {
             /** Token */
             token: string;
         };
-        /** BriefingCapture */
-        BriefingCapture: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Display Name */
-            display_name: string;
-            /** Url */
-            url: string | null;
-            /** Note */
-            note: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Days Waiting */
-            days_waiting: number;
-        };
         /** BriefingDeal */
         BriefingDeal: {
             /**
@@ -3984,8 +3853,6 @@ export interface components {
             unconfirmed_interactions: components["schemas"]["BriefingInteraction"][];
             /** Watches Due */
             watches_due: components["schemas"]["BriefingWatch"][];
-            /** Captures Waiting */
-            captures_waiting: components["schemas"]["BriefingCapture"][];
             /** Stalled Deals */
             stalled_deals: components["schemas"]["BriefingDeal"][];
             /** Overdue Deals */
@@ -4186,219 +4053,6 @@ export interface components {
             created_at?: string | null;
             /** Last Used At */
             last_used_at?: string | null;
-        };
-        /**
-         * CaptureContact
-         * @description The person this capture turns out to be.
-         *
-         *     A trimmed `ContactCreate`: the fields worth filling in while looking at a
-         *     profile page, and no more. Everything else is one tap away on the contact
-         *     itself, and a triage screen that asks for a postal address is a triage
-         *     screen that gets skipped.
-         *
-         *     `lifecycle_status` defaults to "lead" because that is what converting one
-         *     of these means; it stays settable for the case where the person turns out
-         *     to be an existing customer.
-         */
-        CaptureContact: {
-            /** Name */
-            name: string;
-            /** Job Title */
-            job_title?: string | null;
-            /** Organization Id */
-            organization_id?: string | null;
-            /** Email */
-            email?: string | null;
-            /** Phone */
-            phone?: string | null;
-            /** Website */
-            website?: string | null;
-            /**
-             * Lifecycle Status
-             * @default lead
-             */
-            lifecycle_status: ("lead" | "prospect" | "customer" | "former") | null;
-            /** Relation Type */
-            relation_type?: ("customer" | "partner" | "subcontracting_target" | "contracting_authority" | "former_colleague" | "network") | null;
-            /** Source */
-            source?: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
-            /** Birthday */
-            birthday?: string | null;
-            /**
-             * Tags
-             * @default []
-             */
-            tags: string[];
-            /** Notes */
-            notes?: string | null;
-        };
-        /**
-         * CaptureConvert
-         * @description Body of POST /captures/{id}/convert — one worked capture.
-         */
-        CaptureConvert: {
-            /** Contact Id */
-            contact_id?: string | null;
-            contact?: components["schemas"]["CaptureContact"] | null;
-            deal?: components["schemas"]["CaptureDeal"] | null;
-            interaction?: components["schemas"]["CaptureInteraction"] | null;
-        };
-        /**
-         * CaptureConvertResult
-         * @description The worked capture and everything it produced.
-         *
-         *     All four in one response so the triage screen can advance to the next item
-         *     without a single follow-up request.
-         */
-        CaptureConvertResult: {
-            capture: components["schemas"]["CaptureRead"];
-            contact: components["schemas"]["ContactRead"];
-            deal?: components["schemas"]["DealRead"] | null;
-            interaction?: components["schemas"]["InteractionRead"] | null;
-        };
-        /**
-         * CaptureCount
-         * @description What the nav badge and the briefing need, without pulling the rows.
-         *
-         *     `oldest_days` is the half that makes the number mean something: "3 waiting"
-         *     is a healthy inbox on Tuesday and a broken habit if the oldest is from
-         *     March.
-         */
-        CaptureCount: {
-            /** New */
-            new: number;
-            /** Oldest Days */
-            oldest_days?: number | null;
-        };
-        /**
-         * CaptureCreate
-         * @description One line, and nothing else required.
-         *
-         *     `name` and `url` are accepted but almost never sent: the router fills them
-         *     from `raw` via app/captures.py. They exist so the share-target page can
-         *     pass the link Android already handed it separately, rather than
-         *     re-concatenating it into a string for the parser to take apart again.
-         */
-        CaptureCreate: {
-            /** Raw */
-            raw: string;
-            /** Name */
-            name?: string | null;
-            /** Url */
-            url?: string | null;
-            /** Note */
-            note?: string | null;
-            /** Source */
-            source?: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
-        };
-        /**
-         * CaptureDeal
-         * @description The lead this becomes. Deliberately narrow, like WatchFindDeal.
-         *
-         *     No `stage`: converting a capture opens a deal at the start of the pipeline
-         *     by definition. A deal that is already at "proposal" did not come from an
-         *     inbox.
-         */
-        CaptureDeal: {
-            /** Title */
-            title: string;
-            /** Expected Close Date */
-            expected_close_date?: string | null;
-            /** Organization Id */
-            organization_id?: string | null;
-            /** Notes */
-            notes?: string | null;
-        };
-        /**
-         * CaptureInteraction
-         * @description The record that you wrote to them.
-         *
-         *     This is the whole point of the triage session, so it is part of the same
-         *     request rather than a second form: an outreach logged separately is an
-         *     outreach that gets logged half the time.
-         */
-        CaptureInteraction: {
-            /**
-             * Kind
-             * @default email
-             * @enum {string}
-             */
-            kind: "call" | "meeting" | "event" | "email" | "letter" | "note" | "other";
-            /** Subject */
-            subject: string;
-            /** Notes */
-            notes?: string | null;
-            /** Occurred At */
-            occurred_at?: string | null;
-        };
-        /** CaptureRead */
-        CaptureRead: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Raw */
-            raw: string;
-            /** Name */
-            name?: string | null;
-            /** Url */
-            url?: string | null;
-            /** Note */
-            note?: string | null;
-            /** Source */
-            source?: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "new" | "converted" | "dismissed";
-            /** Triaged At */
-            triaged_at?: string | null;
-            /** Contact Id */
-            contact_id?: string | null;
-            /** Deal Id */
-            deal_id?: string | null;
-            /** Contact Name */
-            contact_name?: string | null;
-            /** Deal Title */
-            deal_title?: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-            /** Archived At */
-            archived_at?: string | null;
-            /** Version */
-            version: number;
-        };
-        /**
-         * CaptureUpdate
-         * @description Fixing up a capture before working it.
-         *
-         *     `status` is deliberately absent. It moves through /convert and /dismiss and
-         *     nowhere else — the same funnel Deal.stage has through `apply_stage`, so
-         *     that arriving at an ending always stamps everything that ending implies.
-         */
-        CaptureUpdate: {
-            /** Version */
-            version?: number | null;
-            /** Raw */
-            raw?: string | null;
-            /** Name */
-            name?: string | null;
-            /** Url */
-            url?: string | null;
-            /** Note */
-            note?: string | null;
-            /** Source */
-            source?: ("referral" | "inbound" | "outbound" | "event" | "job_board" | "tender_portal" | "other") | null;
         };
         /**
          * CardContactDraft
@@ -6130,6 +5784,68 @@ export interface components {
             /** Open Ended */
             open_ended: number;
         };
+        /** NoteCreate */
+        NoteCreate: {
+            /** Contact Id */
+            contact_id?: string | null;
+            /** Organization Id */
+            organization_id?: string | null;
+            /** Deal Id */
+            deal_id?: string | null;
+            /** Body */
+            body: string;
+        };
+        /** NoteRead */
+        NoteRead: {
+            /** Contact Id */
+            contact_id?: string | null;
+            /** Organization Id */
+            organization_id?: string | null;
+            /** Deal Id */
+            deal_id?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Body */
+            body: string;
+            /** Title */
+            title: string;
+            /** Contact Name */
+            contact_name?: string | null;
+            /** Organization Name */
+            organization_name?: string | null;
+            /** Deal Title */
+            deal_title?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Archived At */
+            archived_at?: string | null;
+            /** Version */
+            version: number;
+        };
+        /** NoteUpdate */
+        NoteUpdate: {
+            /** Contact Id */
+            contact_id?: string | null;
+            /** Organization Id */
+            organization_id?: string | null;
+            /** Deal Id */
+            deal_id?: string | null;
+            /** Version */
+            version?: number | null;
+            /** Body */
+            body?: string | null;
+        };
         /** OldestDeal */
         OldestDeal: {
             /**
@@ -6396,17 +6112,6 @@ export interface components {
             /** Limit */
             limit: number;
         };
-        /** Page[CaptureRead] */
-        Page_CaptureRead_: {
-            /** Items */
-            items: components["schemas"]["CaptureRead"][];
-            /** Total */
-            total: number;
-            /** Skip */
-            skip: number;
-            /** Limit */
-            limit: number;
-        };
         /** Page[ContactRead] */
         Page_ContactRead_: {
             /** Items */
@@ -6488,6 +6193,17 @@ export interface components {
         Page_LetterRead_: {
             /** Items */
             items: components["schemas"]["LetterRead"][];
+            /** Total */
+            total: number;
+            /** Skip */
+            skip: number;
+            /** Limit */
+            limit: number;
+        };
+        /** Page[NoteRead] */
+        Page_NoteRead_: {
+            /** Items */
+            items: components["schemas"]["NoteRead"][];
             /** Total */
             total: number;
             /** Skip */
@@ -7324,8 +7040,8 @@ export interface components {
             documents: number;
             /** Tasks */
             tasks: number;
-            /** Captures */
-            captures: number;
+            /** Notes */
+            notes: number;
             /** Lead Candidates */
             lead_candidates: number;
             /** Deals */
@@ -7407,7 +7123,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "contacts" | "organizations" | "deals" | "tasks" | "interactions" | "projects" | "documents" | "watches" | "profiles" | "captures";
+            type: "contacts" | "organizations" | "deals" | "tasks" | "interactions" | "projects" | "documents" | "watches" | "profiles" | "notes";
             /** Total */
             total: number;
             /** Items */
@@ -7424,7 +7140,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "contacts" | "organizations" | "deals" | "tasks" | "interactions" | "projects" | "documents" | "watches" | "profiles" | "captures";
+            type: "contacts" | "organizations" | "deals" | "tasks" | "interactions" | "projects" | "documents" | "watches" | "profiles" | "notes";
             /** Title */
             title: string;
             /** Subtitle */
@@ -8119,7 +7835,7 @@ export interface components {
              * Item Type
              * @enum {string}
              */
-            item_type: "interaction" | "task" | "deal" | "document" | "change";
+            item_type: "interaction" | "task" | "deal" | "document" | "note" | "change";
             /**
              * Timestamp
              * Format: date-time
@@ -8854,7 +8570,7 @@ export interface operations {
             query?: {
                 skip?: number;
                 limit?: number;
-                types?: ("interaction" | "task" | "deal" | "document" | "change")[] | null;
+                types?: ("interaction" | "task" | "deal" | "document" | "note" | "change")[] | null;
                 archived?: boolean;
             };
             header?: never;
@@ -9013,13 +8729,16 @@ export interface operations {
             };
         };
     };
-    list_captures_captures__get: {
+    list_notes_notes__get: {
         parameters: {
             query?: {
                 skip?: number;
                 limit?: number;
-                status?: ("new" | "converted" | "dismissed") | "all";
                 search?: string | null;
+                contact_id?: string | null;
+                organization_id?: string | null;
+                deal_id?: string | null;
+                unlinked?: boolean;
                 archived?: boolean;
             };
             header?: never;
@@ -9034,7 +8753,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_CaptureRead_"];
+                    "application/json": components["schemas"]["Page_NoteRead_"];
                 };
             };
             /** @description Validation Error */
@@ -9048,7 +8767,7 @@ export interface operations {
             };
         };
     };
-    create_capture_captures__post: {
+    create_note_notes__post: {
         parameters: {
             query?: never;
             header?: never;
@@ -9057,7 +8776,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CaptureCreate"];
+                "application/json": components["schemas"]["NoteCreate"];
             };
         };
         responses: {
@@ -9067,7 +8786,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CaptureRead"];
+                    "application/json": components["schemas"]["NoteRead"];
                 };
             };
             /** @description Validation Error */
@@ -9081,32 +8800,12 @@ export interface operations {
             };
         };
     };
-    count_captures_captures_count_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CaptureCount"];
-                };
-            };
-        };
-    };
-    get_capture_captures__capture_id__get: {
+    get_note_notes__note_id__get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                capture_id: string;
+                note_id: string;
             };
             cookie?: never;
         };
@@ -9118,7 +8817,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CaptureRead"];
+                    "application/json": components["schemas"]["NoteRead"];
                 };
             };
             /** @description Validation Error */
@@ -9132,12 +8831,12 @@ export interface operations {
             };
         };
     };
-    delete_capture_captures__capture_id__delete: {
+    delete_note_notes__note_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                capture_id: string;
+                note_id: string;
             };
             cookie?: never;
         };
@@ -9161,18 +8860,18 @@ export interface operations {
             };
         };
     };
-    update_capture_captures__capture_id__patch: {
+    update_note_notes__note_id__patch: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                capture_id: string;
+                note_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CaptureUpdate"];
+                "application/json": components["schemas"]["NoteUpdate"];
             };
         };
         responses: {
@@ -9182,7 +8881,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CaptureRead"];
+                    "application/json": components["schemas"]["NoteRead"];
                 };
             };
             /** @description Validation Error */
@@ -9196,47 +8895,12 @@ export interface operations {
             };
         };
     };
-    convert_capture_captures__capture_id__convert_post: {
+    archive_note_notes__note_id__archive_post: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                capture_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CaptureConvert"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CaptureConvertResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    dismiss_capture_captures__capture_id__dismiss_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                capture_id: string;
+                note_id: string;
             };
             cookie?: never;
         };
@@ -9248,7 +8912,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CaptureRead"];
+                    "application/json": components["schemas"]["NoteRead"];
                 };
             };
             /** @description Validation Error */
@@ -9262,12 +8926,12 @@ export interface operations {
             };
         };
     };
-    archive_capture_captures__capture_id__archive_post: {
+    restore_note_notes__note_id__restore_post: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                capture_id: string;
+                note_id: string;
             };
             cookie?: never;
         };
@@ -9279,38 +8943,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CaptureRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    restore_capture_captures__capture_id__restore_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                capture_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CaptureRead"];
+                    "application/json": components["schemas"]["NoteRead"];
                 };
             };
             /** @description Validation Error */
@@ -13100,7 +12733,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "project" | "document" | "watch" | "profile" | "capture";
+                entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "project" | "document" | "watch" | "profile" | "note";
                 entity_id: string;
             };
             cookie?: never;
@@ -13131,7 +12764,7 @@ export interface operations {
         parameters: {
             query: {
                 q: string;
-                type?: ("contacts" | "organizations" | "deals" | "tasks" | "interactions" | "projects" | "documents" | "watches" | "profiles" | "captures") | null;
+                type?: ("contacts" | "organizations" | "deals" | "tasks" | "interactions" | "projects" | "documents" | "watches" | "profiles" | "notes") | null;
                 skip?: number;
                 limit?: number;
             };

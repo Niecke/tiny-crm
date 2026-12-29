@@ -49,7 +49,6 @@ from app.briefing import (
 from app.config import settings
 from app.keep_in_touch import DueContact
 from app.main import app
-from app.models.capture import Capture
 from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.interaction import Interaction
@@ -109,16 +108,6 @@ def _watch(account: Account, name: str, due: datetime, **fields: Any) -> Watch:
         url=f"https://example.com/{name}",
         recurrence_rule="weekly",
         next_due_at=due,
-        **fields,
-    )
-
-
-def _capture(account: Account, raw: str, created_at: datetime, **fields: Any) -> Capture:
-    return Capture(
-        user_id=account.id,
-        raw=raw,
-        name=raw,
-        created_at=created_at,
         **fields,
     )
 
@@ -232,61 +221,6 @@ async def test_watches_due_today_or_overdue_and_never_a_paused_one(
     briefing = await _briefing_for(session_factory, alice)
 
     assert [w.name for w in briefing.watches_due] == ["ted", "karriere"]
-
-
-async def test_captures_waiting_are_listed_oldest_first(
-    session_factory: async_sessionmaker[AsyncSession], alice: Account, bob: Account
-) -> None:
-    """No date filter: a capture has no due date, which is why it is here."""
-    await _seed(
-        session_factory,
-        _capture(alice, "recent", berlin("2026-09-04T06:00")),
-        _capture(alice, "ancient", berlin("2026-07-14T09:00")),
-        _capture(alice, "already written to", berlin("2026-08-01T09:00"), status="converted"),
-        _capture(alice, "decided against", berlin("2026-08-02T09:00"), status="dismissed"),
-        _capture(bob, "bobs", berlin("2026-07-01T09:00")),
-    )
-
-    briefing = await _briefing_for(session_factory, alice)
-
-    assert [c.raw for c in briefing.captures_waiting] == ["ancient", "recent"]
-
-
-async def test_captures_alone_make_a_briefing_worth_sending(
-    session_factory: async_sessionmaker[AsyncSession], alice: Account
-) -> None:
-    """Otherwise the one thing with no other way to resurface stays silent."""
-    await _seed(session_factory, _capture(alice, "Jane Doe", berlin("2026-08-20T09:00")))
-
-    briefing = await _briefing_for(session_factory, alice)
-
-    assert not briefing.is_empty
-
-
-async def test_a_waiting_capture_says_how_long_it_has_waited(
-    session_factory: async_sessionmaker[AsyncSession], alice: Account
-) -> None:
-    await _seed(
-        session_factory,
-        _capture(alice, "Jane Doe", berlin("2026-08-20T09:00"), url="https://example.com/jane"),
-        _capture(alice, "John Roe", berlin("2026-09-03T09:00")),
-        _capture(alice, "Today Person", berlin("2026-09-04T06:00")),
-    )
-
-    briefing = await _briefing_for(session_factory, alice)
-    payload = render_slack(briefing)
-    text = _text_of(payload)
-
-    assert "People to write to" in text
-    assert "waiting 15 days" in text
-    # Singular, not "1 days".
-    assert "waiting 1 day" in text
-    # Captured this morning: no age claim at all.
-    assert "Today Person" in text
-    # The link is clickable when there is one.
-    assert "<https://example.com/jane|Jane Doe>" in text
-    # And the preview line counts them.
-    assert "3 to write" in payload["text"]
 
 
 async def test_open_deals_with_no_next_step_are_listed_longest_waiting_first(
@@ -950,9 +884,6 @@ def _every_section(alice: Account) -> Briefing:
                 next_due_at=berlin("2026-09-04T09:00"),
             )
         ],
-        captures_waiting=[
-            _capture(alice, "Jane", berlin("2026-08-30T09:00"), url="https://x.test/j")
-        ],
         stalled_deals=[deal],
         overdue_deals=[deal],
         revisit_deals=[lost],
@@ -975,7 +906,6 @@ SECTION_TITLES = [
     "On the calendar today",
     "Planned, never confirmed",
     "Sources to sweep",
-    "People to write to",
     "Deals with no next step",
     "Deals past expected close",
     "Lost deals to revisit",
@@ -1085,43 +1015,6 @@ def test_the_mail_escapes_what_was_typed_in(alice: Account) -> None:
     assert "<b>Alice</b>" not in mail.html
     # Plain text is not markup.
     assert "<script>alert(1)</script> & co" in mail.text
-
-
-def test_only_web_addresses_become_links_in_the_mail(alice: Account) -> None:
-    briefing = Briefing(
-        user=_user(alice),
-        window=WINDOW,
-        captures_waiting=[
-            _capture(alice, "Evil", berlin("2026-09-01T09:00"), url="javascript:alert(1)"),
-            _capture(
-                alice, "Fine", berlin("2026-09-01T09:00"), url="https://example.com/x?a=1&b=2"
-            ),
-        ],
-    )
-
-    mail = briefing_mail(briefing, "https://crm.example.com")
-
-    assert "javascript:" not in mail.html
-    assert "Evil" in mail.html
-    assert '<a href="https://example.com/x?a=1&amp;b=2"' in mail.html
-    assert "Fine (https://example.com/x?a=1&b=2)" in mail.text
-    assert "javascript:" not in mail.text
-
-
-def test_a_malformed_url_does_not_break_the_mail(alice: Account) -> None:
-    briefing = Briefing(
-        user=_user(alice),
-        window=WINDOW,
-        captures_waiting=[
-            _capture(alice, "Broken", berlin("2026-09-01T09:00"), url="http://[abc"),
-        ],
-    )
-
-    mail = briefing_mail(briefing, "https://crm.example.com")
-
-    assert "Broken" in mail.html
-    assert "Broken" in mail.text
-    assert "http://[abc" not in mail.html
 
 
 def test_rates_round_half_up_like_the_page() -> None:
@@ -1331,7 +1224,6 @@ async def test_the_endpoint_serves_todays_briefing_with_its_day_counts(
         ),
         _interaction(alice, "Forgotten follow-up", berlin("2026-09-01T11:00")),
         _watch(alice, "karriere", berlin("2026-09-04T15:00")),
-        _capture(alice, "Jane Doe", berlin("2026-08-20T09:00"), url="https://example.com/jane"),
         _deal(
             alice,
             "Quiet proposal",
@@ -1372,9 +1264,6 @@ async def test_the_endpoint_serves_todays_briefing_with_its_day_counts(
 
     [watch] = body["watches_due"]
     assert (watch["name"], watch["never_swept"], watch["days_late"]) == ("karriere", True, 0)
-
-    [capture] = body["captures_waiting"]
-    assert (capture["display_name"], capture["days_waiting"]) == ("Jane Doe", 15)
 
     [deal] = body["stalled_deals"]
     assert (deal["title"], deal["stage"], deal["contact_name"], deal["days_in_stage"]) == (
@@ -1464,7 +1353,6 @@ async def test_the_endpoint_shows_nobody_elses_day(
         _task(alice, "Alice's overdue", berlin("2026-09-01T23:59")),
         _interaction(alice, "Alice's meeting", berlin("2026-09-04T10:00")),
         _watch(alice, "alices", berlin("2026-09-01T09:00")),
-        _capture(alice, "Alice's capture", berlin("2026-09-01T09:00")),
         _deal(
             alice, "Alice's deal", berlin("2026-09-01T09:00"), expected_close_date=date(2026, 9, 1)
         ),
@@ -1492,7 +1380,6 @@ async def test_the_endpoint_shows_nobody_elses_day(
         "interactions_today",
         "unconfirmed_interactions",
         "watches_due",
-        "captures_waiting",
         "stalled_deals",
         "overdue_deals",
         "tender_deadlines",

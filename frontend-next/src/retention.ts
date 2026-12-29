@@ -63,7 +63,7 @@ export function removalText({ kind, counts }: Pick<RetentionEntry, 'kind' | 'cou
     counted(counts.letters, 'letter'),
     counted(counts.documents, 'document'),
     counted(counts.tasks, 'task'),
-    counted(counts.captures, 'capture'),
+    counted(counts.notes, 'note'),
     counted(counts.lead_candidates, 'lead candidate'),
   ].filter(Boolean)
   if (deleted.length === 0 && kind === 'organization') deleted.push('the organization')

@@ -13,7 +13,7 @@ export const navGroups: { id: string; label: string; items: { label: string; to:
       { label: 'Tasks', to: '/tasks' },
       { label: 'Keep in touch', to: '/keep-in-touch' },
       { label: 'Approvals', to: '/approvals' },
-      { label: 'Inbox', to: '/inbox' },
+      { label: 'Notes', to: '/notes' },
     ],
   },
   {

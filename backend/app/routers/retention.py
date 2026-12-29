@@ -159,7 +159,7 @@ async def list_entries(
                     letters=len(plan.letters),
                     documents=len(plan.documents),
                     tasks=len(plan.tasks),
-                    captures=len(plan.captures),
+                    notes=len(plan.notes),
                     lead_candidates=len(plan.lead_candidates),
                     deals=len(plan.deals),
                 ),

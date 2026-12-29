@@ -43,11 +43,15 @@ export function TimelineFeed({
                 {renderMeta(item, meta)}
               </span>
 
-              {item.description && (
-                <div className="timeline-notes interaction-notes">
-                  <Markdown>{item.description}</Markdown>
-                </div>
-              )}
+              {item.description &&
+                (item.item_type === 'note' ? (
+                  // Plain text: every line break as it was typed.
+                  <div className="timeline-notes note-preview">{item.description}</div>
+                ) : (
+                  <div className="timeline-notes interaction-notes">
+                    <Markdown>{item.description}</Markdown>
+                  </div>
+                ))}
 
               {item.item_type === 'change' && renderChanges(meta.changes)}
 
@@ -122,6 +126,8 @@ function renderTypeBadge(item: TimelineItemRead) {
       const fmt = typeof meta.format === 'string' ? meta.format.toUpperCase() : 'DOC'
       return <span className="badge">{fmt}</span>
     }
+    case 'note':
+      return <span className="badge">Note</span>
     case 'change':
       return (
         <span className="badge">
@@ -182,6 +188,12 @@ function renderTitle(
           params={{ documentId: item.id }}
           className="row-link"
         >
+          {item.title}
+        </Link>
+      )
+    case 'note':
+      return (
+        <Link to="/notes/$noteId" params={{ noteId: item.id }} className="row-link note-title">
           {item.title}
         </Link>
       )

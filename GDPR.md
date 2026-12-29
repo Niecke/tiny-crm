@@ -148,7 +148,7 @@ although nobody was contacted.
 
 **What approving does.** The rule is checked again; a contact logged meanwhile
 stops the deletion. Then organization, contacts, interactions, letters, documents
-(every stored version), tasks, captures and linked lead candidates are deleted,
+(every stored version), tasks, notes and linked lead candidates are deleted,
 with their change history, agent proposals (also those that only name one of
 them, such as a person that research proposed for the organization), research
 runs and sequences. A

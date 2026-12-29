@@ -30,7 +30,7 @@ class RetentionCounts(BaseModel):
     letters: int
     documents: int
     tasks: int
-    captures: int
+    notes: int
     lead_candidates: int
     deals: int
 

@@ -25,8 +25,7 @@ describe('hitLink', () => {
     ['documents', '/documents/$documentId', { documentId: 'id-1' }],
     ['watches', '/watches/$watchId', { watchId: 'id-1' }],
     ['profiles', '/profiles/$profileId', { profileId: 'id-1' }],
-    // A capture opens where it is worked: the inbox's triage page.
-    ['captures', '/inbox/$captureId', { captureId: 'id-1' }],
+    ['notes', '/notes/$noteId', { noteId: 'id-1' }],
   ] as const)('%s opens %s', (type, to, params) => {
     expect(hitLink(hit({ type }))).toEqual({ to, params })
   })

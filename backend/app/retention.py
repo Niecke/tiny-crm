@@ -8,7 +8,7 @@ job, the review list, the record pages and the dry run.
 The unit that is marked, approved and erased is a *party*: an organization with
 all its contacts, a contact without an organization, or a deal with neither. A
 deal belongs to the party of its organization and of its contact; an
-interaction, document, task or capture to the parties of what it is linked to.
+interaction, document, task or note to the parties of what it is linked to.
 Anonymized deals are ignored everywhere.
 
 Imports from `app.leads` (the shared clock and name key), never the other way round.
@@ -36,7 +36,6 @@ from app.leads import (
     letter_moment,
     years_before,
 )
-from app.models.capture import Capture
 from app.models.contact import Contact
 from app.models.deal import OPEN_STAGES, WON_STAGES, Deal, DealStageEvent
 from app.models.document import (
@@ -54,6 +53,7 @@ from app.models.interaction import (
 )
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.letter import Letter
+from app.models.note import Note
 from app.models.organization import Organization
 from app.models.paperless import PaperlessHandover
 from app.models.project import Project, project_contacts, project_documents, project_tasks
@@ -116,7 +116,7 @@ class ErasurePlan:
     letters: list[UUID] = field(default_factory=list)
     documents: list[UUID] = field(default_factory=list)
     tasks: list[UUID] = field(default_factory=list)
-    captures: list[UUID] = field(default_factory=list)
+    notes: list[UUID] = field(default_factory=list)
     lead_candidates: list[UUID] = field(default_factory=list)
     enrollments: list[UUID] = field(default_factory=list)
     # Masked, not deleted.
@@ -134,7 +134,7 @@ class ErasurePlan:
             "letters": self.letters,
             "documents": self.documents,
             "tasks": self.tasks,
-            "captures": self.captures,
+            "notes": self.notes,
             "lead_candidates": self.lead_candidates,
             "enrollments": self.enrollments,
             "deals": self.deals,
@@ -595,7 +595,7 @@ class _Links:
 
     documents: _Touched
     tasks: _Touched
-    captures: _Touched
+    notes: _Touched
     project_documents: set[UUID]
     project_tasks: set[UUID]
 
@@ -646,18 +646,21 @@ async def _load_links(session: AsyncSession, user_id: UUID, graph: _Graph) -> _L
             | graph.interaction_parties.get(row.interaction_id, set()),
         )
 
-    captures = _Touched()
-    for capture in await session.execute(
-        select(Capture.id, Capture.contact_id, Capture.deal_id).where(Capture.user_id == user_id)
+    notes = _Touched()
+    for note in await session.execute(
+        select(Note.id, Note.contact_id, Note.organization_id, Note.deal_id).where(
+            Note.user_id == user_id
+        )
     ):
-        captures.add(
-            capture.id,
+        notes.add(
+            note.id,
             graph.parties_of_links(
-                contact_ids=[capture.contact_id] if capture.contact_id else [],
-                deal_ids=[capture.deal_id] if capture.deal_id else [],
+                organization_ids=[note.organization_id] if note.organization_id else [],
+                contact_ids=[note.contact_id] if note.contact_id else [],
+                deal_ids=[note.deal_id] if note.deal_id else [],
             ),
         )
-    return _Links(documents, tasks, captures, in_project, project_task_ids)
+    return _Links(documents, tasks, notes, in_project, project_task_ids)
 
 
 def _plan_for(party: Party, graph: _Graph, links: _Links) -> ErasurePlan:
@@ -676,7 +679,7 @@ def _plan_for(party: Party, graph: _Graph, links: _Links) -> ErasurePlan:
         ],
         documents=[i for i in links.documents.only(party) if i not in links.project_documents],
         tasks=[i for i in links.tasks.only(party) if i not in links.project_tasks],
-        captures=links.captures.only(party),
+        notes=links.notes.only(party),
     )
 
 
@@ -857,9 +860,13 @@ async def _lock(session: AsyncSession, user_id: UUID, party: Party) -> None:
                 Task.interaction_id.in_(interaction_ids),
             ),
         ),
-        select(Capture.id).where(
-            Capture.user_id == user_id,
-            or_(Capture.contact_id.in_(contact_ids), Capture.deal_id.in_(deal_ids)),
+        select(Note.id).where(
+            Note.user_id == user_id,
+            or_(
+                Note.contact_id.in_(contact_ids),
+                Note.organization_id.in_(organization_ids),
+                Note.deal_id.in_(deal_ids),
+            ),
         ),
     ):
         await session.execute(query.with_for_update())
@@ -912,7 +919,7 @@ async def _erase_rows(
         "interaction": plan.interactions,
         "document": plan.documents,
         "task": plan.tasks,
-        "capture": plan.captures,
+        Note.audit_name: plan.notes,
     }
     for entity, ids in audited.items():
         await session.execute(
@@ -935,7 +942,7 @@ async def _erase_rows(
         (Letter, plan.letters),
         (SequenceEnrollment, plan.enrollments),
         (Task, plan.tasks),
-        (Capture, plan.captures),
+        (Note, plan.notes),
         (Document, plan.documents),
         (Interaction, plan.interactions),
     ):
@@ -1066,7 +1073,7 @@ async def _detach_deals(session: AsyncSession, user_id: UUID, deal_ids: list[UUI
                 )
             )
         )
-    for record in (Task, Capture):
+    for record in (Task, Note):
         await session.execute(
             update(record)
             .where(record.user_id == user_id, record.deal_id.in_(deal_ids))

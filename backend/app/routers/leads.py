@@ -132,7 +132,7 @@ async def list_leads(
 
 
 # Declared above /{lead_id} on purpose: a UUID path parameter would otherwise
-# swallow "blocks" and answer with a 422 (see /captures/count).
+# swallow "blocks" and answer with a 422 (see /proposals/count).
 @router.get("/blocks", response_model=Page[LeadBlockRead])
 async def list_blocks(
     skip: int = Query(default=0, ge=0),

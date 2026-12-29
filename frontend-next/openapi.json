@@ -764,6 +764,7 @@
                       "task",
                       "deal",
                       "document",
+                      "note",
                       "change"
                     ],
                     "type": "string"
@@ -1017,13 +1018,13 @@
         }
       }
     },
-    "/captures/": {
+    "/notes/": {
       "get": {
         "tags": [
-          "captures"
+          "notes"
         ],
-        "summary": "List Captures",
-        "operationId": "list_captures_captures__get",
+        "summary": "List Notes",
+        "operationId": "list_notes_notes__get",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -1054,29 +1055,6 @@
             }
           },
           {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "new",
-                    "converted",
-                    "dismissed"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "const": "all",
-                  "type": "string"
-                }
-              ],
-              "default": "new",
-              "title": "Status"
-            }
-          },
-          {
             "name": "search",
             "in": "query",
             "required": false,
@@ -1090,6 +1068,67 @@
                 }
               ],
               "title": "Search"
+            }
+          },
+          {
+            "name": "contact_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Contact Id"
+            }
+          },
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Organization Id"
+            }
+          },
+          {
+            "name": "deal_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Deal Id"
+            }
+          },
+          {
+            "name": "unlinked",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Unlinked"
             }
           },
           {
@@ -1109,7 +1148,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_CaptureRead_"
+                  "$ref": "#/components/schemas/Page_NoteRead_"
                 }
               }
             }
@@ -1128,11 +1167,10 @@
       },
       "post": {
         "tags": [
-          "captures"
+          "notes"
         ],
-        "summary": "Create Capture",
-        "description": "Park one line. The only required field is `raw`.\n\nName and link are guessed here rather than in the client so the share\ntarget, the quick-add box and a curl from a phone shortcut all file the\nsame thing.",
-        "operationId": "create_capture_captures__post",
+        "summary": "Create Note",
+        "operationId": "create_note_notes__post",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -1143,7 +1181,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CaptureCreate"
+                "$ref": "#/components/schemas/NoteCreate"
               }
             }
           }
@@ -1154,7 +1192,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CaptureRead"
+                  "$ref": "#/components/schemas/NoteRead"
                 }
               }
             }
@@ -1172,40 +1210,13 @@
         }
       }
     },
-    "/captures/count": {
+    "/notes/{note_id}": {
       "get": {
         "tags": [
-          "captures"
+          "notes"
         ],
-        "summary": "Count Captures",
-        "description": "How many are waiting, and how long the oldest has been.\n\nOne query for the badge rather than a page of rows nobody renders.",
-        "operationId": "count_captures_captures_count_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CaptureCount"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
-      }
-    },
-    "/captures/{capture_id}": {
-      "get": {
-        "tags": [
-          "captures"
-        ],
-        "summary": "Get Capture",
-        "operationId": "get_capture_captures__capture_id__get",
+        "summary": "Get Note",
+        "operationId": "get_note_notes__note_id__get",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -1213,13 +1224,13 @@
         ],
         "parameters": [
           {
-            "name": "capture_id",
+            "name": "note_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Capture Id"
+              "title": "Note Id"
             }
           }
         ],
@@ -1229,7 +1240,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CaptureRead"
+                  "$ref": "#/components/schemas/NoteRead"
                 }
               }
             }
@@ -1248,11 +1259,10 @@
       },
       "patch": {
         "tags": [
-          "captures"
+          "notes"
         ],
-        "summary": "Update Capture",
-        "description": "Fix up a capture before working it.\n\nRe-editing `raw` does *not* re-run the parser: by the time anyone is\nediting, the name and url on the row are the corrected ones, and silently\noverwriting them from a re-typed line is exactly the cleverness `raw`\nexists to avoid.",
-        "operationId": "update_capture_captures__capture_id__patch",
+        "summary": "Update Note",
+        "operationId": "update_note_notes__note_id__patch",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -1260,13 +1270,13 @@
         ],
         "parameters": [
           {
-            "name": "capture_id",
+            "name": "note_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Capture Id"
+              "title": "Note Id"
             }
           }
         ],
@@ -1275,7 +1285,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CaptureUpdate"
+                "$ref": "#/components/schemas/NoteUpdate"
               }
             }
           }
@@ -1286,7 +1296,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CaptureRead"
+                  "$ref": "#/components/schemas/NoteRead"
                 }
               }
             }
@@ -1305,11 +1315,11 @@
       },
       "delete": {
         "tags": [
-          "captures"
+          "notes"
         ],
-        "summary": "Delete Capture",
-        "description": "Remove it outright — what Undo in the quick-add box calls.\n\nDistinct from /dismiss, which keeps the row as a decision that was made.\nA typo is not a decision.\n\nThe one delete that does not ask for archiving first, and only while the\ncapture is still `new`: nothing has been made of it and nothing points at\nit, so there is no trail to lose, and Undo that took two steps would not be\none. Once worked, a capture is erased like everything else.",
-        "operationId": "delete_capture_captures__capture_id__delete",
+        "summary": "Delete Note",
+        "description": "Erase the note for good. Only once it has been archived.",
+        "operationId": "delete_note_notes__note_id__delete",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -1317,13 +1327,13 @@
         ],
         "parameters": [
           {
-            "name": "capture_id",
+            "name": "note_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Capture Id"
+              "title": "Note Id"
             }
           }
         ],
@@ -1344,14 +1354,13 @@
         }
       }
     },
-    "/captures/{capture_id}/convert": {
+    "/notes/{note_id}/archive": {
       "post": {
         "tags": [
-          "captures"
+          "notes"
         ],
-        "summary": "Convert Capture",
-        "description": "Work one capture: who they are, the lead it opens, the message you sent.\n\nOne endpoint rather than four calls because the four belong together. A\ncontact created without its deal is a name nobody follows up; a deal\ncreated without the capture being stamped comes straight back in tomorrow's\ninbox as still waiting. Everything here commits or nothing does — the same\nshape as POST /watches/{id}/check.",
-        "operationId": "convert_capture_captures__capture_id__convert_post",
+        "summary": "Archive Note",
+        "operationId": "archive_note_notes__note_id__archive_post",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -1359,33 +1368,23 @@
         ],
         "parameters": [
           {
-            "name": "capture_id",
+            "name": "note_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Capture Id"
+              "title": "Note Id"
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CaptureConvert"
-              }
-            }
-          }
-        },
         "responses": {
-          "201": {
+          "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CaptureConvertResult"
+                  "$ref": "#/components/schemas/NoteRead"
                 }
               }
             }
@@ -1403,14 +1402,13 @@
         }
       }
     },
-    "/captures/{capture_id}/dismiss": {
+    "/notes/{note_id}/restore": {
       "post": {
         "tags": [
-          "captures"
+          "notes"
         ],
-        "summary": "Dismiss Capture",
-        "description": "Decide not to pursue this one.\n\nKept rather than deleted: \"I looked at this and said no\" is an answer, and\nan inbox that forgets its own rejections offers them again next month.\nUse DELETE for a typo, which is not a decision.",
-        "operationId": "dismiss_capture_captures__capture_id__dismiss_post",
+        "summary": "Restore Note",
+        "operationId": "restore_note_notes__note_id__restore_post",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -1418,13 +1416,13 @@
         ],
         "parameters": [
           {
-            "name": "capture_id",
+            "name": "note_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Capture Id"
+              "title": "Note Id"
             }
           }
         ],
@@ -1434,105 +1432,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CaptureRead"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/captures/{capture_id}/archive": {
-      "post": {
-        "tags": [
-          "captures"
-        ],
-        "summary": "Archive Capture",
-        "description": "Put the capture away, whatever was decided about it.\n\nDifferent from /dismiss, which is itself a decision and stays in the inbox's\nhistory. This takes the row out of the inbox and its history alike, and\nleaves its status as it was.",
-        "operationId": "archive_capture_captures__capture_id__archive_post",
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "capture_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Capture Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CaptureRead"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/captures/{capture_id}/restore": {
-      "post": {
-        "tags": [
-          "captures"
-        ],
-        "summary": "Restore Capture",
-        "description": "Bring an archived capture back, with the status it was put away in.",
-        "operationId": "restore_capture_captures__capture_id__restore_post",
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "capture_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Capture Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CaptureRead"
+                  "$ref": "#/components/schemas/NoteRead"
                 }
               }
             }
@@ -8597,7 +8497,7 @@
                 "document",
                 "watch",
                 "profile",
-                "capture"
+                "note"
               ],
               "type": "string",
               "title": "Entity Type"
@@ -8702,7 +8602,7 @@
                     "documents",
                     "watches",
                     "profiles",
-                    "captures"
+                    "notes"
                   ],
                   "type": "string"
                 },
@@ -11093,14 +10993,6 @@
             "type": "integer",
             "title": "Deals Opened"
           },
-          "captures_converted": {
-            "type": "integer",
-            "title": "Captures Converted"
-          },
-          "captures_dismissed": {
-            "type": "integer",
-            "title": "Captures Dismissed"
-          },
           "tasks_created": {
             "type": "integer",
             "title": "Tasks Created"
@@ -11115,8 +11007,6 @@
           "interactions_by_kind",
           "interactions_by_direction",
           "deals_opened",
-          "captures_converted",
-          "captures_dismissed",
           "tasks_created",
           "tasks_completed"
         ],
@@ -12556,9 +12446,6 @@
           "unconfirmed_interactions": {
             "$ref": "#/components/schemas/AttentionRow"
           },
-          "captures_waiting": {
-            "$ref": "#/components/schemas/AttentionRow"
-          },
           "revisit_deals": {
             "$ref": "#/components/schemas/AttentionRow"
           },
@@ -12575,7 +12462,6 @@
           "overdue_deals",
           "overdue_tasks",
           "unconfirmed_interactions",
-          "captures_waiting",
           "revisit_deals",
           "awaiting_reply",
           "untouched_contacts"
@@ -12630,7 +12516,7 @@
               "document",
               "watch",
               "profile",
-              "capture"
+              "note"
             ],
             "title": "Entity Type"
           },
@@ -12972,60 +12858,6 @@
         ],
         "title": "Body_verify_verify_auth_verify_post"
       },
-      "BriefingCapture": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "display_name": {
-            "type": "string",
-            "title": "Display Name"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Url"
-          },
-          "note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Note"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "days_waiting": {
-            "type": "integer",
-            "title": "Days Waiting"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "display_name",
-          "url",
-          "note",
-          "created_at",
-          "days_waiting"
-        ],
-        "title": "BriefingCapture"
-      },
       "BriefingDeal": {
         "properties": {
           "id": {
@@ -13349,13 +13181,6 @@
             "type": "array",
             "title": "Watches Due"
           },
-          "captures_waiting": {
-            "items": {
-              "$ref": "#/components/schemas/BriefingCapture"
-            },
-            "type": "array",
-            "title": "Captures Waiting"
-          },
           "stalled_deals": {
             "items": {
               "$ref": "#/components/schemas/BriefingDeal"
@@ -13423,7 +13248,6 @@
           "interactions_today",
           "unconfirmed_interactions",
           "watches_due",
-          "captures_waiting",
           "stalled_deals",
           "overdue_deals",
           "tender_deadlines",
@@ -13928,697 +13752,6 @@
         ],
         "title": "CalendarFeedStatus",
         "description": "Whether the caller's feed is on. Never carries the token."
-      },
-      "CaptureContact": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "job_title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Job Title"
-          },
-          "organization_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Organization Id"
-          },
-          "email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
-          },
-          "phone": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Phone"
-          },
-          "website": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Website"
-          },
-          "lifecycle_status": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "lead",
-                  "prospect",
-                  "customer",
-                  "former"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Lifecycle Status",
-            "default": "lead"
-          },
-          "relation_type": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "customer",
-                  "partner",
-                  "subcontracting_target",
-                  "contracting_authority",
-                  "former_colleague",
-                  "network"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Relation Type"
-          },
-          "source": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "referral",
-                  "inbound",
-                  "outbound",
-                  "event",
-                  "job_board",
-                  "tender_portal",
-                  "other"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source"
-          },
-          "birthday": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Birthday"
-          },
-          "tags": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Tags",
-            "default": []
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name"
-        ],
-        "title": "CaptureContact",
-        "description": "The person this capture turns out to be.\n\nA trimmed `ContactCreate`: the fields worth filling in while looking at a\nprofile page, and no more. Everything else is one tap away on the contact\nitself, and a triage screen that asks for a postal address is a triage\nscreen that gets skipped.\n\n`lifecycle_status` defaults to \"lead\" because that is what converting one\nof these means; it stays settable for the case where the person turns out\nto be an existing customer."
-      },
-      "CaptureConvert": {
-        "properties": {
-          "contact_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Contact Id"
-          },
-          "contact": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CaptureContact"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "deal": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CaptureDeal"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "interaction": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CaptureInteraction"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "CaptureConvert",
-        "description": "Body of POST /captures/{id}/convert — one worked capture."
-      },
-      "CaptureConvertResult": {
-        "properties": {
-          "capture": {
-            "$ref": "#/components/schemas/CaptureRead"
-          },
-          "contact": {
-            "$ref": "#/components/schemas/ContactRead"
-          },
-          "deal": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DealRead"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "interaction": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/InteractionRead"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "required": [
-          "capture",
-          "contact"
-        ],
-        "title": "CaptureConvertResult",
-        "description": "The worked capture and everything it produced.\n\nAll four in one response so the triage screen can advance to the next item\nwithout a single follow-up request."
-      },
-      "CaptureCount": {
-        "properties": {
-          "new": {
-            "type": "integer",
-            "title": "New"
-          },
-          "oldest_days": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Oldest Days"
-          }
-        },
-        "type": "object",
-        "required": [
-          "new"
-        ],
-        "title": "CaptureCount",
-        "description": "What the nav badge and the briefing need, without pulling the rows.\n\n`oldest_days` is the half that makes the number mean something: \"3 waiting\"\nis a healthy inbox on Tuesday and a broken habit if the oldest is from\nMarch."
-      },
-      "CaptureCreate": {
-        "properties": {
-          "raw": {
-            "type": "string",
-            "maxLength": 2000,
-            "minLength": 1,
-            "title": "Raw"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Url"
-          },
-          "note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Note"
-          },
-          "source": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "referral",
-                  "inbound",
-                  "outbound",
-                  "event",
-                  "job_board",
-                  "tender_portal",
-                  "other"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source"
-          }
-        },
-        "type": "object",
-        "required": [
-          "raw"
-        ],
-        "title": "CaptureCreate",
-        "description": "One line, and nothing else required.\n\n`name` and `url` are accepted but almost never sent: the router fills them\nfrom `raw` via app/captures.py. They exist so the share-target page can\npass the link Android already handed it separately, rather than\nre-concatenating it into a string for the parser to take apart again."
-      },
-      "CaptureDeal": {
-        "properties": {
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "expected_close_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expected Close Date"
-          },
-          "organization_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Organization Id"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          }
-        },
-        "type": "object",
-        "required": [
-          "title"
-        ],
-        "title": "CaptureDeal",
-        "description": "The lead this becomes. Deliberately narrow, like WatchFindDeal.\n\nNo `stage`: converting a capture opens a deal at the start of the pipeline\nby definition. A deal that is already at \"proposal\" did not come from an\ninbox."
-      },
-      "CaptureInteraction": {
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": [
-              "call",
-              "meeting",
-              "event",
-              "email",
-              "letter",
-              "note",
-              "other"
-            ],
-            "title": "Kind",
-            "default": "email"
-          },
-          "subject": {
-            "type": "string",
-            "title": "Subject"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          },
-          "occurred_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Occurred At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "subject"
-        ],
-        "title": "CaptureInteraction",
-        "description": "The record that you wrote to them.\n\nThis is the whole point of the triage session, so it is part of the same\nrequest rather than a second form: an outreach logged separately is an\noutreach that gets logged half the time."
-      },
-      "CaptureRead": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "raw": {
-            "type": "string",
-            "title": "Raw"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Url"
-          },
-          "note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Note"
-          },
-          "source": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "referral",
-                  "inbound",
-                  "outbound",
-                  "event",
-                  "job_board",
-                  "tender_portal",
-                  "other"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "new",
-              "converted",
-              "dismissed"
-            ],
-            "title": "Status"
-          },
-          "triaged_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Triaged At"
-          },
-          "contact_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Contact Id"
-          },
-          "deal_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Deal Id"
-          },
-          "contact_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Contact Name"
-          },
-          "deal_title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Deal Title"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updated At"
-          },
-          "archived_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Archived At"
-          },
-          "version": {
-            "type": "integer",
-            "title": "Version"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "raw",
-          "status",
-          "created_at",
-          "updated_at",
-          "version"
-        ],
-        "title": "CaptureRead"
-      },
-      "CaptureUpdate": {
-        "properties": {
-          "version": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version"
-          },
-          "raw": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 2000,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Raw"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Url"
-          },
-          "note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Note"
-          },
-          "source": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "referral",
-                  "inbound",
-                  "outbound",
-                  "event",
-                  "job_board",
-                  "tender_portal",
-                  "other"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source"
-          }
-        },
-        "type": "object",
-        "title": "CaptureUpdate",
-        "description": "Fixing up a capture before working it.\n\n`status` is deliberately absent. It moves through /convert and /dismiss and\nnowhere else — the same funnel Deal.stage has through `apply_stage`, so\nthat arriving at an ending always stamps everything that ending implies."
       },
       "CardContactDraft": {
         "properties": {
@@ -20815,6 +19948,245 @@
         ],
         "title": "MoneyByCurrency"
       },
+      "NoteCreate": {
+        "properties": {
+          "contact_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Id"
+          },
+          "organization_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Id"
+          },
+          "deal_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deal Id"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Body"
+          }
+        },
+        "type": "object",
+        "required": [
+          "body"
+        ],
+        "title": "NoteCreate"
+      },
+      "NoteRead": {
+        "properties": {
+          "contact_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Id"
+          },
+          "organization_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Id"
+          },
+          "deal_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deal Id"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Name"
+          },
+          "deal_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deal Title"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "body",
+          "title",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "NoteRead"
+      },
+      "NoteUpdate": {
+        "properties": {
+          "contact_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Id"
+          },
+          "organization_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Id"
+          },
+          "deal_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deal Id"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          }
+        },
+        "type": "object",
+        "title": "NoteUpdate"
+      },
       "OldestDeal": {
         "properties": {
           "id": {
@@ -21543,37 +20915,6 @@
         ],
         "title": "Page[AuditEventRead]"
       },
-      "Page_CaptureRead_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/CaptureRead"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          },
-          "skip": {
-            "type": "integer",
-            "title": "Skip"
-          },
-          "limit": {
-            "type": "integer",
-            "title": "Limit"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items",
-          "total",
-          "skip",
-          "limit"
-        ],
-        "title": "Page[CaptureRead]"
-      },
       "Page_ContactRead_": {
         "properties": {
           "items": {
@@ -21821,6 +21162,37 @@
           "limit"
         ],
         "title": "Page[LetterRead]"
+      },
+      "Page_NoteRead_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NoteRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "skip": {
+            "type": "integer",
+            "title": "Skip"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "skip",
+          "limit"
+        ],
+        "title": "Page[NoteRead]"
       },
       "Page_OrganizationRead_": {
         "properties": {
@@ -24177,9 +23549,9 @@
             "type": "integer",
             "title": "Tasks"
           },
-          "captures": {
+          "notes": {
             "type": "integer",
-            "title": "Captures"
+            "title": "Notes"
           },
           "lead_candidates": {
             "type": "integer",
@@ -24197,7 +23569,7 @@
           "letters",
           "documents",
           "tasks",
-          "captures",
+          "notes",
           "lead_candidates",
           "deals"
         ],
@@ -24385,7 +23757,7 @@
               "documents",
               "watches",
               "profiles",
-              "captures"
+              "notes"
             ],
             "title": "Type"
           },
@@ -24428,7 +23800,7 @@
               "documents",
               "watches",
               "profiles",
-              "captures"
+              "notes"
             ],
             "title": "Type"
           },
@@ -26412,6 +25784,7 @@
               "task",
               "deal",
               "document",
+              "note",
               "change"
             ],
             "title": "Item Type"

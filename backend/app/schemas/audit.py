@@ -2,10 +2,11 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 # The record types with a history: app/audit.py files each under its
-# model's name, lower-cased.
+# model's name, lower-cased. A note's rows are stored as "capture" for now (see
+# models/note.py) and read as "note".
 EntityType = Literal[
     "contact",
     "organization",
@@ -16,7 +17,7 @@ EntityType = Literal[
     "document",
     "watch",
     "profile",
-    "capture",
+    "note",
 ]
 
 # What happened. "update" carries the fields it changed; archive and restore
@@ -47,3 +48,8 @@ class AuditEventRead(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+    @field_validator("entity_type", mode="before")
+    @classmethod
+    def _rename_capture(cls, value: Any) -> Any:
+        return "note" if value == "capture" else value
