@@ -102,6 +102,9 @@ class HttpInferenceClient:
         self._transport = transport
 
     async def complete_json(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> Answer:
+        # The key and the mail must not cross the network unencrypted.
+        if not self._url.lower().startswith("https://"):
+            raise ProviderError("MAIL_AI_BASE_URL must be an https URL")
         body: dict[str, Any] = {
             "model": self._model,
             "messages": messages,

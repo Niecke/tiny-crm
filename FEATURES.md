@@ -2313,7 +2313,7 @@ All via env or `backend/.env` (see `.env.example`).
 | `PAPERLESS_API_URL` / `PAPERLESS_API_TOKEN` / `PAPERLESS_PUBLIC_URL` | unset | the Paperless-ngx hand-over, API and worker; without all three the button is hidden and the POST answers 503 |
 | `MAIL_AI_ENABLED` | `false` | AI evaluation of filed mails; the worker needs it, the API only to say so on the account page |
 | `MAIL_AI_API_KEY` | unset | worker only; without it nothing is sent |
-| `MAIL_AI_BASE_URL` / `MAIL_AI_MODEL` | `https://inference.hetzner.com/v1` / `Aleph-Alpha/Bienenelfe-1` | any OpenAI-compatible endpoint |
+| `MAIL_AI_BASE_URL` / `MAIL_AI_MODEL` | `https://inference.hetzner.com/v1` / `Aleph-Alpha/Bienenelfe-1` | any OpenAI-compatible endpoint; the URL must be https |
 | `MAIL_AI_REASONING_EFFORT` | `low` | left out of the request when empty |
 | `MAIL_AI_INPUT_PRICE_EUR` / `MAIL_AI_OUTPUT_PRICE_EUR` | `0.07` / `0.28` | per million tokens of the model; change them with it |
 | `MAIL_AI_MONTHLY_CAP_EUR` | `5` | no request starts once the month's recorded cost has reached it |

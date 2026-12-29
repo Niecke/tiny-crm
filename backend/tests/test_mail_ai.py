@@ -188,6 +188,22 @@ def test_repeating_the_current_stage_keeps_the_other_changes() -> None:
     assert update.changes == {"expected_close_date": "2027-02-01"}
 
 
+@pytest.mark.parametrize("value", ["9.000", "12.500,00", "9,000", "1.250.000"])
+def test_a_value_with_thousands_separators_is_dropped(value: str) -> None:
+    item = action("deal_update", QUOTE, deal="D1", fixed_value=value, currency="EUR")
+
+    assert accept(item) == []
+
+
+@pytest.mark.parametrize(("on", "named"), [("D1", {"contact": "C1"}), ("C1", {"deal": "D1"})])
+def test_an_open_task_on_the_deal_or_its_contact_is_not_repeated(
+    on: str, named: dict[str, str]
+) -> None:
+    of = context(task_titles={(on, "send the offer")})
+
+    assert accept(action("task", QUOTE, title="Send the offer", **named), of=of) == []
+
+
 def test_a_due_date_before_the_mail_is_removed() -> None:
     [task] = accept(action("task", QUOTE, title="x", due_date="2026-12-28"))
 
@@ -524,7 +540,7 @@ class Scripted:
         for wanted in row["expected"]:
             values = {"contact": "C1", "title": "Do it", **wanted}
             if wanted["type"] == "deal_update":
-                values = dict(wanted)
+                values = {"currency": "EUR", **wanted} if "fixed_value" in wanted else dict(wanted)
             items.append(action(quote=quote, **values))
         return Answer({"actions": items}, Usage(1_000_000, 0))
 
@@ -541,5 +557,5 @@ def test_the_eval_script_runs_on_the_sample(capsys: pytest.CaptureFixture[str]) 
     assert code == 0
     assert "Model a" in out and "Model b" in out
     assert "precision 100% (2/2)  recall 100% (2/2)" in out
-    assert "cost EUR 8.000000" in out and "cost EUR 4.000000" in out
+    assert "cost EUR 9.000000" in out and "cost EUR 4.500000" in out
     assert not any(row["text"][:20] in out for row in rows)

@@ -240,8 +240,14 @@ async def _evaluate(evaluation_id: UUID) -> None:
         return
     client: InferenceClient = inference_client.build_client()
     try:
-        async with recording("mail_ai", ProviderError):
+        # An answer nobody can use is a failure of the integration too.
+        async with recording("mail_ai", ProviderError, UnusableAnswer):
             answer = await client.complete_json(request.messages, answer_schema())
+            actions = parse_answer(answer.data)
+            if actions is None:
+                raise UnusableAnswer(
+                    "The AI provider's answer does not match the schema", answer.usage
+                )
     except ProviderError as exc:
         if exc.retry_after is not None:
             await _delay(evaluation_id, exc.retry_after)
@@ -250,11 +256,7 @@ async def _evaluate(evaluation_id: UUID) -> None:
         await _record_usage(evaluation_id, exc.usage, unusable=True)
         _log(evaluation_id, request.model, exc.usage, 0)
         raise
-    actions = parse_answer(answer.data)
-    await _record_usage(evaluation_id, answer.usage, unusable=actions is None)
-    if actions is None:
-        _log(evaluation_id, request.model, answer.usage, 0)
-        raise UnusableAnswer("The AI provider's answer does not match the schema", answer.usage)
+    await _record_usage(evaluation_id, answer.usage, unusable=False)
     count = await _stage(evaluation_id, actions)
     _log(evaluation_id, request.model, answer.usage, count or 0)
 

@@ -70,6 +70,22 @@ async def test_the_request_and_the_answer() -> None:
     }
 
 
+async def test_nothing_is_sent_over_plain_http() -> None:
+    sent: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return httpx2.Response(200, json=completion())
+
+    plain = HttpInferenceClient(
+        "http://ai.example/v1", "the-model", KEY, transport=httpx2.MockTransport(handler)
+    )
+
+    with pytest.raises(ProviderError, match="https"):
+        await plain.complete_json(MESSAGES, {})
+    assert not sent
+
+
 @pytest.mark.parametrize("effort", ["", None])
 async def test_an_empty_effort_is_left_out(effort: str | None) -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:

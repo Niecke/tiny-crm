@@ -256,6 +256,10 @@ async def test_the_second_unusable_answer_is_the_last(
     assert row.cost_eur == 2 * Decimal("0.000098")
     assert len(jobs(job_queue, "failed")) == 2
     assert not await proposals(mailbox)
+    async with mailbox.sessions() as session:
+        outcome = await session.get(IntegrationOutcome, "mail_ai")
+    assert outcome is not None and outcome.last_ok_at is None
+    assert outcome.last_error is not None and "answer" in outcome.last_error
 
 
 async def test_killed_after_the_cost_was_recorded(
