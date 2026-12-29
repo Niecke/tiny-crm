@@ -2894,7 +2894,7 @@ export interface paths {
         };
         /**
          * Search
-         * @description Contacts, organizations and open deals matching every word of `q`.
+         * @description Contacts, organizations, open deals and profiles matching every word of `q`.
          */
         get: operations["search_v1_agent_search_get"];
         put?: never;
@@ -3261,7 +3261,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "contact" | "organization" | "deal";
+            type: "contact" | "organization" | "deal" | "profile";
             /**
              * Id
              * Format: uuid
@@ -6717,7 +6717,7 @@ export interface components {
              * Entity Type
              * @enum {string}
              */
-            entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate" | "sequence_enrollment";
+            entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate" | "sequence_enrollment" | "profile";
             /**
              * Action
              * @enum {string}
@@ -6764,7 +6764,7 @@ export interface components {
              * Entity Type
              * @enum {string}
              */
-            entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate" | "sequence_enrollment";
+            entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate" | "sequence_enrollment" | "profile";
             /**
              * Action
              * @enum {string}
@@ -9226,7 +9226,7 @@ export interface operations {
         parameters: {
             query?: {
                 status?: "pending" | "approved" | "rejected" | "invalid";
-                entity_type?: ("contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate" | "sequence_enrollment") | null;
+                entity_type?: ("contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate" | "sequence_enrollment" | "profile") | null;
                 skip?: number;
                 limit?: number;
             };

@@ -1,12 +1,12 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.recurrence import MAX_RECURRENCE_INTERVAL, RecurrenceRule
-from app.schemas.common import Currency, Money, VersionedUpdate
+from app.schemas.common import Currency, Money, VersionedUpdate, reject_explicit_null
 
 ProfileType = Literal["agency", "job_board", "directory", "social", "partner_program"]
 ProfileStatus = Literal[
@@ -21,6 +21,10 @@ ProfileStatus = Literal[
 # Oldest review first, never-reviewed at the very top — the order a review
 # round is worked in. The minus flips it.
 ProfileSort = Literal["last_reviewed", "-last_reviewed"]
+
+# `review_due_on` adds a cadence step, up to 366 years, to this date. Far
+# below year 9999, so that sum cannot overflow and break every read.
+ReviewedOn = Annotated[date, Field(ge=date(1900, 1, 1), le=date(2999, 12, 31))]
 
 
 class ProfileCreate(BaseModel):
@@ -38,7 +42,7 @@ class ProfileCreate(BaseModel):
     notes: str | None = None
     # Set it when the profile was last updated before it was filed here, so
     # the first review is due a cadence after that rather than after today.
-    last_reviewed_on: date | None = None
+    last_reviewed_on: ReviewedOn | None = None
     last_contact_on: date | None = None
     # Every three months unless said otherwise — the issue's own example.
     recurrence_rule: RecurrenceRule = "monthly"
@@ -57,10 +61,18 @@ class ProfileUpdate(VersionedUpdate):
     currency: Currency | None = None
     availability: str | None = None
     notes: str | None = None
-    last_reviewed_on: date | None = None
+    last_reviewed_on: ReviewedOn | None = None
     last_contact_on: date | None = None
     recurrence_rule: RecurrenceRule | None = None
     recurrence_interval: int | None = Field(default=None, ge=1, le=MAX_RECURRENCE_INTERVAL)
+
+    @model_validator(mode="after")
+    def _required_fields_are_not_blanked(self) -> Self:
+        reject_explicit_null(
+            self,
+            ("name", "type", "status", "currency", "recurrence_rule", "recurrence_interval"),
+        )
+        return self
 
 
 class ProfileRead(BaseModel):

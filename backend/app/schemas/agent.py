@@ -12,7 +12,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-HitType = Literal["contact", "organization", "deal"]
+HitType = Literal["contact", "organization", "deal", "profile"]
 
 
 class AgentHit(BaseModel):

@@ -28,16 +28,26 @@ from app.auth.users import User
 from app.db import one_at_a_time
 from app.lead_privacy import redact_person_names
 from app.leads import domain_key, lead_lock_key, same_company
-from app.models import Contact, Deal, Interaction, Organization, Project, Task
+from app.models import Contact, Deal, Interaction, Organization, Profile, Project, Task
 from app.models.lead import LeadCandidate
 from app.models.proposal import AgentProposal
 from app.models.sequence import SequenceEnrollment, SequenceTemplate
-from app.routers import contacts, deals, interactions, leads, organizations, sequences, tasks
+from app.routers import (
+    contacts,
+    deals,
+    interactions,
+    leads,
+    organizations,
+    profiles,
+    sequences,
+    tasks,
+)
 from app.schemas.contact import ContactCreate, ContactRead, ContactUpdate
 from app.schemas.deal import DealCreate, DealRead, DealUpdate
 from app.schemas.interaction import InteractionCreate, InteractionRead, InteractionUpdate
 from app.schemas.lead import LeadCandidateCreate, LeadCandidateRead
 from app.schemas.organization import OrganizationCreate, OrganizationRead, OrganizationUpdate
+from app.schemas.profile import ProfileCreate, ProfileRead, ProfileUpdate
 from app.schemas.proposal import EntityType, ProposalAction, ProposalSource
 from app.schemas.sequence import SequenceEnrollmentCreate, SequenceEnrollmentRead
 from app.schemas.task import TaskCreate, TaskRead, TaskUpdate
@@ -53,6 +63,7 @@ SCHEMAS: dict[EntityType, tuple[type[BaseModel], type[BaseModel] | None, type[Ba
     "interaction": (InteractionCreate, InteractionUpdate, InteractionRead),
     "lead_candidate": (LeadCandidateCreate, None, LeadCandidateRead),
     "sequence_enrollment": (SequenceEnrollmentCreate, None, SequenceEnrollmentRead),
+    "profile": (ProfileCreate, ProfileUpdate, ProfileRead),
 }
 
 # Types that exist only as a create: there is nothing to edit or archive.
@@ -75,6 +86,7 @@ MODELS: dict[EntityType, tuple[Any, str, str]] = {
     "interaction": (Interaction, "subject", "Interaction"),
     "lead_candidate": (LeadCandidate, "company_name", "Lead candidate"),
     "sequence_enrollment": (SequenceEnrollment, "template_name", "Sequence"),
+    "profile": (Profile, "name", "Profile"),
 }
 
 # Payload fields that hold the id of another record, and what they point at.
@@ -482,6 +494,10 @@ async def apply(
                 created = await sequences.apply_create(
                     session, cast(SequenceEnrollmentCreate, body), user, id=proposal.entity_id
                 )
+            case "profile":
+                created = await profiles.apply_create(
+                    session, cast(ProfileCreate, body), user, id=proposal.entity_id
+                )
         return cast(UUID, created.id)
 
     target_id = proposal.target_id
@@ -511,6 +527,8 @@ async def apply(
             await interactions.apply_update(
                 session, target_id, cast(InteractionUpdate, update), user
             )
+        case "profile":
+            await profiles.apply_update(session, target_id, cast(ProfileUpdate, update), user)
         case "lead_candidate" | "sequence_enrollment":
             raise HTTPException(status_code=409, detail="This kind of record cannot be updated")
     return target_id
