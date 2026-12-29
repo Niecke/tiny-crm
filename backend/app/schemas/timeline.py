@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-TimelineItemType = Literal["interaction", "task", "deal", "document", "change"]
+TimelineItemType = Literal["interaction", "task", "deal", "document", "note", "change"]
 
 
 class TimelineItemRead(BaseModel):

@@ -4,7 +4,7 @@ The first half walks every record type through the same script — archive it,
 find it gone from the list and still there by its id, restore it, and only then
 be allowed to delete it. The second half is what archiving means for each kind
 of record in particular: a contact's history keeps naming them, a deal leaves
-the numbers, a capture still has its Undo.
+the numbers, a note is read-only until restored.
 
 New router? It is in RESOURCES already if tests/test_cross_user_isolation.py
 knows about it.
@@ -33,7 +33,6 @@ TOMORROW = (datetime.now(UTC) + timedelta(days=1)).isoformat()
 # Every list defaults to something narrower than "all of them"; these widen it
 # so a row is missing from a list only because it was archived.
 EVERYTHING: dict[str, dict[str, str]] = {
-    "captures": {"status": "all"},
     "tasks": {"include_done": "true"},
 }
 
@@ -134,12 +133,7 @@ async def test_an_archived_row_cannot_be_changed(
         assert unchanged[field] != value
 
 
-@pytest.mark.parametrize(
-    "resource",
-    # A capture nobody has worked yet is the one exception; see below.
-    [r for r in RESOURCES if r.name != "captures"],
-    ids=[name for name in RESOURCE_IDS if name != "captures"],
-)
+@pytest.mark.parametrize("resource", RESOURCES, ids=RESOURCE_IDS)
 async def test_a_row_is_only_deleted_once_it_was_archived(
     resource: Resource, client: AsyncClient, alice: Account
 ) -> None:
@@ -421,14 +415,12 @@ async def test_nothing_archived_is_in_the_briefing(client: AsyncClient, alice: A
         "/watches/",
         {"name": "Tenders", "url": "https://example.com", "recurrence_rule": "weekly"},
     )
-    capture = await create_resource(client, alice, "/captures/", {"raw": "Ada Lovelace"})
     deal = await create_resource(client, alice, "/deals/", {"title": "Engine"})
 
     sections = (
         "overdue_tasks",
         "unconfirmed_interactions",
         "watches_due",
-        "captures_waiting",
         "stalled_deals",
     )
 
@@ -436,18 +428,17 @@ async def test_nothing_archived_is_in_the_briefing(client: AsyncClient, alice: A
         briefing = await _get(client, alice, "/briefing/")
         return [len(briefing[section]) for section in sections]
 
-    assert await sizes() == [1, 1, 1, 1, 1]
+    assert await sizes() == [1, 1, 1, 1]
 
     for path in (
         f"/tasks/{task['id']}",
         f"/interactions/{interaction['id']}",
         f"/watches/{watch['id']}",
-        f"/captures/{capture['id']}",
         f"/deals/{deal['id']}",
     ):
         await _post(client, alice, f"{path}/archive")
 
-    assert await sizes() == [0, 0, 0, 0, 0]
+    assert await sizes() == [0, 0, 0, 0]
 
 
 # --- Tasks -------------------------------------------------------------------
@@ -529,64 +520,6 @@ async def test_archiving_a_profile_leaves_its_review_task_open(
 
     tasks = await _get(client, alice, "/tasks/")
     assert [t["profile_id"] for t in tasks["items"]] == [profile["id"]]
-
-
-# --- Captures: Undo is still one step ----------------------------------------
-
-
-async def test_a_capture_nobody_worked_is_deleted_without_archiving(
-    client: AsyncClient, alice: Account
-) -> None:
-    """What Undo in the quick-add box calls. A typo is not a record."""
-    capture = await create_resource(client, alice, "/captures/", {"raw": "Ada Lovlace"})
-
-    response = await client.delete(f"/captures/{capture['id']}", headers=alice.headers)
-
-    assert response.status_code == 204
-    assert (
-        await client.get(f"/captures/{capture['id']}", headers=alice.headers)
-    ).status_code == 404
-
-
-async def test_a_worked_capture_is_only_deleted_once_it_was_archived(
-    client: AsyncClient, alice: Account
-) -> None:
-    capture = await create_resource(client, alice, "/captures/", {"raw": "Ada Lovelace"})
-    await _post(client, alice, f"/captures/{capture['id']}/dismiss")
-
-    refused = await client.delete(f"/captures/{capture['id']}", headers=alice.headers)
-
-    # Dismissing was a decision, and a decision is a record.
-    assert refused.status_code == 409
-    assert (await erase(client, alice, f"/captures/{capture['id']}")).status_code == 204
-
-
-@pytest.mark.parametrize("action", ["dismiss", "convert"])
-async def test_an_archived_capture_cannot_be_worked(
-    action: str, client: AsyncClient, alice: Account
-) -> None:
-    capture = await create_resource(client, alice, "/captures/", {"raw": "Ada Lovelace"})
-    await _post(client, alice, f"/captures/{capture['id']}/archive")
-
-    response = await client.post(
-        f"/captures/{capture['id']}/{action}",
-        json={"contact": {"name": "Ada Lovelace"}} if action == "convert" else None,
-        headers=alice.headers,
-    )
-
-    assert response.status_code == 409
-    assert response.json()["detail"] == "Capture is archived"
-    assert (await _get(client, alice, f"/captures/{capture['id']}"))["status"] == "new"
-    assert (await _get(client, alice, "/contacts/"))["total"] == 0
-
-
-async def test_an_archived_capture_is_not_waiting(client: AsyncClient, alice: Account) -> None:
-    capture = await create_resource(client, alice, "/captures/", {"raw": "Ada Lovelace"})
-    assert (await _get(client, alice, "/captures/count"))["new"] == 1
-
-    await _post(client, alice, f"/captures/{capture['id']}/archive")
-
-    assert await _get(client, alice, "/captures/count") == {"new": 0, "oldest_days": None}
 
 
 # --- Documents: put away, still readable -------------------------------------

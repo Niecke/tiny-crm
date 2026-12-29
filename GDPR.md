@@ -103,6 +103,7 @@ The two periods are `CANDIDATE_RETENTION_YEARS` and `BLOCK_RETENTION_YEARS` in
   years after the last contact as a guide value (wko.at/dsgvo4kmu/datenschutz-direktwerbung).
   The same page supports three years of keeping an objection.
 - When a candidate expires no block is written. That would keep the name longer.
+  Only approving the deletion of a do-not-contact organization adds one (below).
 - **Backups** keep deleted data until they expire (14 days off-site, Hetzner
   snapshots as set in Hetzner). A restore brings it back; delete it again after a
   restore.
@@ -120,7 +121,8 @@ without an organization; or a deal with neither. Archived records count.
 
 **Outreach** (only then is it ever listed): a deal of it came from outbound or
 has a letter, a contact has the source outbound, a lead candidate points at the
-organization, or an outbound letter is logged.
+organization, the organization is marked **do not contact** (an objection erases
+the lead candidate), or an outbound letter is logged.
 
 **Kept, never listed**, if any of these holds:
 
@@ -146,7 +148,7 @@ although nobody was contacted.
 
 **What approving does.** The rule is checked again; a contact logged meanwhile
 stops the deletion. Then organization, contacts, interactions, letters, documents
-(every stored version), tasks, captures and linked lead candidates are deleted,
+(every stored version), tasks, notes and linked lead candidates are deleted,
 with their change history, agent proposals (also those that only name one of
 them, such as a person that research proposed for the organization), research
 runs and sequences. A
@@ -159,6 +161,13 @@ such a record can still name the erased company. **Copies in Paperless-ngx stay*
 and have to be deleted there by hand; the worker log lists their ids. If a stored
 file cannot be erased, the entry stays with the failure and the next night tries
 again. Approval cannot be undone except from a backup.
+
+**A do-not-contact organization stays on the block list.** If its name, or the
+name of a lead candidate linked to it, has no block, approving adds one (reason
+*Other*, dated the day of the deletion), so the company is not collected again.
+The name is then kept for the usual 3 years. A block that is there already is not
+changed, so it can expire soon after the deletion. Blocks match by name only, not
+by domain or Firmenbuch number.
 
 **Looking ahead.** `python -m app.cli retention-report [--as-of YYYY-MM-DD]`
 lists, per user and as ids and counts only, what the next run would mark or
@@ -173,7 +182,11 @@ writes nothing.
 2. This deletes the lead candidates of the company, in any spelling and legal form
    (`app.leads.company_key`), and keeps only the block: name, reason, date, note.
 3. If the candidate had become an organization, the organization stays and gets
-   **do not contact**. The change is in its history.
+   **do not contact**. The change is in its history. If the candidate had a
+   "contacted" date, the organization also gets a note with that date ("Last
+   contact before the objection"). It is listed on **Data
+   retention** for deletion 2 years after the last contact, unless a reason to
+   keep it holds (section 3).
 4. **By hand:** close open deals, and delete contacts, documents and notes you do
    not need for a contract or a legal duty (archive, then delete: FEATURES.md,
    "Personal data (GDPR)"). The objection does not do this for you.

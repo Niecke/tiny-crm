@@ -354,7 +354,7 @@ sent then, bookmarks and the preview's installed app still arrive.
 (`public/manifest.json`) and no service worker. The manifest declares a
 `share_target`, so once installed on Android, "Share → tinyCRM next" from
 LinkedIn, Chrome or any other app opens `/capture?title=…&text=…&url=…`,
-which saves the share to the inbox and says so.
+which saves the share as a note and says so.
 
 **Why no service worker.** The share target uses `GET`: the phone simply opens
 a URL with the shared text in its query string, and the page does the rest.
@@ -418,7 +418,7 @@ The React app replaces Flutter at `/` when all of these hold:
    edit and delete where Flutter has them. The disabled nav entries are the
    checklist: none left.
 2. **Capture from the phone.** The PWA installs, and the Android share target
-   works from the React app — this is how the inbox gets filled. Built
+   works from the React app — a share becomes a note. Built
    (`/next/capture`, see above); still to be confirmed on a real phone.
 3. **Generated API client.** No hand-written response types remain — true
    since the client moved to `openapi-fetch`; CI keeps it true.

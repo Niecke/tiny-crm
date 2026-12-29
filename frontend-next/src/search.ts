@@ -49,10 +49,10 @@ export const typeLabels: Record<SearchType, string> = {
   documents: 'Documents',
   watches: 'Watches',
   profiles: 'Profiles',
-  captures: 'Inbox',
+  notes: 'Notes',
 }
 
-// Where a hit opens: its own record page, or the triage page for a capture.
+// Where a hit opens: its own record page, a note's included.
 // One place, so the dropdown and the results page cannot send the same hit to
 // different screens.
 export function hitLink(hit: Pick<SearchHit, 'type' | 'id'>) {
@@ -76,8 +76,8 @@ export function hitLink(hit: Pick<SearchHit, 'type' | 'id'>) {
       return linkOptions({ to: '/watches/$watchId', params: { watchId: id } })
     case 'profiles':
       return linkOptions({ to: '/profiles/$profileId', params: { profileId: id } })
-    case 'captures':
-      return linkOptions({ to: '/inbox/$captureId', params: { captureId: id } })
+    case 'notes':
+      return linkOptions({ to: '/notes/$noteId', params: { noteId: id } })
   }
 }
 

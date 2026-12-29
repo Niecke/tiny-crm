@@ -57,12 +57,11 @@ class AgentProposal(Base):
     # What an agent may propose changes to, and what it may propose doing.
     # Strings in the column, enforced by the Literals EntityType and
     # ProposalAction in app/schemas/proposal.py — the same trade as
-    # Capture.status and AuditEvent.action.
+    # Watch.kind and AuditEvent.action.
     entity_type: Mapped[str] = mapped_column(String)
     action: Mapped[str] = mapped_column(String)
     # ProposalStatus in the schema. `pending` is the only state anything can
-    # still happen to; the other two are endings, like a capture that is
-    # converted or dismissed. `invalid` is an ending too: a proposal that
+    # still happen to; the other two are endings. `invalid` is an ending too: a proposal that
     # depended on one that was rejected.
     status: Mapped[str] = mapped_column(String, default="pending", server_default="pending")
 

@@ -116,7 +116,7 @@ export function GlobalSearch() {
                 </Header>
                 {group.items.map((hit) => (
                   <ListBoxItem key={keyOf(hit)} id={keyOf(hit)} textValue={hit.title} className="listbox-item">
-                    <span>{hit.title}</span>
+                    <span className="note-title">{hit.title}</span>
                     {hitMeta(hit) && <span className="row-meta">{hitMeta(hit)}</span>}
                   </ListBoxItem>
                 ))}

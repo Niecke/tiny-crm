@@ -8,10 +8,10 @@ job, the review list, the record pages and the dry run.
 The unit that is marked, approved and erased is a *party*: an organization with
 all its contacts, a contact without an organization, or a deal with neither. A
 deal belongs to the party of its organization and of its contact; an
-interaction, document, task or capture to the parties of what it is linked to.
+interaction, document, task or note to the parties of what it is linked to.
 Anonymized deals are ignored everywhere.
 
-Imports from `app.leads` (the shared clock), never the other way round.
+Imports from `app.leads` (the shared clock and name key), never the other way round.
 """
 
 from collections.abc import Collection, Sequence
@@ -28,8 +28,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.audit import AuditEvent
 from app.config import settings
 from app.google_sync import queue_google_deletes
-from app.leads import CANDIDATE_RETENTION_YEARS, add_years, as_utc, letter_moment, years_before
-from app.models.capture import Capture
+from app.leads import (
+    CANDIDATE_RETENTION_YEARS,
+    add_years,
+    as_utc,
+    company_key,
+    letter_moment,
+    years_before,
+)
 from app.models.contact import Contact
 from app.models.deal import OPEN_STAGES, WON_STAGES, Deal, DealStageEvent
 from app.models.document import (
@@ -45,8 +51,9 @@ from app.models.interaction import (
     interaction_organizations,
     interaction_projects,
 )
-from app.models.lead import LeadCandidate
+from app.models.lead import LeadBlock, LeadCandidate
 from app.models.letter import Letter
+from app.models.note import Note
 from app.models.organization import Organization
 from app.models.paperless import PaperlessHandover
 from app.models.project import Project, project_contacts, project_documents, project_tasks
@@ -109,7 +116,7 @@ class ErasurePlan:
     letters: list[UUID] = field(default_factory=list)
     documents: list[UUID] = field(default_factory=list)
     tasks: list[UUID] = field(default_factory=list)
-    captures: list[UUID] = field(default_factory=list)
+    notes: list[UUID] = field(default_factory=list)
     lead_candidates: list[UUID] = field(default_factory=list)
     enrollments: list[UUID] = field(default_factory=list)
     # Masked, not deleted.
@@ -127,7 +134,7 @@ class ErasurePlan:
             "letters": self.letters,
             "documents": self.documents,
             "tasks": self.tasks,
-            "captures": self.captures,
+            "notes": self.notes,
             "lead_candidates": self.lead_candidates,
             "enrollments": self.enrollments,
             "deals": self.deals,
@@ -217,6 +224,7 @@ async def _load(session: AsyncSession, user_id: UUID) -> _Graph:
                 Organization.retention_keep,
                 Organization.first_contact_basis,
                 Organization.created_at,
+                Organization.do_not_contact,
             ).where(Organization.user_id == user_id)
         )
     }
@@ -411,6 +419,8 @@ def _is_outreach(records: _Records, facts: _Facts) -> bool:
         any(d.source == "outbound" or d.id in facts.letters for d in records.deals)
         or any(c.source == "outbound" for c in records.contacts)
         or (organization is not None and organization.id in facts.promoted)
+        # An objection erases the lead candidate, which may have been the only sign.
+        or (organization is not None and organization.do_not_contact)
         or any(
             i.done and i.direction == "outbound" and i.kind == "letter"
             for i in records.interactions
@@ -585,7 +595,7 @@ class _Links:
 
     documents: _Touched
     tasks: _Touched
-    captures: _Touched
+    notes: _Touched
     project_documents: set[UUID]
     project_tasks: set[UUID]
 
@@ -636,18 +646,21 @@ async def _load_links(session: AsyncSession, user_id: UUID, graph: _Graph) -> _L
             | graph.interaction_parties.get(row.interaction_id, set()),
         )
 
-    captures = _Touched()
-    for capture in await session.execute(
-        select(Capture.id, Capture.contact_id, Capture.deal_id).where(Capture.user_id == user_id)
+    notes = _Touched()
+    for note in await session.execute(
+        select(Note.id, Note.contact_id, Note.organization_id, Note.deal_id).where(
+            Note.user_id == user_id
+        )
     ):
-        captures.add(
-            capture.id,
+        notes.add(
+            note.id,
             graph.parties_of_links(
-                contact_ids=[capture.contact_id] if capture.contact_id else [],
-                deal_ids=[capture.deal_id] if capture.deal_id else [],
+                organization_ids=[note.organization_id] if note.organization_id else [],
+                contact_ids=[note.contact_id] if note.contact_id else [],
+                deal_ids=[note.deal_id] if note.deal_id else [],
             ),
         )
-    return _Links(documents, tasks, captures, in_project, project_task_ids)
+    return _Links(documents, tasks, notes, in_project, project_task_ids)
 
 
 def _plan_for(party: Party, graph: _Graph, links: _Links) -> ErasurePlan:
@@ -666,7 +679,7 @@ def _plan_for(party: Party, graph: _Graph, links: _Links) -> ErasurePlan:
         ],
         documents=[i for i in links.documents.only(party) if i not in links.project_documents],
         tasks=[i for i in links.tasks.only(party) if i not in links.project_tasks],
-        captures=links.captures.only(party),
+        notes=links.notes.only(party),
     )
 
 
@@ -847,9 +860,13 @@ async def _lock(session: AsyncSession, user_id: UUID, party: Party) -> None:
                 Task.interaction_id.in_(interaction_ids),
             ),
         ),
-        select(Capture.id).where(
-            Capture.user_id == user_id,
-            or_(Capture.contact_id.in_(contact_ids), Capture.deal_id.in_(deal_ids)),
+        select(Note.id).where(
+            Note.user_id == user_id,
+            or_(
+                Note.contact_id.in_(contact_ids),
+                Note.organization_id.in_(organization_ids),
+                Note.deal_id.in_(deal_ids),
+            ),
         ),
     ):
         await session.execute(query.with_for_update())
@@ -902,7 +919,7 @@ async def _erase_rows(
         "interaction": plan.interactions,
         "document": plan.documents,
         "task": plan.tasks,
-        "capture": plan.captures,
+        Note.audit_name: plan.notes,
     }
     for entity, ids in audited.items():
         await session.execute(
@@ -925,7 +942,7 @@ async def _erase_rows(
         (Letter, plan.letters),
         (SequenceEnrollment, plan.enrollments),
         (Task, plan.tasks),
-        (Capture, plan.captures),
+        (Note, plan.notes),
         (Document, plan.documents),
         (Interaction, plan.interactions),
     ):
@@ -933,6 +950,7 @@ async def _erase_rows(
 
     await _detach_deals(session, user_id, plan.deals)
     await _mask_deals(session, user_id, plan.deals, now)
+    await _keep_blocked(session, user_id, plan.organizations, plan.lead_candidates, now)
 
     for parent, parent_ids in (
         (LeadCandidate, plan.lead_candidates),
@@ -946,6 +964,49 @@ async def _erase_rows(
     await session.execute(
         delete(RetentionMark).where(RetentionMark.id == mark_id, RetentionMark.user_id == user_id)
     )
+
+
+async def _keep_blocked(
+    session: AsyncSession,
+    user_id: UUID,
+    organization_ids: list[UUID],
+    candidate_ids: list[UUID],
+    now: datetime,
+) -> None:
+    """Put the do-not-contact ones among the organizations on the block list
+    before they go, so that the company is not collected again: under its own
+    name and under those of its lead candidates, which can differ. An existing
+    block stays as it is."""
+    marked = select(Organization.id).where(
+        Organization.user_id == user_id,
+        Organization.id.in_(organization_ids),
+        Organization.do_not_contact,
+    )
+    names = list(
+        await session.scalars(select(Organization.name).where(Organization.id.in_(marked)))
+    )
+    names += await session.scalars(
+        select(LeadCandidate.company_name).where(
+            LeadCandidate.user_id == user_id,
+            LeadCandidate.id.in_(candidate_ids),
+            LeadCandidate.promoted_organization_id.in_(marked),
+        )
+    )
+    # Not `block_company`: that also erases lead data and updates a block, and
+    # its lock comes before the row locks already held here.
+    for name in names:
+        await session.execute(
+            insert(LeadBlock)
+            .values(
+                user_id=user_id,
+                name_key=company_key(name),
+                company_name=name,
+                reason="other",
+                blocked_at=now,
+                note="Added when the organization was deleted (data retention)",
+            )
+            .on_conflict_do_nothing(constraint="uq_lead_blocks_user_name_key")
+        )
 
 
 async def _delete_proposals(session: AsyncSession, user_id: UUID, record_ids: list[UUID]) -> None:
@@ -1012,7 +1073,7 @@ async def _detach_deals(session: AsyncSession, user_id: UUID, deal_ids: list[UUI
                 )
             )
         )
-    for record in (Task, Capture):
+    for record in (Task, Note):
         await session.execute(
             update(record)
             .where(record.user_id == user_id, record.deal_id.in_(deal_ids))

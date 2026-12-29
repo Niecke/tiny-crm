@@ -31,11 +31,11 @@ from sqlalchemy import ColumnElement, Connection, Index, String, event, func, li
 from sqlalchemy.orm import InstrumentedAttribute
 
 from app.db import Base
-from app.models.capture import Capture
 from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.document import Document
 from app.models.interaction import Interaction
+from app.models.note import Note
 from app.models.organization import Organization
 from app.models.profile import Profile
 from app.models.project import Project
@@ -115,7 +115,7 @@ class Searchable:
     key: str
     model: type[Base]
     # What the hit is called in a list, as SQL (for ranking) and as Python
-    # (for the response). Two, because a capture's falls back from name to raw.
+    # (for the response). Two, because a note's is the first line of its text.
     title: ColumnElement[str] | InstrumentedAttribute[str]
     title_of: Callable[[Any], str]
     # One line telling two hits with the same title apart. Required, so a new
@@ -160,8 +160,8 @@ class Searchable:
 
 
 # The order is the order groups are listed in: people and companies first,
-# because they are what is searched for most; the inbox last, because it is
-# where things wait rather than where they live.
+# because they are what is searched for most; notes last, because they are
+# about the records above.
 SEARCHABLES: tuple[Searchable, ...] = (
     Searchable(
         key="contacts",
@@ -274,16 +274,14 @@ SEARCHABLES: tuple[Searchable, ...] = (
         ),
     ),
     Searchable(
-        key="captures",
-        model=Capture,
-        # A capture's name is a guess and often missing; `raw` is what was
-        # typed, and the only thing half of them can be found by. Both are in
-        # the document either way.
-        title=func.coalesce(Capture.name, Capture.raw),
-        title_of=lambda c: c.display_name,
-        # The inbox's own word for a capture still waiting for a decision.
-        subtitle_of=lambda c: "Waiting" if c.status == "new" else str(c.status).capitalize(),
-        fields=(("name", "Name"), ("raw", "Captured"), ("url", "URL"), ("note", "Note")),
+        key="notes",
+        model=Note,
+        title=func.split_part(Note.body, _const("\n"), 1),
+        title_of=lambda n: n.title,
+        subtitle_of=lambda n: _join(n.contact_name, n.organization_name, n.deal_title),
+        loads=(Note.contact, Note.organization, Note.deal),
+        fields=(("body", "Note"),),
+        # The first line is part of `body`.
         title_in_document=False,
     ),
 )

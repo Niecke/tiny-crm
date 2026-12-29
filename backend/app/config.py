@@ -103,9 +103,9 @@ class Settings(BaseSettings):
     rate_limit_ip_in_flight: int = 20
     rate_limit_user_in_flight: int = 40
     # Expensive endpoints, per user and window: document uploads (stored and
-    # rendered) and new captures.
+    # rendered) and new notes.
     rate_limit_uploads: int = 30
-    rate_limit_captures: int = 60
+    rate_limit_notes: int = 60
     rate_limit_window_seconds: int = 60 * 10
 
     # Git commit of the running build, injected at image build time via the

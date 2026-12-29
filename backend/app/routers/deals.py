@@ -253,7 +253,7 @@ def apply_stage(
     The single place a stage is ever assigned. Both PATCH and the stage endpoint
     route through here, so the two can never apply different rules — which is
     the whole reason the stage endpoint exists rather than a bare PATCH. Deals
-    born from a capture or a watch sweep come through here too, so their first
+    born from a watch sweep come through here too, so their first
     stage is recorded like any other.
 
     A new deal has no stage yet (None), so creating one counts as a move.

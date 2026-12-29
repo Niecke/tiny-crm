@@ -17,10 +17,10 @@ afterEach(() => localStorage.clear())
 
 const slow = { timeout: 5000 }
 
-type Counts = { tasks: number; approvals: number; inbox: number; watches: number; retention: number }
+type Counts = { tasks: number; approvals: number; watches: number; retention: number }
 
-const some: Counts = { tasks: 1, approvals: 2, inbox: 3, watches: 4, retention: 5 }
-const none: Counts = { tasks: 0, approvals: 0, inbox: 0, watches: 0, retention: 0 }
+const some: Counts = { tasks: 1, approvals: 2, watches: 4, retention: 5 }
+const none: Counts = { tasks: 0, approvals: 0, watches: 0, retention: 0 }
 
 // Opens the data retention page, the simplest there is, inside the real shell,
 // and returns the desktop sidebar once it is there, with the router.
@@ -28,7 +28,6 @@ async function open(counts: Counts = some) {
   const page = (total: number) => HttpResponse.json({ items: [], total, skip: 0, limit: 1 })
   server.use(
     http.get('/users/me', ({ response }) => response(200).json(me())),
-    http.get('/captures/count', ({ response }) => response(200).json({ new: counts.inbox })),
     http.get('/proposals/count', ({ response }) => response(200).json({ pending: counts.approvals })),
     http.get('/retention/count', ({ response }) => response(200).json({ pending: counts.retention })),
     http.get('/tasks/', ({ response }) => response.untyped(page(counts.tasks))),
@@ -75,7 +74,7 @@ describe('sidebar', () => {
           ['Tasks', '/tasks'],
           ['Keep in touch', '/keep-in-touch'],
           ['Approvals', '/approvals'],
-          ['Inbox', '/inbox'],
+          ['Notes', '/notes'],
         ],
       },
       {
@@ -120,7 +119,6 @@ describe('sidebar', () => {
     for (const [entry, label] of [
       ['Tasks', '1 due'],
       ['Approvals', '2 pending'],
-      ['Inbox', '3 waiting'],
       ['Watches', '4 due'],
       ['Data retention', '5 due for deletion'],
     ]) {
@@ -137,7 +135,7 @@ describe('sidebar', () => {
 
     await userEvent.click(today)
     expect(today).toHaveAttribute('aria-expanded', 'false')
-    expect(within(today).getByLabelText('6 open')).toHaveTextContent('6')
+    expect(within(today).getByLabelText('3 open')).toHaveTextContent('3')
 
     today.focus()
     await userEvent.keyboard('{Enter}')

@@ -395,3 +395,26 @@ async def test_timeline_archived_applies_to_every_record_type(
 
 def test_timeline_has_a_builder_for_every_item_type() -> None:
     assert set(_TIMELINE_BUILDERS) == set(get_args(TimelineItemType))
+
+
+async def test_timeline_lists_the_contacts_notes(client: AsyncClient, alice: Account) -> None:
+    contact = await create_resource(client, alice, "/contacts/", {"name": "Ada Lovelace"})
+    contact_id = contact["id"]
+    for body in ("One line", "Title\nrest\nmore", "Put away"):
+        note = await create_resource(
+            client, alice, "/notes/", {"body": body, "contact_id": contact_id}
+        )
+    await client.post(f"/notes/{note['id']}/archive", headers=alice.headers)
+    await create_resource(client, alice, "/notes/", {"body": "Nobody's"})
+
+    response = await client.get(
+        f"/contacts/{contact_id}/timeline", params={"types": "note"}, headers=alice.headers
+    )
+
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    assert {item["item_type"] for item in items} == {"note"}
+    assert {(item["title"], item["description"]) for item in items} == {
+        ("One line", None),
+        ("Title", "rest\nmore"),
+    }

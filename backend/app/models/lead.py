@@ -19,7 +19,7 @@ from app.db import Base
 from app.models.organization import Organization
 
 # Free-form string columns constrained to the known set by the Pydantic schema —
-# the same choice as Watch.kind and Capture.status.
+# the same choice as Watch.kind and AgentProposal.status.
 LEAD_VERDICTS = ("hot", "warm", "watch", "not_a_fit")
 LEAD_CATEGORIES = ("client", "partner")
 

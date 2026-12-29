@@ -61,6 +61,7 @@ def _organization(**fields: Any) -> tuple[Party, _Graph]:
         id=uuid4(),
         retention_keep=False,
         first_contact_basis=None,
+        do_not_contact=False,
         created_at=OLD.replace(tzinfo=None),
     )
     vars(row).update(fields)
@@ -125,7 +126,7 @@ def test_the_plan_leaves_shared_and_project_records_out() -> None:
     links = _Links(
         documents=_touched(records),
         tasks=_touched(records),
-        captures=_touched({own: {party}, shared: {party, other}}),
+        notes=_touched({own: {party}, shared: {party, other}}),
         project_documents={project},
         project_tasks={project},
     )
@@ -143,7 +144,7 @@ def test_the_plan_leaves_shared_and_project_records_out() -> None:
         interactions=[own],
         documents=[own],
         tasks=[own],
-        captures=[own],
+        notes=[own],
     )
 
 

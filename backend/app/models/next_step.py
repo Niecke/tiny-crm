@@ -67,6 +67,6 @@ def next_step_exists(after: datetime | ColumnElement[datetime]) -> ColumnElement
 
 
 # Loaded with every Deal, so DealRead stays a plain model_validate and the
-# single-deal endpoints, the capture conversion and the list all carry it
+# single-deal endpoints, the list all carry it
 # without each remembering to ask. `now()` is the transaction's clock.
 setattr(Deal, "has_next_step", column_property(next_step_exists(func.now())))

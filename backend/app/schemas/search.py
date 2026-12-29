@@ -17,7 +17,7 @@ SearchType = Literal[
     "documents",
     "watches",
     "profiles",
-    "captures",
+    "notes",
 ]
 
 

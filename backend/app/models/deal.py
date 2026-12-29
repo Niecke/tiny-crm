@@ -145,7 +145,7 @@ class Deal(Record, Base):
     # The briefing lists it from that day on; cleared when the deal is reopened.
     revisit_at: Mapped[date | None] = mapped_column(Date, index=True)
     # Where the deal came from, constrained to ContactSource by the schema.
-    # Copied from the capture or contact it was made from; win rate by source
+    # Copied from the contact it was made from; win rate by source
     # is a GROUP BY on it.
     source: Mapped[str | None] = mapped_column(String, index=True)
     # When it was decided. expected_close_date is the forecast and stays put for

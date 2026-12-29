@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { ApiError } from '../../../../api/client'
 import type { OrganizationRead } from '../../../../api/types'
 import { ArchiveButton, ArchivedNotice } from '../../../../components/Archive'
+import { LinkedNotes } from '../../../../components/LinkedNotes'
 import { LinkedProfiles } from '../../../../components/LinkedProfiles'
 import { ResearchButton, ResearchStatus } from '../../../../components/ResearchButton'
 import { useArchive } from '../../../../useArchive'
@@ -27,8 +28,9 @@ import { DocumentRows } from '../../../../components/DocumentRows'
 import { linkedDocumentsQuery } from '../../../../documents'
 import { InteractionList } from '../../../../components/InteractionList'
 import { linkedInteractionsQuery, useToggleHappened } from '../../../../interactions'
+import { linkedNotesQuery } from '../../../../notes'
 
-const tabs = ['contacts', 'interactions', 'documents'] as const
+const tabs = ['contacts', 'interactions', 'documents', 'notes'] as const
 type TabId = (typeof tabs)[number]
 
 // The open tab is part of the URL, so a reload or a shared link lands on it.
@@ -49,12 +51,14 @@ function OrganizationDetail() {
   const { tab = 'contacts', ...filters } = Route.useSearch()
   const navigate = Route.useNavigate()
   const org = useQuery(organizationQuery(api, organizationId))
-  // All three load up front: each tab label shows its count, and switching
+  // All of them load up front: each tab label shows its count, and switching
   // tabs should not wait on a request.
   const contacts = useQuery(orgContactsQuery(api, organizationId))
   const interactions = useQuery(linkedInteractionsQuery(api, { organization_id: organizationId }))
   const { toggle: toggleInteraction, pendingId: pendingInteraction, error: toggleInteractionError } = useToggleHappened(api)
   const documents = useQuery(linkedDocumentsQuery(api, { organization_id: organizationId }))
+
+  const notes = useQuery(linkedNotesQuery(api, { organization_id: organizationId }))
 
   // Fixed when the page opens: whether an entry is still planned should not
   // flip on an unrelated re-render.
@@ -94,6 +98,7 @@ function OrganizationDetail() {
     contacts: contacts.data?.total,
     interactions: interactions.data?.total,
     documents: documents.data?.total,
+    notes: notes.data?.total,
   }
 
   return (
@@ -236,6 +241,10 @@ function OrganizationDetail() {
                 )}
               </>
             )}
+          </TabPanel>
+
+          <TabPanel id="notes" className="panel-body">
+            <LinkedNotes key={organizationId} link={{ organization: { id: organizationId, name: o.name } }} />
           </TabPanel>
         </Tabs>
       </div>

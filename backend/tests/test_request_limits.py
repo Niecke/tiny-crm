@@ -30,8 +30,8 @@ def _assert_limited(response: Response, window: int) -> None:
     assert response.json() == {"detail": f"Too many requests. Try again in {wait} seconds."}
 
 
-async def _capture(client: AsyncClient, account: Account) -> Response:
-    return await client.post("/captures/", json={"raw": "Jo Doe"}, headers=account.headers)
+async def _note(client: AsyncClient, account: Account) -> Response:
+    return await client.post("/notes/", json={"body": "Jo Doe"}, headers=account.headers)
 
 
 async def _upload(client: AsyncClient, account: Account) -> Response:
@@ -61,18 +61,18 @@ async def test_uploads_and_replacements_share_a_budget(
     assert (await _upload(client, bob)).status_code == 201
 
 
-async def test_captures_are_limited_per_user(
+async def test_notes_are_limited_per_user(
     client: AsyncClient, alice: Account, bob: Account, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "rate_limit_captures", 2)
+    monkeypatch.setattr(settings, "rate_limit_notes", 2)
     for _ in range(2):
-        assert (await _capture(client, alice)).status_code == 201
+        assert (await _note(client, alice)).status_code == 201
 
-    _assert_limited(await _capture(client, alice), settings.rate_limit_window_seconds)
+    _assert_limited(await _note(client, alice), settings.rate_limit_window_seconds)
 
-    assert (await _capture(client, bob)).status_code == 201
+    assert (await _note(client, bob)).status_code == 201
     # Reading is not creating.
-    assert (await client.get("/captures/", headers=alice.headers)).status_code == 200
+    assert (await client.get("/notes/", headers=alice.headers)).status_code == 200
 
 
 # --- business cards (#630) -----------------------------------------------------
