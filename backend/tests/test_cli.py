@@ -23,13 +23,14 @@ from typer.testing import CliRunner
 
 from app import cli, retention
 from app.auth.users import User
+from app.google_client import GoogleError
 from app.importers.lead_database import read_leads
 from app.importers.letters import LetterSource, read_files
 from app.models import Deal, Organization, RetentionMark
 from app.models.lead import LeadCandidate
 from app.models.letter import Letter
 from tests.conftest import Account, Outbox, create_resource
-from tests.fake_google import FakeGoogle, connect_and_confirm, invalid_grant
+from tests.fake_google import FakeGmail, FakeGoogle, connect, connect_and_confirm, invalid_grant
 from tests.retention_data import count, seed_acme
 from tests.test_lead_database_import import SCHEMA
 from tests.test_letter_import import letter_text
@@ -162,9 +163,11 @@ def cli_google(
     monkeypatch: pytest.MonkeyPatch,
     session_factory: async_sessionmaker[AsyncSession],
     google: FakeGoogle,
+    gmail: FakeGmail,
 ) -> FakeGoogle:
     monkeypatch.setattr(cli, "_session_factory", session_factory)
     monkeypatch.setattr(cli, "http_client", lambda: google)
+    monkeypatch.setattr(cli, "http_gmail_client", lambda: gmail)
     return google
 
 
@@ -189,6 +192,48 @@ async def test_google_sync_exits_non_zero_when_an_account_fails(
         await cli._google_sync()
 
     assert exited.value.exit_code == 1
+
+
+async def test_a_mail_failure_exits_non_zero_after_the_contacts(
+    client: AsyncClient,
+    alice: Account,
+    cli_google: FakeGoogle,
+    gmail: FakeGmail,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    await connect(client, alice, mail=True)
+    await cli._google_sync()  # takes the history cursor
+    gmail.fail[gmail.add()] = GoogleError("Google answered HTTP 500 to messages.get")
+
+    with pytest.raises(typer.Exit) as exited:
+        await cli._google_sync()
+
+    assert exited.value.exit_code == 1
+    out = capsys.readouterr().out
+    assert "Google Contacts: 0 account(s) synced, 0 failed." in out
+    assert "Gmail: 0 account(s) read, 1 failed." in out
+
+
+async def test_mail_is_read_although_the_contacts_sync_failed(
+    client: AsyncClient,
+    alice: Account,
+    cli_google: FakeGoogle,
+    gmail: FakeGmail,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await connect(client, alice, mail=True)
+    confirmed = await client.post("/google/sync/confirm", headers=alice.headers)
+    assert confirmed.status_code == 200
+
+    async def broken(*args: object) -> None:
+        raise GoogleError("Google answered HTTP 500 to connections.list")
+
+    monkeypatch.setattr(cli_google, "list_connections", broken)
+
+    with pytest.raises(typer.Exit):
+        await cli._google_sync()
+
+    assert gmail.called("profile")
 
 
 async def test_google_sync_refuses_to_run_unconfigured(

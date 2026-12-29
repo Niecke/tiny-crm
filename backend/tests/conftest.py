@@ -56,7 +56,7 @@ from app.main import app
 
 # The fake Google account's fixtures, for test_google_sync.py and the
 # cross-user tests alike.
-from tests.fake_google import google, google_settings  # noqa: F401
+from tests.fake_google import gmail, google, google_settings  # noqa: F401
 
 # The shipped placeholder is too short for HS256 and PyJWT warns on every token.
 # check_secure_defaults() only runs in the lifespan hook, which tests do not use.

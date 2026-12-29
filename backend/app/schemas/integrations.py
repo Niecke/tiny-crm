@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 IntegrationKey = Literal[
     "mail",
-    "inbox",
+    "gmail",
     "paperless",
     "research",
     "cards",

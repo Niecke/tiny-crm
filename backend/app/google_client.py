@@ -1,11 +1,15 @@
 """The slice of Google's OAuth and People API the contact sync uses (#232).
 
+`GoogleHttp` holds the sending, retrying and error mapping, which the Gmail
+client (app/gmail_client.py) shares.
+
 A thin async wrapper over httpx2, the HTTP client app/mail.py uses too; no
 Google SDK. `PeopleClient` is the interface the sync talks to, so the tests
 put an in-memory fake in its place (tests/test_google_sync.py), the way
 business-card scanning swaps out its reader.
 
-* A 429 or 5xx is retried with exponential backoff; anything else is raised.
+* A 429, a 5xx or a 403 naming a rate limit is retried with exponential
+  backoff; anything else is raised.
   A create is not idempotent: it is retried only when Google certainly did
   not act on it (429, or the connection never opened), never after a 5xx or
   a lost answer, which could leave the first attempt's contacts in place.
@@ -44,6 +48,8 @@ PEOPLE_URL = "https://people.googleapis.com/v1"
 # token response (as the id_token), which the account page shows and a
 # reconnect is compared by; the contacts scope alone does not reveal it.
 SCOPES = ("openid", "email", "https://www.googleapis.com/auth/contacts")
+# Asked for on top when the user turns mail reading on (app/gmail_sync.py).
+GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 
 # The People API's own ceilings.
 BATCH_LIMIT = 200
@@ -52,6 +58,8 @@ PAGE_SIZE = 1000
 
 TIMEOUT_SECONDS = 30
 MAX_ATTEMPTS = 4
+# Gmail reports a spent quota as 403, not 429.
+RATE_LIMIT_REASONS = frozenset({"userRateLimitExceeded", "rateLimitExceeded"})
 
 
 class GoogleError(RuntimeError):
@@ -84,6 +92,8 @@ class GrantedTokens:
     refresh_token: str
     access_token: str
     email: str
+    # What the user actually allowed: each box can be left unticked.
+    scopes: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -95,7 +105,7 @@ class Connections:
 class PeopleClient(Protocol):
     """What the sync needs from Google. `access` is a fresh access token."""
 
-    def authorization_url(self, state: str) -> str: ...
+    def authorization_url(self, state: str, *, mail: bool) -> str: ...
 
     async def exchange_code(self, code: str) -> GrantedTokens: ...
 
@@ -173,19 +183,27 @@ def _reason(response: httpx2.Response) -> str | None:
     return str(status) if status else None
 
 
-class HttpPeopleClient:
+def _rate_limited(response: httpx2.Response) -> bool:
+    """A 403 that only asks to wait. The reason sits in `errors`, which
+    `_reason` does not read when the answer also carries `details`."""
+    if response.status_code != 403:
+        return False
+    try:
+        error = response.json()["error"]
+        return any(item.get("reason") in RATE_LIMIT_REASONS for item in error["errors"])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
+class GoogleHttp:
+    """What every Google client does with HTTP: send, retry, explain."""
+
     def __init__(
         self,
-        client_id: str,
-        client_secret: str,
-        redirect_uri: str,
         # Injected by the tests; production talks to the network.
         transport: httpx2.AsyncBaseTransport | None = None,
         backoff_seconds: float = 1.0,
     ) -> None:
-        self._client_id = client_id
-        self._client_secret = client_secret
-        self._redirect_uri = redirect_uri
         self._http = httpx2.AsyncClient(transport=transport, timeout=TIMEOUT_SECONDS)
         self._backoff = backoff_seconds
 
@@ -213,8 +231,10 @@ class HttpPeopleClient:
                         f"Could not reach Google ({call}): {type(exc).__name__}"
                     ) from None
             else:
-                transient = response.status_code == 429 or (
-                    idempotent and response.status_code >= 500
+                transient = (
+                    response.status_code == 429
+                    or _rate_limited(response)
+                    or (idempotent and response.status_code >= 500)
                 )
                 if not transient or attempt + 1 == MAX_ATTEMPTS:
                     return response
@@ -259,18 +279,34 @@ class HttpPeopleClient:
         body = response.json()
         return body if isinstance(body, dict) else {}
 
+
+class HttpPeopleClient(GoogleHttp):
+    def __init__(
+        self,
+        client_id: str,
+        client_secret: str,
+        redirect_uri: str,
+        transport: httpx2.AsyncBaseTransport | None = None,
+        backoff_seconds: float = 1.0,
+    ) -> None:
+        super().__init__(transport, backoff_seconds)
+        self._client_id = client_id
+        self._client_secret = client_secret
+        self._redirect_uri = redirect_uri
+
     # --- OAuth ------------------------------------------------------------
 
-    def authorization_url(self, state: str) -> str:
+    def authorization_url(self, state: str, *, mail: bool) -> str:
         query = {
             "client_id": self._client_id,
             "redirect_uri": self._redirect_uri,
             "response_type": "code",
-            "scope": " ".join(SCOPES),
+            "scope": " ".join((*SCOPES, GMAIL_SCOPE) if mail else SCOPES),
             # A refresh token, and a fresh one on every connect: without
             # prompt=consent Google hands one out only on the very first.
             "access_type": "offline",
             "prompt": "consent",
+            # A reconnect for contacts alone keeps a Gmail grant given before.
             "include_granted_scopes": "true",
             "state": state,
         }
@@ -294,7 +330,8 @@ class HttpPeopleClient:
         email = _email_from_id_token(body.get("id_token"))
         if not refresh_token or not access_token or not email:
             raise GoogleError("Google's answer to the code exchange lacked a token or the address")
-        return GrantedTokens(str(refresh_token), str(access_token), email)
+        scopes = frozenset(str(body.get("scope") or "").split())
+        return GrantedTokens(str(refresh_token), str(access_token), email, scopes)
 
     async def refresh(self, refresh_token: str) -> str:
         body = await self._json(

@@ -1,5 +1,5 @@
 """When a stored address and a given one are the same: one rule for the
-duplicate check (app/routers/contacts.py) and mail filing (app/inbound_mail.py).
+duplicate check (app/routers/contacts.py) and mail filing (app/mail_filing.py).
 """
 
 from sqlalchemy import ColumnElement, SQLColumnExpression, func

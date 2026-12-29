@@ -67,6 +67,7 @@ from app.config import settings
 from app.db import try_one_at_a_time
 from app.google_client import (
     BATCH_LIMIT,
+    GMAIL_SCOPE,
     EtagMismatch,
     GoogleAuthError,
     GoogleError,
@@ -89,6 +90,7 @@ from app.google_mapping import (
 )
 from app.models.contact import Contact
 from app.models.google import GoogleAccount, GoogleContactLink, GooglePendingDelete
+from app.models.google_mail import GoogleMailSync
 from app.models.organization import Organization
 from app.schemas.google import (
     SyncAmbiguous,
@@ -154,7 +156,7 @@ def new_nonce() -> str:
     return secrets.token_urlsafe(32)
 
 
-def issue_state(user: User, nonce: str) -> str:
+def issue_state(user: User, nonce: str, *, mail: bool = False) -> str:
     """The `state` for the consent screen: a short-lived JWT naming the user.
 
     The callback is reached by a plain browser redirect, without the bearer
@@ -162,16 +164,18 @@ def issue_state(user: User, nonce: str) -> str:
     audience, like the MFA challenge, so no other token passes for it. The
     nonce must match the cookie GET /google/connect set in the same browser,
     so a consent URL sent to someone else attaches nothing to the sender.
+    `mail` records that mail reading was asked for, so the callback knows.
     """
     return generate_jwt(
-        {"sub": str(user.id), "nonce": nonce, "aud": STATE_AUDIENCE},
+        {"sub": str(user.id), "nonce": nonce, "mail": mail, "aud": STATE_AUDIENCE},
         settings.jwt_secret,
         int(STATE_LIFETIME.total_seconds()),
     )
 
 
-def read_state(state: str, nonce: str | None) -> UUID | None:
-    """Whose grant this is; None if the state is bad or another browser's."""
+def read_state(state: str, nonce: str | None) -> tuple[UUID, bool] | None:
+    """Whose grant this is and whether mail was asked for; None if the state is
+    bad or another browser's."""
     try:
         claims = decode_jwt(state, settings.jwt_secret, STATE_AUDIENCE)
         user_id = UUID(claims["sub"])
@@ -182,7 +186,7 @@ def read_state(state: str, nonce: str | None) -> UUID | None:
         return None
     if not secrets.compare_digest(expected.encode(), nonce.encode()):
         return None
-    return user_id
+    return user_id, claims.get("mail") is True
 
 
 # --- Connect and disconnect -----------------------------------------------------
@@ -208,12 +212,17 @@ async def queue_google_deletes(
         )
 
 
-async def connect(session: AsyncSession, user_id: UUID, client: PeopleClient, code: str) -> None:
+async def connect(
+    session: AsyncSession, user_id: UUID, client: PeopleClient, code: str, *, mail: bool = False
+) -> bool:
     """Store the grant from the consent screen and find or create the label.
 
     Reconnecting the account the links were made with keeps them, so nothing
     is duplicated. Another Google account starts from scratch: its contacts
     are not the ones linked, and its first sync needs a dry run of its own.
+
+    With `mail` asked for and granted, mail reading is on afterwards; a grant
+    without it turns reading off. False if it was asked for and not granted.
     """
     granted = await client.exchange_code(code)
     label = await client.find_or_create_group(granted.access_token, settings.google_sync_label)
@@ -234,7 +243,21 @@ async def connect(session: AsyncSession, user_id: UUID, client: PeopleClient, co
     account.label_resource_name = label
     account.last_error = None
     account.last_failed_at = None
+    await session.flush()
+
+    granted_mail = GMAIL_SCOPE in granted.scopes
+    reading = await session.get(GoogleMailSync, user_id)
+    if not granted_mail:
+        if reading is not None:
+            await session.delete(reading)
+    elif mail:
+        if reading is None:
+            session.add(GoogleMailSync(user_id=user_id, account_id=account.id))
+        else:
+            reading.last_error = None
+            reading.last_failed_at = None
     await session.commit()
+    return granted_mail or not mail
 
 
 async def disconnect(session: AsyncSession, user_id: UUID, client: PeopleClient | None) -> bool:

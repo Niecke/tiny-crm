@@ -219,12 +219,6 @@ class Settings(BaseSettings):
     # from the CRM gets it; only contacts carrying it are read back.
     google_sync_label: str = "tinyCRM"
 
-    # Filing sent mail by BCC (app/inbound_mail.py): Brevo's inbound parsing
-    # receives mail for this domain (an MX record, deploy/README.md) and posts
-    # it to /inbound-mail/brevo with this secret as its bearer token. Unset
-    # means no filing: the webhook and creating an address answer 503.
-    inbound_mail_domain: str | None = None
-    inbound_mail_secret: str | None = None
     # AI research (app/research.py, #322). The users bring their own LLM and
     # search keys; this Fernet key seals them in the database. Unset means no
     # research: saving settings and starting a run answer 503 and name it. Its
@@ -290,14 +284,6 @@ class Settings(BaseSettings):
             "GOOGLE_REDIRECT_URI": self.google_redirect_uri,
             "GOOGLE_TOKEN_ENCRYPTION_KEY": self.google_token_encryption_key,
             "APP_URL": self.app_url,
-        }
-        return [name for name, value in required.items() if not value]
-
-    def missing_inbound_mail_settings(self) -> list[str]:
-        """Env vars that must be set before sent mail can be filed by BCC."""
-        required = {
-            "INBOUND_MAIL_DOMAIN": self.inbound_mail_domain,
-            "INBOUND_MAIL_SECRET": self.inbound_mail_secret,
         }
         return [name for name, value in required.items() if not value]
 

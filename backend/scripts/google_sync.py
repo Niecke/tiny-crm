@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Sync every connected account with Google Contacts. Meant to run from a CronJob.
+"""Sync every connected account with Google Contacts, then read Gmail for those
+who turned it on. Meant to run from a CronJob.
 
 Usage:
     python scripts/google_sync.py

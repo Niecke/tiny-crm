@@ -35,7 +35,7 @@ Sessions = async_sessionmaker[AsyncSession]
 URL = "/admin/integrations"
 ORDER = [
     "mail",
-    "inbox",
+    "gmail",
     "paperless",
     "research",
     "cards",
@@ -65,8 +65,6 @@ CONFIGURED: dict[str, Any] = {
     "brevo_api_key": "Zq1xx-brevo-key",
     "mail_from_address": "Zq2xx@sender.example",
     "app_url": "https://Zq3xx.example.com",
-    "inbound_mail_domain": "Zq4xx.example.com",
-    "inbound_mail_secret": "Zq5xx-inbound",
     "paperless_api_url": "http://Zq6xx.paperless:8000",
     "paperless_api_token": "Zq7xx-token",
     "paperless_public_url": "https://Zq8xx.paperless.example",
@@ -181,7 +179,7 @@ async def test_with_nothing_set_each_one_names_what_is_missing(
 
     mail = [("BREVO_API_KEY", "both"), ("MAIL_FROM_ADDRESS", "both"), ("APP_URL", "both")]
     assert names("mail") == mail
-    assert names("inbox") == [("INBOUND_MAIL_DOMAIN", "api"), ("INBOUND_MAIL_SECRET", "api")]
+    assert [n for n, _ in names("gmail")] == settings.missing_google_settings()
     assert [n for n, _ in names("paperless")] == [
         "PAPERLESS_API_URL",
         "PAPERLESS_API_TOKEN",
@@ -225,6 +223,7 @@ async def test_with_everything_set_each_one_is_set_up(
         "object_store",
     ]
     assert body["google"]["detail"] == "No account connected"
+    assert body["gmail"]["detail"] == "No account reads mail"
     assert body["research"]["detail"] == "No account connected"
 
 
@@ -246,7 +245,7 @@ async def test_without_a_report_the_workers_side_is_unknown(
 
     for key in ("mail", "paperless", "research", "cards", "briefing", "slack"):
         assert body[key]["state"] == "unknown", key
-    assert body["inbox"]["state"] == "set_up"
+    assert body["gmail"]["state"] == "set_up"
     assert body["worker"]["state"] == "not_set_up"
 
 
@@ -749,12 +748,12 @@ async def test_downloads_that_fill_the_request_pool_still_record(
 async def test_a_failure_keeps_the_time_of_the_last_success(
     client: AsyncClient, root: Account, configured: None
 ) -> None:
-    await integrations.record_ok("inbound_mail")
-    handled = (await read(client, root))["inbox"]["last_ok_at"]
+    await integrations.record_ok("object_store_read")
+    handled = (await read(client, root))["object_store"]["last_ok_at"]
 
-    await integrations.record_failure("inbound_mail", "A mail could not be filed (ValueError)")
+    await integrations.record_failure("object_store_read", "A file could not be read (ValueError)")
 
-    item = (await read(client, root))["inbox"]
+    item = (await read(client, root))["object_store"]
     assert (item["state"], item["last_ok_at"]) == ("failing", handled)
     assert handled is not None
 

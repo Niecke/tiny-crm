@@ -19,6 +19,7 @@ from app.google_sync import DELETED_TAG, sync_user, unseal
 from app.main import app
 from app.models.contact import Contact
 from app.models.google import GoogleAccount, GoogleContactLink, GooglePendingDelete
+from app.models.google_mail import GoogleMailSync
 from app.models.organization import Organization
 from app.routers.google import NONCE_COOKIE
 from tests.conftest import Account, create_resource, erase
@@ -945,3 +946,133 @@ async def test_a_dry_run_previews_a_relink_and_keeps_the_tag(
     assert google.mutations() == before
     assert await _links(session_factory) == {}
     assert DELETED_TAG in (await _contact(client, alice, contact["id"]))["tags"]
+
+
+# --- Turning mail reading on and off (#622) ---------------------------------------
+
+
+async def test_connecting_contacts_does_not_ask_for_mail(
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    assert (await connect(client, alice)).endswith("google=connected")
+
+    assert google.asked_mail is False
+    assert (await _status(client, alice))["mail"]["enabled"] is False
+    assert await _count(session_factory, GoogleMailSync) == 0
+
+
+async def test_turning_mail_reading_on_keeps_the_contacts_connection(
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+) -> None:
+    await connect_and_confirm(client, alice)
+
+    assert (await connect(client, alice, mail=True)).endswith("google=connected")
+
+    status = await _status(client, alice)
+    assert google.asked_mail is True
+    assert status["matching_confirmed"] is True
+    assert status["mail"] == {
+        "enabled": True,
+        "last_synced_at": None,
+        "last_error": None,
+        "backfill_pending": 0,
+    }
+
+
+async def test_a_refused_gmail_box_leaves_contacts_connected(
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    google.refuse_mail = True
+
+    assert (await connect(client, alice, mail=True)).endswith("google=mail_denied")
+
+    status = await _status(client, alice)
+    assert status["connected"] is True
+    assert status["mail"]["enabled"] is False
+    assert await _count(session_factory, GoogleMailSync) == 0
+
+
+async def test_a_reconnect_keeps_reading_and_clears_its_error_only_when_asked_for_mail(
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await connect(client, alice, mail=True)
+    async with session_factory() as session:
+        await session.execute(update(GoogleMailSync).values(history_id="7", last_error="boom"))
+        await session.commit()
+
+    await connect(client, alice)
+    assert (await _status(client, alice))["mail"]["last_error"] == "boom"
+
+    await connect(client, alice, mail=True)
+    assert (await _status(client, alice))["mail"] == {
+        "enabled": True,
+        "last_synced_at": None,
+        "last_error": None,
+        "backfill_pending": 0,
+    }
+    async with session_factory() as session:
+        assert await session.scalar(select(GoogleMailSync.history_id)) == "7"
+
+
+@pytest.mark.parametrize("how", ["grant_lost", "other_account"])
+async def test_a_reconnect_without_the_scope_or_to_another_account_turns_it_off(
+    client: AsyncClient, alice: Account, google: FakeGoogle, how: str
+) -> None:
+    await connect(client, alice, mail=True)
+
+    if how == "grant_lost":
+        google.refuse_mail = True
+    else:
+        google.email = "other@gmail.example"
+    await connect(client, alice)
+
+    assert (await _status(client, alice))["mail"]["enabled"] is False
+
+
+async def test_turning_mail_off_leaves_the_contacts_sync(
+    client: AsyncClient, alice: Account, google: FakeGoogle
+) -> None:
+    await connect_and_confirm(client, alice)
+    await connect(client, alice, mail=True)
+
+    response = await client.delete("/google/mail", headers=alice.headers)
+
+    assert response.status_code == 204
+    status = await _status(client, alice)
+    assert (status["connected"], status["mail"]["enabled"]) == (True, False)
+    assert google.revoked == []
+    again = await client.delete("/google/mail", headers=alice.headers)
+    assert again.status_code == 404
+
+
+async def test_disconnecting_stops_mail_reading(
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await connect(client, alice, mail=True)
+
+    await client.delete("/google/connection", headers=alice.headers)
+
+    assert await _count(session_factory, GoogleMailSync) == 0
+
+
+async def test_mail_is_turned_off_for_oneself_only(
+    client: AsyncClient, alice: Account, bob: Account, google: FakeGoogle
+) -> None:
+    await connect(client, alice, mail=True)
+
+    assert (await client.delete("/google/mail", headers=bob.headers)).status_code == 404
+    assert (await _status(client, alice))["mail"]["enabled"] is True

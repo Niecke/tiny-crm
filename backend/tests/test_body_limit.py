@@ -363,8 +363,7 @@ async def test_an_upload_route_needs_a_token_for_more_than_the_default(
 
 def test_no_other_route_has_a_raised_limit() -> None:
     """A raised limit is for files: a JSON body that size would be parsed whole
-    in memory. Brevo's webhook is the exception, and the only route that takes
-    it without an access token."""
+    in memory. And each takes it only with an access token."""
     raised: dict[tuple[str, str], bool] = {}
     for context in iter_route_contexts(main_app.routes):
         limit = getattr(context.endpoint, "max_body", None)
@@ -372,6 +371,5 @@ def test_no_other_route_has_a_raised_limit() -> None:
             for method in context.methods or ():
                 raised[method.lower(), str(context.path)] = limit.needs_token
 
-    webhook = ("post", "/inbound-mail/brevo")
-    assert set(raised) == {*UPLOADS, webhook}
-    assert [route for route, needs_token in raised.items() if not needs_token] == [webhook]
+    assert set(raised) == set(UPLOADS)
+    assert all(raised.values())
