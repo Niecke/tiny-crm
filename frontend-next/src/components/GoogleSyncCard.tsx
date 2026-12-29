@@ -211,6 +211,9 @@ function MailPart({
   return (
     <div className="google-mail">
       <h3>Mail</h3>
+      {mail?.ai_evaluation && (
+        <p>An AI service set up by the operator reads newly filed mails and suggests changes under Approvals.</p>
+      )}
       {!mail?.enabled ? (
         <>
           <p>

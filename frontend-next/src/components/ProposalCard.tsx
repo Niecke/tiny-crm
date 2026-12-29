@@ -76,7 +76,15 @@ export function ProposalCard({
         <blockquote className="proposal-reason">{proposal.reason}</blockquote>
         <p className="muted small">
           via{' '}
-          <strong>{proposal.source === 'research' ? 'AI research' : (proposal.token_name ?? 'a deleted token')}</strong>
+          <strong>{proposedBy(proposal)}</strong>
+          {proposal.interaction_id && (
+            <>
+              {' · '}
+              <Link to="/interactions/$interactionId" params={{ interactionId: proposal.interaction_id }}>
+                Open the mail
+              </Link>
+            </>
+          )}
         </p>
 
         {proposal.depends_on.length > 0 && <Dependencies proposal={proposal} labels={labels} pendingIds={pendingIds} />}
@@ -133,6 +141,12 @@ export function ProposalCard({
       />
     </li>
   )
+}
+
+function proposedBy({ source, token_name }: ProposalRead): string {
+  if (source === 'research') return 'AI research'
+  if (source === 'mail-ai') return 'mail-ai'
+  return token_name ?? 'a deleted token'
 }
 
 // The records this one builds on, which exist only as pending proposals: the

@@ -21,6 +21,10 @@ const integrationsQuery = (api: Api) =>
 const TEXT: Record<Key, { name: string; about: string }> = {
   mail: { name: 'Mail sending', about: 'Invites, password resets, the briefing and the digest, through Brevo.' },
   gmail: { name: 'Gmail reading', about: 'Filing mail exchanged with contacts, per account.' },
+  mail_ai: {
+    name: 'Mail evaluation',
+    about: 'Suggests changes from filed mails, through the AI provider set on the server.',
+  },
   paperless: { name: 'Paperless', about: 'Handing documents over to Paperless-ngx.' },
   research: { name: 'AI research', about: 'Research on contacts and organizations with each user’s own provider.' },
   cards: { name: 'Business card scanning', about: 'Reading a photographed card into a contact.' },

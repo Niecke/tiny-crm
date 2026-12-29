@@ -17225,6 +17225,11 @@
             "type": "integer",
             "title": "Backfill Pending",
             "default": 0
+          },
+          "ai_evaluation": {
+            "type": "boolean",
+            "title": "Ai Evaluation",
+            "default": false
           }
         },
         "type": "object",
@@ -17293,7 +17298,8 @@
             "$ref": "#/components/schemas/GoogleMailStatus",
             "default": {
               "enabled": false,
-              "backfill_pending": 0
+              "backfill_pending": 0,
+              "ai_evaluation": false
             }
           }
         },
@@ -17326,6 +17332,7 @@
             "enum": [
               "mail",
               "gmail",
+              "mail_ai",
               "paperless",
               "research",
               "cards",
@@ -22809,7 +22816,8 @@
             "type": "string",
             "enum": [
               "agent",
-              "research"
+              "research",
+              "mail-ai"
             ],
             "title": "Source",
             "default": "agent"
@@ -22824,6 +22832,18 @@
               }
             ],
             "title": "Token Name"
+          },
+          "interaction_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interaction Id"
           },
           "current": {
             "anyOf": [

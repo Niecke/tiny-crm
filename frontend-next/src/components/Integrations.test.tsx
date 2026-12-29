@@ -42,6 +42,13 @@ function renderAs(is_superuser: boolean) {
 const row = async (name: string) => (await screen.findByText(name)).closest('li') as HTMLElement
 
 describe('Integrations', () => {
+  test('names mail evaluation and what it is', async () => {
+    serve([integration('mail_ai')])
+    renderAs(true)
+
+    expect(await row('Mail evaluation')).toHaveTextContent('Suggests changes from filed mails')
+  })
+
   test('shows each state, what is missing and where, and what failed', async () => {
     serve([
       integration('mail', {
