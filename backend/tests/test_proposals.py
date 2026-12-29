@@ -2091,6 +2091,8 @@ async def test_rejecting_a_profile_create_leaves_nothing(
         ("currency", "euro"),
         ("recurrence_interval", 0),
         ("password", "hunter2"),
+        ("last_reviewed_on", "9999-12-31"),
+        ("last_reviewed_on", "0001-01-01"),
     ],
 )
 async def test_an_invalid_profile_payload_is_refused_and_not_stored(
@@ -2142,6 +2144,23 @@ async def test_a_profile_update_cannot_null_a_required_field(
     profile = await create_resource(client, alice, "/profiles/", {"name": "GULP"})
     response = await submit(client, agent, "profile", "update", {field: None}, profile["id"])
     assert response.status_code == 422, response.text
+    assert await count(session_factory, AgentProposal) == 0
+
+
+@pytest.mark.parametrize("day", ["9999-12-31", "0001-01-01"])
+async def test_a_profile_update_cannot_set_an_out_of_range_review_date(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+    day: str,
+) -> None:
+    profile = await create_resource(client, alice, "/profiles/", {"name": "GULP"})
+    response = await submit(
+        client, agent, "profile", "update", {"last_reviewed_on": day}, profile["id"]
+    )
+    assert response.status_code == 422, response.text
+    assert [e["loc"] for e in response.json()["detail"]] == [["payload", "last_reviewed_on"]]
     assert await count(session_factory, AgentProposal) == 0
 
 

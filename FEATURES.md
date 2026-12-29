@@ -1228,7 +1228,8 @@ the task API cannot change it.
 
 **Overdue.** `review_due_on` is `last_reviewed_on` (or the day the profile was
 filed) plus one cadence step; `overdue` is true once that day has passed. The
-list highlights overdue rows.
+list highlights overdue rows. `last_reviewed_on` must lie between 1900-01-01 and
+2999-12-31 (422 otherwise).
 
 **Filters.** `?type` · `?status` · `?organization_id` · `?contact_id` ·
 `?search` · `?archived`. `?sort=last_reviewed` (default, never reviewed

@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
@@ -22,6 +22,10 @@ ProfileStatus = Literal[
 # round is worked in. The minus flips it.
 ProfileSort = Literal["last_reviewed", "-last_reviewed"]
 
+# `review_due_on` adds a cadence step, up to 366 years, to this date. Far
+# below year 9999, so that sum cannot overflow and break every read.
+ReviewedOn = Annotated[date, Field(ge=date(1900, 1, 1), le=date(2999, 12, 31))]
+
 
 class ProfileCreate(BaseModel):
     name: str
@@ -38,7 +42,7 @@ class ProfileCreate(BaseModel):
     notes: str | None = None
     # Set it when the profile was last updated before it was filed here, so
     # the first review is due a cadence after that rather than after today.
-    last_reviewed_on: date | None = None
+    last_reviewed_on: ReviewedOn | None = None
     last_contact_on: date | None = None
     # Every three months unless said otherwise — the issue's own example.
     recurrence_rule: RecurrenceRule = "monthly"
@@ -57,7 +61,7 @@ class ProfileUpdate(VersionedUpdate):
     currency: Currency | None = None
     availability: str | None = None
     notes: str | None = None
-    last_reviewed_on: date | None = None
+    last_reviewed_on: ReviewedOn | None = None
     last_contact_on: date | None = None
     recurrence_rule: RecurrenceRule | None = None
     recurrence_interval: int | None = Field(default=None, ge=1, le=MAX_RECURRENCE_INTERVAL)

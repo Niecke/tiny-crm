@@ -124,6 +124,8 @@ async def test_the_defaults_review_every_three_months(client: AsyncClient, alice
         {"name": "X", "day_rate": "-1"},
         {"name": "X", "currency": "EURO"},
         {"type": "agency"},
+        {"name": "X", "last_reviewed_on": "3000-01-01"},
+        {"name": "X", "last_reviewed_on": "1899-12-31"},
     ],
 )
 async def test_invalid_values_are_refused(
@@ -142,6 +144,34 @@ async def test_an_invalid_status_is_refused_on_patch(client: AsyncClient, alice:
     )
 
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize("day", ["3000-01-01", "1899-12-31"])
+async def test_an_out_of_range_review_date_is_refused_on_patch(
+    client: AsyncClient, alice: Account, day: str
+) -> None:
+    created = await _profile(client, alice)
+
+    response = await client.patch(
+        f"/profiles/{created['id']}", json={"last_reviewed_on": day}, headers=alice.headers
+    )
+
+    assert response.status_code == 422, response.text
+
+
+async def test_the_latest_review_date_still_reads_with_the_longest_cadence(
+    client: AsyncClient, alice: Account
+) -> None:
+    created = await _profile(
+        client,
+        alice,
+        last_reviewed_on="2999-12-31",
+        recurrence_rule="yearly",
+        recurrence_interval=366,
+    )
+
+    assert created["review_due_on"] == "3365-12-31"
+    assert [p["id"] for p in await _list(client, alice)] == [created["id"]]
 
 
 # --- Links ------------------------------------------------------------------
