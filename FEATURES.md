@@ -378,6 +378,9 @@ The subject is `(no subject)` when empty. The notes are the plain text, else the
 HTML turned into text, cut at 50,000 characters with `[truncated]`. Attachments
 are ignored. `occurred_at` is when Gmail got the mail, at most now.
 
+**Evaluation.** When the operator has it on, newly filed mails are read by an AI
+("Mail evaluation" below).
+
 **Once.** A mail is recognised by its Message-ID (kept as a hash), which also
 covers what Brevo filed before. A mail whose interaction was deleted does not
 come back.
@@ -392,6 +395,58 @@ a run starts no further address; the account page shows how many are left.
 the System page, the CronJob's run fails, and the mail is read again next time.
 Calls stay under 5,000 quota units a minute. Logs hold no address, subject, body
 or token.
+
+---
+
+## Mail evaluation
+
+With `MAIL_AI_ENABLED` on, an AI model reads each newly filed mail that has a
+contact and puts suggested changes into **Approvals** (#549). Nothing in the CRM
+changes until the user approves. It is off by default and set by the operator
+for the whole installation; while it is on, Account → Google → Mail says that an
+AI service reads newly filed mails. System → Integrations shows **Mail
+evaluation**.
+
+**Which mails.** At most 7 days old, linked to a live contact, with text, of an
+active user with mail reading on. The 730 days of earlier mail are therefore not
+evaluated. A mail is evaluated once, whatever is retried or run twice.
+
+**What is sent** (`app/mail_ai.py`): the subject and the new text of the mail
+(quoted history and signature cut, at most 20,000 characters), its direction and
+date, and of the records around it the names of the contacts and their
+organizations, up to 10 open deals of theirs (title, stage, value, currency,
+expected close) and up to 20 open tasks (title, due date). Records are named by
+aliases such as `C1`; no ids, addresses, phone numbers or notes are sent.
+
+**Suggestions**, at most 5 per mail:
+
+| Suggestion | Proposal |
+|---|---|
+| Task | a new task on the contact or deal, linked to the mail, due 23:59 in `BRIEFING_TIMEZONE` |
+| Needs a human | the same, tagged `needs-human` |
+| Deal update | stage (`qualified` to `lost`), expected close date, or the value of a fixed-price deal in the same currency |
+| Do not contact | on a received mail only, and only to set it |
+
+Each has a reason and a quote of the mail, and links to it (**Open the mail**).
+A suggestion is dropped when its quote is not in the text sent, when it names a
+record that was not given, or when it repeats the current value, an open task or
+a pending proposal. The mail is passed as untrusted data and the model has no
+tools; a plausible but wrong suggestion about the mail's own records is still
+possible, and the approval is what stops it. Deleting the mail's interaction
+deletes the proposals made from it.
+
+**Timing and failures.** The worker looks for new mail every 5 minutes, so a
+suggestion appears up to about 20 minutes after a mail arrives. A provider fault
+(timeout, rate limit, server error, refused key) is tried again after 5, 15, 45
+minutes and so on, at most every 6 hours, until the mail is 7 days old; each
+failed attempt is a failed job on the System page. After the second answer that
+does not match the schema the mail is given up. No request starts once the
+calendar month's (UTC) recorded cost has reached `MAIL_AI_MONTHLY_CAP_EUR`. The
+job log has model, tokens and cost per mail, never an address, subject, text,
+quote or key. "Stop sequence" is not suggested: a filed reply already ends it.
+
+`scripts/eval_mail_ai.py` measures precision, recall, cost and latency of one or
+more models on a file of mails with the expected suggestions.
 
 ---
 
@@ -1441,10 +1496,13 @@ bookkeeping of the contacts sync and of Gmail reading), and the AI research
 settings with their keys. They are credentials, not data about anyone, and a
 copy in a downloaded file is a copy that can leak. Earlier versions of a
 replaced document file are not exported either: the export is the current state
-plus the change history. Nor are the record of filed mails (hashes only) and the
-unused mail inbox table.
+plus the change history. Nor are the record of filed mails (hashes only), the
+cost log of their AI evaluation (`mail_evaluations`, no content) and the unused
+mail inbox table.
 
-**Mail read from Gmail** (#622) goes from Google to the CRM and to nobody else.
+**Mail read from Gmail** (#622) goes from Google to the CRM and to nobody else,
+unless the operator turns on [mail evaluation](#mail-evaluation): then the text
+of newly filed mails also goes to the AI provider set on the server.
 The filed text is an ordinary interaction: exported, archived and erased like
 any other. Mail filed earlier through Brevo stays as it is.
 
@@ -1894,7 +1952,9 @@ proposals they stage for approval, #321.
     and the report as Markdown; its Edit form is a lead form.
   - API, session login only (a token gets 401): `GET /proposals/` (`status`,
     default `pending`; `entity_type`; oldest first; paged, with `current` values
-    for updates, `token_name` and a `labels` map of ids to names),
+    for updates, `token_name`, `source` (`agent`, `research` or `mail-ai`),
+    `interaction_id` for [mail evaluation](#mail-evaluation), and a `labels` map
+    of ids to names),
     `GET /proposals/count`, `POST /proposals/{id}/approve` (optional
     `{payload, version}`: 409 if the target changed since the reviewer loaded
     it) and `POST /proposals/{id}/reject` (optional `rejection_reason`, ≤ 2000).
@@ -1986,7 +2046,7 @@ here.
 ## Integrations
 
 The System page shows a superuser an **Integrations** panel (#605) above Worker
-and jobs: mail sending, Gmail reading, Paperless, AI research, business card
+and jobs: mail sending, Gmail reading, mail evaluation, Paperless, AI research, business card
 scanning, letter PDFs, Google Contacts sync, the morning briefing and weekly digest, the Slack webhook, the object
 store and the background worker. It is refreshed every 30 seconds
 (`GET /admin/integrations`, which makes no call to the outside).
@@ -2027,6 +2087,9 @@ by mail or Slack is not set up.
 Google Contacts, Gmail reading and AI research are set up per user, so their outcome is kept **per account**,
 and the panel shows counts only, never whose. Recording never makes the call it
 is about fail.
+
+Mail evaluation records each request to its provider, and a reached spend cap.
+It has no test: only the worker has the key.
 
 **Test** tries an integration at once, at most once a minute each, and sends or
 stores nothing: mail asks Brevo for its senders (the key, and that the
@@ -2246,6 +2309,12 @@ All via env or `backend/.env` (see `.env.example`).
 | `RESEARCH_ENCRYPTION_KEY` | unset | Fernet key sealing the users' LLM and search keys; without it AI research answers 503 |
 | `RESEARCH_ALLOW_PRIVATE_HOSTS` | `false` | lets a user's LLM URL be http or point at a private address |
 | `PAPERLESS_API_URL` / `PAPERLESS_API_TOKEN` / `PAPERLESS_PUBLIC_URL` | unset | the Paperless-ngx hand-over, API and worker; without all three the button is hidden and the POST answers 503 |
+| `MAIL_AI_ENABLED` | `false` | AI evaluation of filed mails; the worker needs it, the API only to say so on the account page |
+| `MAIL_AI_API_KEY` | unset | worker only; without it nothing is sent |
+| `MAIL_AI_BASE_URL` / `MAIL_AI_MODEL` | `https://inference.hetzner.com/v1` / `Aleph-Alpha/Bienenelfe-1` | any OpenAI-compatible endpoint |
+| `MAIL_AI_REASONING_EFFORT` | `low` | left out of the request when empty |
+| `MAIL_AI_INPUT_PRICE_EUR` / `MAIL_AI_OUTPUT_PRICE_EUR` | `0.07` / `0.28` | per million tokens of the model; change them with it |
+| `MAIL_AI_MONTHLY_CAP_EUR` | `5` | no request starts once the month's recorded cost has reached it |
 | `PAPERLESS_TAG` | `tinycrm` | the tag every handed-over document gets |
 | `GIT_COMMIT` | `unknown` | injected at image build, served by `/version` |
 
