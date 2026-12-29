@@ -147,6 +147,20 @@ async def test_an_invalid_status_is_refused_on_patch(client: AsyncClient, alice:
 # --- Links ------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    "field",
+    ["name", "type", "status", "currency", "recurrence_rule", "recurrence_interval"],
+)
+async def test_a_required_field_cannot_be_patched_to_null(
+    client: AsyncClient, alice: Account, field: str
+) -> None:
+    profile = await _profile(client, alice)
+    response = await client.patch(
+        f"/profiles/{profile['id']}", json={field: None}, headers=alice.headers
+    )
+    assert response.status_code == 422, response.text
+
+
 async def test_a_listing_links_to_its_agency_and_recruiter(
     client: AsyncClient, alice: Account
 ) -> None:

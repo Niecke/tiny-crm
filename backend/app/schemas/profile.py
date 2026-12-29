@@ -1,12 +1,12 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.recurrence import MAX_RECURRENCE_INTERVAL, RecurrenceRule
-from app.schemas.common import Currency, Money, VersionedUpdate
+from app.schemas.common import Currency, Money, VersionedUpdate, reject_explicit_null
 
 ProfileType = Literal["agency", "job_board", "directory", "social", "partner_program"]
 ProfileStatus = Literal[
@@ -61,6 +61,14 @@ class ProfileUpdate(VersionedUpdate):
     last_contact_on: date | None = None
     recurrence_rule: RecurrenceRule | None = None
     recurrence_interval: int | None = Field(default=None, ge=1, le=MAX_RECURRENCE_INTERVAL)
+
+    @model_validator(mode="after")
+    def _required_fields_are_not_blanked(self) -> Self:
+        reject_explicit_null(
+            self,
+            ("name", "type", "status", "currency", "recurrence_rule", "recurrence_interval"),
+        )
+        return self
 
 
 class ProfileRead(BaseModel):
