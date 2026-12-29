@@ -1266,6 +1266,9 @@ profiles.
 it then leaves the archived profile untouched. Erasing a profile keeps its
 review tasks, unlinked.
 
+**Agents** can propose entries, changes and archiving (see "Proposals and
+approvals"); approving a new profile starts its review series.
+
 ---
 
 ## Search — one box over everything
@@ -1851,8 +1854,8 @@ proposals they stage for approval, #321.
 - **Endpoints**, public as `/api/v1/agent/…` (the ingress strips `/api`, the
   backend prefix is `/v1/agent`). Compact JSON: nothing null or empty is sent,
   notes are cut to an excerpt, archived rows are left out of lists.
-  - `GET /search?q=&limit=` — contacts, organizations and *open* deals; `limit`
-    is per type (default 5, max 20).
+  - `GET /search?q=&limit=` — contacts, organizations, *open* deals and
+    profiles; `limit` is per type (default 5, max 20).
   - `GET /contacts/{id}` — profile and the five latest interactions (archived
     contacts are returned with `archived: true`), and `open_tasks` (#521): open
     tasks about the contact or one of their deals, any due date, soonest first
@@ -1887,7 +1890,8 @@ proposals they stage for approval, #321.
   `mcp/README.md`. Checked by the `MCP server checks` CI job.
 - **Proposals and approvals** (#321). An agent never writes to the CRM: it
   stages a change in `agent_proposals` (entity `contact`, `organization`,
-  `deal`, `task`, `interaction` or `lead_candidate`; action `create`, `update` or `archive`;
+  `deal`, `task`, `interaction`, `lead_candidate`, `sequence_enrollment` or
+  `profile`; action `create`, `update` or `archive`;
   payload; a required `reason`; the submitting token). The payload is checked at
   once against the entity's own Create (or, for an update, Update) schema, and
   every id in it (and the target) must be the caller's: 422 for an invalid
