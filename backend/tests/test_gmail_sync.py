@@ -11,6 +11,7 @@ from sqlalchemy import func, select, update
 from app import gmail_sync
 from app.auth.users import User
 from app.db import try_one_at_a_time
+from app.gmail_client import Message
 from app.google_client import GoogleError
 from app.models import GoogleMailBackfill, GoogleMailSync, InboundMail
 from tests.conftest import Account, erase
@@ -306,6 +307,35 @@ async def test_own_and_unusable_addresses_are_never_searched(box: Mailbox) -> No
 
     assert box.gmail.called("search") == []
     assert (await box.status())["backfill_pending"] == 0
+
+
+async def test_a_long_run_renews_the_access_token(
+    box: Mailbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await box.contact()
+    await box.turn_on()
+    box.gmail.add(ANNA)
+    box.gmail.add(ANNA)
+    ticks = count(step=gmail_sync.ACCESS_SECONDS + 1)
+    monkeypatch.setattr(gmail_sync, "_clock", lambda: next(ticks))
+    tokens = count(1)
+    used: list[str] = []
+
+    async def fresh(refresh_token: str) -> str:
+        return f"access-{next(tokens)}"
+
+    real = box.gmail.headers
+
+    async def headers(access: str, message_id: str) -> Message | None:
+        used.append(access)
+        return await real(access, message_id)
+
+    monkeypatch.setattr(box.google, "refresh", fresh)
+    monkeypatch.setattr(box.gmail, "headers", headers)
+
+    assert await box.run() == (1, 0)
+
+    assert used[:2] == ["access-1", "access-2"]
 
 
 async def test_after_the_time_limit_the_next_run_goes_on(

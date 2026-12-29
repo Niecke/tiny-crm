@@ -86,17 +86,32 @@ def _addresses(headers: Headers, *names: str) -> list[str]:
         normalize_email(_storable(address))
         for name, value in headers
         if name in names
-        for address in _parsed(value)
+        for address in _parsed(name, value)
     )
     return list(dict.fromkeys(address for address in found if "@" in address))
 
 
-def _parsed(value: str) -> list[str]:
+# The `<address>` a header ends with.
+_TRAILING_ADDRESS = re.compile(r"<([^<>\s]+@[^<>\s]+)>\s*\Z")
+
+
+def _parsed(name: str, value: str) -> list[str]:
     """The addresses in one header; none if it cannot be parsed. Anyone can send
     such a header (deeply nested comments or groups), and raising would stop
-    every later run at this mail."""
+    every later run at this mail.
+
+    The strict parser gives up on a whole header over one unquoted display name
+    such as `[ACME] Bob`. Recipients are then read leniently: an extra token has
+    to be a contact's address to matter. For From, where leniency would let a
+    display name pass as the sender, only the trailing `<address>` counts."""
     try:
-        return [address for _, address in getaddresses([value])]
+        found = [address for _, address in getaddresses([value])]
+        if any("@" in address for address in found):
+            return found
+        if name == "from":
+            trailing = _TRAILING_ADDRESS.search(value)
+            return [trailing[1]] if trailing else []
+        return [address for _, address in getaddresses([value], strict=False)]
     except (RecursionError, IndexError, ValueError, MessageError):
         return []
 

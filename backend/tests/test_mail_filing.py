@@ -240,6 +240,37 @@ async def test_a_header_that_cannot_be_parsed_does_not_stop_the_run(
     assert box.gmail.called("history")[-1] == str(box.gmail.history_id)
 
 
+@pytest.mark.parametrize(
+    "sender",
+    ["[ACME] Anna <anna@acme.example>", "info@firma.at <anna@acme.example>"],
+    ids=["brackets", "address as name"],
+)
+async def test_an_odd_display_name_does_not_lose_the_sender(box: Mailbox, sender: str) -> None:
+    await box.contact()
+    box.gmail.add(sender)
+
+    [entry] = await read(box)
+
+    assert entry["direction"] == "inbound"
+
+
+async def test_an_odd_display_name_does_not_drop_the_recipients(box: Mailbox) -> None:
+    anna = await box.contact()
+    maria = await box.contact("Maria", email="maria@kunde.at")
+    box.gmail.sent("info@firma.at <info@firma.at>, maria@kunde.at", cc=f"[ACME] Anna <{ANNA}>")
+
+    [entry] = await read(box)
+
+    assert sorted(entry["contact_ids"]) == sorted([anna["id"], maria["id"]])
+
+
+async def test_a_display_name_does_not_pass_as_the_sender(box: Mailbox) -> None:
+    await box.contact()
+    box.gmail.add(f"{ANNA} <mallory@example.org>")
+
+    assert await read(box) == []
+
+
 async def test_a_malformed_encoded_subject_is_kept_as_it_is(box: Mailbox) -> None:
     await box.contact()
     box.gmail.add(ANNA, subject="=?utf-8?b?abcde?=")

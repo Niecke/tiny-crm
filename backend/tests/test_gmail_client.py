@@ -1,10 +1,13 @@
 """The Gmail client (app/gmail_client.py) against a mocked transport."""
 
+import logging
+
 import httpx2
 import pytest
 
 from app.gmail_client import HistoryExpired, HttpGmailClient, Pacer
 from app.google_client import GoogleApiError
+from app.logging_config import configure_logging
 
 
 def _client(handler: httpx2.MockTransport, pacer: Pacer | None = None) -> HttpGmailClient:
@@ -87,6 +90,19 @@ async def test_the_profile_and_the_send_as_addresses() -> None:
 
     assert await client.profile_history_id("access") == "12"
     assert await client.own_addresses("access") == ["a@x.example", "b@x.example"]
+
+
+async def test_a_search_puts_no_address_in_the_logs(caplog: pytest.LogCaptureFixture) -> None:
+    configure_logging()
+    # Applying the config replaced the root handlers, the capturing one included.
+    logging.getLogger().addHandler(caplog.handler)
+    transport = httpx2.MockTransport(lambda r: httpx2.Response(200, json={}))
+    try:
+        await _client(transport).search("access", "from:maria@example.com")
+    finally:
+        logging.getLogger().removeHandler(caplog.handler)
+
+    assert "maria" not in caplog.text
 
 
 @pytest.mark.parametrize("method", ["headers", "message"])

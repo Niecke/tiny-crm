@@ -25,6 +25,7 @@ from __future__ import annotations
 import logging
 import re
 import time
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -51,6 +52,8 @@ logger = logging.getLogger(__name__)
 BACKFILL_DAYS = 730
 # After this long a run starts no further address; the next run goes on.
 BACKFILL_SECONDS = 600
+# An access token lasts an hour, and a large catch-up takes longer.
+ACCESS_SECONDS = 2700
 
 # These would change the meaning of a Gmail query, so an address holding one is
 # never put into one.
@@ -108,6 +111,7 @@ class _Run:
         user: User,
         sync: GoogleMailSync,
         gmail: GmailClient,
+        refresh: Callable[[], Awaitable[str]],
         access: str,
         own: set[str],
     ) -> None:
@@ -115,7 +119,9 @@ class _Run:
         self.user = user
         self.sync = sync
         self.gmail = gmail
+        self.refresh = refresh
         self.access = access
+        self.access_since = _clock()
         self.own = own
         self.filed = 0
 
@@ -129,6 +135,9 @@ class _Run:
         )
         if on is None:
             raise _TurnedOff
+        if _clock() - self.access_since > ACCESS_SECONDS:
+            self.access = await self.refresh()
+            self.access_since = _clock()
 
     async def file(self, message_id: str, contact: UUID | None = None) -> None:
         self.filed += await file_message(
@@ -231,7 +240,7 @@ async def sync_mail(
             normalize_email(address)
             for address in (*await gmail.own_addresses(access), account.email, user.email)
         }
-        run = _Run(session, user, sync, gmail, access, own)
+        run = _Run(session, user, sync, gmail, lambda: people.refresh(refresh_token), access, own)
         await run.new_mail()
         await run.backfill()
     except _TurnedOff:
