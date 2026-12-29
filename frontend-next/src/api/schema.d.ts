@@ -855,7 +855,8 @@ export interface paths {
          *
          *     Asks for contacts access, with ?mail=true also to read Gmail, offline (a
          *     refresh token, for the CronJob), with the consent screen every time so a
-         *     reconnect gets a fresh token too. Sets a short-lived cookie the callback
+         *     reconnect gets a fresh token too. With ?mail=true the connected account is
+         *     named to Google, as only that one is accepted then. Sets a short-lived cookie the callback
          *     checks the state against.
          */
         get: operations["google_connect_google_connect_get"];

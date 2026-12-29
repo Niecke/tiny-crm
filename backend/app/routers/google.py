@@ -115,6 +115,7 @@ async def google_status(
 async def google_connect(
     response: Response,
     mail: bool = Query(default=False, description="Also ask to read Gmail."),
+    session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
     client: PeopleClient | None = Depends(get_people_client),
 ) -> GoogleConnect:
@@ -122,7 +123,8 @@ async def google_connect(
 
     Asks for contacts access, with ?mail=true also to read Gmail, offline (a
     refresh token, for the CronJob), with the consent screen every time so a
-    reconnect gets a fresh token too. Sets a short-lived cookie the callback
+    reconnect gets a fresh token too. With ?mail=true the connected account is
+    named to Google, as only that one is accepted then. Sets a short-lived cookie the callback
     checks the state against.
     """
     client = _configured(client)
@@ -137,7 +139,9 @@ async def google_connect(
         samesite="lax",
     )
     state = issue_state(user, nonce, mail=mail)
-    return GoogleConnect(authorization_url=client.authorization_url(state, mail=mail))
+    account = await _account(session, user) if mail else None
+    url = client.authorization_url(state, mail=mail, login_hint=account.email if account else None)
+    return GoogleConnect(authorization_url=url)
 
 
 def _back_to_account(outcome: str) -> RedirectResponse:
@@ -160,7 +164,8 @@ async def google_callback(
     Unauthenticated by nature; the `state` says whose account this is, and a
     missing, expired or forged one stores nothing. Always ends on the account
     page, with ?google=connected, ?google=mail_denied (connected, but not
-    allowed to read mail) or ?google=error.
+    allowed to read mail), ?google=other_account (mail was asked for and another
+    account chosen; nothing stored) or ?google=error.
     """
     client = _configured(client)
     asked = read_state(state, nonce)
@@ -176,11 +181,11 @@ async def google_callback(
         logger.info("Google consent for user %s ended without a grant: %s", user_id, error)
         return _done("error")
     try:
-        granted = await connect(session, user_id, client, code, mail=mail)
+        outcome = await connect(session, user_id, client, code, mail=mail)
     except GoogleError as exc:
         logger.warning("Connecting Google for user %s failed: %s", user_id, exc)
         return _done("error")
-    return _done("connected" if granted else "mail_denied")
+    return _done(outcome)
 
 
 def _done(outcome: str) -> RedirectResponse:

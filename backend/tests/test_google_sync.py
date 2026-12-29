@@ -1040,6 +1040,32 @@ async def test_a_reconnect_without_the_scope_or_to_another_account_turns_it_off(
     assert (await _status(client, alice))["mail"]["enabled"] is False
 
 
+async def test_turning_mail_reading_on_does_not_switch_accounts(
+    client: AsyncClient,
+    alice: Account,
+    google: FakeGoogle,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await create_resource(client, alice, "/contacts/", {"name": "Ada", "email": "ada@example.com"})
+    await connect_and_confirm(client, alice)
+    await _synced(client, alice)
+    assert google.login_hint is None
+    links = await _links(session_factory)
+    google.email = "other@gmail.example"
+    google.calls.clear()
+
+    assert (await connect(client, alice, mail=True)).endswith("google=other_account")
+
+    assert google.login_hint == "alice@gmail.example"
+    # Nothing was done in the other account either.
+    assert google.mutations() == []
+    status = await _status(client, alice)
+    assert status["email"] == "alice@gmail.example"
+    assert status["matching_confirmed"] is True
+    assert status["mail"]["enabled"] is False
+    assert links and await _links(session_factory) == links
+
+
 async def test_turning_mail_off_leaves_the_contacts_sync(
     client: AsyncClient, alice: Account, google: FakeGoogle
 ) -> None:

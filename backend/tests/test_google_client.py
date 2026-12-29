@@ -71,6 +71,14 @@ def test_the_consent_url_adds_gmail_only_when_asked() -> None:
         GMAIL_SCOPE,
     }
     assert query["include_granted_scopes"] == ["true"]
+    assert "login_hint" not in query
+
+
+def test_the_consent_url_can_name_the_account() -> None:
+    client = _client(lambda r: httpx2.Response(500))
+    url = client.authorization_url("the-state", mail=True, login_hint="me@example.com")
+
+    assert parse_qs(urlsplit(url).query)["login_hint"] == ["me@example.com"]
 
 
 async def test_the_code_exchange_reads_the_address_from_the_id_token() -> None:

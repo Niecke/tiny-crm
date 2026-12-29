@@ -105,7 +105,9 @@ class Connections:
 class PeopleClient(Protocol):
     """What the sync needs from Google. `access` is a fresh access token."""
 
-    def authorization_url(self, state: str, *, mail: bool) -> str: ...
+    def authorization_url(
+        self, state: str, *, mail: bool, login_hint: str | None = None
+    ) -> str: ...
 
     async def exchange_code(self, code: str) -> GrantedTokens: ...
 
@@ -296,7 +298,7 @@ class HttpPeopleClient(GoogleHttp):
 
     # --- OAuth ------------------------------------------------------------
 
-    def authorization_url(self, state: str, *, mail: bool) -> str:
+    def authorization_url(self, state: str, *, mail: bool, login_hint: str | None = None) -> str:
         query = {
             "client_id": self._client_id,
             "redirect_uri": self._redirect_uri,
@@ -310,6 +312,8 @@ class HttpPeopleClient(GoogleHttp):
             "include_granted_scopes": "true",
             "state": state,
         }
+        if login_hint is not None:
+            query["login_hint"] = login_hint
         return f"{AUTH_URL}?{urlencode(query)}"
 
     async def exchange_code(self, code: str) -> GrantedTokens:

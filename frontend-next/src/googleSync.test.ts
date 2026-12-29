@@ -64,6 +64,7 @@ describe('connectOutcome', () => {
     expect(connectOutcome('connected')?.tone).toBe('success')
     expect(connectOutcome('error')?.tone).toBe('danger')
     expect(connectOutcome('mail_denied')?.text).toMatch(/mail reading stays off/)
+    expect(connectOutcome('other_account')?.text).toMatch(/different Google account/)
     expect(connectOutcome(undefined)).toBeNull()
   })
 })

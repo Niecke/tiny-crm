@@ -25,6 +25,7 @@ import logging
 import re
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from email.errors import MessageError
 from email.header import decode_header, make_header
 from email.utils import getaddresses
 from html.parser import HTMLParser
@@ -85,9 +86,19 @@ def _addresses(headers: Headers, *names: str) -> list[str]:
         normalize_email(_storable(address))
         for name, value in headers
         if name in names
-        for _, address in getaddresses([value])
+        for address in _parsed(value)
     )
     return list(dict.fromkeys(address for address in found if "@" in address))
+
+
+def _parsed(value: str) -> list[str]:
+    """The addresses in one header; none if it cannot be parsed. Anyone can send
+    such a header (deeply nested comments or groups), and raising would stop
+    every later run at this mail."""
+    try:
+        return [address for _, address in getaddresses([value])]
+    except (RecursionError, IndexError, ValueError, MessageError):
+        return []
 
 
 def _decoded(value: str) -> str:
@@ -96,7 +107,7 @@ def _decoded(value: str) -> str:
         return value
     try:
         return str(make_header(decode_header(value)))
-    except (LookupError, ValueError):
+    except (LookupError, ValueError, MessageError):
         return value
 
 
@@ -151,8 +162,10 @@ def _html_to_text(html: str) -> str:
     parser = _PlainText()
     parser.feed(html)
     parser.close()
-    text = re.sub(r" *\n[ \n]*\n *", "\n\n", "".join(parser.parts))
-    return re.sub(r" *\n *", "\n", text).strip()
+    # Split and joined, not matched by a pattern around the line breaks: that
+    # takes quadratic time on a long run of spaces.
+    text = "\n".join(" ".join(line.split()) for line in "".join(parser.parts).split("\n"))
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
 def _leaves(part: dict[str, Any]) -> Iterator[dict[str, Any]]:
@@ -174,7 +187,8 @@ def _decode(part: dict[str, Any]) -> str:
         charset = re.search(r'charset\s*=\s*"?([A-Za-z0-9._:-]+)', content_type, re.IGNORECASE)
         try:
             return raw.decode(charset[1] if charset else "utf-8", errors="replace")
-        except LookupError:
+        # ValueError: codecs such as idna refuse errors="replace".
+        except (LookupError, ValueError):
             return raw.decode("utf-8", errors="replace")
 
 

@@ -2973,7 +2973,7 @@
           "google"
         ],
         "summary": "Google Connect",
-        "description": "The Google consent URL to send the browser to.\n\nAsks for contacts access, with ?mail=true also to read Gmail, offline (a\nrefresh token, for the CronJob), with the consent screen every time so a\nreconnect gets a fresh token too. Sets a short-lived cookie the callback\nchecks the state against.",
+        "description": "The Google consent URL to send the browser to.\n\nAsks for contacts access, with ?mail=true also to read Gmail, offline (a\nrefresh token, for the CronJob), with the consent screen every time so a\nreconnect gets a fresh token too. With ?mail=true the connected account is\nnamed to Google, as only that one is accepted then. Sets a short-lived cookie the callback\nchecks the state against.",
         "operationId": "google_connect_google_connect_get",
         "security": [
           {

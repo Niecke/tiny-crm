@@ -4,6 +4,7 @@
 import hashlib
 import json
 import logging
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -221,6 +222,33 @@ async def test_an_empty_and_an_encoded_subject(box: Mailbox) -> None:
     assert sorted(e["subject"] for e in await read(box)) == ["(no subject)", "Grüße"]
 
 
+@pytest.mark.parametrize(
+    "sender", ["(" * 3000 + ")" * 3000 + " a@b.example", "a:" * 5000], ids=["comments", "groups"]
+)
+async def test_a_header_that_cannot_be_parsed_does_not_stop_the_run(
+    box: Mailbox, sender: str
+) -> None:
+    await box.contact()
+    box.gmail.add(sender)
+    box.gmail.add(ANNA)
+
+    [entry] = await read(box)
+
+    assert entry["direction"] == "inbound"
+    # The cursor moved past both, so neither mail is read again.
+    await read(box)
+    assert box.gmail.called("history")[-1] == str(box.gmail.history_id)
+
+
+async def test_a_malformed_encoded_subject_is_kept_as_it_is(box: Mailbox) -> None:
+    await box.contact()
+    box.gmail.add(ANNA, subject="=?utf-8?b?abcde?=")
+
+    [entry] = await read(box)
+
+    assert entry["subject"] == "=?utf-8?b?abcde?="
+
+
 async def test_a_future_date_means_now(box: Mailbox) -> None:
     await box.contact()
     before = datetime.now(UTC)
@@ -267,7 +295,20 @@ async def test_an_html_only_mail_becomes_plain_text(box: Mailbox) -> None:
     assert entry["notes"] == "Hello Anna,\n\nsee you & bye\n\none\n\ntwo"
 
 
-@pytest.mark.parametrize("charset", ["utf-8", "iso-8859-1", "no-such-charset"])
+async def test_long_runs_of_spaces_in_html_are_collapsed_quickly(box: Mailbox) -> None:
+    await box.contact()
+    # Minutes with a pattern that backtracks over the spaces.
+    html = "<p>a" + "<b> </b>" * 400_000 + "b</p>"
+    box.gmail.add(ANNA, payload=text_part(html, "text/html"))
+    started = time.monotonic()
+
+    [entry] = await read(box)
+
+    assert entry["notes"] == "a b"
+    assert time.monotonic() - started < 30
+
+
+@pytest.mark.parametrize("charset", ["utf-8", "iso-8859-1", "no-such-charset", "idna"])
 async def test_text_is_decoded(box: Mailbox, charset: str) -> None:
     await box.contact()
     part = text_part("Grüße", charset="iso-8859-1" if charset != "utf-8" else "utf-8")
@@ -275,7 +316,7 @@ async def test_text_is_decoded(box: Mailbox, charset: str) -> None:
     box.gmail.add(ANNA, payload=part)
 
     [entry] = await read(box)
-    assert entry["notes"] == ("Gr��e" if charset == "no-such-charset" else "Grüße")
+    assert entry["notes"] == ("Gr��e" if charset in ("no-such-charset", "idna") else "Grüße")
 
 
 async def test_a_mail_without_text_has_no_notes(box: Mailbox) -> None:

@@ -191,6 +191,8 @@ def read_state(state: str, nonce: str | None) -> tuple[UUID, bool] | None:
 
 # --- Connect and disconnect -----------------------------------------------------
 
+ConnectOutcome = Literal["connected", "mail_denied", "other_account"]
+
 
 async def queue_google_deletes(
     session: AsyncSession, user_id: UUID, contact_ids: list[UUID]
@@ -214,7 +216,7 @@ async def queue_google_deletes(
 
 async def connect(
     session: AsyncSession, user_id: UUID, client: PeopleClient, code: str, *, mail: bool = False
-) -> bool:
+) -> ConnectOutcome:
     """Store the grant from the consent screen and find or create the label.
 
     Reconnecting the account the links were made with keeps them, so nothing
@@ -222,9 +224,20 @@ async def connect(
     are not the ones linked, and its first sync needs a dry run of its own.
 
     With `mail` asked for and granted, mail reading is on afterwards; a grant
-    without it turns reading off. False if it was asked for and not granted.
+    without it turns reading off. "mail_denied" if it was asked for and not
+    granted.
+
+    Asking for `mail` never changes which account is connected: a grant for
+    another one stores nothing ("other_account"). It is not revoked either, as
+    that would end the same Google account's grant for another tinyCRM user.
     """
     granted = await client.exchange_code(code)
+    if mail:
+        current = await session.scalar(
+            select(GoogleAccount.email).where(GoogleAccount.user_id == user_id)
+        )
+        if current is not None and current != granted.email:
+            return "other_account"
     label = await client.find_or_create_group(granted.access_token, settings.google_sync_label)
 
     for model in (GoogleContactLink, GooglePendingDelete):
@@ -257,7 +270,7 @@ async def connect(
             reading.last_error = None
             reading.last_failed_at = None
     await session.commit()
-    return granted_mail or not mail
+    return "mail_denied" if mail and not granted_mail else "connected"
 
 
 async def disconnect(session: AsyncSession, user_id: UUID, client: PeopleClient | None) -> bool:

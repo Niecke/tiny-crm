@@ -70,6 +70,7 @@ class FakeGoogle:
         self.refuse_mail = False
         self.mail_granted = False
         self.asked_mail = False
+        self.login_hint: str | None = None
         self._seq = 0
         self._next_id = 0
 
@@ -131,8 +132,9 @@ class FakeGoogle:
 
     # --- OAuth ---------------------------------------------------------------
 
-    def authorization_url(self, state: str, *, mail: bool) -> str:
+    def authorization_url(self, state: str, *, mail: bool, login_hint: str | None = None) -> str:
         self.asked_mail = mail
+        self.login_hint = login_hint
         return f"https://accounts.google.example/auth?state={state}"
 
     async def exchange_code(self, code: str) -> GrantedTokens:

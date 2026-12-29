@@ -7,7 +7,7 @@ Expand only: two new tables, which the previous release ignores.
 `mail_inboxes` is still read by the previous release and stays.
 
 Revision ID: a7c3e9b1d5f2
-Revises: c6e2a9d4f7b1
+Revises: d8f3b1c6a2e4
 Create Date: 2026-12-29 09:00:00.000000
 
 """
@@ -20,7 +20,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "a7c3e9b1d5f2"
-down_revision: str | Sequence[str] | None = "c6e2a9d4f7b1"
+down_revision: str | Sequence[str] | None = "d8f3b1c6a2e4"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

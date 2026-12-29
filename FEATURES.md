@@ -350,7 +350,9 @@ asks for `gmail.readonly` as well. An existing contacts connection keeps working
 without a reconnect. If the Gmail box is left unticked on Google's screen,
 contacts stay connected, reading stays off and the account page says why.
 "Turn off mail reading" leaves the contacts sync and the filed mails alone;
-disconnecting Google, or connecting another account, stops reading too.
+disconnecting Google, or connecting another account, stops reading too. Turning
+reading on cannot switch accounts: Google is told which one is connected, and if
+another is chosen anyway, nothing is stored and the account page says why.
 
 **The run.** The `google-sync` CronJob (every 15 minutes) reads mail after the
 contacts, per user and under its own lock. The first run takes Gmail's history
