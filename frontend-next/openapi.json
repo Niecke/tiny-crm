@@ -2151,7 +2151,8 @@
                     "task",
                     "interaction",
                     "lead_candidate",
-                    "sequence_enrollment"
+                    "sequence_enrollment",
+                    "profile"
                   ],
                   "type": "string"
                 },
@@ -10622,7 +10623,7 @@
           "agent"
         ],
         "summary": "Search",
-        "description": "Contacts, organizations and open deals matching every word of `q`.",
+        "description": "Contacts, organizations, open deals and profiles matching every word of `q`.",
         "operationId": "search_v1_agent_search_get",
         "security": [
           {
@@ -11662,7 +11663,8 @@
             "enum": [
               "contact",
               "organization",
-              "deal"
+              "deal",
+              "profile"
             ],
             "title": "Type"
           },
@@ -23388,7 +23390,8 @@
               "task",
               "interaction",
               "lead_candidate",
-              "sequence_enrollment"
+              "sequence_enrollment",
+              "profile"
             ],
             "title": "Entity Type"
           },
@@ -23490,7 +23493,8 @@
               "task",
               "interaction",
               "lead_candidate",
-              "sequence_enrollment"
+              "sequence_enrollment",
+              "profile"
             ],
             "title": "Entity Type"
           },

@@ -67,8 +67,8 @@ class AgentProposal(Base):
     status: Mapped[str] = mapped_column(String, default="pending", server_default="pending")
 
     # The record an update or archive is about; for a create, the record that
-    # approval made. No foreign key: it points at one of six tables, like
-    # AuditEvent.entity_id.
+    # approval made. No foreign key: it points at the table of entity_type,
+    # like AuditEvent.entity_id.
     target_id: Mapped[UUID | None]
 
     # For a create: the id the record will get when approved, handed to the agent

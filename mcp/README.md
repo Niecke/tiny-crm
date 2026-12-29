@@ -82,8 +82,9 @@ one `POST` each and need a token with the `propose` scope.
 | `tinycrm_propose_interaction_log` | `subject`, `occurred_at`, `reason`, and at least one id in `contact_ids`, `organization_ids` or `deal_ids`; optional `kind` (default `note`), `notes`, `follow_up_days`, `sequence_template_id` | `POST /v1/agent/proposals` |
 | `tinycrm_propose_sequence_enrollment` | `sequence_template_id` (from `tinycrm_list_sequence_templates`), `deal_id`, `reason` | `POST /v1/agent/proposals` |
 
-Search covers contacts, organizations and **open** deals (not won, lost or
-archived ones).
+Search covers contacts, organizations, **open** deals (not won, lost or
+archived ones) and profiles (listings on a platform or with an agency). There is no
+tool that reads a single profile.
 
 ### Example responses
 
