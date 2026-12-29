@@ -7,6 +7,7 @@ import type {
   InteractionRead,
   LeadRead,
   OrganizationRead,
+  ProfileRead,
   ProposalEntity,
   ProposalRead,
   TaskRead,
@@ -21,6 +22,7 @@ import { InteractionForm } from './InteractionForm'
 import { LeadForm } from './LeadForm'
 import { Markdown } from './Markdown'
 import { OrganizationForm } from './OrganizationForm'
+import { ProfileForm } from './ProfileForm'
 import { SequenceEnrollmentForm } from './SequenceEnrollmentForm'
 import { TaskForm } from './TaskForm'
 import { Button } from './ui/Button'
@@ -263,6 +265,7 @@ const recordLinks: Record<Exclude<ProposalEntity, 'sequence_enrollment'>, (id: s
       Open the interaction
     </Link>
   ),
+  profile: (id: string) => <Link to="/profiles/$profileId" params={{ profileId: id }}>Open the profile</Link>,
 }
 
 // What became of a decided proposal.
@@ -444,6 +447,8 @@ function EditForm({
       return <TaskForm {...common} initial={initial as unknown as TaskRead} />
     case 'lead_candidate':
       return <LeadForm {...common} initial={initial as unknown as LeadRead} />
+    case 'profile':
+      return <ProfileForm {...common} initial={initial as unknown as ProfileRead} />
     case 'sequence_enrollment':
       return (
         <SequenceEnrollmentForm

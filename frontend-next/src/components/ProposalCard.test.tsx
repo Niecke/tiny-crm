@@ -232,3 +232,33 @@ describe('ProposalCard sequence enrollment', () => {
     expect(screen.getByRole('link', { name: 'Open the deal' })).toBeInTheDocument()
   })
 })
+
+describe('ProposalCard profile', () => {
+  const profile = {
+    ...update,
+    entity_type: 'profile',
+    action: 'create',
+    target_id: null,
+    proposed_payload: { name: 'freelancermap', type: 'job_board', organization_id: 'o1' },
+    current: null,
+    target_label: null,
+  } as ProposalRead
+  const card = (proposal: ProposalRead) =>
+    render(
+      <ul>
+        <ProposalCard proposal={proposal} labels={{ o1: 'ACME GmbH' }} onApprove={() => {}} onReject={() => {}} />
+      </ul>,
+    )
+
+  test('words the type and names the company', () => {
+    card(profile)
+    expect(screen.getByText('Job board / project platform')).toBeInTheDocument()
+    expect(screen.getByText('ACME GmbH')).toBeInTheDocument()
+    expect(screen.queryByText('job_board')).toBeNull()
+  })
+
+  test('an approved one links to the profile', () => {
+    card({ ...profile, status: 'approved', target_id: 'pr1' } as ProposalRead)
+    expect(screen.getByRole('link', { name: 'Open the profile' })).toBeInTheDocument()
+  })
+})
