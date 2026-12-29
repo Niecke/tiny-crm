@@ -469,25 +469,3 @@ async def test_sending_a_letter_on_a_reused_interaction_makes_the_lead_contacted
     )
     assert sent.status_code == 200, sent.text
     assert (await _status(session_factory, lead))[0] == "contacted"
-
-
-async def test_converting_a_capture_with_a_sent_mail_makes_the_lead_contacted(
-    client: AsyncClient, session_factory: async_sessionmaker[AsyncSession], alice: Account
-) -> None:
-    org = await _org(session_factory, alice)
-    lead = await _lead(session_factory, alice, org)
-    contact = await _contact(session_factory, alice, org)
-    capture = await create_resource(client, alice, "/captures/", {"raw": "Erika Muster"})
-
-    response = await client.post(
-        f"/captures/{capture['id']}/convert",
-        json={
-            "contact_id": str(contact),
-            "deal": {"title": "Outreach - Erika"},
-            "interaction": {"kind": "email", "subject": "Wrote to Erika"},
-        },
-        headers=alice.headers,
-    )
-
-    assert response.status_code == 201, response.text
-    assert (await _status(session_factory, lead))[0] == "contacted"

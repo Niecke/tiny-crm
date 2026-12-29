@@ -60,8 +60,8 @@ def require_live(row: Archivable, label: str) -> None:
     """Refuse to change an archived record.
 
     409 rather than 404 or 422: the row exists and the request is well formed,
-    the state is simply wrong — the same answer a capture gives when it is
-    converted twice.
+    the state is simply wrong — the same answer a proposal gives when it is
+    decided twice.
     """
     if row.archived_at is not None:
         raise HTTPException(status_code=409, detail=f"{label} is archived")

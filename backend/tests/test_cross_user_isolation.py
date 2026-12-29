@@ -87,10 +87,10 @@ RESOURCES = [
         {"name": "Renamed by Bob"},
     ),
     Resource(
-        "captures",
-        "/captures/",
-        _json_creator("/captures/", {"raw": "Ada Lovelace"}),
-        {"name": "Renamed by Bob"},
+        "notes",
+        "/notes/",
+        _json_creator("/notes/", {"body": "Ada Lovelace"}),
+        {"body": "Rewritten by Bob"},
     ),
     Resource(
         "organizations",

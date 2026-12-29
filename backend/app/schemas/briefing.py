@@ -58,17 +58,6 @@ class BriefingWatch(BaseModel):
     days_late: int
 
 
-class BriefingCapture(BaseModel):
-    id: UUID
-    # The parsed name, or the raw text when parsing found none.
-    display_name: str
-    url: str | None
-    note: str | None
-    created_at: datetime
-    # Calendar days since it was captured; 0 for today.
-    days_waiting: int
-
-
 class BriefingDeal(BaseModel):
     id: UUID
     title: str
@@ -145,7 +134,6 @@ class BriefingRead(BaseModel):
     interactions_today: list[BriefingInteraction]
     unconfirmed_interactions: list[BriefingInteraction]
     watches_due: list[BriefingWatch]
-    captures_waiting: list[BriefingCapture]
     # Open deals with no open task and nothing planned, longest in stage first.
     stalled_deals: list[BriefingDeal]
     # In play, expected close before today, furthest past first — the same

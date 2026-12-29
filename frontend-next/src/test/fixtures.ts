@@ -6,6 +6,7 @@ import type {
   DealRead,
   LeadRead,
   LetterRead,
+  NoteRead,
   OutreachMetrics,
   ProfileRead,
   SequenceEnrollmentRead,
@@ -354,5 +355,18 @@ export const enrollment = (overrides: Partial<SequenceEnrollmentRead> = {}): Seq
       finished_at: null,
     },
   ],
+  ...overrides,
+})
+
+export const note = (overrides: Partial<NoteRead> = {}): NoteRead => ({
+  id: 'note-1',
+  body: 'Met at the meetup',
+  title: 'Met at the meetup',
+  contact_id: null,
+  organization_id: null,
+  deal_id: null,
+  created_at: '2026-11-01T08:00:00Z',
+  updated_at: '2026-11-01T08:00:00Z',
+  version: 1,
   ...overrides,
 })

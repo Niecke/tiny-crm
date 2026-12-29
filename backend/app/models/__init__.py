@@ -22,7 +22,6 @@ from app.auth.api_tokens import ApiToken
 from app.auth.calendar_feed import CalendarFeed
 from app.models import next_step  # noqa: F401
 from app.models.business_card import BusinessCardScanRow
-from app.models.capture import Capture
 from app.models.card_limits import CardLimits
 from app.models.contact import Contact
 from app.models.deal import Deal, DealStageEvent
@@ -35,6 +34,7 @@ from app.models.interaction import Interaction
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.letter import Letter
 from app.models.letter_sender import CompanySettings, UserLetterSender
+from app.models.note import Note
 from app.models.organization import Organization
 from app.models.paperless import PaperlessHandover
 from app.models.profile import Profile
@@ -56,7 +56,6 @@ __all__ = [
     "AuditEvent",
     "BusinessCardScanRow",
     "CalendarFeed",
-    "Capture",
     "CardLimits",
     "CompanySettings",
     "Contact",
@@ -75,6 +74,7 @@ __all__ = [
     "LeadCandidate",
     "Letter",
     "MailInbox",
+    "Note",
     "Organization",
     "PaperlessHandover",
     "Profile",

@@ -376,7 +376,6 @@ function OutcomeSide({ rows }: { rows: MoneyByCurrency[] }) {
 
 function Attention({ data }: { data: DashboardMetrics }) {
   const { attention } = data
-  const captureAge = attention.captures_waiting.oldest_days
 
   return (
     <Panel title="What is rotting" when="Now">
@@ -396,12 +395,6 @@ function Attention({ data }: { data: DashboardMetrics }) {
           row={attention.unconfirmed_interactions}
           label="Planned interactions never confirmed"
           link={{ to: '/' }}
-        />
-        <AttentionItem
-          row={attention.captures_waiting}
-          label="Captures waiting"
-          hint={captureAge != null && captureAge > 0 ? `oldest ${daysText(captureAge)}` : undefined}
-          link={{ to: '/inbox' }}
         />
         <AttentionItem
           row={attention.revisit_deals}
@@ -464,14 +457,6 @@ function Activity({ data }: { data: DashboardMetrics }) {
             <li>
               <span className="label">Deals opened</span>
               <span className="row-side">{activity.deals_opened}</span>
-            </li>
-            <li>
-              <span className="label">Captures converted</span>
-              <span className="row-side">{activity.captures_converted}</span>
-            </li>
-            <li>
-              <span className="label">Captures dismissed</span>
-              <span className="row-side">{activity.captures_dismissed}</span>
             </li>
             <li>
               <span className="label">Tasks created</span>

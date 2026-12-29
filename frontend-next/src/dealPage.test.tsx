@@ -7,7 +7,7 @@ import type { ReactNode } from 'react'
 import { describe, expect, test, vi } from 'vitest'
 import type { DealRead, TaskRead } from './api/types'
 import { routeTree } from './routeTree.gen'
-import { deal, interaction, letter, me, task } from './test/fixtures'
+import { deal, interaction, letter, me, note, task } from './test/fixtures'
 import { withQueryClient } from './test/query'
 import { http, server, testApi } from './test/server'
 
@@ -46,7 +46,7 @@ const page = <T,>(items: T[]) => ({ items, total: items.length, skip: 0, limit: 
 // The deal and everything linked to it. Returns how often each linked list was
 // asked for; a test overrides single handlers with a later server.use().
 function fakeApi(d: DealRead, { tasks = [task()] }: { tasks?: TaskRead[] } = {}) {
-  const requests = { tasks: 0, interactions: 0, documents: 0, letters: 0, projects: 0 }
+  const requests = { tasks: 0, interactions: 0, documents: 0, letters: 0, projects: 0, notes: 0 }
   server.use(
     http.get('/users/me', ({ response }) => response(200).json(me())),
     http.get('/deals/{deal_id}', ({ response }) => response(200).json(d)),
@@ -69,6 +69,10 @@ function fakeApi(d: DealRead, { tasks = [task()] }: { tasks?: TaskRead[] } = {})
     http.get('/projects/', ({ response }) => {
       requests.projects++
       return response(200).json(page([project]))
+    }),
+    http.get('/notes/', ({ response }) => {
+      requests.notes++
+      return response(200).json(page([note({ deal_id: 'deal-1', deal_title: 'Platform migration' })]))
     }),
     http.get('/sequences/enrollments', ({ response }) => response(200).json(page([]))),
     http.get('/sequences/templates', ({ response }) => response(200).json(page([]))),
@@ -109,7 +113,7 @@ describe('deal page', () => {
   HTMLElement.prototype.scrollIntoView = () => undefined
 
   test(
-    'the header and all five counts show without opening a tab',
+    'the header and all six counts show without opening a tab',
     async () => {
       fakeApi(deal({ stage: 'won', is_open: false, is_won: true, organization_id: 'org-1', organization_name: 'ACME' }))
       renderDealPage()
@@ -124,6 +128,31 @@ describe('deal page', () => {
       await countsOn('Documents', 0)
       await countsOn('Letters', 1)
       await countsOn('Projects', 1)
+      await countsOn('Notes', 1)
+      await openTab('Notes')
+      expect(screen.getByRole('link', { name: 'Met at the meetup' })).toHaveAttribute('href', '/notes/note-1')
+      expect(screen.getByRole('button', { name: 'Add note' })).toBeInTheDocument()
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'pages through more notes than one page holds',
+    async () => {
+      fakeApi(deal())
+      server.use(
+        http.get('/notes/', ({ request, response }) => {
+          const skip = Number(new URL(request.url).searchParams.get('skip') ?? 0)
+          const title = skip ? 'The oldest one' : 'The newest one'
+          return response(200).json({ items: [note({ id: `n-${skip}`, body: title, title })], total: 26, skip, limit: 25 })
+        }),
+      )
+      renderDealPage()
+      await loaded()
+      await countsOn('Notes', 26)
+      await openTab('Notes')
+      await userEvent.click(screen.getByRole('button', { name: /Next/ }))
+      expect(await screen.findByRole('link', { name: 'The oldest one' }, wait)).toBeInTheDocument()
     },
     TIMEOUT,
   )
@@ -142,7 +171,7 @@ describe('deal page', () => {
       )
       renderDealPage()
       await loaded()
-      for (const name of ['Letters', 'Projects', 'Documents', 'Interactions', 'Tasks']) {
+      for (const name of ['Letters', 'Projects', 'Notes', 'Documents', 'Interactions', 'Tasks']) {
         await openTab(name)
         expect(tab(name)).toHaveAttribute('aria-selected', 'true')
       }
@@ -150,7 +179,7 @@ describe('deal page', () => {
       await screen.findByRole('link', { name: 'Zweiter Blick' })
       // Time for a refetch to reach the fake.
       await delay(100)
-      expect(requests).toEqual({ tasks: 1, interactions: 1, documents: 1, letters: 1, projects: 1 })
+      expect(requests).toEqual({ tasks: 1, interactions: 1, documents: 1, letters: 1, projects: 1, notes: 1 })
     },
     TIMEOUT,
   )
@@ -355,7 +384,7 @@ describe('deal page', () => {
       await screen.findByRole('link', { name: 'Zweiter Blick' })
       // Time for a second request to reach the fake.
       await delay(100)
-      expect(requests).toEqual({ tasks: 1, interactions: 1, documents: 1, letters: 1, projects: 1 })
+      expect(requests).toEqual({ tasks: 1, interactions: 1, documents: 1, letters: 1, projects: 1, notes: 1 })
     },
     TIMEOUT,
   )

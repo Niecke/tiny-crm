@@ -50,7 +50,7 @@ from app.mail import Mail, render_mail
 # `Interaction.projects` unable to resolve "Project" and the first query
 # fails. See app/models/__init__.py — the API is only safe here because it
 # imports every router.
-from app.models import Capture, Deal, Interaction, Task, Watch
+from app.models import Deal, Interaction, Task, Watch
 from app.models.deal import IN_PLAY_STAGES, OPEN_STAGES, overdue_on, revisit_due_on
 from app.models.next_step import next_step_exists
 from app.models.sequence import SequenceEnrollment, SequenceEnrollmentStep
@@ -181,14 +181,9 @@ class Briefing:
     # (the API's `?due=true`): a source due at 15:00 belongs in the 07:00
     # briefing, not in tomorrow's as overdue.
     watches_due: list[Watch] = field(default_factory=list)
-    # Captures still waiting to be worked, oldest first. No date filter, unlike
-    # everything above: a capture has no due date, which is exactly why it
-    # needs to be here. Nothing else in the app would ever surface one, so an
-    # inbox nobody opens is invisible until the names in it are cold.
-    captures_waiting: list[Capture] = field(default_factory=list)
     # Open deals with no open task and nothing planned from today on, longest
-    # in their stage first. The same blind spot as a capture: no date of its
-    # own, so nothing else would ever bring it up again.
+    # in their stage first. No date of their own, so
+    # nothing else would ever bring them up again.
     stalled_deals: list[Deal] = field(default_factory=list)
     # In play, with an expected close date before today, furthest past first
     # (#117). A forecast that has expired reads exactly like one that has not
@@ -247,7 +242,6 @@ class Briefing:
             or self.interactions_today
             or self.unconfirmed_interactions
             or self.watches_due
-            or self.captures_waiting
             or self.stalled_deals
             or self.overdue_deals
             or self.tender_deadlines
@@ -273,7 +267,6 @@ class BriefingQueries:
     interactions_today: Select[tuple[Interaction]]
     unconfirmed_interactions: Select[tuple[Interaction]]
     watches_due: Select[tuple[Watch]]
-    captures_waiting: Select[tuple[Capture]]
     stalled_deals: Select[tuple[Deal]]
     overdue_deals: Select[tuple[Deal]]
     tender_deadlines: Select[tuple[Deal]]
@@ -309,9 +302,6 @@ def briefing_queries(user_id: UUID, window: DayWindow) -> BriefingQueries:
             live(Watch),
         )
         .order_by(Watch.next_due_at.asc(), Watch.id.asc()),
-        captures_waiting=select(Capture)
-        .where(Capture.user_id == user_id, Capture.status == "new", live(Capture))
-        .order_by(Capture.created_at.asc(), Capture.id.asc()),
         # Planned from the start of today, not from this instant: a meeting
         # earlier today that is still unconfirmed is in the calendar section
         # above, so the deal it is about has not been forgotten. And the
@@ -420,7 +410,6 @@ async def gather_briefing(session: AsyncSession, user: User, window: DayWindow) 
         interactions_today=list(await session.scalars(queries.interactions_today)),
         unconfirmed_interactions=list(await session.scalars(queries.unconfirmed_interactions)),
         watches_due=list(await session.scalars(queries.watches_due)),
-        captures_waiting=list(await session.scalars(queries.captures_waiting)),
         stalled_deals=list(await session.scalars(queries.stalled_deals)),
         overdue_deals=list(await session.scalars(queries.overdue_deals)),
         tender_deadlines=list(await session.scalars(queries.tender_deadlines)),
@@ -552,8 +541,8 @@ def _plain_text(line: Line) -> str:
 
 
 def _html(line: Line) -> Markup:
-    """A line as HTML. Only http and https addresses become links: a capture's
-    or a watch's URL is whatever was typed in, and `javascript:` is a URL too."""
+    """A line as HTML. Only http and https addresses become links: a watch's
+    URL is whatever was typed in, and `javascript:` is a URL too."""
     out: list[Markup] = []
     for span in line:
         text = Markup.escape(span.text)
@@ -616,29 +605,10 @@ def _watch_line(watch: Watch, window: DayWindow) -> Line:
     return _join(parts)
 
 
-def _capture_line(capture: Capture, window: DayWindow) -> Line:
-    """One waiting capture: who, the link, and how long it has sat there.
-
-    The age is the part that matters. "3 waiting" is a healthy inbox on a
-    Tuesday and a broken habit if the oldest is from March, and a name captured
-    six weeks ago is a name the person no longer remembers giving.
-    """
-    label = capture.display_name
-    parts = [_anchor(capture.url, label) if capture.url else _strong(label)]
-    if capture.note:
-        parts.append(_plain(capture.note))
-    # Days since it was captured. `days_late` measures calendar days before
-    # today, which is the same question asked of a creation date.
-    if waiting := window.days_late(capture.created_at):
-        parts.append(_em("waiting 1 day" if waiting == 1 else f"waiting {waiting} days"))
-    return _join(parts)
-
-
 def _stalled_deal_line(deal: Deal, window: DayWindow) -> Line:
     """One deal nobody is working: what, with whom, and how long it has sat.
 
-    Built like `_capture_line`, and for the same reason the age is the point:
-    a deal two days into `lead` is a deal just entered, one six weeks into
+    The age is the point: a deal two days into `lead` is a deal just entered, one six weeks into
     `proposal` is one the other side has stopped thinking about.
     """
     parts = [_strong(deal.title)]
@@ -836,10 +806,6 @@ def briefing_sections(briefing: Briefing, app_url: str | None = None) -> list[Se
         ),
         Section("Sources to sweep", [_watch_line(w, window) for w in briefing.watches_due]),
         Section(
-            "People to write to",
-            [_capture_line(c, window) for c in briefing.captures_waiting],
-        ),
-        Section(
             "Deals with no next step",
             [_stalled_deal_line(d, window) for d in briefing.stalled_deals],
         ),
@@ -891,7 +857,6 @@ def briefing_summary(briefing: Briefing) -> str:
             (len(briefing.interactions_today), "on the calendar"),
             (len(briefing.unconfirmed_interactions), "unconfirmed"),
             (len(briefing.watches_due), "to sweep"),
-            (len(briefing.captures_waiting), "to write"),
             (len(briefing.stalled_deals), "with no next step"),
             (len(briefing.overdue_deals), "past expected close"),
             (len(briefing.revisit_deals), "to revisit"),

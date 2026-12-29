@@ -12,16 +12,17 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.archive import Record
+from app.audit import entity_type as entity_type_of
 from app.auth import current_active_user
 from app.auth.users import User
 from app.db import count_rows, get_session
 from app.models import (
     AuditEvent,
-    Capture,
     Contact,
     Deal,
     Document,
     Interaction,
+    Note,
     Organization,
     Profile,
     Project,
@@ -43,7 +44,7 @@ MODELS: dict[str, type[Record]] = {
     "document": Document,
     "watch": Watch,
     "profile": Profile,
-    "capture": Capture,
+    "note": Note,
 }
 
 
@@ -67,7 +68,7 @@ async def list_history(
 
     q = select(AuditEvent).where(
         AuditEvent.user_id == user.id,
-        AuditEvent.entity_type == entity_type,
+        AuditEvent.entity_type == entity_type_of(row),
         AuditEvent.entity_id == entity_id,
     )
     total = await count_rows(session, q)

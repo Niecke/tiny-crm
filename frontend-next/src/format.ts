@@ -36,14 +36,6 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-// Whole calendar days from `iso` to today, in the browser's timezone: captured
-// yesterday at 23:50 is one day ago this morning, as the briefing counts it.
-export function daysSince(iso: string, now: Date = new Date()): number {
-  const then = new Date(iso)
-  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
-  return Math.max(0, Math.round((startOfDay(now) - startOfDay(then)) / 86_400_000))
-}
-
 // A date without a time ("2026-09-26", a birthday or a project's start), in
 // the browser's locale. Parsed as local midnight: `new Date("2026-09-26")` is
 // UTC midnight, which is the day before anywhere west of Greenwich.

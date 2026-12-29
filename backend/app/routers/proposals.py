@@ -152,7 +152,7 @@ async def list_proposals(
     )
 
 
-# Declared above /{proposal_id} routes, as in app/routers/captures.py: a UUID
+# Declared above /{proposal_id} routes, because a UUID
 # path parameter would otherwise answer "count" with a 422.
 @router.get("/count", response_model=ProposalCount)
 async def count_proposals(

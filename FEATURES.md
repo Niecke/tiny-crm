@@ -27,7 +27,7 @@ deploy it is in
 | **Interaction** | One touchpoint: call, meeting, email, note. Past = log, future = plan. | contacts, organizations, deals, projects |
 | **Project** | A named piece of work with a start and end. | deal (FK), contacts, tasks, documents, interactions |
 | **Document** | A file in S3 with metadata and a preview. | contacts, organizations, deals, projects |
-| **Capture** | A name or a link parked in seconds, waiting to be worked into a lead. | contact + deal (FK, once worked) |
+| **Note** | Free text written in seconds, linked now, later or never. | contact, organization, deal (FKs) |
 | **Watch** | A source you check on a cadence: job board, careers page, tender portal. | organization (FK), watch checks |
 | **WatchCheck** | One append-only sweep of one watch. | watch, created deal / task |
 | **Profile** | A platform profile or agency listing, reviewed on a cadence. | organization + contact (FK), review tasks |
@@ -94,7 +94,7 @@ outside) is how many days of silence make the contact due on `/keep-in-touch`.
 *becomes* a customer or a partner (`relation_type` or `lifecycle_status`
 changes to it, and it was neither before) gets 90 days if the request does not send the interval itself
 and none is set; an explicit `null` stays off. This applies to create, update,
-an approved agent proposal, converting a capture and the business-card import. Stopping a contact does not outlast a later change to customer or partner: the empty interval is filled with 90 days again. A merge fills a blank
+an approved agent proposal and the business-card import. Stopping a contact does not outlast a later change to customer or partner: the empty interval is filled with 90 days again. A merge fills a blank
 interval from the duplicate, but not on a survivor that was stopped, and never
 copies the two dates. The contact form has a "Keep in touch" select (Off / 30 /
 90 / 180 / 365 days, an interval that is not a preset is shown as its own
@@ -124,12 +124,11 @@ constraint, and nothing refuses a second copy of a person.
 the caller's live contacts that may be the same person — the same email (either
 address, ignoring case and surrounding spaces) or a similar name (pg_trgm
 `similarity() ≥ 0.5`, `NAME_SIMILARITY` in `routers/contacts.py`) — email
-matches first. Neither parameter is a 422. The inbox triage panel and the new
-contact form ask it as you type (the second email when the first is empty) and show "Possibly already a contact"; triage
-offers **Use this contact**, which switches to "Already a contact" with it
-picked, the new-contact form a link to each match. `POST /contacts/{id}/merge`
+matches first. Neither parameter is a 422. The new
+contact form asks it as you type (the second email when the first is empty) and shows "Possibly already a contact", with a
+link to each match. `POST /contacts/{id}/merge`
 with `{"duplicate_id": …}` folds the duplicate into `{id}`, the contact kept,
-in one transaction: its deals, tasks and captures and its interaction, document
+in one transaction: its deals, tasks and notes and its interaction, document
 and project links move over (a record linked to both ends up linked once), the
 kept contact's empty fields are filled from the duplicate (the rate only as a
 pair; the two email and the two phone slots as a set, so an address is neither
@@ -452,7 +451,7 @@ stage endpoint and PATCH route through it): arriving in a decided stage stamps
 `closed_at`, pins `probability` to 100 or 0, and decides whether `lost_reason`
 may exist. Sending a `lost_reason` with any stage but `lost` is a 422; one
 already stored on a deal being won or reopened is cleared. Deals created from a
-capture or a watch sweep go through it too. Reopening a decided deal clears
+watch sweep go through it too. Reopening a decided deal clears
 the pinned 100/0, so it falls back to its stage default; a probability sent
 with the reopen is kept as typed.
 
@@ -482,8 +481,7 @@ have NULL there rather than a category guessed from their free text.
 
 **Where it came from.** `source` is the same closed set as `Contact.source`
 (`referral` · `inbound` · `outbound` · `event` · `job_board` · `tender_portal`
-· `other`). A deal converted from a capture takes the capture's source, or the
-contact's when the capture has none; `POST /deals` with a `contact_id` and no
+· `other`). `POST /deals` with a `contact_id` and no
 `source` takes the contact's (a `source` in the body, `null` included, wins).
 Watch sweeps and the CSV import leave it empty. "Where did the wins come from?"
 is `GROUP BY source`. The deal form, the Lost dialog and the deal page carry
@@ -790,8 +788,7 @@ Attaches many-to-many to **contacts, organizations, deals and projects**.
 **Log this email** (#131). No mailbox is synced: the contact page has a **Log
 this email** button that opens the interaction form as a Mail linked to that
 contact, outbound and dated now, with a deal optionally picked there. It posts
-the ordinary `POST /interactions/`; `/captures/{id}/convert` uses the same
-create path but files no follow-up task. It is offered whatever the contact's
+the ordinary `POST /interactions/`; It is offered whatever the contact's
 first-contact basis, since it records a mail rather than sending one; where
 that basis or "do not contact" forbids email, *After sending* starts on
 *Nothing*.
@@ -940,67 +937,41 @@ what it receives.
 
 ---
 
-## Captures — the inbox
+## Notes
 
-`GET|POST /captures/` · `GET /captures/count` · `GET|PATCH|DELETE /captures/{id}`
-· `POST /captures/{id}/convert` · `POST /captures/{id}/dismiss`
+`GET|POST /notes/` · `GET|PATCH|DELETE /notes/{id}`
+· `POST /notes/{id}/archive` · `POST /notes/{id}/restore`
 
-Somewhere to put a person in two seconds, before there is time to decide
-anything about them. `raw` (required) is the one line that was typed, pasted or
-shared; `name` and `url` are pulled out of it by `app/captures.py`; `note`,
-`source` and the triage links are the rest.
+Somewhere to write something down in two seconds, before there is time to decide
+what it is about. Only `body` is required: 1 to 20,000 characters, trimmed at
+both ends, line breaks kept. `contact_id`, `organization_id` and `deal_id` are
+optional and independent, set at once or later; a missing or foreign id is a
+404. Deleting a linked record leaves the note, without that link. The first line
+is the note's title.
 
-**A table of its own, not a half-filled contact.** A `Contact` needs a name and
-rewards a dozen more fields, so a bare profile URL could not be filed as one
-without inventing a name for it. Worse, the filters that make the contact list
-useful — `lifecycle_status`, `works_with_freelancers` — read as "never asked" on
-a stub, which is indistinguishable from a real answer.
+**Not an interaction.** An interaction has a time and a direction and feeds
+last-contact, keep-in-touch and data-retention rules; a jotted note moves none
+of them. Nor is a note a queue item: there is no status and no waiting count,
+and an unlinked note is a normal state. `?unlinked=true` answers "what have I
+not filed yet?".
 
-**`raw` is never rewritten.** That is what makes the parser safe to get wrong:
-the name and the link are guesses, editable and occasionally nonsense, but what
-was actually in hand at the moment of capture survives all of it. Editing a
-capture later does not re-run the parser either — by then the name on the row is
-the corrected one.
+The list is newest first and paged, with `search`, `contact_id`,
+`organization_id`, `deal_id`, `unlinked` and `archived`. `PATCH` sets or clears
+each link on its own, honours `version` (409 when stale), refuses an archived
+note (409) and `body: null` (422).
 
-**What the parser does**, in order: lift the first `http(s)` token out as the
-url; whatever text is left becomes the name, in either order; if nothing is
-left and the link is a `linkedin.com/in/` or `xing.com/profile/` slug, title-case
-it into a suggested name, dropping a trailing id; no link at all and the whole
-line is the name. A slug from any other host yields no name — an honest blank
-beats a confident guess at a person's name.
+**In the app.** The **Quick note** button (sidebar; floating on a phone) takes
+several lines: Enter makes a new one, Ctrl/⌘+Enter or **Save** saves. The
+dialog stays open and offers **Undo** (archive, then delete) and **Open** for
+the last one. `/notes` lists them, a note's page is its form, with the web
+addresses in the text as links. A contact's timeline includes its notes
+(filter **Notes**), organization and deal pages have a **Notes** tab, and each
+of the three has **Add note**.
 
-**Status is one column** — `new` / `converted` / `dismissed` — and moves only
-through `/convert` and `/dismiss`, never through PATCH. The same funnel
-`Deal.stage` has, so arriving at an ending always stamps what that ending
-implies. `triaged_at` is a timestamp beside it, not a second source of truth.
-
-**`POST /{id}/convert` is one transaction**: the person (a new contact at
-`lifecycle_status: lead`, or an existing `contact_id` — exactly one, else 422),
-optionally a deal at stage `lead` against them, and optionally the interaction
-recording that they were written to. The four belong together: a contact created
-without its deal is a name nobody follows up, and a deal created without the
-capture being stamped comes straight back in tomorrow's inbox. The response
-carries all four so the triage screen can advance without a second request.
-
-**Converting twice is a 409**, not a second deal. That is the quiet duplicate
-that only surfaces when you write to someone for the second time. A refused
-convert leaves the capture `new`, never half-worked.
-
-**Dismissing keeps the row.** "I looked at this and said no" is an answer, and an
-inbox that forgets its own rejections offers them again next month. `DELETE` is
-for a typo, which is not a decision — it is what Undo in the quick-add box calls.
-A capture still `new` is the one record that can be deleted without archiving it
-first (see Archive instead of delete): nothing has been made of it and nothing
-points at it. Once worked, it is erased like everything else.
-
-**Oldest first**, always: an inbox is a queue to empty, not a feed to scroll, and
-newest-first would bury exactly the captures going stale. `?status=all` widens
-the list to what has already been worked; `?search=` matches `raw` as well as
-`name`, because half the rows have no name to be found by.
-
-**No unique constraint on anything.** The same person may well be captured twice
-from two places, and refusing the second at the moment of capture is the opposite
-of frictionless. Triage warns instead: see "Duplicates and merge" under Contacts.
+**It replaced the Inbox** (#623). Each inbox entry became a note with the same
+id: the captured line, plus the guessed name, link and note where the line did
+not already contain them; dismissed entries are archived notes. The table is
+still called `captures`.
 
 ---
 
@@ -1132,8 +1103,7 @@ letter or mail on one of its deals, or a letter with a sent date) becomes
 **Contacted by sending** (#568). A candidate that is `checked` and linked becomes
 `contacted`, with the date of the interaction, when a done, outbound `letter` or
 `email` is logged on a deal of its organization, when a planned one is marked
-done, when a letter is marked as sent and when a capture is converted with such
-a message. A candidate that is already `contacted` keeps its date, and a `dnc`
+done, and when a letter is marked as sent. A candidate that is already `contacted` keeps its date, and a `dnc`
 candidate does not change.
 
 **Backfill.** `python -m app.cli link-leads EMAIL` links the candidates that
@@ -1274,15 +1244,14 @@ review tasks, unlinked.
 ## Search — one box over everything
 
 `GET /search/?q=` looks through contacts, organizations, deals, tasks,
-interactions, projects, documents, watches, profiles and captures at once (#126), and
+interactions, projects, documents, watches, profiles and notes at once (#126), and
 answers with one group per type: the best few hits and how many there are.
 `?type=` with `skip`/`limit` pages through one type. A query needs at least
 two characters: one matches most of every table and no index helps it look.
 
 - **Every column, not just the name.** Each table has a search document, its
   text columns joined (`app/models/search.py`): a contact by email, phone,
-  job title, address, notes or tag; a capture by its raw line, link or note,
-  whatever its status. Phone numbers are also held digits-only, so "664123"
+  job title, address, notes or tag; a note by any part of its text. Phone numbers are also held digits-only, so "664123"
   finds "+43 664 123 45 67".
 - **Substring, every term.** Each word typed must appear somewhere in the
   row (`ILIKE '%term%'`, wildcards escaped), so "anna acme" narrows rather
@@ -1309,7 +1278,7 @@ same field sits at the top of the menu.
 ## Archive instead of delete
 
 Every record type — contact, organization, deal, task, interaction, project,
-document, watch, profile, capture — is put away rather than removed (#140).
+document, watch, profile, note — is put away rather than removed (#140).
 `POST /{type}/{id}/archive` stamps `archived_at`; `POST /{type}/{id}/restore`
 clears it. Both can be repeated without harm, and archiving twice keeps the
 first date.
@@ -1323,8 +1292,7 @@ first date.
 - **Still there by its id.** `GET /{type}/{id}` answers as before, with
   `archived_at` set. That is the point: an interaction with an archived contact
   still names them, where a delete left it naming nobody.
-- **Read-only.** Any change — `PATCH`, a deal's stage, a watch's sweep, working
-  a capture, replacing a document's file — is a **409** until it is restored. A
+- **Read-only.** Any change — `PATCH`, a deal's stage, a watch's sweep, replacing a document's file — is a **409** until it is restored. A
   document's file stays readable and downloadable.
 - **Nothing cascades.** Archiving a company leaves its people on the contact
   list, still filed under it; archiving a contact leaves their tasks open.
@@ -1339,15 +1307,14 @@ deal can show up as stalled.
 as before — links become `SET NULL` or lose their join row — and it is the
 erase path (Personal data, below). It answers **409 unless the record was
 archived first**: two steps, because it is the one that cannot be undone. The
-exception is a capture nobody has worked yet (Captures, above), and an approved
+exception is an approved
 data-retention deletion (Personal data, below). There is no
 automatic purge of the archive; how long data is kept is written down under
 Personal data (GDPR).
 
 In the app, a record page offers **Archive** where Delete used to be. An
 archived record shows a notice with **Restore** and **Delete permanently** in
-place of its edit controls, and each list has an **Archived** switch (a fourth
-tab in the inbox).
+place of its edit controls, and each list has an **Archived** switch.
 
 ---
 
@@ -1452,7 +1419,7 @@ the export reads every table, and the erase is archive-then-`DELETE`.
 downloads `tinycrm-export-<date>.zip`. It holds one JSON file per record type —
 `contacts`, `organizations`, `deals`, `deal_stage_events`, `letters`, `tasks`,
 `interactions`, `projects`, `profiles`, `letter_sender` (the account's own, not
-the company settings), `documents`, `watches`, `watch_checks`, `captures`,
+the company settings), `documents`, `watches`, `watch_checks`, `notes`,
 `lead_candidates`, `lead_blocks`, `proposals`, `history` (the change log),
 `business_card_scans` (open drafts, without photos) — each a list of rows in the shape the
 API returns them in, links as id lists. **Archived records are included.**
@@ -1503,7 +1470,7 @@ after Approvals, with a count) lists each entry — an organization with its
 contacts, a lone contact, or a lone deal — with its last contact and what would
 go. **Delete** (one) and **Delete all** ask first; **Keep** sets the keep flag.
 The worker (`erase_approved`) deletes organizations, contacts, interactions,
-letters, documents with all file versions, tasks and captures, and anonymizes
+letters, documents with all file versions, tasks and notes (those linked only to the organization too), and anonymizes
 deals. The morning briefing reminds of waiting entries. API:
 `GET /retention/`, `GET /retention/count`, `POST /retention/{id}/approve`,
 `POST /retention/approve-all` (`{expected}`, a 409 if the number differs),
@@ -1592,10 +1559,10 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 |---|---|
 | `/` | Dashboard: four headline numbers from `GET /metrics/dashboard` (open pipeline and committed work per currency with their open-ended counts, deals won this quarter, stalled and overdue deals), each linking to the page that explains it, above today's tasks and plans from `GET /briefing` and the waiting queues, with a month calendar under the queues (Monday first, previous / next / Today; a solid dot on days with logged interactions, a ring on days with planned ones, the neighbouring months' days in the grid shown muted with their dots, and a day opens a popover listing its interactions with time (in the briefing's timezone, like today's list), kind, subject and links to the contacts and organizations); new deals per week for the last ten weeks run across the full width between the two. Task titles and interaction subjects link to their pages. The numbers fail on their own: today's list never waits for them. |
 | `/retention` | Data retention: outreach data marked for deletion, oldest last contact first, with Delete, Keep and Delete all (Personal data, above). Nav entry under Admin with a count. |
-| `/numbers` | The dashboard's aggregates from `GET /metrics/dashboard`, with a Week / Month / Quarter / Year switch (`?period=`). One panel per question in DASHBOARD.md, each marked "Now" or the period. Attention counts link to the list behind them (`/deals` scoped "No next step", "Past expected close" or "Due for a revisit", `/contacts` awaiting a reply or untouched, the inbox, today's briefing). "Did it come off" lists why deals were lost and the results by source; "Am I doing the work" shows interactions by direction; **Delivery** shows running and completed projects with their value and links the quiet ones to `/projects?quiet=true`. The **Outreach** panel (`#outreach`, so `/numbers#outreach` scrolls to it) follows "Am I doing the work": last week and last 90 days side by side, open offers per currency, overdue tasks, new conversations by source and the four rates as "25% · 3 of 12" (a dash when there is nothing to divide by). It also shows sequences stopped by a reply and the sequence steps due by Sunday. It ignores the period switch and says so; keep-in-touch contacts due (linking to `/keep-in-touch`) and active partnerships ("1 of 3 · goal 1–2") are figures, and the LinkedIn figures are a `Pending` placeholder naming #550. Anything not measurable yet is a dashed skeleton naming the issue it waits on, never a zero. |
+| `/numbers` | The dashboard's aggregates from `GET /metrics/dashboard`, with a Week / Month / Quarter / Year switch (`?period=`). One panel per question in DASHBOARD.md, each marked "Now" or the period. Attention counts link to the list behind them (`/deals` scoped "No next step", "Past expected close" or "Due for a revisit", `/contacts` awaiting a reply or untouched, today's briefing). "Did it come off" lists why deals were lost and the results by source; "Am I doing the work" shows interactions by direction; **Delivery** shows running and completed projects with their value and links the quiet ones to `/projects?quiet=true`. The **Outreach** panel (`#outreach`, so `/numbers#outreach` scrolls to it) follows "Am I doing the work": last week and last 90 days side by side, open offers per currency, overdue tasks, new conversations by source and the four rates as "25% · 3 of 12" (a dash when there is nothing to divide by). It also shows sequences stopped by a reply and the sequence steps due by Sunday. It ignores the period switch and says so; keep-in-touch contacts due (linking to `/keep-in-touch`) and active partnerships ("1 of 3 · goal 1–2") are figures, and the LinkedIn figures are a `Pending` placeholder naming #550. Anything not measurable yet is a dashed skeleton naming the issue it waits on, never a zero. |
 | `/search` | Every type's hits for `?q=`, ten each, with "Show all" paging through one type. |
-| `/inbox` | The inbox: captures oldest-first beside a triage panel. **Open link** opens the profile in a new tab; one form files the person, opens a deal at stage Lead and logs that you wrote to them, then advances to the next capture. Filing a new person warns about contacts with the same email or a similar name, with **Use this contact** to file under one of them instead. Nav badge counts what is waiting. |
-| `/capture` | Where Android's share sheet lands. Saves what was shared, then offers "Add another" or the inbox. Outside the app shell — arrived at from outside, not navigated to. |
+| `/notes`, `/notes/{id}` | Notes newest first, with search, "Not linked", the archive and **New note**; a note's page edits the text and its contact, organization and deal. `/inbox` and `/inbox/{id}` redirect here. |
+| `/capture` | Where Android's share sheet lands. Saves what was shared as a note, then offers "Add another" or **Open the note**. |
 | `/watches` | Sources: "Due now" / "All active" / "Everything", filter by kind. **Open & sweep** opens the source in a new tab, then offers the check dialog. Nav badge counts what is due. |
 | `/leads` | Lead candidates, best score first, with the total. Search by company; filter by minimum score, verdict, city, industry and status (all in the URL). A candidate's page shows its facts and the report as Markdown, and **Promote** opens a dialog with the deal title and any organizations that look like the same company: for a match by name or Firmenbuch number "Link to … (no new deal)" is preselected, "Use … with a new draft deal" and "Create new organization" stay possible; afterwards you land on the new draft deal (or stay on the lead after a link) and the lead shows a "Promoted" badge with links. **Link to organization** suggests the matches with the reason and has a search for any other organization. Linked leads show the open deal and the last activity, in the table and on the page. |
 | `/profiles` | Profiles & listings: type, status, agency, day rate, availability and last reviewed side by side, so differences between agencies show at a glance. Filter by type and status, sort by last reviewed; overdue rows are highlighted. Organization and contact pages list their linked profiles. |
@@ -1613,7 +1580,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/account`, `/account/password`, `/account/stage-probabilities`, `/account/letter-sender`, `/account/company`, `/account/mfa`, `/account/api-tokens`, `/account/ai-research`, `/account/blocked-companies`, `/account/sequences`, `/forgot-password`, `/reset-password`, `/login` | The letter sender of the signed-in user and, for superusers, the company data (see Letters). Profile with the Appearance switch (Classic / New, see below), a *Notifications* panel (`#notifications`: the morning briefing on/off with an Email / Slack / Both switch, the Monday digest on/off, each saved at once, and a "Send now" button for each that queues the send and shows "Queued" or the error), password change, the default win probability per stage in play, two-factor sign-in, API tokens for agents, your own AI provider for research, the blocked companies, the outreach sequences, sign-in, and asking for and using a password-reset link. The account page's *Calendar feed* panel turns the private `.ics` link on, shows it once with a copy button, resets it or turns it off (both with a confirm), and shows when it was made and last fetched. |
 
 The sidebar groups the pages: **Today** (Dashboard, Tasks, Keep in touch,
-Approvals, Inbox), **Sales** (Leads, Deals, Sequences, Numbers),
+Approvals, Notes), **Sales** (Leads, Deals, Sequences, Numbers),
 **Relationships** (Organizations, Contacts, Interactions, Documents),
 **Business** (Projects, Profiles & listings, Watches) and, at the bottom,
 **Admin** (Data retention, Account, System). Every group can be collapsed; the
@@ -1638,16 +1605,14 @@ the address as an envelope, that contact's interactions, documents and open
 tasks. A background version check prompts a reload when the deployed build hash
 changes.
 
-The **quick capture** bolt sits in the app bar in both the wide and the narrow
-layout, because the whole feature is worth nothing if putting something in is
-ever more than one tap away. One autofocused field: Enter saves and clears while
-keeping focus, so several go in without leaving the dialog, and each saved line
-can be undone on the spot. A failed save leaves the text where it is.
+The **Quick note** button is in the sidebar on a wide screen and floats on a
+phone, because putting something in is worth nothing if it is ever more than one
+tap away. A failed save leaves the text where it is.
 
 Shared components worth knowing (`frontend-next/src/components/`):
 `ContactPicker` / `OrganizationPicker` / `DealPicker` in `RecordPickers` and
 `LinksPicker` (the pickers used by every form), `TaskList`, `ui/Pagination`,
-`DocumentRows`, `InteractionList`, `QuickCaptureButton`.
+`DocumentRows`, `InteractionList`, `NoteRows`, `QuickNoteButton`.
 
 ---
 
@@ -1657,8 +1622,7 @@ Sequence tasks show "step n of m" in the briefing (`sequence_step`, `sequence_st
 
 Weekday mornings, 07:00 in `BRIEFING_TIMEZONE`, one briefing per user: overdue
 tasks, what is due today, today's planned interactions, planned interactions
-never confirmed, the sources due to be swept, the people still waiting to be
-written to, the deals with no next step, the deals past their expected close
+never confirmed, the sources due to be swept, the deals with no next step, the deals past their expected close
 date, the tender deadlines coming up, the lost deals due to be revisited, the
 contacts to keep in touch with and, when data is waiting to be deleted, how many
 entries with a link to **Data retention**.
@@ -1714,7 +1678,7 @@ limited to once a minute per user and kind (429 with `Retry-After`). It answers
 
 `app/briefing.py` gathers and renders: every line is built once as a list of
 spans and written as Slack mrkdwn or as HTML and text, so the two cannot drift.
-In HTML only `http` and `https` addresses become links; a capture's or a watch's
+In HTML only `http` and `https` addresses become links; a watch's
 URL is user input. `scripts/send_briefing.py` renders the Slack message by hand
 (`--dry-run` for everyone) or posts it for the users who chose Slack; mail goes
 out only through the worker.
@@ -1729,13 +1693,6 @@ and the worker alike.
 
 Watches appear as "due today", not "due now": a source due at 15:00 belongs in
 the 07:00 message. Paused sources never appear.
-
-**Waiting captures have no date filter**, unlike everything else in the message
-— a capture has no due date, which is precisely why it needs to be here. Nothing
-else in the app would ever surface one, so an inbox nobody opens stays invisible
-until the names in it are cold. Each line carries how long it has waited, which
-is the part that means something: "3 waiting" is a healthy inbox on a Tuesday
-and a broken habit if the oldest is from March.
 
 **Deals past their expected close date** (#117) are the rows of
 `GET /deals/?overdue=true`, furthest past first: in play, with an
@@ -1820,8 +1777,8 @@ resolved. One response, one model per group from [DASHBOARD.md](DASHBOARD.md)
 | `pipeline` (A) | now | deals in play (`lead` to `negotiation`, never `draft`) per stage and currency: count, value, open-ended count; won + running per currency; the weighted pipeline per currency — each deal in play times its typed probability, else its stage default — with how many were `typed` and how many `defaulted` |
 | `velocity` (B) | both | per stage in play the median calendar days in stage and the oldest deal; deals entering each stage in the period (`draft` included); all-time conversion to a later stage; median days from opening to first win for deals won in the period |
 | `outcomes` (C) | period | deals decided in the period — moved into won or into lost — as they stand now, per currency: count, value, open-ended count; win rate by count across currencies and by value per currency, null when nothing was decided; lost reasons ranked (uncategorised last); per deal source the won and lost counts, win rate by count and won value per currency |
-| `attention` (D) | now | stalled deals, overdue deals, overdue tasks, unconfirmed interactions, waiting captures (with the oldest's age), lost deals due for a revisit, contacts awaiting a reply, prospects and customers untouched for 90 days, each with the list request behind it |
-| `activity` (E) | period | interactions that happened, by kind and by direction; deals opened; captures converted and dismissed; tasks created and tasks completed |
+| `attention` (D) | now | stalled deals, overdue deals, overdue tasks, unconfirmed interactions, lost deals due for a revisit, contacts awaiting a reply, prospects and customers untouched for 90 days, each with the list request behind it |
+| `activity` (E) | period | interactions that happened, by kind and by direction; deals opened; tasks created and tasks completed |
 | `delivery` (F) | both | running projects now and projects completed in the period, each with the value of their deals per currency (a shared deal once) and how many have no deal; running projects with no activity in 30 days, with the list request |
 | `trends` | last 10 weeks | deals opened per ISO week in local time, oldest first, zeros included; the running week is marked `complete: false` |
 | `outreach` (G) | fixed windows | **Is the outreach working** (#550); `?period=` does not change it. For the last complete ISO week and the last 90 days (ending at the start of today): letters sent (kind `letter`, outbound, done), inbound (any kind), conversations (meetings and calls, not internal), distinct deals moved to a later pipeline stage (creation and `lost` do not count), and the contacts whose first ever conversation falls in the window by `Contact.source` (`null` = not recorded). Now: open offers (`proposal` + `negotiation`) per currency, never added across, overdue tasks (the briefing's query), `keep_in_touch_due` (the size of `/keep-in-touch`, #551) and `partnerships` `{active, total}` (the distinct organizations of live contacts with `relation_type = partner`, a partner with none counting as one; active = a non-internal conversation in the last 90 days). Four rates over the last 180 days, each `{rate, advanced, out_of}` with `rate` null when `out_of` is 0: letter → reply, reply → meeting, meeting → offer, offer → won. Rows that are planned, archived or another user's are not counted. The weekly digest mail renders this same result |
@@ -2205,7 +2162,7 @@ the panel.
   the cooldown the request still answers 202 and sends nothing.
 - **Request limits** (`app/ratelimit.py`), answered with 429 and `Retry-After`:
   30 document uploads or content replacements (`RATE_LIMIT_UPLOADS`) and 60 new
-  captures (`RATE_LIMIT_CAPTURES`) per user per 10 minutes, 30 business-card
+  notes (`RATE_LIMIT_NOTES`) per user per 10 minutes, 30 business-card
   scans and 30 business-card imports, each counted on its own and set on the
   System page (Business card limits), and a ceiling over
   every request of 300 a minute per signed-in user
@@ -2264,7 +2221,7 @@ All via env or `backend/.env` (see `.env.example`).
 | `RATE_LIMIT_USER_PER_MINUTE` / `RATE_LIMIT_IP_PER_MINUTE` | 300 / 120 | ceiling over all requests |
 | `RATE_LIMIT_IP_IN_FLIGHT` | 20 | unfinished requests per address without a valid token, per process |
 | `RATE_LIMIT_USER_IN_FLIGHT` | 40 | unfinished requests per signed-in user, per process |
-| `RATE_LIMIT_UPLOADS` / `RATE_LIMIT_CAPTURES` / `RATE_LIMIT_WINDOW_SECONDS` | 30 / 60 / 600 | per user |
+| `RATE_LIMIT_UPLOADS` / `RATE_LIMIT_NOTES` / `RATE_LIMIT_WINDOW_SECONDS` | 30 / 60 / 600 | per user |
 | `S3_ENDPOINT_URL` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_BUCKET` / `S3_REGION` | Versity Gateway locally, Hetzner Object Storage in production | bucket versioning is checked at boot |
 | `SLACK_WEBHOOK_URL` | unset | for the users who chose Slack; without it a Slack delivery is a failed job, and a real `send_briefing.py` run exits 2 |
 | `SCHEDULED_BRIEFINGS_ENABLED` | `false` | whether the worker sends the briefing and the digest on schedule; the chart sets it from `briefing.enabled`. "Send now" ignores it |

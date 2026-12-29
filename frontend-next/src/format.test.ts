@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest'
 import {
-  daysSince,
   endOfLocalDay,
   formatBytes,
   formatDate,
@@ -71,26 +70,6 @@ describe('formatBytes', () => {
     [1.5 * 1024 * 1024, '1.5 MB'],
   ])('%i bytes', (bytes, expected) => {
     expect(formatBytes(bytes)).toBe(expected)
-  })
-})
-
-describe('daysSince', () => {
-  const now = new Date(2026, 9, 1, 8, 0)
-
-  test('counts calendar days, not 24-hour spans', () => {
-    expect(daysSince(new Date(2026, 8, 30, 23, 50).toISOString(), now)).toBe(1)
-  })
-
-  test('is 0 earlier the same day', () => {
-    expect(daysSince(new Date(2026, 9, 1, 0, 5).toISOString(), now)).toBe(0)
-  })
-
-  test('is never negative', () => {
-    expect(daysSince(new Date(2026, 9, 3).toISOString(), now)).toBe(0)
-  })
-
-  test('is not thrown off by the 25-hour day when summer time ends', () => {
-    expect(daysSince(new Date(2026, 9, 31, 12).toISOString(), new Date(2026, 10, 2, 12))).toBe(2)
   })
 })
 

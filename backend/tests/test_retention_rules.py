@@ -126,7 +126,7 @@ def test_the_plan_leaves_shared_and_project_records_out() -> None:
     links = _Links(
         documents=_touched(records),
         tasks=_touched(records),
-        captures=_touched({own: {party}, shared: {party, other}}),
+        notes=_touched({own: {party}, shared: {party, other}}),
         project_documents={project},
         project_tasks={project},
     )
@@ -144,7 +144,7 @@ def test_the_plan_leaves_shared_and_project_records_out() -> None:
         interactions=[own],
         documents=[own],
         tasks=[own],
-        captures=[own],
+        notes=[own],
     )
 
 
