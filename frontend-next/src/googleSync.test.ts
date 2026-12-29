@@ -63,6 +63,7 @@ describe('connectOutcome', () => {
   test('reads the callback’s answer', () => {
     expect(connectOutcome('connected')?.tone).toBe('success')
     expect(connectOutcome('error')?.tone).toBe('danger')
+    expect(connectOutcome('mail_denied')?.text).toMatch(/mail reading stays off/)
     expect(connectOutcome(undefined)).toBeNull()
   })
 })

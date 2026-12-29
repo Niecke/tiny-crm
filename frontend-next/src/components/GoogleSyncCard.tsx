@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouteContext } from '@tanstack/react-router'
 import { type ReactNode, useState } from 'react'
+import type { components } from '../api/schema'
 import { invalidateContacts } from '../contacts'
 import { formatDateTime, formatTimeAgo } from '../format'
 import {
@@ -12,14 +13,17 @@ import {
   reportSections,
   runGoogleSync,
   type SyncReport,
+  turnOffMail,
 } from '../googleSync'
 import { Button } from './ui/Button'
 import { ConfirmDialog } from './ui/ConfirmDialog'
 
-// The account page's Google Contacts card (backend/app/routers/google.py):
-// connect, the state of the last sync, and the buttons that run one. The
-// first sync is a dry run the owner has to confirm; until then "Sync now" is
-// off and the report offers "Confirm and sync" instead.
+type GoogleStatus = components['schemas']['GoogleStatus']
+
+// The account page's Google card (backend/app/routers/google.py): connect, the
+// state of the last contacts sync, the buttons that run one, and mail reading.
+// The first sync is a dry run the owner has to confirm; until then "Sync now"
+// is off and the report offers "Confirm and sync" instead.
 export function GoogleSyncCard() {
   const { api } = useRouteContext({ from: '/_authed' })
   const queryClient = useQueryClient()
@@ -32,7 +36,7 @@ export function GoogleSyncCard() {
   }
 
   const connect = useMutation({
-    mutationFn: () => googleConnectUrl(api),
+    mutationFn: (mail: boolean) => googleConnectUrl(api, mail),
     // Off to Google's consent screen; it comes back to /account?google=….
     onSuccess: (url) => window.location.assign(url),
   })
@@ -73,7 +77,7 @@ export function GoogleSyncCard() {
   return (
     <section className="panel google-sync">
       <div className="panel-header">
-        <h2>Google Contacts</h2>
+        <h2>Google</h2>
       </div>
       <div className="panel-body">
         {isPending ? (
@@ -89,7 +93,7 @@ export function GoogleSyncCard() {
               <strong>{status.label}</strong>; phone contacts you give that label come back.
             </p>
             <div className="form-actions">
-              <Button onPress={() => connect.mutate()} isDisabled={connect.isPending}>
+              <Button onPress={() => connect.mutate(false)} isDisabled={connect.isPending}>
                 {connect.isPending ? 'Opening Google…' : 'Connect Google'}
               </Button>
             </div>
@@ -153,6 +157,10 @@ export function GoogleSyncCard() {
             confirming={confirm.isPending}
           />
         )}
+
+        {status?.configured && status.connected && (
+          <MailPart mail={status.mail} onTurnOn={() => connect.mutate(true)} opening={connect.isPending} onChange={refresh} />
+        )}
       </div>
 
       <ConfirmDialog
@@ -171,11 +179,105 @@ export function GoogleSyncCard() {
         error={disconnect.error}
       >
         <p>
-          Syncing stops and tinyCRM forgets its access to <strong>{status?.email}</strong>. Your contacts stay where they
-          are on both sides, and reconnecting the same account picks up where it left off.
+          Syncing and mail reading stop and tinyCRM forgets its access to <strong>{status?.email}</strong>. Your contacts
+          and filed mails stay, and reconnecting the same account picks up where the contacts sync left off.
         </p>
       </ConfirmDialog>
     </section>
+  )
+}
+
+function MailPart({
+  mail,
+  onTurnOn,
+  opening,
+  onChange,
+}: {
+  mail: GoogleStatus['mail']
+  onTurnOn: () => void
+  opening: boolean
+  onChange: () => Promise<void>
+}) {
+  const { api } = useRouteContext({ from: '/_authed' })
+  const [asking, setAsking] = useState(false)
+  const off = useMutation({
+    mutationFn: () => turnOffMail(api),
+    onSuccess: async () => {
+      setAsking(false)
+      await onChange()
+    },
+  })
+
+  return (
+    <div className="google-mail">
+      <h3>Mail</h3>
+      {!mail?.enabled ? (
+        <>
+          <p>
+            tinyCRM can read your Gmail and file the mails you exchange with your contacts, back two years. It stores
+            their subject and text; mail with anyone else is not stored, and attachments never are.
+          </p>
+          <div className="form-actions">
+            <Button onPress={onTurnOn} isDisabled={opening}>
+              Turn on mail reading
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <ul className="rows">
+            <Row label="Last checked">
+              {mail.last_synced_at ? (
+                <>
+                  {formatDateTime(mail.last_synced_at)}{' '}
+                  <span className="muted">· {formatTimeAgo(mail.last_synced_at)}</span>
+                </>
+              ) : (
+                <span className="muted">Not yet, runs every 15 minutes</span>
+              )}
+            </Row>
+            {!!mail.backfill_pending && (
+              <Row label="Earlier mail">
+                {mail.backfill_pending} {mail.backfill_pending === 1 ? 'address' : 'addresses'} to go
+              </Row>
+            )}
+            {mail.last_error && (
+              <Row label="Last error">
+                <span className="form-error" role="alert">
+                  {mail.last_error}
+                </span>
+              </Row>
+            )}
+          </ul>
+          <div className="form-actions">
+            <Button variant="quiet" onPress={() => setAsking(true)}>
+              Turn off mail reading
+            </Button>
+          </div>
+        </>
+      )}
+
+      <ConfirmDialog
+        title="Turn off mail reading"
+        isOpen={asking}
+        onOpenChange={(open) => {
+          if (!open) {
+            off.reset()
+            setAsking(false)
+          }
+        }}
+        onConfirm={() => off.mutate()}
+        confirmLabel="Turn off"
+        pendingLabel="Turning off…"
+        pending={off.isPending}
+        error={off.error}
+      >
+        <p>
+          No more mail is read. Mails already filed stay, and so does the contacts sync. Google keeps the permission until
+          you disconnect Google.
+        </p>
+      </ConfirmDialog>
+    </div>
   )
 }
 

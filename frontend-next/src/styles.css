@@ -3977,6 +3977,20 @@ textarea.input {
   display: block;
 }
 
+.google-mail {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.google-mail h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.google-mail>*+* {
+  margin-top: var(--space-4);
+}
+
 .google-sync-report {
   padding-top: var(--space-3);
   border-top: 1px solid var(--color-border);

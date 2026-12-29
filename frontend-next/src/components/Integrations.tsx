@@ -20,7 +20,7 @@ const integrationsQuery = (api: Api) =>
 
 const TEXT: Record<Key, { name: string; about: string }> = {
   mail: { name: 'Mail sending', about: 'Invites, password resets, the briefing and the digest, through Brevo.' },
-  inbox: { name: 'Email inbox', about: 'Filing mail sent by BCC, and incoming mail.' },
+  gmail: { name: 'Gmail reading', about: 'Filing mail exchanged with contacts, per account.' },
   paperless: { name: 'Paperless', about: 'Handing documents over to Paperless-ngx.' },
   research: { name: 'AI research', about: 'Research on contacts and organizations with each user’s own provider.' },
   cards: { name: 'Business card scanning', about: 'Reading a photographed card into a contact.' },
@@ -142,17 +142,6 @@ function Integration({ api, item, asOf }: { api: Api; item: IntegrationRead; asO
           </p>
         )}
         {item.detail && <p className="muted small">{item.detail}</p>}
-        {item.key === 'inbox' && item.state !== 'not_set_up' && (
-          <p className="muted small">
-            {item.last_ok_at ? (
-              <span title={formatDateTime(item.last_ok_at)}>
-                Last mail handled {formatTimeAgo(item.last_ok_at, now)}
-              </span>
-            ) : (
-              'Nothing received yet'
-            )}
-          </p>
-        )}
         {item.pools.length > 0 && (
           <ul className="integration-pools small">
             {item.pools.map((pool) => (

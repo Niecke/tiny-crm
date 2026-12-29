@@ -51,7 +51,7 @@ describe('Integrations', () => {
           { name: 'APP_URL', where: 'both' },
         ],
       }),
-      integration('inbox'),
+      integration('gmail', { detail: '2 accounts connected' }),
       integration('paperless', {
         state: 'failing',
         last_failed_at: ago(7_300),
@@ -68,7 +68,7 @@ describe('Integrations', () => {
     const mail = await row('Mail sending')
     expect(within(mail).getByText('Not set up')).not.toHaveAttribute('data-tone')
     expect(mail).toHaveTextContent('Missing: BREVO_API_KEY in the worker, APP_URL')
-    expect(await row('Email inbox')).toHaveTextContent('Nothing received yet')
+    expect(await row('Gmail reading')).toHaveTextContent('2 accounts connected')
     const paperless = await row('Paperless')
     expect(within(paperless).getByText('Last call failed')).toHaveAttribute('data-tone', 'danger')
     expect(paperless).toHaveTextContent('2 hours ago: Paperless refused the token (401)')

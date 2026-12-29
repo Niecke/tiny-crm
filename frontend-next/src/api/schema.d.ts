@@ -936,7 +936,7 @@ export interface paths {
         };
         /**
          * Google Status
-         * @description The connected account and how its last sync went.
+         * @description The connected account and how its last sync and mail reading went.
          */
         get: operations["google_status_google_status_get"];
         put?: never;
@@ -958,9 +958,10 @@ export interface paths {
          * Google Connect
          * @description The Google consent URL to send the browser to.
          *
-         *     Asks for contacts access offline (a refresh token, for the CronJob), with
-         *     the consent screen every time so a reconnect gets a fresh token too. Sets
-         *     a short-lived cookie the callback checks the state against.
+         *     Asks for contacts access, with ?mail=true also to read Gmail, offline (a
+         *     refresh token, for the CronJob), with the consent screen every time so a
+         *     reconnect gets a fresh token too. Sets a short-lived cookie the callback
+         *     checks the state against.
          */
         get: operations["google_connect_google_connect_get"];
         put?: never;
@@ -987,6 +988,27 @@ export interface paths {
          *     so reconnecting the same account does not duplicate anything.
          */
         delete: operations["google_disconnect_google_connection_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/google/mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Google Mail Off
+         * @description Stop reading mail. Filed mails and the contacts sync stay, and so does
+         *     what Google granted, until Google is disconnected.
+         */
+        delete: operations["google_mail_off_google_mail_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2954,40 +2976,6 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/users/me/mail-inbox": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read Mail Inbox
-         * @description Whether the inbox is on, from which addresses it files, and when it was used.
-         */
-        get: operations["read_mail_inbox_users_me_mail_inbox_get"];
-        put?: never;
-        /**
-         * Create Mail Inbox
-         * @description Turn the inbox on, or replace its address. The old one files nothing from now on.
-         *
-         *     The address is in this response and nowhere else, ever.
-         */
-        post: operations["create_mail_inbox_users_me_mail_inbox_post"];
-        /**
-         * Delete Mail Inbox
-         * @description Turn the inbox off. Turning off an inbox that is off is not an error.
-         */
-        delete: operations["delete_mail_inbox_users_me_mail_inbox_delete"];
-        options?: never;
-        head?: never;
-        /**
-         * Update Mail Inbox
-         * @description Replace the list of other addresses the user sends from.
-         */
-        patch: operations["update_mail_inbox_users_me_mail_inbox_patch"];
         trace?: never;
     };
     "/v1/agent/search": {
@@ -5235,21 +5223,6 @@ export interface components {
             new: unknown;
         };
         /**
-         * ForwardingConfirmation
-         * @description Gmail's mail asking to confirm forwarding to the inbox address.
-         */
-        ForwardingConfirmation: {
-            /** Code */
-            code: string | null;
-            /** Link */
-            link: string | null;
-            /**
-             * Received At
-             * Format: date-time
-             */
-            received_at: string;
-        };
-        /**
          * GoogleConnect
          * @description Where to send the browser to grant access. A URL rather than a redirect:
          *     the API is called with a bearer token, which a plain navigation cannot carry.
@@ -5257,6 +5230,26 @@ export interface components {
         GoogleConnect: {
             /** Authorization Url */
             authorization_url: string;
+        };
+        /**
+         * GoogleMailStatus
+         * @description Gmail reading (#622), off until the user turns it on.
+         */
+        GoogleMailStatus: {
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /** Last Synced At */
+            last_synced_at?: string | null;
+            /** Last Error */
+            last_error?: string | null;
+            /**
+             * Backfill Pending
+             * @default 0
+             */
+            backfill_pending: number;
         };
         /**
          * GoogleStatus
@@ -5285,6 +5278,13 @@ export interface components {
              * @default false
              */
             matching_confirmed: boolean;
+            /**
+             * @default {
+             *       "enabled": false,
+             *       "backfill_pending": 0
+             *     }
+             */
+            mail: components["schemas"]["GoogleMailStatus"];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -5297,7 +5297,7 @@ export interface components {
              * Key
              * @enum {string}
              */
-            key: "mail" | "inbox" | "paperless" | "research" | "cards" | "letter_pdf" | "google" | "briefing" | "slack" | "object_store" | "worker";
+            key: "mail" | "gmail" | "paperless" | "research" | "cards" | "letter_pdf" | "google" | "briefing" | "slack" | "object_store" | "worker";
             /**
              * State
              * @enum {string}
@@ -5998,52 +5998,6 @@ export interface components {
             category: ("price" | "timing" | "scope" | "competitor" | "no_response" | "other") | null;
             /** Count */
             count: number;
-        };
-        /**
-         * MailInboxCreated
-         * @description The only response that ever carries the inbox address.
-         */
-        MailInboxCreated: {
-            /**
-             * Address
-             * @description The address to BCC or forward to. Shown once; only a hash is kept.
-             */
-            address: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-        };
-        /**
-         * MailInboxStatus
-         * @description Whether the caller's inbox is on. Never carries the address.
-         */
-        MailInboxStatus: {
-            /**
-             * Configured
-             * @description Whether this instance can receive mail at all.
-             */
-            configured: boolean;
-            /** Enabled */
-            enabled: boolean;
-            /**
-             * Senders
-             * @description Other own addresses; the account email always counts.
-             * @default []
-             */
-            senders: string[];
-            /** Created At */
-            created_at?: string | null;
-            /** Last Used At */
-            last_used_at?: string | null;
-            /** @description Gmail's forwarding confirmation, for 24 hours after it arrived. */
-            forwarding?: components["schemas"]["ForwardingConfirmation"] | null;
-        };
-        /** MailInboxUpdate */
-        MailInboxUpdate: {
-            /** Senders */
-            senders: string[];
         };
         /**
          * MfaChallenge
@@ -10182,7 +10136,10 @@ export interface operations {
     };
     google_connect_google_connect_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Also ask to read Gmail. */
+                mail?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -10198,9 +10155,36 @@ export interface operations {
                     "application/json": components["schemas"]["GoogleConnect"];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     google_disconnect_google_connection_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    google_mail_off_google_mail_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -14342,97 +14326,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserLetterSenderRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    read_mail_inbox_users_me_mail_inbox_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MailInboxStatus"];
-                };
-            };
-        };
-    };
-    create_mail_inbox_users_me_mail_inbox_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MailInboxCreated"];
-                };
-            };
-        };
-    };
-    delete_mail_inbox_users_me_mail_inbox_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    update_mail_inbox_users_me_mail_inbox_patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MailInboxUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MailInboxStatus"];
                 };
             };
             /** @description Validation Error */

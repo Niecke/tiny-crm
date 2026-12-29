@@ -3046,7 +3046,7 @@
           "google"
         ],
         "summary": "Google Status",
-        "description": "The connected account and how its last sync went.",
+        "description": "The connected account and how its last sync and mail reading went.",
         "operationId": "google_status_google_status_get",
         "responses": {
           "200": {
@@ -3073,8 +3073,27 @@
           "google"
         ],
         "summary": "Google Connect",
-        "description": "The Google consent URL to send the browser to.\n\nAsks for contacts access offline (a refresh token, for the CronJob), with\nthe consent screen every time so a reconnect gets a fresh token too. Sets\na short-lived cookie the callback checks the state against.",
+        "description": "The Google consent URL to send the browser to.\n\nAsks for contacts access, with ?mail=true also to read Gmail, offline (a\nrefresh token, for the CronJob), with the consent screen every time so a\nreconnect gets a fresh token too. Sets a short-lived cookie the callback\nchecks the state against.",
         "operationId": "google_connect_google_connect_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "mail",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Also ask to read Gmail.",
+              "default": false,
+              "title": "Mail"
+            },
+            "description": "Also ask to read Gmail."
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3085,13 +3104,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
+        }
       }
     },
     "/google/connection": {
@@ -3102,6 +3126,26 @@
         "summary": "Google Disconnect",
         "description": "Revoke the grant and forget the account. The links between contacts stay,\nso reconnecting the same account does not duplicate anything.",
         "operationId": "google_disconnect_google_connection_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/google/mail": {
+      "delete": {
+        "tags": [
+          "google"
+        ],
+        "summary": "Google Mail Off",
+        "description": "Stop reading mail. Filed mails and the contacts sync stay, and so does\nwhat Google granted, until Google is disconnected.",
+        "operationId": "google_mail_off_google_mail_delete",
         "responses": {
           "204": {
             "description": "Successful Response"
@@ -10479,121 +10523,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UserLetterSenderRead"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
-      }
-    },
-    "/users/me/mail-inbox": {
-      "get": {
-        "tags": [
-          "users"
-        ],
-        "summary": "Read Mail Inbox",
-        "description": "Whether the inbox is on, from which addresses it files, and when it was used.",
-        "operationId": "read_mail_inbox_users_me_mail_inbox_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MailInboxStatus"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
-      },
-      "post": {
-        "tags": [
-          "users"
-        ],
-        "summary": "Create Mail Inbox",
-        "description": "Turn the inbox on, or replace its address. The old one files nothing from now on.\n\nThe address is in this response and nowhere else, ever.",
-        "operationId": "create_mail_inbox_users_me_mail_inbox_post",
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MailInboxCreated"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
-      },
-      "delete": {
-        "tags": [
-          "users"
-        ],
-        "summary": "Delete Mail Inbox",
-        "description": "Turn the inbox off. Turning off an inbox that is off is not an error.",
-        "operationId": "delete_mail_inbox_users_me_mail_inbox_delete",
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
-      },
-      "patch": {
-        "tags": [
-          "users"
-        ],
-        "summary": "Update Mail Inbox",
-        "description": "Replace the list of other addresses the user sends from.",
-        "operationId": "update_mail_inbox_users_me_mail_inbox_patch",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MailInboxUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MailInboxStatus"
                 }
               }
             }
@@ -18113,45 +18042,6 @@
         "title": "FieldChange",
         "description": "One field's value before and after, as JSON holds it.\n\nAmounts come back as strings and dates as ISO 8601, the same spelling the\nrecord itself uses. Link lists (`contact_ids`, ...) are sorted id lists."
       },
-      "ForwardingConfirmation": {
-        "properties": {
-          "code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Code"
-          },
-          "link": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Link"
-          },
-          "received_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Received At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "code",
-          "link",
-          "received_at"
-        ],
-        "title": "ForwardingConfirmation",
-        "description": "Gmail's mail asking to confirm forwarding to the inbox address."
-      },
       "GoogleConnect": {
         "properties": {
           "authorization_url": {
@@ -18165,6 +18055,46 @@
         ],
         "title": "GoogleConnect",
         "description": "Where to send the browser to grant access. A URL rather than a redirect:\nthe API is called with a bearer token, which a plain navigation cannot carry."
+      },
+      "GoogleMailStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "last_synced_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Synced At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "backfill_pending": {
+            "type": "integer",
+            "title": "Backfill Pending",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "GoogleMailStatus",
+        "description": "Gmail reading (#622), off until the user turns it on."
       },
       "GoogleStatus": {
         "properties": {
@@ -18223,6 +18153,13 @@
             "type": "boolean",
             "title": "Matching Confirmed",
             "default": false
+          },
+          "mail": {
+            "$ref": "#/components/schemas/GoogleMailStatus",
+            "default": {
+              "enabled": false,
+              "backfill_pending": 0
+            }
           }
         },
         "type": "object",
@@ -18253,7 +18190,7 @@
             "type": "string",
             "enum": [
               "mail",
-              "inbox",
+              "gmail",
               "paperless",
               "research",
               "cards",
@@ -20519,109 +20456,6 @@
           "count"
         ],
         "title": "LostReasonCount"
-      },
-      "MailInboxCreated": {
-        "properties": {
-          "address": {
-            "type": "string",
-            "title": "Address",
-            "description": "The address to BCC or forward to. Shown once; only a hash is kept."
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "address",
-          "created_at"
-        ],
-        "title": "MailInboxCreated",
-        "description": "The only response that ever carries the inbox address."
-      },
-      "MailInboxStatus": {
-        "properties": {
-          "configured": {
-            "type": "boolean",
-            "title": "Configured",
-            "description": "Whether this instance can receive mail at all."
-          },
-          "enabled": {
-            "type": "boolean",
-            "title": "Enabled"
-          },
-          "senders": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Senders",
-            "description": "Other own addresses; the account email always counts.",
-            "default": []
-          },
-          "created_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At"
-          },
-          "last_used_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Used At"
-          },
-          "forwarding": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ForwardingConfirmation"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Gmail's forwarding confirmation, for 24 hours after it arrived."
-          }
-        },
-        "type": "object",
-        "required": [
-          "configured",
-          "enabled"
-        ],
-        "title": "MailInboxStatus",
-        "description": "Whether the caller's inbox is on. Never carries the address."
-      },
-      "MailInboxUpdate": {
-        "properties": {
-          "senders": {
-            "items": {
-              "type": "string",
-              "format": "email"
-            },
-            "type": "array",
-            "maxItems": 10,
-            "title": "Senders"
-          }
-        },
-        "type": "object",
-        "required": [
-          "senders"
-        ],
-        "title": "MailInboxUpdate"
       },
       "MfaChallenge": {
         "properties": {

@@ -6,7 +6,6 @@ import { meQuery } from '../../../auth'
 import { CalendarFeedCard } from '../../../components/CalendarFeedCard'
 import { DataExportCard } from '../../../components/DataExportCard'
 import { GoogleSyncCard } from '../../../components/GoogleSyncCard'
-import { MailInboxCard } from '../../../components/MailInboxCard'
 import { NotificationsCard } from '../../../components/NotificationsCard'
 import { Segmented } from '../../../components/ui/Segmented'
 import { formatDateTime, formatTimeAgo } from '../../../format'
@@ -141,7 +140,6 @@ function AccountPage() {
       )}
       <GoogleSyncCard />
       <CalendarFeedCard />
-      <MailInboxCard />
       <DataExportCard api={api} />
     </div>
   )
