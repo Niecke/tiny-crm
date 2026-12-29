@@ -59,6 +59,7 @@ INTEGRATION_QUEUES = {
     "paperless": jobs.DEFAULT_QUEUE,
     "cards": jobs.CARDS_QUEUE,
     "research": jobs.RESEARCH_QUEUE,
+    "mail_ai": jobs.RESEARCH_QUEUE,
 }
 
 TEST_TIMEOUT_SECONDS = 10
@@ -328,6 +329,12 @@ async def overview(session: AsyncSession, user: User) -> list[IntegrationRead]:
             gmail_outcome,
             missing=from_api(settings.missing_google_settings()),
             detail=gmail_detail,
+        ),
+        _entry(
+            "mail_ai",
+            outcome("mail_ai"),
+            missing=_missing([], worker_lacks("mail_ai")),
+            unknown=no_report,
         ),
         from_both("paperless", settings.missing_paperless_settings(), testable=True),
         research,

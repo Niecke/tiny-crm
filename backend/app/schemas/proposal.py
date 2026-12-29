@@ -19,7 +19,7 @@ EntityType = Literal[
 ]
 ProposalAction = Literal["create", "update", "archive"]
 ProposalStatus = Literal["pending", "approved", "rejected", "invalid"]
-ProposalSource = Literal["agent", "research"]
+ProposalSource = Literal["agent", "research", "mail-ai"]
 
 REASON_MAX_LENGTH = 2000
 
@@ -78,10 +78,12 @@ class ProposalRead(BaseModel):
     rejection_reason: str | None = None
     created_at: datetime
     reviewed_at: datetime | None = None
-    # Provenance. A research proposal (#322) has no token; an agent's token name
-    # is None once the token is gone.
+    # Provenance. Research (#322) and mail evaluation (#549) proposals have no
+    # token; an agent's token name is None once the token is gone.
     source: ProposalSource = "agent"
     token_name: str | None = None
+    # The filed mail a "mail-ai" proposal was made from.
+    interaction_id: UUID | None = None
     # For an update, the target's present values for the proposed fields plus
     # its `version`; for an archive, its `archived_at`. None for a create.
     current: dict[str, Any] | None = None

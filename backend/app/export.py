@@ -11,7 +11,8 @@ tokens and the Google sync and Gmail reading bookkeeping, the AI research
 settings with their keys). None of it is data *about* anyone, and a copy of it
 in a downloaded file is a copy that can leak. The log of AI research runs is
 left out too; what a run proposed is among the proposals. So are the record of
-filed mails (`inbound_mails`: hashes only) and the unused `mail_inboxes`. The
+filed mails (`inbound_mails`: hashes only), the cost log of their AI
+evaluation (`mail_evaluations`) and the unused `mail_inboxes`. The
 mails themselves are interactions and are exported as such.
 
 The archive is written to a spooled temporary file: in memory while small, on

@@ -34,6 +34,7 @@ from app.models.interaction import Interaction
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.letter import Letter
 from app.models.letter_sender import CompanySettings, UserLetterSender
+from app.models.mail_evaluation import MailEvaluation
 from app.models.note import Note
 from app.models.organization import Organization
 from app.models.paperless import PaperlessHandover
@@ -73,6 +74,7 @@ __all__ = [
     "LeadBlock",
     "LeadCandidate",
     "Letter",
+    "MailEvaluation",
     "MailInbox",
     "Note",
     "Organization",

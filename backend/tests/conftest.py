@@ -49,6 +49,7 @@ from app.jobs import business_cards as card_jobs
 from app.jobs import jobs_app
 from app.jobs import leads as lead_jobs
 from app.jobs import mail as mail_jobs
+from app.jobs import mail_ai as mail_ai_jobs
 from app.jobs import paperless as paperless_jobs
 from app.jobs import research as research_jobs
 from app.mail import Mail, PermanentMailError, TransientMailError, get_mail_sender
@@ -57,6 +58,9 @@ from app.main import app
 # The fake Google account's fixtures, for test_google_sync.py and the
 # cross-user tests alike.
 from tests.fake_google import gmail, google, google_settings  # noqa: F401
+
+# The fake AI provider of mail evaluation (#549).
+from tests.fake_inference import inference, mail_ai_on  # noqa: F401
 
 # The shipped placeholder is too short for HS256 and PyJWT warns on every token.
 # check_secure_defaults() only runs in the lifespan hook, which tests do not use.
@@ -327,6 +331,7 @@ def run_jobs(
     monkeypatch.setattr(paperless_jobs, "_session_factory", session_factory)
     monkeypatch.setattr(card_jobs, "_session_factory", session_factory)
     monkeypatch.setattr(research_jobs, "_session_factory", session_factory)
+    monkeypatch.setattr(mail_ai_jobs, "_session_factory", session_factory)
     monkeypatch.setattr(integrations, "_session_factory", session_factory)
 
     async def run() -> None:

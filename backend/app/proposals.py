@@ -545,6 +545,7 @@ async def stage(
     reason: str,
     source: ProposalSource,
     api_token_id: UUID | None = None,
+    interaction_id: UUID | None = None,
 ) -> AgentProposal:
     """Check a proposed change and add it to the queue, without committing.
 
@@ -571,6 +572,7 @@ async def stage(
         user_id=user.id,
         api_token_id=api_token_id,
         source=source,
+        interaction_id=interaction_id,
         entity_type=entity_type,
         action=action,
         target_id=target_id,

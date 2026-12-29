@@ -47,12 +47,17 @@ class AgentProposal(Base):
         ForeignKey("api_tokens.id", ondelete="SET NULL")
     )
 
-    # Who proposed it: "agent" through the agent API, or "research" (#322), which
-    # has no token.
+    # Who proposed it: "agent" through the agent API, "research" (#322) or
+    # "mail-ai" (#549); the last two have no token.
     source: Mapped[str] = mapped_column(String, default="agent", server_default="agent")
     # The research run that staged it, so the record page can count what is
     # still waiting. No foreign key; NULL for an agent's proposal.
     research_run_id: Mapped[UUID | None]
+    # The filed mail a "mail-ai" proposal was made from. CASCADE: the reason
+    # quotes the mail, so the proposal goes with it.
+    interaction_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("interactions.id", ondelete="CASCADE"), index=True
+    )
 
     # What an agent may propose changes to, and what it may propose doing.
     # Strings in the column, enforced by the Literals EntityType and

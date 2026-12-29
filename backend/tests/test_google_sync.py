@@ -981,6 +981,7 @@ async def test_turning_mail_reading_on_keeps_the_contacts_connection(
         "last_synced_at": None,
         "last_error": None,
         "backfill_pending": 0,
+        "ai_evaluation": False,
     }
 
 
@@ -1020,6 +1021,7 @@ async def test_a_reconnect_keeps_reading_and_clears_its_error_only_when_asked_fo
         "last_synced_at": None,
         "last_error": None,
         "backfill_pending": 0,
+        "ai_evaluation": False,
     }
     async with session_factory() as session:
         assert await session.scalar(select(GoogleMailSync.history_id)) == "7"
@@ -1102,3 +1104,13 @@ async def test_mail_is_turned_off_for_oneself_only(
 
     assert (await client.delete("/google/mail", headers=bob.headers)).status_code == 404
     assert (await _status(client, alice))["mail"]["enabled"] is True
+
+
+async def test_the_status_says_when_an_ai_reads_the_mail(
+    client: AsyncClient, alice: Account, google: FakeGoogle, mail_ai_on: None
+) -> None:
+    await connect(client, alice)
+    assert (await _status(client, alice))["mail"]["ai_evaluation"] is True
+
+    await connect(client, alice, mail=True)
+    assert (await _status(client, alice))["mail"]["ai_evaluation"] is True

@@ -48,7 +48,8 @@ logger = logging.getLogger(__name__)
 MAIL_QUEUE = "mail"
 DEFAULT_QUEUE = "default"
 CARDS_QUEUE = "cards"
-# AI research (app/jobs/research.py): one slow LLM call must hold neither mail
+# AI research (app/jobs/research.py) and, behind it, mail evaluation
+# (app/jobs/mail_ai.py): one slow LLM call must hold neither mail
 # nor the housekeeping on the default queue.
 RESEARCH_QUEUE = "research"
 
@@ -84,6 +85,7 @@ jobs_app = App(
         "app.jobs.business_cards",
         "app.jobs.research",
         "app.jobs.paperless",
+        "app.jobs.mail_ai",
     ],
     worker_defaults={"stalled_worker_timeout": STALLED_WORKER_SECONDS},
 )

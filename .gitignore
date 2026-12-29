@@ -4,3 +4,6 @@
 # unlocks the production database or document store may land in it.
 values-secrets.yaml
 charts/**/values-secrets.yaml
+
+# Real mails for scripts/eval_mail_ai.py: this repository is public.
+mail-ai-golden*.jsonl
