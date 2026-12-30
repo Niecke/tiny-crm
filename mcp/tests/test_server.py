@@ -96,7 +96,7 @@ async def test_an_unreachable_server_is_a_tool_error() -> None:
         server._client = None
 
 
-async def test_the_server_lists_its_fourteen_tools(mock: Mock) -> None:
+async def test_the_server_lists_its_sixteen_tools(mock: Mock) -> None:
     async with Client(server.server) as client:
         tools = {t.name: t for t in (await client.list_tools()).tools}
 
@@ -110,6 +110,8 @@ async def test_the_server_lists_its_fourteen_tools(mock: Mock) -> None:
         "tinycrm_list_sequence_templates",
         "tinycrm_propose_contact_creation",
         "tinycrm_propose_contact_update",
+        "tinycrm_propose_project_creation",
+        "tinycrm_propose_project_update",
         "tinycrm_propose_deal_update",
         "tinycrm_propose_task_creation",
         "tinycrm_propose_interaction_log",
@@ -276,6 +278,59 @@ async def test_a_contact_creation_leaves_out_what_was_not_given(mock: Mock) -> N
                     "sequence_template_id": "t1",
                 },
                 "reason": "Sent the letter",
+            },
+        ),
+        (
+            lambda: server.tinycrm_propose_project_creation(
+                "Lumios beta", "2026-12-01", "New work", deal_id="d1", contact_ids=["c1"]
+            ),
+            {
+                "entity_type": "project",
+                "action": "create",
+                "payload": {
+                    "name": "Lumios beta",
+                    "start_date": "2026-12-01",
+                    "deal_id": "d1",
+                    "contact_ids": ["c1"],
+                },
+                "reason": "New work",
+            },
+        ),
+        (
+            lambda: server.tinycrm_propose_project_update(
+                "pr1", {"end_date": "2027-01-31"}, "Extended"
+            ),
+            {
+                "entity_type": "project",
+                "action": "update",
+                "target_id": "pr1",
+                "payload": {"end_date": "2027-01-31"},
+                "reason": "Extended",
+            },
+        ),
+        (
+            lambda: server.tinycrm_propose_task_creation("Ship", "Next step", project_id="pr1"),
+            {
+                "entity_type": "task",
+                "action": "create",
+                "payload": {"title": "Ship", "project_ids": ["pr1"]},
+                "reason": "Next step",
+            },
+        ),
+        (
+            lambda: server.tinycrm_propose_interaction_log(
+                "Sync", "2026-11-10T10:00:00Z", "Notes", project_ids=["pr1"]
+            ),
+            {
+                "entity_type": "interaction",
+                "action": "create",
+                "payload": {
+                    "subject": "Sync",
+                    "occurred_at": "2026-11-10T10:00:00Z",
+                    "kind": "note",
+                    "project_ids": ["pr1"],
+                },
+                "reason": "Notes",
             },
         ),
         (

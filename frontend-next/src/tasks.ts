@@ -116,8 +116,8 @@ export const linkedTasksQuery = (
       unwrap(api.GET('/tasks/', { params: { query: { ...link, include_done: includeDone || undefined, limit: 50 } } })),
   })
 
-export const createTask = (api: Api, body: Omit<TaskCreate, 'done'>) =>
-  unwrap(api.POST('/tasks/', { body: { ...body, done: false } }))
+export const createTask = (api: Api, body: Omit<TaskCreate, 'done' | 'project_ids'>) =>
+  unwrap(api.POST('/tasks/', { body: { ...body, done: false, project_ids: [] } }))
 
 // `version` makes the save conditional — see useEditVersion (#142).
 export const updateTask = (api: Api, id: string, body: TaskUpdate, version?: number) =>

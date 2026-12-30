@@ -17,7 +17,16 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.audit import AuditEvent
 from app.leads import company_key
-from app.models import Contact, Deal, DealStageEvent, Organization, Profile, Task
+from app.models import (
+    Contact,
+    Deal,
+    DealStageEvent,
+    Document,
+    Organization,
+    Profile,
+    Project,
+    Task,
+)
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.proposal import AgentProposal
 from tests.conftest import Account, create_resource
@@ -112,6 +121,7 @@ def linked(entity_type: str, payload: dict[str, Any], contact_id: str) -> dict[s
             {"company_name": "Foo GmbH", "source": "WKO", "collected_on": "2026-12-01"},
         ),
         ("profile", {"name": "freelancermap", "type": "job_board"}),
+        ("project", {"name": "Lumios beta", "start_date": "2026-12-01"}),
     ],
 )
 async def test_every_entity_type_can_be_proposed_as_a_create(
@@ -905,7 +915,11 @@ async def test_an_unknown_field_in_an_edited_approval_is_422(
             {"subject": "Letter", "occurred_at": "2026-11-24T10:00:00Z", "contact_ids": []},
             "contact_ids, organization_ids, deal_ids, project_ids",
         ),
-        ("task", {"title": "Follow up", "contact_id": None}, "contact_id, deal_id, interaction_id"),
+        (
+            "task",
+            {"title": "Follow up", "contact_id": None, "project_ids": []},
+            "contact_id, deal_id, interaction_id, project_ids",
+        ),
     ],
 )
 async def test_an_interaction_or_task_create_without_a_link_is_422(
@@ -965,6 +979,9 @@ async def test_one_link_of_any_kind_is_enough(
         "task",
         "create",
         {"title": "Send notes", "interaction_id": interaction["id"]},
+    )
+    await staged(
+        client, agent, "task", "create", {"title": "Ship it", "project_ids": [project["id"]]}
     )
 
 
@@ -2267,3 +2284,300 @@ async def test_an_edited_profile_is_applied_and_stored(
     assert response.json()["applied_payload"] == {"name": "GULP", "type": "job_board"}
     profile = (await client.get(f"/profiles/{entity_id}", headers=alice.headers)).json()
     assert (profile["name"], profile["type"]) == ("GULP", "job_board")
+
+
+# --- Projects (#703) ---------------------------------------------------------
+
+PROJECT = {"name": "Lumios beta", "start_date": "2026-12-01"}
+CALL = {"subject": "Kickoff", "occurred_at": "2026-11-10T10:00:00Z", "kind": "meeting"}
+
+
+async def project(client: AsyncClient, account: Account, **fields: Any) -> dict[str, Any]:
+    return await create_resource(client, account, "/projects/", {**PROJECT, **fields})
+
+
+async def get(client: AsyncClient, account: Account, path: str) -> dict[str, Any]:
+    response = await client.get(path, headers=account.headers)
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+async def test_approving_a_project_create_uses_the_reserved_id(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    contact_id = await contact(client, alice)
+    task = await create_resource(client, alice, "/tasks/", {"title": "Draft"})
+    proposal_id, entity_id = await reserve(
+        client,
+        agent,
+        "project",
+        {**PROJECT, "contact_ids": [contact_id], "task_ids": [task["id"]]},
+    )
+    assert await count(session_factory, Project) == 0
+
+    response = await approve(client, alice, proposal_id)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["target_id"] == entity_id
+    created = await get(client, alice, f"/projects/{entity_id}")
+    assert (created["name"], created["start_date"]) == ("Lumios beta", "2026-12-01")
+    assert (created["contact_ids"], created["task_ids"]) == ([contact_id], [task["id"]])
+    assert (await get(client, alice, f"/tasks/{task['id']}"))["project_ids"] == [entity_id]
+
+
+async def test_a_project_update_changes_only_what_it_names_and_writes_history(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    contact_id = await contact(client, alice)
+    before = await project(client, alice, description="Old", contact_ids=[contact_id])
+    proposal_id = await staged(
+        client, agent, "project", "update", {"end_date": "2027-01-31"}, before["id"]
+    )
+
+    assert (await approve(client, alice, proposal_id)).status_code == 200
+
+    after = await get(client, alice, f"/projects/{before['id']}")
+    assert after["end_date"] == "2027-01-31"
+    assert (after["name"], after["description"]) == ("Lumios beta", "Old")
+    assert after["contact_ids"] == [contact_id]
+    async with session_factory() as session:
+        [event] = await session.scalars(
+            select(AuditEvent).where(AuditEvent.entity_id == uuid.UUID(before["id"]))
+        )
+        assert set(event.changes) == {"end_date"}
+
+
+async def test_approving_a_project_archive_leaves_linked_records_alone(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    task = await create_resource(client, alice, "/tasks/", {"title": "Draft"})
+    target = await project(client, alice, task_ids=[task["id"]])
+    proposal_id = await staged(client, agent, "project", "archive", target_id=target["id"])
+
+    assert (await approve(client, alice, proposal_id)).status_code == 200
+
+    assert (await get(client, alice, f"/projects/{target['id']}"))["archived_at"] is not None
+    kept = await get(client, alice, f"/tasks/{task['id']}")
+    assert kept["archived_at"] is None
+    assert kept["project_ids"] == [target["id"]]
+
+
+async def test_rejecting_a_project_create_leaves_nothing(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    proposal_id = await staged(client, agent, "project", "create", PROJECT)
+    response = await client.post(f"{INBOX}{proposal_id}/reject", headers=alice.headers)
+    assert response.status_code == 200
+    assert await count(session_factory, Project) == 0
+
+
+@pytest.mark.parametrize("field", ["name", "start_date"])
+async def test_a_project_update_cannot_null_a_required_field(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+    field: str,
+) -> None:
+    target = await project(client, alice)
+    response = await submit(client, agent, "project", "update", {field: None}, target["id"])
+    assert response.status_code == 422, response.text
+    assert await count(session_factory, AgentProposal) == 0
+
+
+async def test_a_stale_project_version_is_409_and_stays_pending(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    target = await project(client, alice)
+    proposal_id = await staged(client, agent, "project", "update", {"name": "New"}, target["id"])
+    path = f"/projects/{target['id']}"
+    await client.patch(path, json={"description": "changed"}, headers=alice.headers)
+
+    response = await client.post(
+        f"{INBOX}{proposal_id}/approve",
+        json={"version": target["version"]},
+        headers=alice.headers,
+    )
+
+    assert response.status_code == 409, response.text
+    assert (await status_of(session_factory, proposal_id)).status == "pending"
+
+
+async def test_an_edited_project_is_applied(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    proposal_id, entity_id = await reserve(client, agent, "project", PROJECT)
+    edited = {"name": "Lumios GA", "start_date": "2027-01-01"}
+
+    response = await client.post(
+        f"{INBOX}{proposal_id}/approve", json={"payload": edited}, headers=alice.headers
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["applied_payload"] == edited
+    assert (await get(client, alice, f"/projects/{entity_id}"))["name"] == "Lumios GA"
+
+
+async def test_project_proposals_cannot_touch_another_users_records(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    theirs = await project(client, bob)
+    task = await create_resource(client, bob, "/tasks/", {"title": "Bob's"})
+    contact_id = await contact(client, bob)
+    deal = await create_resource(client, bob, "/deals/", {"title": "Bob's deal"})
+    async with session_factory() as session:
+        document = Document(
+            user_id=bob.id,
+            title="Bob's NDA",
+            format="txt",
+            size=6,
+            storage_key="documents/nda",
+        )
+        session.add(document)
+        await session.commit()
+        document_id = str(document.id)
+
+    payloads: list[tuple[str, dict[str, Any]]] = [
+        ("task", {"title": "X", "project_ids": [theirs["id"]]}),
+        ("interaction", {**CALL, "project_ids": [theirs["id"]]}),
+        ("project", {**PROJECT, "task_ids": [task["id"]]}),
+        ("project", {**PROJECT, "contact_ids": [contact_id]}),
+        ("project", {**PROJECT, "deal_id": deal["id"]}),
+        ("project", {**PROJECT, "document_ids": [document_id]}),
+    ]
+    for entity_type, payload in payloads:
+        response = await submit(client, agent, entity_type, "create", payload)
+        assert response.status_code == 404, payload
+    update = await submit(client, agent, "project", "update", {"name": "X"}, theirs["id"])
+    assert update.status_code == 404
+    assert await count(session_factory, AgentProposal) == 0
+
+
+@pytest.mark.parametrize("first", ["project", "task"])
+async def test_a_task_on_a_pending_project_is_linked_in_either_order(
+    client: AsyncClient, alice: Account, agent: dict[str, str], first: str
+) -> None:
+    parent = await reserve(client, agent, "project", PROJECT)
+    child = await reserve(client, agent, "task", {"title": "Ship", "project_ids": [parent[1]]})
+
+    order = [parent, child] if first == "project" else [child]
+    for proposal_id, _entity_id in order:
+        response = await approve(client, alice, proposal_id)
+        assert response.status_code == 200, response.text
+
+    assert (await get(client, alice, f"/projects/{parent[1]}"))["task_ids"] == [child[1]]
+    assert (await get(client, alice, f"/tasks/{child[1]}"))["project_ids"] == [parent[1]]
+    assert (await get(client, alice, f"{INBOX}count")) == {"pending": 0}
+
+
+async def test_an_interaction_on_a_pending_project_is_linked(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    parent = await reserve(client, agent, "project", PROJECT)
+    child = await reserve(client, agent, "interaction", {**CALL, "project_ids": [parent[1]]})
+
+    response = await approve(client, alice, child[0])
+
+    assert response.status_code == 200, response.text
+    call = await get(client, alice, f"/interactions/{child[1]}")
+    assert call["project_ids"] == [parent[1]]
+
+
+async def test_a_project_on_a_pending_deal_approves_the_deal_first(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    deal = await reserve(client, agent, "deal", {"title": "Rollout"})
+    child = await reserve(client, agent, "project", {**PROJECT, "deal_id": deal[1]})
+    listed = await get(client, alice, INBOX)
+    assert listed["labels"][deal[1]] == "Rollout (pending)"
+
+    response = await approve(client, alice, child[0])
+
+    assert response.status_code == 200, response.text
+    assert (await get(client, alice, f"/projects/{child[1]}"))["deal_id"] == deal[1]
+
+
+async def test_rejecting_a_project_invalidates_what_was_built_on_it(
+    client: AsyncClient,
+    alice: Account,
+    agent: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    parent = await reserve(client, agent, "project", PROJECT)
+    task = await reserve(client, agent, "task", {"title": "Ship", "project_ids": [parent[1]]})
+    call = await reserve(client, agent, "interaction", {**CALL, "project_ids": [parent[1]]})
+
+    await client.post(f"{INBOX}{parent[0]}/reject", headers=alice.headers)
+
+    for proposal_id, _entity_id in (task, call):
+        row = await status_of(session_factory, proposal_id)
+        assert row.status == "invalid"
+        assert row.rejection_reason == "Depends on a rejected proposal"
+
+
+async def test_a_project_cannot_name_a_pending_task(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    contact_id = await contact(client, alice)
+    task = await reserve(client, agent, "task", {"title": "Ship", "contact_id": contact_id})
+    response = await submit(client, agent, "project", "create", {**PROJECT, "task_ids": [task[1]]})
+    assert response.status_code == 404, response.text
+
+
+async def test_a_task_update_shows_its_present_projects_by_name(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    old = await project(client, alice)
+    new = await project(client, alice, name="Bike app")
+    task = await create_resource(
+        client, alice, "/tasks/", {"title": "Ship", "project_ids": [old["id"]]}
+    )
+    proposal_id = await staged(
+        client, agent, "task", "update", {"project_ids": [new["id"]]}, task["id"]
+    )
+
+    listed = await get(client, alice, INBOX)
+    [item] = listed["items"]
+    assert item["current"]["project_ids"] == [old["id"]]
+    assert listed["labels"][old["id"]] == "Lumios beta"
+    assert listed["labels"][new["id"]] == "Bike app"
+
+    assert (await approve(client, alice, proposal_id)).status_code == 200
+    assert (await get(client, alice, f"/tasks/{task['id']}"))["project_ids"] == [new["id"]]
+
+
+async def test_a_task_on_a_project_can_be_linked_to_a_pending_interaction_on_it(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    """The dry run loads the task through the project before updating it."""
+    target = await project(client, alice)
+    task = await create_resource(
+        client, alice, "/tasks/", {"title": "Ship", "project_ids": [target["id"]]}
+    )
+    call = await reserve(client, agent, "interaction", {**CALL, "project_ids": [target["id"]]})
+    proposal_id = await staged(
+        client, agent, "task", "update", {"interaction_id": call[1]}, task["id"]
+    )
+
+    response = await approve(client, alice, proposal_id)
+
+    assert response.status_code == 200, response.text
+    after = await get(client, alice, f"/tasks/{task['id']}")
+    assert (after["interaction_id"], after["project_ids"]) == (call[1], [target["id"]])

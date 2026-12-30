@@ -721,6 +721,11 @@ per row. `?contact_id=` / `?deal_id=` / `?interaction_id=` answer "what do I
 owe this record?". All three are `SET NULL`: deleting the person does not
 silently drop the work.
 
+**Projects.** `project_ids` is many-to-many, on reads, create and PATCH (`[]` or
+`null` takes the task off every project; left out, it stays as it is). A missing
+or foreign project is a 404. A change counts as a change of the task: history
+entry and new `version`. The task form does not show it; the project's page does.
+
 **Recurrence.** `recurrence_rule` (`daily` / `weekly` / `monthly` / `yearly`),
 `recurrence_interval`, `recurrence_until` (inclusive), `recurrence_parent_id`.
 Deliberately not RRULE — a closed set the UI renders as a dropdown.
@@ -908,7 +913,8 @@ forwarding, once the user turns it on: see [Gmail reading](#gmail-reading).
 `GET|POST /projects/` · `GET|PATCH|DELETE /projects/{id}`
 
 name, description, start_date, end_date. M2M with contacts, tasks, documents;
-interactions attach to it. `?search` on name. `?quiet=true` (#271) lists the
+interactions attach to it. A PATCH with `name` or `start_date` set to `null` is a
+422. Agents can propose a project (see [Agent API](#agent-api)). `?search` on name. `?quiet=true` (#271) lists the
 running projects with no interaction, and no task created or completed, in 30
 days (a planned entry never confirmed is not activity); one started within
 those 30 days is not quiet. The **Activity** selector
@@ -1923,8 +1929,8 @@ proposals they stage for approval, #321.
 - **Endpoints**, public as `/api/v1/agent/…` (the ingress strips `/api`, the
   backend prefix is `/v1/agent`). Compact JSON: nothing null or empty is sent,
   notes are cut to an excerpt, archived rows are left out of lists.
-  - `GET /search?q=&limit=` — contacts, organizations, *open* deals and
-    profiles; `limit` is per type (default 5, max 20).
+  - `GET /search?q=&limit=` — contacts, organizations, *open* deals, profiles
+    and projects; `limit` is per type (default 5, max 20).
   - `GET /contacts/{id}` — profile and the five latest interactions (archived
     contacts are returned with `archived: true`), and `open_tasks` (#521): open
     tasks about the contact or one of their deals, any due date, soonest first
@@ -1952,6 +1958,7 @@ proposals they stage for approval, #321.
   `tinycrm_get_contact`, `tinycrm_get_organization`, `tinycrm_get_pipeline`,
   `tinycrm_get_deal`, `tinycrm_get_today_tasks`, and the proposal tools
   `tinycrm_propose_contact_creation`, `tinycrm_propose_contact_update`,
+  `tinycrm_propose_project_creation`, `tinycrm_propose_project_update`,
   `tinycrm_propose_deal_update`, `tinycrm_propose_task_creation`,
   `tinycrm_propose_interaction_log`, `tinycrm_propose_lead_candidate_creation`
   (`source` and `collected_on` required; a 409 means skip the company);
@@ -1959,8 +1966,8 @@ proposals they stage for approval, #321.
   `mcp/README.md`. Checked by the `MCP server checks` CI job.
 - **Proposals and approvals** (#321). An agent never writes to the CRM: it
   stages a change in `agent_proposals` (entity `contact`, `organization`,
-  `deal`, `task`, `interaction`, `lead_candidate`, `sequence_enrollment` or
-  `profile`; action `create`, `update` or `archive`;
+  `deal`, `task`, `interaction`, `lead_candidate`, `sequence_enrollment`,
+  `profile` or `project`; action `create`, `update` or `archive`;
   payload; a required `reason`; the submitting token). The payload is checked at
   once against the entity's own Create (or, for an update, Update) schema, and
   every id in it (and the target) must be the caller's: 422 for an invalid
@@ -1972,7 +1979,7 @@ proposals they stage for approval, #321.
   `contact_ids` no longer lands an interaction linked to nothing. A **create**
   of an `interaction` needs at least one of `contact_ids`, `organization_ids`,
   `deal_ids`, `project_ids`, and of a `task` at least one of `contact_id`,
-  `deal_id`, `interaction_id` (422 otherwise, as a `missing_link` entry with
+  `deal_id`, `interaction_id`, `project_ids` (422 otherwise, as a `missing_link` entry with
   `loc` `["payload"]` in the same list as any other payload error; updates keep
   their links). Both rules also apply to a reviewer's edited payload on approve.
   A user may have at most 200 pending lead proposals; further submissions get 429 until some are decided.
@@ -2012,9 +2019,10 @@ proposals they stage for approval, #321.
   - **Chained proposals** (#539). A create returns `{id, status, entity_id}`:
     `entity_id` is the id the record will get once approved. A later proposal
     may use it in any payload id field (`organization_id`, `contact_id`,
-    `contact_ids`, `deal_id`, `deal_ids`, `organization_ids`, `interaction_id`),
-    so an agent can propose organization → contact → deal → interaction in one
-    run. The id must be a pending create of the caller's, of the matching entity
+    `contact_ids`, `deal_id`, `deal_ids`, `organization_ids`, `interaction_id`,
+    `project_ids`), so an agent can propose organization → contact → deal →
+    interaction, or a project and its tasks, in one run. A project's `task_ids`
+    names existing tasks only: a pending task points at its project instead. The id must be a pending create of the caller's, of the matching entity
     type; anything else (wrong type, unknown, another user's, rejected) is the
     usual 404 `Unknown id in <field>`. Reserved ids are never update or archive
     targets. The proposal stores the proposals it builds on in `depends_on`, and

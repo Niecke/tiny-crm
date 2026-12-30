@@ -32,6 +32,7 @@ const task: TaskRead = {
   due_date: '2026-12-01T12:00:00Z',
   contact_id: 'contact-1',
   contact_name: 'Maria Huber',
+  project_ids: [],
   created: '2026-11-01T08:00:00Z',
   updated: '2026-11-01T08:00:00Z',
   version: 1,

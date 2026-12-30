@@ -107,6 +107,14 @@ DELETE FROM agent_proposals WHERE source = 'mail-ai';
 of the previous release does not see what was spent since the upgrade, so it can
 let up to one cap more through in that month.
 
+**Before rolling back past the release with project proposals** (#703): delete
+them, or the previous release's Approvals page fails on
+`entity_type = 'project'`:
+
+```sql
+DELETE FROM agent_proposals WHERE entity_type = 'project';
+```
+
 ## One-time cluster setup
 
 Flux, with only the two controllers this needs. The image automation

@@ -76,15 +76,17 @@ one `POST` each and need a token with the `propose` scope.
 | `tinycrm_list_sequence_templates` | none | `GET /v1/agent/sequence-templates` |
 | `tinycrm_propose_contact_creation` | `name`, `reason`; optional `job_title`, `organization_id`, `email`, `phone`, `city`, `country`, `tags`, `notes` | `POST /v1/agent/proposals` |
 | `tinycrm_propose_contact_update` | `contact_id`, `changes` (object of contact fields), `reason` | `POST /v1/agent/proposals` |
+| `tinycrm_propose_project_creation` | `name`, `start_date` (ISO date), `reason`; optional `description`, `end_date`, `deal_id`, `contact_ids` | `POST /v1/agent/proposals` |
+| `tinycrm_propose_project_update` | `project_id`, `changes` (object of project fields), `reason` | `POST /v1/agent/proposals` |
 | `tinycrm_propose_deal_update` | `deal_id`, `changes` (object of deal fields), `reason` | `POST /v1/agent/proposals` |
-| `tinycrm_propose_task_creation` | `title`, `reason`, and at least one of `contact_id`, `deal_id`; optional `due_date`, `priority`, `description` | `POST /v1/agent/proposals` |
+| `tinycrm_propose_task_creation` | `title`, `reason`, and at least one of `contact_id`, `deal_id`, `project_id`; optional `due_date`, `priority`, `description` | `POST /v1/agent/proposals` |
 | `tinycrm_propose_lead_candidate_creation` | `company_name`, `source`, `collected_on` (ISO date), `reason`; optional `address`, `postal_code`, `city`, `industry`, `firmenbuch_number`, `domain`, `source_url`, `score` (0-10), `verdict`, `category`, `entry_angle` | `POST /v1/agent/proposals` |
-| `tinycrm_propose_interaction_log` | `subject`, `occurred_at`, `reason`, and at least one id in `contact_ids`, `organization_ids` or `deal_ids`; optional `kind` (default `note`), `notes`, `follow_up_days`, `sequence_template_id` | `POST /v1/agent/proposals` |
+| `tinycrm_propose_interaction_log` | `subject`, `occurred_at`, `reason`, and at least one id in `contact_ids`, `organization_ids`, `deal_ids` or `project_ids`; optional `kind` (default `note`), `notes`, `follow_up_days`, `sequence_template_id` | `POST /v1/agent/proposals` |
 | `tinycrm_propose_sequence_enrollment` | `sequence_template_id` (from `tinycrm_list_sequence_templates`), `deal_id`, `reason` | `POST /v1/agent/proposals` |
 
 Search covers contacts, organizations, **open** deals (not won, lost or
-archived ones) and profiles (listings on a platform or with an agency). There is no
-tool that reads a single profile.
+archived ones), profiles (listings on a platform or with an agency) and projects. There is no
+tool that reads a single profile or project.
 
 ### Example responses
 
@@ -177,8 +179,8 @@ until you approve it in tinyCRM → **Approvals**:
 ```
 
 For a creation, `entity_id` is the id the record will get once approved. Later
-proposals may use it before then — a task's `contact_id`, an interaction's
-`contact_ids` — so a whole chain can be proposed in one run. Approving a proposal
+proposals may use it before then — a task's `contact_id` or `project_id`, an
+interaction's `contact_ids` — so a whole chain can be proposed in one run. Approving a proposal
 that builds on pending ones approves those first, in one step; rejecting one marks
 everything built on it `invalid`. `entity_id` is null for updates and archives.
 

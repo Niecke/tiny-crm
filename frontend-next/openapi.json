@@ -2052,7 +2052,8 @@
                     "interaction",
                     "lead_candidate",
                     "sequence_enrollment",
-                    "profile"
+                    "profile",
+                    "project"
                   ],
                   "type": "string"
                 },
@@ -10562,7 +10563,7 @@
           "agent"
         ],
         "summary": "Search",
-        "description": "Contacts, organizations, open deals and profiles matching every word of `q`.",
+        "description": "Contacts, organizations, open deals, profiles and projects matching every word of `q`.",
         "operationId": "search_v1_agent_search_get",
         "security": [
           {
@@ -11593,7 +11594,8 @@
               "contact",
               "organization",
               "deal",
-              "profile"
+              "profile",
+              "project"
             ],
             "title": "Type"
           },
@@ -22775,7 +22777,8 @@
               "interaction",
               "lead_candidate",
               "sequence_enrollment",
-              "profile"
+              "profile",
+              "project"
             ],
             "title": "Entity Type"
           },
@@ -22878,7 +22881,8 @@
               "interaction",
               "lead_candidate",
               "sequence_enrollment",
-              "profile"
+              "profile",
+              "project"
             ],
             "title": "Entity Type"
           },
@@ -25083,6 +25087,15 @@
             ],
             "title": "Recurrence Until"
           },
+          "project_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Project Ids",
+            "default": []
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -25344,6 +25357,15 @@
               }
             ],
             "title": "Recurrence Until"
+          },
+          "project_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Project Ids",
+            "default": []
           }
         },
         "type": "object",
@@ -25470,6 +25492,15 @@
               }
             ],
             "title": "Recurrence Until"
+          },
+          "project_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Project Ids",
+            "default": []
           },
           "id": {
             "type": "string",
@@ -25794,6 +25825,21 @@
               }
             ],
             "title": "Recurrence Until"
+          },
+          "project_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Ids"
           }
         },
         "type": "object",

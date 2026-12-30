@@ -58,6 +58,7 @@ class TaskCreate(TaskLinks):
     recurrence_rule: RecurrenceRule | None = None
     recurrence_interval: int = Field(default=1, ge=1, le=MAX_RECURRENCE_INTERVAL)
     recurrence_until: datetime | None = None
+    project_ids: list[UUID] = []
 
     @model_validator(mode="after")
     def _recurrence_is_usable(self) -> Self:
@@ -79,6 +80,8 @@ class TaskUpdate(VersionedUpdate, TaskLinks):
     recurrence_rule: RecurrenceRule | None = None
     recurrence_interval: int | None = Field(default=None, ge=1, le=MAX_RECURRENCE_INTERVAL)
     recurrence_until: datetime | None = None
+    # [] or null takes the task off every project.
+    project_ids: list[UUID] | None = None
 
 
 class TaskRead(TaskCreate):

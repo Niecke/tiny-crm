@@ -6,7 +6,7 @@ other tenants') is easiest to say as data.
 """
 
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -19,7 +19,16 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.auth.api_tokens import ApiToken
 from app.auth.users import User
 from app.main import app
-from app.models import Contact, Deal, DealStageEvent, Interaction, Organization, Profile, Task
+from app.models import (
+    Contact,
+    Deal,
+    DealStageEvent,
+    Interaction,
+    Organization,
+    Profile,
+    Project,
+    Task,
+)
 from app.routers.briefing import current_time
 from tests.conftest import Account
 
@@ -212,6 +221,30 @@ async def test_search_finds_the_callers_live_profiles(
 
     assert [(h["type"], h["title"], h["subtitle"]) for h in response.json()["hits"]] == [
         ("profile", "Gulp listing", "Job board")
+    ]
+
+
+async def test_search_finds_the_callers_live_projects(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    alice_token: dict[str, str],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    def project(account: Account, name: str, **fields: Any) -> Project:
+        return Project(user_id=account.id, name=name, start_date=date(2026, 8, 1), **fields)
+
+    await seed(
+        session_factory,
+        project(alice, "Lumios beta"),
+        project(alice, "Lumios archived", archived_at=NOW),
+        project(bob, "Lumios of Bob"),
+    )
+
+    response = await client.get("/v1/agent/search", params={"q": "lumios"}, headers=alice_token)
+
+    assert [(h["type"], h["title"]) for h in response.json()["hits"]] == [
+        ("project", "Lumios beta")
     ]
 
 

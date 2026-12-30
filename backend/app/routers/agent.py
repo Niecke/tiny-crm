@@ -79,6 +79,7 @@ _SEARCH_TYPES: dict[str, HitType] = {
     "organizations": "organization",
     "deals": "deal",
     "profiles": "profile",
+    "projects": "project",
 }
 
 
@@ -159,7 +160,7 @@ async def search(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_token_user),
 ) -> AgentSearch:
-    """Contacts, organizations, open deals and profiles matching every word of `q`."""
+    """Contacts, organizations, open deals, profiles and projects matching every word of `q`."""
     terms = checked_terms(q)
     hits: list[AgentHit] = []
     for searchable in SEARCHABLES:

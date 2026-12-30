@@ -105,6 +105,17 @@ describe('lead candidate fields', () => {
   })
 })
 
+describe('project proposals', () => {
+  test('are worded the way the project form words them', () => {
+    expect(fieldLabel('project', 'start_date')).toBe('Start')
+    expect(fieldLabel('project', 'end_date')).toBe('End')
+    expect(fieldLabel('project', 'task_ids')).toBe('Tasks')
+    expect(fieldLabel('project', 'document_ids')).toBe('Documents')
+    expect(actionTitle({ action: 'create', entity_type: 'project' })).toBe('New project')
+    expect(actionTitle({ action: 'archive', entity_type: 'project' })).toBe('Archive project')
+  })
+})
+
 describe('profile proposals', () => {
   test('are worded the way the profile pages word them', () => {
     expect(fieldLabel('profile', 'profile_url')).toBe('Profile URL')

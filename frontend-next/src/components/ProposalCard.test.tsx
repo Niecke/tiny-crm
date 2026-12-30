@@ -1,11 +1,14 @@
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
 import type { ProposalRead } from '../api/types'
+import { withQueryClient } from '../test/query'
+import { testApi } from '../test/server'
 import { ProposalCard } from './ProposalCard'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a href="/">{children}</a>,
-  useRouteContext: () => ({}),
+  useRouteContext: () => ({ api: testApi() }),
 }))
 
 const notes = 'First paragraph with several words.\n\nSecond paragraph with more words.'
@@ -289,5 +292,75 @@ describe('ProposalCard from a mail', () => {
       </ul>,
     )
     expect(screen.queryByRole('link', { name: 'Open the mail' })).toBeNull()
+  })
+})
+
+describe('ProposalCard project', () => {
+  const project = {
+    ...update,
+    entity_type: 'project',
+    action: 'create',
+    target_id: null,
+    entity_id: 'pr1',
+    proposed_payload: {
+      name: 'Lumios beta',
+      start_date: '2026-12-01',
+      deal_id: 'd1',
+      contact_ids: ['c1'],
+      task_ids: ['t1'],
+      document_ids: ['doc1'],
+    },
+    current: null,
+    target_label: null,
+  } as ProposalRead
+  const labels = { d1: 'Rollout (pending)', c1: 'Maria', t1: 'Draft', doc1: 'NDA' }
+
+  // Opens the edit form and saves it unchanged.
+  async function editAndSave(proposal: ProposalRead) {
+    const onApprove = vi.fn()
+    const { wrapper } = withQueryClient()
+    render(
+      <ul>
+        <ProposalCard proposal={proposal} labels={labels} onApprove={onApprove} onReject={() => {}} />
+      </ul>,
+      { wrapper },
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Save and approve' }))
+    await vi.waitFor(() => expect(onApprove).toHaveBeenCalled())
+    return onApprove.mock.calls[0][1].payload as Record<string, unknown>
+  }
+
+  test('names the linked records and links the approved project', () => {
+    render(
+      <ul>
+        <ProposalCard
+          proposal={{ ...project, status: 'approved', target_id: 'pr1' } as ProposalRead}
+          labels={labels}
+          onApprove={() => {}}
+          onReject={() => {}}
+        />
+      </ul>,
+    )
+    expect(screen.getByText('New project')).toBeInTheDocument()
+    for (const name of Object.values(labels)) expect(screen.getByText(name)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open the project' })).toBeInTheDocument()
+  })
+
+  test('saving an edit keeps the links the project form does not show', async () => {
+    const payload = await editAndSave(project)
+    expect(payload).toMatchObject({
+      name: 'Lumios beta',
+      deal_id: 'd1',
+      contact_ids: ['c1'],
+      task_ids: ['t1'],
+      document_ids: ['doc1'],
+    })
+  })
+
+  test('saving an edit keeps the projects of a task', async () => {
+    const task = { ...project, entity_type: 'task', proposed_payload: { title: 'Ship', project_ids: ['pr1'] } }
+    const payload = await editAndSave(task as ProposalRead)
+    expect(payload).toMatchObject({ title: 'Ship', project_ids: ['pr1'] })
   })
 })
