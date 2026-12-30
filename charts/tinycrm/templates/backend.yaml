@@ -159,6 +159,10 @@ spec:
             # The System page's card test looks up the model the worker uses.
             - name: BUSINESS_CARD_MODEL
               value: {{ .Values.backend.businessCards.model | quote }}
+            # What AI requests cost (app/ai_usage.py): the research test runs in
+            # the API, everything else in the worker.
+            - name: AI_PRICES_EUR
+              value: {{ .Values.backend.aiPricesEur | toJson | quote }}
             # Only so that the account page says an AI reads filed mails; the
             # worker does the work and alone has the key.
             - name: MAIL_AI_ENABLED

@@ -103,6 +103,10 @@ off and delete its proposals, or the previous release's Approvals page fails on
 DELETE FROM agent_proposals WHERE source = 'mail-ai';
 ```
 
+**Rolling back past the release with AI usage** (#701): the mail evaluation cap
+of the previous release does not see what was spent since the upgrade, so it can
+let up to one cap more through in that month.
+
 ## One-time cluster setup
 
 Flux, with only the two controllers this needs. The image automation
@@ -950,6 +954,37 @@ model and tokens it used on the review screen, to compare the cost.
 Pick a high-resolution model, like the default. A standard-resolution one
 downscales a photo past 1568 pixels before reading it, while the screen sends up
 to 1600, so the card is then cropped in the wrong place.
+
+### Setting AI prices
+
+Every AI request is recorded with its tokens (FEATURES.md, "AI usage"). For a
+cost, set the price of each model in use, **in EUR** per million tokens, under
+`values:` in `deploy/flux/prod/helmrelease.yaml` or in `tinycrm-values`:
+
+```yaml
+backend:
+  aiPricesEur:
+    claude-opus-5-5:
+      input: 3.5       # example figures: convert the current list price
+      cached_input: 0.18
+      output: 17.5
+```
+
+The name is the model as configured (`BUSINESS_CARD_MODEL`, or what a user
+entered for AI research). Set it with the deployment: requests recorded without
+a price stay without a cost. Mail evaluation keeps its own
+`backend.mailAi.*PriceEur`.
+
+Anthropic bills in USD, so convert at your rate. List prices on 2026-12-29, USD
+per million tokens ([Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing)):
+
+| Model | Input | Cache read | Output |
+|---|---|---|---|
+| `claude-opus-5-5` (the default) | $4 | $0.20 | $20 |
+| `claude-haiku-5-5`, prompts up to 100,000 tokens | $0.10 | $0.01 | $0.50 |
+
+A card read can fall back to another model; without that model's price the whole
+request has no cost.
 
 ### Turning on letter PDFs
 

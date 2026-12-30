@@ -198,6 +198,17 @@ backend:
     # vLLM — which also lets a signed-in user reach anything the pods can.
     allowPrivateHosts: false
 
+  # What each AI model costs, in EUR per million tokens, for the AI usage on the
+  # account and System pages. A model that is missing is recorded without a
+  # cost, which is not filled in later. Not secret. See deploy/README.md,
+  # "Setting AI prices". Mail evaluation has its own prices below.
+  # aiPricesEur:
+  #   claude-opus-5-5:
+  #     input: 3.5
+  #     cached_input: 0.18
+  #     output: 17.5
+  aiPricesEur: {}
+
   # AI evaluation of filed mails (app/mail_ai.py): an AI model reads each newly
   # filed mail that has a contact and puts suggested changes into Approvals.
   # Off by default. Needs the worker and an API key; read deploy/README.md,
