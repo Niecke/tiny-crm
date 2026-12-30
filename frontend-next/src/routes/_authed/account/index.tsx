@@ -3,6 +3,7 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { z } from 'zod'
 import { meQuery } from '../../../auth'
+import { AiUsage } from '../../../components/AiUsage'
 import { CalendarFeedCard } from '../../../components/CalendarFeedCard'
 import { DataExportCard } from '../../../components/DataExportCard'
 import { GoogleSyncCard } from '../../../components/GoogleSyncCard'
@@ -140,6 +141,7 @@ function AccountPage() {
       )}
       <GoogleSyncCard />
       <CalendarFeedCard />
+      <AiUsage api={api} />
       <DataExportCard api={api} />
     </div>
   )
