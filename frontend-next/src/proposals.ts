@@ -143,7 +143,22 @@ export function formatValue(value: unknown, labels: Record<string, string> = {})
   return String(value)
 }
 
-export type DiffRow = { field: string; current: string | null; proposed: string; changed: boolean }
+// The web page a value of a research proposal comes from.
+export type FieldSource = ProposalRead['field_sources'][string]
+
+export type DiffRow = {
+  field: string
+  current: string | null
+  proposed: string
+  changed: boolean
+  source?: FieldSource
+}
+
+// "https://www.acp.at/impressum" -> "www.acp.at/impressum", cut to fit a cell.
+export function shortUrl(url: string): string {
+  const short = url.replace(/^https?:\/\//, '').replace(/\/$/, '')
+  return short.length > 48 ? `${short.slice(0, 47)}…` : short
+}
 
 // One row per proposed field. `current` is null for a create, which has
 // nothing to compare against; an update flags the rows that really differ,
@@ -155,11 +170,15 @@ export function diffRows(proposal: ProposalRead, labels: Record<string, string> 
     const field = fieldLabel(proposal.entity_type, key)
     const word = proposal.entity_type === 'profile' ? profileValueLabels[key] : undefined
     const show = (v: unknown) => (word && typeof v === 'string' ? word(v) : formatValue(v, labels))
+    // A value the reviewer changed is not the one the page was checked for.
+    const edited = JSON.stringify(proposal.proposed_payload[key]) !== JSON.stringify(value)
+    const source = edited ? undefined : proposal.field_sources?.[key]
     if (proposal.action === 'create' || !current) {
-      return { field, current: null, proposed: show(value), changed: true }
+      return { field, current: null, proposed: show(value), changed: true, source }
     }
     return {
       field,
+      source,
       current: show(current[key]),
       proposed: show(value),
       changed: JSON.stringify(current[key] ?? null) !== JSON.stringify(value ?? null),
