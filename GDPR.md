@@ -275,23 +275,30 @@ enters a provider.
 - To the LLM endpoint the user entered: the record's name and its business
   contact fields (job title, e-mail, phone, website, address; for an
   organization domain and industry), for a contact the organization's name and
-  domain, and any search results. No notes, deals, interactions or documents.
+  domain, and the text of up to 5 web pages, which can hold personal data of the
+  people named there. No notes, deals, interactions or documents.
 - To Tavily, if chosen: search queries made of the name, for a contact the
   organization's name and domain.
+- To the websites read: the server requests pages from the organization's and the
+  contact's website and from search results. They see the server's address and
+  the page asked for, nothing about the user.
 
-The user chooses both providers. For personal data, the operator needs a
-processing agreement with each (Art. 28) and a transfer basis where the
-provider is outside the EEA: *operator to fill in*. A model on the operator's
-own server with search off sends nothing out.
+The user chooses the LLM and search providers. For personal data, the operator
+needs a processing agreement with each (Art. 28) and a transfer basis where the
+provider is outside the EEA: *operator to fill in*. With a model on the
+operator's own server and search off, no record data goes to a provider, but the
+website is still requested.
 
-**What comes back.** Proposals that wait for approval. Nothing is stored on a
-record without it.
+**What comes back.** Proposals that wait for approval, each value with the URL of
+the page it is from. Page text is not stored. Nothing is stored on a record
+without approval.
 
 **People found (Art. 14).** The key-executives focus proposes contacts for
 people who have not given the CRM their data. Approving one starts processing
 personal data collected from a third source: the person has to be informed
 within a month, at the latest with the first contact (Art. 14(3)), including
-where the data came from (the proposal's reason names the source). A rejected
+where the data came from (the proposal keeps the
+page's URL for each value). A rejected
 proposal is kept with the name in it. *Operator to review* this section, and to
 record the purpose and legal basis, before using the focus.
 
