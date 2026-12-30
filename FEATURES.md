@@ -1457,8 +1457,9 @@ itself, in this order:
 
 1. the organization's `domain` (with or without `www.`); for a contact the
    employer's domain, then the contact's own `website`;
-2. if none of those could be read and search is on, the first result whose host
-   holds a word of the organization's name;
+2. if none of those could be read and search is on, the first result with a host
+   label (split at `.` and `-`) that is a word of the organization's name, or
+   the whole name written as one. Place, country and trade words do not count;
 3. from that front page, one link each to the imprint and the contact page (the
    team page for key executives) on the same host, else `/impressum` and
    `/kontakt`;
@@ -1471,7 +1472,9 @@ pages within 45 seconds. A page that fails is skipped. Of a long page the first
 5000 and the last 3000 characters are used. The text goes to the model marked as
 untrusted; it is part of the run's one request and its tokens. `robots.txt` is
 not read: a few pages, only when a user asks. Not read: sites without https,
-behind bot protection, or that build their text with JavaScript.
+behind bot protection, or that build their text with JavaScript. A page without
+text counts as not read, though its links are still followed. The charset comes
+from the header, else from the page itself (BOM or `<meta>`), else UTF-8.
 
 With no page at all the model is not asked and nothing is recorded as AI usage:
 with search on the run ends as "nothing new", with search off it fails and says
@@ -1481,10 +1484,14 @@ to add the organization's domain or turn on web search.
 which must be one it read in this run. Anything else is left out:
 
 - `phone`: a whole number on the page has the same digits (`(0)` aside; the
-  national form `01 …` counts for `+43 1 …`). Never a part of a longer number.
+  national form `01 …` counts for `+43 1 …`, with the calling code of the
+  page's country domain, or any real one for `.com` and the like). Never a part
+  of a longer number; a postcode or year right after a long number is not part
+  of it.
 - `email`: the whole address is there, also written with `(at)` or `[dot]`.
 - `street`, `postal_code`, `city`, `job_title`: its words, together and in order.
-  `address`: every part of it, close together.
+  `address`: every part of it, close together. A `postal_code` does not count as
+  part of a phone number or as a copyright year.
 - `domain`: the page's own host or one it names. `website`: the page itself, a
   link on it, or the front page of a host it names.
 - `industry`, `country`: rarely written literally, so they need a cited page but

@@ -12,6 +12,9 @@ _BLOCK_TAGS = frozenset(
     "main nav ol p pre section table tr ul".split()
 )
 _SKIPPED_TAGS = frozenset({"script", "style", "title"})
+# Also apart on the screen: a label and the value in the next cell must not be read
+# as one word. Only for pages; mail text is as it was.
+_PAGE_BLOCK_TAGS = frozenset({"td", "th", "option", "figcaption"})
 
 
 class _PlainText(HTMLParser):
@@ -75,6 +78,8 @@ class _Page(_PlainText):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         super().handle_starttag(tag, attrs)
+        if tag in _PAGE_BLOCK_TAGS:
+            self.parts.append("\n")
         if tag == "title" and not self._titled:
             self._in_title = True
         elif tag == "a":
@@ -90,6 +95,8 @@ class _Page(_PlainText):
 
     def handle_endtag(self, tag: str) -> None:
         super().handle_endtag(tag)
+        if tag in _PAGE_BLOCK_TAGS:
+            self.parts.append("\n")
         if tag == "title" and self._in_title:
             self._in_title, self._titled = False, True
         elif tag == "a":

@@ -89,6 +89,28 @@ _CLASSIFICATIONS = ("industry", "country")
 _LEGAL_FORMS = frozenset(
     "gmbh gesmbh mbh kg kgaa ag og eu se ug co ltd llc inc plc sarl und and the".split()
 )
+# Words that many names share: the place, the country, the trade.
+_GENERIC_WORDS = frozenset(
+    "wien wiener vienna graz linz salzburg innsbruck berlin münchen zürich austria austrian "
+    "österreich german germany deutschland swiss schweiz europe europa european "
+    "international global group gruppe holding company firma software consulting beratung "
+    "solutions services service systems technology technologies tech digital media data "
+    "management engineering industries trading handel bau immobilien partner partners".split()
+)
+# Calling codes of one and two digits. No code is the start of another, so every
+# other code has three.
+_SHORT_CALLING_CODES = tuple(
+    "1 7 20 27 30 31 32 33 34 36 39 40 41 43 44 45 46 47 48 49 51 52 53 54 55 56 57 58 "
+    "60 61 62 63 64 65 66 81 82 84 86 90 91 92 93 94 95 98".split()
+)
+# What a national number on a page of this top level stands for.
+_CALLING_CODE_OF = dict(
+    pair.split(":")
+    for pair in (
+        "at:43 de:49 ch:41 li:423 it:39 fr:33 nl:31 be:32 lu:352 cz:420 sk:421 hu:36 si:386 "
+        "hr:385 pl:48 uk:44 es:34 pt:351 dk:45 se:46 no:47 fi:358 ie:353 ro:40 bg:359 gr:30"
+    ).split()
+)
 # What a link to follow from a front page names in its path or text, in order.
 _IMPRINT = ("impressum", "imprint", "legal-notice")
 _CONTACT = ("kontakt", "contact")
@@ -356,18 +378,26 @@ class _Reader:
         self.pages: dict[str, Page] = {}
         self._client = client
         self._tried: dict[str, Page | None] = {}
+        # Every page that answered, also one without text: they count to the limit.
+        self._fetched: dict[str, Page] = {}
 
     async def read(self, url: str) -> Page | None:
-        """The page at `url` as it was read, or None. A failure skips the page."""
+        """The page at `url` as it was read, or None. A failure skips the page.
+
+        A page without text, such as one built by JavaScript, is returned for its
+        links but is not one of `pages`: nothing can be checked against it.
+        """
         if url not in self._tried:
-            if len(self.pages) >= MAX_PAGES:
+            if len(self._fetched) >= MAX_PAGES:
                 return None
             self._tried[url] = None
             try:
                 page = await self._client.fetch_page(url)
             except ResearchError:
                 return None
-            self._tried[url] = self.pages.setdefault(page.url, page)
+            page = self._tried[url] = self._fetched.setdefault(page.url, page)
+            if page.text.strip():
+                self.pages[page.url] = page
         return self._tried[url]
 
     async def front(self, host: str) -> Page | None:
@@ -402,14 +432,16 @@ def _links_to_follow(front: Page, focus: ResearchFocus) -> list[str]:
 
 
 def _site_of(results: list[SearchResult], name: str) -> str | None:
-    """The host of the first result that holds a word of the organization's name."""
-    words = [
-        w for w in re.findall(r"[^\W_]+", name.casefold()) if len(w) >= 3 and w not in _LEGAL_FORMS
-    ]
+    """The host of the first result that is named after the organization: a whole
+    label of it is a distinctive word of the name, or the name written as one."""
+    words = [w for w in re.findall(r"[^\W_]+", name.casefold()) if w not in _LEGAL_FORMS]
+    wanted = {w for w in words if len(w) >= 3 and w not in _GENERIC_WORDS}
+    if len(words) > 1:
+        wanted.add("".join(words))
     for result in results:
         host = _bare_host(result.url)
-        # Not in the top level: "net" or "com" would match any site.
-        if any(word in host.rpartition(".")[0] for word in words):
+        # Not the top level: "net" or "com" would match any site.
+        if wanted.intersection(re.split(r"[.-]", host.rpartition(".")[0])):
             return urlsplit(result.url).hostname
     return None
 
@@ -441,7 +473,7 @@ async def _read_pages(
             await reader.read(url)
     # The organization's site as the search shows it, if none is known.
     if not reader.pages and (found := _site_of(results, organization)):
-        front = await reader.read(f"https://{found}/")
+        front = await reader.read(f"https://{found}/") or front
     if front is not None:
         for url in _links_to_follow(front, focus):
             await reader.read(url)
@@ -596,6 +628,16 @@ def _has_address(value: str, text: str) -> bool:
 _DASHES = str.maketrans(dict.fromkeys("‐‑‒–—−", "-"))
 # A run of what a phone number is written with, within one line.
 _NUMBER_RUN = re.compile(r"[\d+()/.\- ]+")
+# A postcode or a year after a number: four or five digits after a group of six or
+# more, which is not how one number is spaced.
+_TRAILING_GROUP = re.compile(r"(?:\d[-./]?){5}\d( \d{4,5})$")
+_COPYRIGHT = re.compile(r"(?:©|\(c\)|copyright)\s*(?:\d{4}\s*-\s*)?$", re.IGNORECASE)
+
+
+def _without_trailing_group(run: str) -> str | None:
+    run = run.rstrip(" ./-(")
+    tail = _TRAILING_GROUP.search(run)
+    return run[: tail.start(1)] if tail else None
 
 
 def _numbers(text: str) -> list[str]:
@@ -603,20 +645,44 @@ def _numbers(text: str) -> list[str]:
     numbers: list[str] = []
     for line in text.translate(_DASHES).split("\n"):
         for run in _NUMBER_RUN.findall(" ".join(line.split())):
-            # " / " and " +" separate two numbers, but not an area code from
-            # the rest of its own.
+            # A "+" starts a number. " / " separates two, but not an area code
+            # from the rest of its own.
             number = ""
             for piece in re.split(r"( / | (?=\+))", run):
-                if piece in (" / ", " ") and len(_digits(number)) >= 7:
+                if piece == " " or (piece == " / " and len(_digits(number)) >= 7):
                     numbers.append(number)
                     number = ""
                 else:
                     number += piece
             numbers.append(number)
+    numbers += [short for n in numbers if (short := _without_trailing_group(n))]
     return [n.replace("(0)", "") for n in numbers]
 
 
-def _has_phone(value: str, text: str) -> bool:
+def _is_calling_code(code: str) -> bool:
+    if code in _SHORT_CALLING_CODES:
+        return True
+    return len(code) == 3 and not code.startswith(_SHORT_CALLING_CODES)
+
+
+def _has_postal_code(value: str, text: str) -> bool:
+    """As words, but not as digits of a phone number or the year of a copyright."""
+    for line in unicodedata.normalize("NFC", text.translate(_DASHES)).split("\n"):
+        line = " ".join(line.split())
+        phones = []
+        for m in _NUMBER_RUN.finditer(line):
+            run = m[0].strip()
+            if "+" in run or (run.lstrip("(").startswith("0") and len(_digits(run)) >= 7):
+                short = _without_trailing_group(m[0])
+                phones.append((m.start(), m.start() + len(short if short is not None else m[0])))
+        for start, end in _spans(value, _words(line)):
+            inside = any(start < stop and end > first for first, stop in phones)
+            if not inside and not _COPYRIGHT.search(line[:start]):
+                return True
+    return False
+
+
+def _has_phone(value: str, text: str, top_level: str) -> bool:
     value = value.translate(_DASHES).replace("(0)", "").strip()
     if not _NUMBER_RUN.fullmatch(value) or not (wanted := _digits(value)):
         return False
@@ -629,8 +695,12 @@ def _has_phone(value: str, text: str) -> bool:
         national = "".join(c for c in number if c.isdecimal())
         if international and national.startswith("0") and not national.startswith("00"):
             rest = national[1:]
-            if len(rest) >= 6 and wanted.endswith(rest) and 1 <= len(wanted) - len(rest) <= 3:
-                return True
+            if len(rest) >= 6 and wanted.endswith(rest):
+                code = wanted[: -len(rest)]
+                # The country of the page's address, if it has one.
+                expected = _CALLING_CODE_OF.get(top_level)
+                if code == expected if expected else _is_calling_code(code):
+                    return True
     return False
 
 
@@ -669,10 +739,12 @@ def verified(field: str, value: str, page: Page) -> bool:
     """Whether `value` is really written on `page`. Never true for a
     classification, which is not compared."""
     if field == "phone":
-        return _has_phone(value, page.text)
+        return _has_phone(value, page.text, _bare_host(page.url).rpartition(".")[2])
     if field == "email":
         return _has_email(value, page.text)
-    if field in ("street", "postal_code", "city", "job_title", "name"):
+    if field == "postal_code":
+        return _has_postal_code(value, page.text)
+    if field in ("street", "city", "job_title", "name"):
         return _has_words(value, page.text)
     if field == "address":
         return _has_address(value, page.text)

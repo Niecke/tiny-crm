@@ -22,6 +22,13 @@ def test_tel_and_mailto_values_are_part_of_the_text() -> None:
     assert page.links == ()
 
 
+def test_cells_of_a_page_are_apart_and_of_a_mail_as_before() -> None:
+    html = "<table><tr><th>E-Mail</th><td>office@acme.at</td></tr></table>"
+
+    assert read_page(html, BASE).text.split() == ["E-Mail", "office@acme.at"]
+    assert html_to_text(html) == "E-Mailoffice@acme.at"
+
+
 def test_title_and_links() -> None:
     page = read_page(
         "<title> ACME \n Imprint </title>"

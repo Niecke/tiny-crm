@@ -970,6 +970,12 @@ async def test_an_executive_must_be_on_the_page(
         ("phone", "+43 1 89193-0", "+43 1 89193-0, 1010 Wien", True),
         ("phone", "+43 1 89193-0", "+43 1 891\n93-0", False),
         ("phone", "call +43 1 89193-0", "+43 1 89193-0", False),
+        ("phone", "+43 664 1234567", "0664 1234567", True),
+        ("phone", "+43 9 664 1234567", "0664 1234567", False),
+        ("phone", "+43 1 234567", "1010 +43 1 234567", True),
+        ("phone", "+43 1 234567", "+43 1 234567 2024", True),
+        ("phone", "+43 1 89193-0", "+43 1 89193-0 1010 Wien", True),
+        ("phone", "+43 1 234", "+43 1 234 5678", False),
         ("email", "info@acp.at", "info(at)acp.at", True),
         ("email", "info@acp.at", "info [at] acp (dot) at", True),
         ("email", "info@acp.at", "info{at}acp(punkt)at.", True),
@@ -981,6 +987,12 @@ async def test_an_executive_must_be_on_the_page(
         ("street", "Wagenseilgasse 3", "Wagenseilgasse 31", False),
         ("city", "Wien", "Wiener Neustadt", False),
         ("postal_code", "1120", "A-1120 Wien", True),
+        ("postal_code", "1010", "Ring 1 1010 Wien", True),
+        ("postal_code", "1010", "+43 1 89193-0 1010 Wien", True),
+        ("postal_code", "1010", "Tel +43 1 1010", False),
+        ("postal_code", "1010", "Tel 01 234 1010", False),
+        ("postal_code", "2024", "(c) 2024 Foo", False),
+        ("postal_code", "2024", "© 2004-2024 Foo", False),
         ("job_title", "Managing Director", "Managing\nDirector", True),
         ("job_title", "Managing Director", "Director, Managing", False),
         ("address", "Wagenseilgasse 3, 1120 Wien", "Wagenseilgasse 3\n1120 Wien", True),
@@ -1006,6 +1018,21 @@ def test_what_counts_as_written_on_a_page(
     field: str, value: str, text: str, expected: bool
 ) -> None:
     assert research.verified(field, value, page(text)) is expected
+
+
+@pytest.mark.parametrize(
+    ("url", "value", "expected"),
+    [
+        ("https://acme.at/", "+43 664 1234567", True),
+        ("https://acme.at/", "+1 664 1234567", False),
+        ("https://acme.com/", "+1 664 1234567", True),
+        ("https://acme.com/", "+423 664 1234567", True),
+    ],
+)
+def test_a_national_number_takes_the_code_of_the_sites_country(
+    url: str, value: str, expected: bool
+) -> None:
+    assert research.verified("phone", value, page("0664 1234567", url)) is expected
 
 
 def test_a_long_page_keeps_its_start_and_end_without_cutting_a_number() -> None:
@@ -1107,6 +1134,51 @@ async def test_the_site_is_found_by_the_name_when_none_is_known() -> None:
 
     assert await gather(fake, acme()) == ["https://www.acme-it.at/"]
     assert fake.fetched[0] == "https://www.acme-it.at/"
+
+
+@pytest.mark.parametrize(
+    ("name", "host", "expected"),
+    [
+        ("Wiener Software GmbH", "www.wienerzeitung.at", False),
+        ("Wiener Software GmbH", "software.example", False),
+        ("Wiener Software GmbH", "wiener-software.at", False),
+        ("Wiener Software GmbH", "wienersoftware.at", True),
+        ("ACME GmbH", "acmetools.at", False),
+        ("ACME Software GmbH", "shop.acme.at", True),
+    ],
+)
+async def test_which_site_is_taken_for_the_organizations(
+    name: str, host: str, expected: bool
+) -> None:
+    fake = FakeResearch()
+    url = f"https://{host}/jobs"
+    fake.results = [SearchResult(url, "", "")]
+    fake.pages = web(f"https://{host}/", url)
+
+    read = await gather(fake, research.Subject("organization", name, {}))
+
+    assert (f"https://{host}/" in read) is expected
+
+
+async def test_a_page_without_text_is_followed_but_not_read() -> None:
+    fake = FakeResearch()
+    fake.results = []
+    imprint = "https://acme.at/legal"
+    fake.pages = {
+        FRONT: page("", FRONT, ((imprint, "Impressum"),)),
+        imprint: page("text", imprint),
+    }
+
+    assert await gather(fake, acme(domain="acme.at")) == [imprint]
+
+
+@pytest.mark.parametrize("search", [True, False])
+async def test_a_site_without_text_is_no_page(search: bool) -> None:
+    fake = FakeResearch()
+    fake.results = [SearchResult(SOURCE, "", "")]
+    fake.pages = {FRONT: page("", FRONT), SOURCE: page("", SOURCE)}
+
+    assert await gather(fake, acme(domain="acme.at"), searches=search) == []
 
 
 async def test_a_contact_reads_the_employer_and_then_their_own_website() -> None:

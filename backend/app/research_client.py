@@ -25,6 +25,7 @@ import codecs
 import ipaddress
 import json
 import logging
+import re
 import socket
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -266,7 +267,33 @@ def _page_url(url: str) -> httpx2.URL:
     return parsed.copy_with(fragment=None)
 
 
+# A page's own word on its charset, as <meta charset> or in an http-equiv tag.
+_META_CHARSET = re.compile(
+    rb"""<meta\s[^<>]*?charset\s*=\s*["']?\s*([A-Za-z0-9._:-]+)""", re.IGNORECASE
+)
+# How far into a page the tag is looked for.
+_META_BYTES = 4096
+
+
+def _own_charset(raw: bytes) -> str:
+    """The charset of a page whose header names none."""
+    if raw.startswith(codecs.BOM_UTF8):
+        return "utf-8-sig"
+    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return "utf-16"
+    declared = _META_CHARSET.search(raw[:_META_BYTES])
+    charset = declared[1].decode("ascii") if declared else "utf-8"
+    # A tag that could be read as ASCII is not in UTF-16, whatever it says.
+    return "utf-8" if charset.lower().startswith(("utf-16", "utf-32")) else charset
+
+
 def _decode_page(raw: bytes, charset: str) -> str:
+    text = _decode_bytes(raw, charset)
+    # Codecs such as unicode_escape yield lone surrogates, which cannot be sent on.
+    return text.encode("utf-8", errors="replace").decode("utf-8")
+
+
+def _decode_bytes(raw: bytes, charset: str) -> str:
     try:
         # punycode takes quadratic time on a long input.
         if codecs.lookup(charset).name != "punycode":
@@ -279,13 +306,16 @@ def _decode_page(raw: bytes, charset: str) -> str:
 
 def _parse_page(url: str, raw: bytes, content_type: str) -> Page:
     media_type, _, parameters = content_type.partition(";")
-    charset = "utf-8"
+    charset = ""
     for parameter in parameters.split(";"):
         name, _, value = parameter.partition("=")
         if name.strip().lower() == "charset":
             charset = value.strip().strip("\"'") or charset
+    plain = media_type.strip().lower() == "text/plain"
+    if not charset:
+        charset = "utf-8" if plain else _own_charset(raw)
     text = _decode_page(raw, charset)
-    if media_type.strip().lower() == "text/plain":
+    if plain:
         return Page(url, "", text)
     page = read_page(text, url)
     return Page(url, page.title, page.text, page.links)

@@ -1,6 +1,7 @@
 """The HTTP client of AI research (#322), against a mock transport."""
 
 import asyncio
+import codecs
 import datetime
 import gzip
 import json
@@ -728,6 +729,18 @@ async def test_a_page_has_a_time_limit_for_all_of_it(monkeypatch: pytest.MonkeyP
         ("text/html; charset=rot13", b"<p>abc</p>", "abc"),
         ("application/xhtml+xml", b"<p>abc</p>", "abc"),
         ("text/plain", b"a <b> c", "a <b> c"),
+        ("text/html", b'<meta charset="iso-8859-1"><p>St. P\xf6lten</p>', "St. Pölten"),
+        (
+            "text/html",
+            b'<meta http-equiv="Content-Type" content="text/html; charset=windows-1252">'
+            b"<p>P\xf6lten</p>",
+            "Pölten",
+        ),
+        ("text/html", codecs.BOM_UTF16_LE + "<p>Pölten</p>".encode("utf-16-le"), "Pölten"),
+        ("text/html", codecs.BOM_UTF8 + "<p>Pölten</p>".encode(), "Pölten"),
+        ("text/html", '<meta charset="utf-16"><p>Pölten</p>'.encode(), "Pölten"),
+        ("text/html; charset=utf-8", '<meta charset="latin-1">Pölten'.encode(), "Pölten"),
+        ("text/html; charset=unicode_escape", b"<p>a\\ud800b</p>", "a?b"),
     ],
 )
 async def test_a_page_is_decoded_by_its_charset(
