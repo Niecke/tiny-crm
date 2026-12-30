@@ -152,6 +152,10 @@ spec:
             # change, not a release, to trade cost against accuracy.
             - name: BUSINESS_CARD_MODEL
               value: {{ .Values.backend.businessCards.model | quote }}
+            # What AI requests cost (app/ai_usage.py): the research test runs in
+            # the API, everything else in the worker.
+            - name: AI_PRICES_EUR
+              value: {{ .Values.backend.aiPricesEur | toJson | quote }}
             # AI evaluation of filed mails (app/jobs/mail_ai.py).
             - name: MAIL_AI_ENABLED
               value: {{ .Values.backend.mailAi.enabled | quote }}

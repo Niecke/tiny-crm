@@ -30,13 +30,14 @@ class MailEvaluation(Base):
     next_attempt_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
-    # The model last asked; tokens and cost are summed over all attempts.
+    # The model last asked.
     model: Mapped[str | None] = mapped_column(String)
+    # No longer written, like `charged_at`: the cost of each request is a row of
+    # `ai_usage` (#701). To be dropped in a later release.
     input_tokens: Mapped[int] = mapped_column(default=0, server_default="0")
     output_tokens: Mapped[int] = mapped_column(default=0, server_default="0")
     cost_eur: Mapped[Decimal] = mapped_column(Numeric(12, 6), default=0, server_default="0")
     proposal_count: Mapped[int] = mapped_column(default=0, server_default="0")
-    # When a cost was last added; the monthly cap counts the row in that month.
     charged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # A fixed text, safe to show.
     error: Mapped[str | None] = mapped_column(String)

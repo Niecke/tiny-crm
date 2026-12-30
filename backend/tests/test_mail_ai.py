@@ -13,6 +13,7 @@ from httpx2 import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.ai_usage import AiCall
 from app.auth.users import User
 from app.inference_client import Answer, Usage
 from app.mail_ai import (
@@ -533,7 +534,9 @@ class Scripted:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.rows = iter(rows)
 
-    async def complete_json(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> Answer:
+    async def complete_json(
+        self, messages: list[dict[str, str]], schema: dict[str, Any], call: AiCall
+    ) -> Answer:
         row = next(self.rows)
         quote = " ".join(new_text(row["text"]).split())[:60]
         items = []

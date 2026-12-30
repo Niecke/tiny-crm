@@ -8,9 +8,11 @@ from typing import Any
 import pytest
 from cryptography.fernet import Fernet
 from httpx2 import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import settings
+from app.models import AiUsage
 from app.models.research import ResearchSettings
 from app.research_client import ResearchError, check_url
 from tests.conftest import Account
@@ -345,3 +347,23 @@ async def test_a_test_of_replaced_settings_does_not_mark_the_new_ones(
     row = await stored(session_factory, alice)
     assert row is not None
     assert (row.last_failed_at, row.last_error) == (None, None)
+
+
+@pytest.mark.parametrize("failing", [False, True])
+async def test_a_connection_test_writes_one_usage_row(
+    client: AsyncClient,
+    alice: Account,
+    fake_research: FakeResearch,
+    session_factory: async_sessionmaker[AsyncSession],
+    failing: bool,
+) -> None:
+    if failing:
+        fake_research.llm_error = ResearchError("refused the API key")
+    await set_up(client, alice)
+
+    await client.post(TEST, headers=alice.headers)
+
+    async with session_factory() as session:
+        [row] = list(await session.scalars(select(AiUsage)))
+    assert (row.user_id, row.feature, row.ref_type) == (alice.id, "research_test", None)
+    assert (row.provider, row.status) == ("llm.example.com", "error" if failing else "ok")

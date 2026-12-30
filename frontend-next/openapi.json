@@ -9335,6 +9335,116 @@
         ]
       }
     },
+    "/admin/ai-usage": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Read Tenant Ai Usage",
+        "description": "Every user's usage per month, newest first.",
+        "operationId": "read_tenant_ai_usage_admin_ai_usage_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "months",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 24,
+              "minimum": 1,
+              "default": 12,
+              "title": "Months"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TenantUsageMonth"
+                  },
+                  "title": "Response Read Tenant Ai Usage Admin Ai Usage Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ai-usage": {
+      "get": {
+        "tags": [
+          "ai-usage"
+        ],
+        "summary": "Read Ai Usage",
+        "description": "The user's own usage per month, newest first.",
+        "operationId": "read_ai_usage_ai_usage_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "months",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 24,
+              "minimum": 1,
+              "default": 12,
+              "title": "Months"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UsageMonth"
+                  },
+                  "title": "Response Read Ai Usage Ai Usage Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tags": {
       "get": {
         "tags": [
@@ -19764,6 +19874,67 @@
         ],
         "title": "MissingSetting"
       },
+      "ModelUsage": {
+        "properties": {
+          "requests": {
+            "type": "integer",
+            "title": "Requests"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          },
+          "cost_eur": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Eur"
+          },
+          "unpriced": {
+            "type": "integer",
+            "title": "Unpriced"
+          },
+          "feature": {
+            "type": "string",
+            "title": "Feature"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          }
+        },
+        "type": "object",
+        "required": [
+          "requests",
+          "failed",
+          "input_tokens",
+          "output_tokens",
+          "cost_eur",
+          "unpriced",
+          "feature",
+          "provider",
+          "model"
+        ],
+        "title": "ModelUsage"
+      },
       "MoneyByCurrency": {
         "properties": {
           "currency": {
@@ -25674,6 +25845,73 @@
         "type": "object",
         "title": "TaskUpdate"
       },
+      "TenantUsageMonth": {
+        "properties": {
+          "requests": {
+            "type": "integer",
+            "title": "Requests"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          },
+          "cost_eur": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Eur"
+          },
+          "unpriced": {
+            "type": "integer",
+            "title": "Unpriced"
+          },
+          "month": {
+            "type": "string",
+            "title": "Month"
+          },
+          "by_model": {
+            "items": {
+              "$ref": "#/components/schemas/ModelUsage"
+            },
+            "type": "array",
+            "title": "By Model"
+          },
+          "by_user": {
+            "items": {
+              "$ref": "#/components/schemas/UserUsage"
+            },
+            "type": "array",
+            "title": "By User"
+          }
+        },
+        "type": "object",
+        "required": [
+          "requests",
+          "failed",
+          "input_tokens",
+          "output_tokens",
+          "cost_eur",
+          "unpriced",
+          "month",
+          "by_model",
+          "by_user"
+        ],
+        "title": "TenantUsageMonth"
+      },
       "TimelineItemRead": {
         "properties": {
           "id": {
@@ -25745,6 +25983,65 @@
         ],
         "title": "TrendMetrics",
         "description": "A fixed window, independent of `period`: the last ten calendar weeks (WEEKS),\noldest first, ending with the current one. Weeks with nothing are zeros,\nso the series has no gaps a chart would have to guess about."
+      },
+      "UsageMonth": {
+        "properties": {
+          "requests": {
+            "type": "integer",
+            "title": "Requests"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          },
+          "cost_eur": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Eur"
+          },
+          "unpriced": {
+            "type": "integer",
+            "title": "Unpriced"
+          },
+          "month": {
+            "type": "string",
+            "title": "Month"
+          },
+          "by_model": {
+            "items": {
+              "$ref": "#/components/schemas/ModelUsage"
+            },
+            "type": "array",
+            "title": "By Model"
+          }
+        },
+        "type": "object",
+        "required": [
+          "requests",
+          "failed",
+          "input_tokens",
+          "output_tokens",
+          "cost_eur",
+          "unpriced",
+          "month",
+          "by_model"
+        ],
+        "title": "UsageMonth"
       },
       "UserLetterSenderRead": {
         "properties": {
@@ -25964,6 +26261,77 @@
           "email"
         ],
         "title": "UserRead"
+      },
+      "UserUsage": {
+        "properties": {
+          "requests": {
+            "type": "integer",
+            "title": "Requests"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          },
+          "cost_eur": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Eur"
+          },
+          "unpriced": {
+            "type": "integer",
+            "title": "Unpriced"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "requests",
+          "failed",
+          "input_tokens",
+          "output_tokens",
+          "cost_eur",
+          "unpriced",
+          "user_id",
+          "name"
+        ],
+        "title": "UserUsage"
       },
       "VCardImportSummary": {
         "properties": {

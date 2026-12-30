@@ -19,6 +19,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
+from app.ai_usage import AiCall
 from app.config import settings
 from app.research_client import (
     MAX_RESPONSE_BYTES,
@@ -60,7 +61,7 @@ async def test_the_request_asks_for_a_strict_schema() -> None:
         seen.append(request)
         return httpx2.Response(200, json={"choices": [{"message": {"content": '{"a": 1}'}}]})
 
-    assert await client(handler).complete_json(MESSAGES, SCHEMA) == {"a": 1}
+    assert await client(handler).complete_json(MESSAGES, SCHEMA, AiCall("m")) == {"a": 1}
 
     (request,) = seen
     assert str(request.url) == "https://llm.example.com/v1/chat/completions"
@@ -81,7 +82,7 @@ async def test_no_key_means_no_authorization_header() -> None:
         assert "Authorization" not in request.headers
         return httpx2.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
 
-    assert await client(handler, api_key=None).complete_json(MESSAGES, SCHEMA) == {}
+    assert await client(handler, api_key=None).complete_json(MESSAGES, SCHEMA, AiCall("m")) == {}
 
 
 @pytest.mark.parametrize(
@@ -106,7 +107,7 @@ async def test_an_error_status_is_named_without_the_body(
         )
 
     with caplog.at_level(logging.DEBUG), pytest.raises(ResearchError, match=text) as error:
-        await client(handler).complete_json(MESSAGES, SCHEMA)
+        await client(handler).complete_json(MESSAGES, SCHEMA, AiCall("m"))
 
     for leaked in ("sk-secret", "Ada"):
         assert leaked not in str(error.value)
@@ -127,7 +128,7 @@ async def test_a_network_failure_is_named(
         raise raised
 
     with pytest.raises(ResearchError, match=text):
-        await client(handler).complete_json(MESSAGES, SCHEMA)
+        await client(handler).complete_json(MESSAGES, SCHEMA, AiCall("m"))
     assert "sk-secret" not in caplog.text
 
 
@@ -135,7 +136,7 @@ async def test_a_refusal_is_named() -> None:
     handler = answering({"refusal": "I will not", "content": None})
 
     with pytest.raises(ResearchError, match="refused to answer"):
-        await client(handler).complete_json(MESSAGES, SCHEMA)
+        await client(handler).complete_json(MESSAGES, SCHEMA, AiCall("m"))
 
 
 @pytest.mark.parametrize(
@@ -153,7 +154,9 @@ async def test_a_refusal_is_named() -> None:
 )
 async def test_an_unusable_answer_is_named(body: str) -> None:
     with pytest.raises(ResearchError, match="unusable answer"):
-        await client(lambda r: httpx2.Response(200, text=body)).complete_json(MESSAGES, SCHEMA)
+        await client(lambda r: httpx2.Response(200, text=body)).complete_json(
+            MESSAGES, SCHEMA, AiCall("m")
+        )
 
 
 async def test_an_answer_over_the_limit_is_cut_off() -> None:
@@ -167,7 +170,7 @@ async def test_an_answer_over_the_limit_is_cut_off() -> None:
 
     with pytest.raises(ResearchError, match="too large"):
         await client(lambda r: httpx2.Response(200, content=endless())).complete_json(
-            MESSAGES, SCHEMA
+            MESSAGES, SCHEMA, AiCall("m")
         )
     assert sent == MAX_RESPONSE_BYTES // (1024 * 1024) + 1
 
@@ -181,7 +184,7 @@ async def test_a_compressed_answer_is_not_unpacked() -> None:
         return httpx2.Response(200, content=body(), headers={"Content-Encoding": "gzip"})
 
     with pytest.raises(ResearchError, match="unusable answer"):
-        await client(handler).complete_json(MESSAGES, SCHEMA)
+        await client(handler).complete_json(MESSAGES, SCHEMA, AiCall("m"))
 
 
 async def test_search_asks_tavily() -> None:
@@ -241,7 +244,7 @@ async def test_the_request_goes_to_the_checked_address(monkeypatch: pytest.Monke
     asked = resolving(monkeypatch, [PUBLIC], ["127.0.0.1"])
     seen: list[httpx2.Request] = []
 
-    await client(recording(seen)).complete_json(MESSAGES, SCHEMA)
+    await client(recording(seen)).complete_json(MESSAGES, SCHEMA, AiCall("m"))
 
     (request,) = seen
     assert asked == ["llm.example.com"]
@@ -260,7 +263,7 @@ async def test_a_port_and_an_idn_are_kept(monkeypatch: pytest.MonkeyPatch) -> No
         transport=httpx2.MockTransport(recording(seen)),
     )
 
-    await research.complete_json(MESSAGES, SCHEMA)
+    await research.complete_json(MESSAGES, SCHEMA, AiCall("m"))
 
     (request,) = seen
     assert str(request.url) == f"https://{PUBLIC}:8443/v1/chat/completions"
@@ -272,7 +275,7 @@ async def test_an_ipv6_address_makes_a_valid_url(monkeypatch: pytest.MonkeyPatch
     resolving(monkeypatch, ["2606:2800:220:1:248:1893:25c8:1946"])
     seen: list[httpx2.Request] = []
 
-    await client(recording(seen)).complete_json(MESSAGES, SCHEMA)
+    await client(recording(seen)).complete_json(MESSAGES, SCHEMA, AiCall("m"))
 
     (request,) = seen
     assert str(request.url) == ("https://[2606:2800:220:1:248:1893:25c8:1946]/v1/chat/completions")
@@ -292,7 +295,7 @@ async def test_the_next_address_is_tried_when_one_cannot_be_reached(
             raise error("no connection")
         return httpx2.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
 
-    assert await client(handler).complete_json(MESSAGES, SCHEMA) == {}
+    assert await client(handler).complete_json(MESSAGES, SCHEMA, AiCall("m")) == {}
 
     assert [r.url.host for r in seen] == [PUBLIC, OTHER_PUBLIC]
     assert [r.extensions["timeout"]["connect"] for r in seen] == [5, 120]
@@ -316,7 +319,7 @@ async def test_no_address_can_be_reached(
         raise error("no connection")
 
     with pytest.raises(ResearchError, match=text):
-        await client(handler).complete_json(MESSAGES, SCHEMA)
+        await client(handler).complete_json(MESSAGES, SCHEMA, AiCall("m"))
     assert seen == [PUBLIC, OTHER_PUBLIC]
 
 
@@ -334,14 +337,14 @@ async def test_a_request_that_was_sent_is_not_sent_again(
         return httpx2.Response(500)
 
     with pytest.raises(ResearchError):
-        await client(handler).complete_json(MESSAGES, SCHEMA)
+        await client(handler).complete_json(MESSAGES, SCHEMA, AiCall("m"))
     assert len(seen) == 1
 
 
 async def test_allowed_private_hosts_are_not_pinned() -> None:
     seen: list[httpx2.Request] = []
 
-    await client(recording(seen)).complete_json(MESSAGES, SCHEMA)
+    await client(recording(seen)).complete_json(MESSAGES, SCHEMA, AiCall("m"))
 
     (request,) = seen
     assert request.url.host == "llm.example.com"
@@ -426,3 +429,80 @@ async def test_a_certificate_for_another_name_is_refused(
             await post_pinned(port)
 
     assert received == []
+
+
+def usage_answer(usage: Any) -> Handler:
+    payload = {"choices": [{"message": {"content": "{}"}}], "usage": usage}
+    return lambda request: httpx2.Response(200, json=payload)
+
+
+def tokens(call: AiCall) -> tuple[int | None, ...]:
+    return (call.input_tokens, call.output_tokens, call.cached_input_tokens, call.reasoning_tokens)
+
+
+@pytest.mark.parametrize(
+    ("usage", "read"),
+    [
+        (
+            {
+                "prompt_tokens": 90,
+                "completion_tokens": 12,
+                "prompt_tokens_details": {"cached_tokens": 30},
+                "completion_tokens_details": {"reasoning_tokens": 4},
+            },
+            (90, 12, 30, 4),
+        ),
+        ({"prompt_tokens": 90, "completion_tokens": 0}, (90, 0, None, None)),
+        (None, (None, None, None, None)),
+        ("plenty", (None, None, None, None)),
+        (
+            {
+                "prompt_tokens": -1,
+                "completion_tokens": 10**7,
+                "prompt_tokens_details": {"cached_tokens": "3"},
+                "completion_tokens_details": [4],
+            },
+            (None, None, None, None),
+        ),
+    ],
+)
+async def test_the_usage_is_read(usage: Any, read: tuple[int | None, ...]) -> None:
+    call = AiCall("m")
+
+    await client(usage_answer(usage)).complete_json(MESSAGES, SCHEMA, call)
+
+    assert call.sent and tokens(call) == read
+
+
+async def test_an_unusable_answer_keeps_its_usage() -> None:
+    payload = {"choices": [], "usage": {"prompt_tokens": 5, "completion_tokens": 1}}
+    call = AiCall("m")
+
+    with pytest.raises(ResearchError):
+        await client(lambda _: httpx2.Response(200, json=payload)).complete_json(
+            MESSAGES, SCHEMA, call
+        )
+
+    assert tokens(call) == (5, 1, None, None)
+
+
+async def test_a_refused_url_is_not_a_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "research_allow_private_hosts", False)
+    resolving(monkeypatch, ["127.0.0.1"])
+    call = AiCall("m")
+
+    with pytest.raises(ResearchError):
+        await client(recording([])).complete_json(MESSAGES, SCHEMA, call)
+
+    assert not call.sent
+
+
+async def test_a_timeout_of_the_llm_is_marked_so() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("slow")
+
+    call = AiCall("m")
+    with pytest.raises(ResearchError, match="in time"):
+        await client(handler).complete_json(MESSAGES, SCHEMA, call)
+
+    assert call.sent and call.timeout

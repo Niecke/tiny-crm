@@ -2,7 +2,7 @@ from decimal import Decimal
 from enum import StrEnum
 
 from cryptography.fernet import Fernet
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Placeholder values shipped in the defaults so a fresh checkout runs against
@@ -28,6 +28,18 @@ class WorkerPool(BaseModel):
     name: str
     queues: list[str] = Field(min_length=1)
     concurrency: int = Field(default=1, ge=1)
+
+
+class ModelPrice(BaseModel):
+    """What one model costs, in EUR per million tokens (app/ai_usage.py)."""
+
+    # A misspelled `cached_input` must not pass as "no cached price".
+    model_config = ConfigDict(extra="forbid")
+
+    input: Decimal = Field(ge=0)
+    output: Decimal = Field(ge=0)
+    # None: cached input costs what other input does.
+    cached_input: Decimal | None = Field(default=None, ge=0)
 
 
 class LetterSender(BaseModel):
@@ -244,6 +256,12 @@ class Settings(BaseSettings):
     mail_ai_output_price_eur: Decimal = Field(default=Decimal("0.28"), ge=0)
     # No request starts once this calendar month's recorded cost has reached it.
     mail_ai_monthly_cap_eur: Decimal = Field(default=Decimal("5"), ge=0)
+
+    # What each AI model costs, for the usage record (app/ai_usage.py): a JSON
+    # object of model name to {"input", "output", "cached_input"} in EUR per
+    # million tokens. A model that is not in it is recorded without a cost.
+    # Empty by default: providers bill in USD, and the rate is the operator's.
+    ai_prices_eur: dict[str, ModelPrice] = {}
 
     # Handing documents over to Paperless-ngx (app/paperless_client.py, the
     # worker job app/jobs/paperless.py). The API URL is where the worker reaches

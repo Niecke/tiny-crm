@@ -2020,6 +2020,84 @@ a {
   border-top: 1px solid var(--color-border);
 }
 
+/* ---------- AI usage, on the Account and System pages ---------- */
+
+.ai-usage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.ai-usage p {
+  margin: 0;
+}
+
+.ai-usage .field {
+  max-width: 16rem;
+}
+
+.ai-usage-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-usage-table {
+  font-variant-numeric: tabular-nums;
+  /* Sized by content, so a number is never cut off or broken. */
+  table-layout: auto;
+}
+
+.ai-usage-table th,
+.ai-usage-table td {
+  padding-inline: 0 var(--space-3);
+  overflow-wrap: break-word;
+}
+
+.ai-usage-table .col-num,
+.ai-usage-table .col-optional {
+  width: auto;
+  white-space: nowrap;
+}
+
+/* What a row's number leaves out, on its own line. */
+.ai-usage-note {
+  display: block;
+  font-size: 0.8em;
+  color: var(--color-text-muted);
+}
+
+/* Model names, hosts and e-mail addresses may break anywhere; they give way. */
+.ai-usage-table td.ai-usage-long {
+  overflow-wrap: anywhere;
+}
+
+/* On a phone the room goes to the names. */
+@media (max-width: 767px) {
+  .ai-usage-table {
+    font-size: 0.85rem;
+  }
+
+  .ai-usage-table th,
+  .ai-usage-table td {
+    padding-inline: 0 var(--space-2);
+  }
+
+  .ai-usage-table th:last-child,
+  .ai-usage-table td:last-child {
+    padding-right: 0;
+  }
+
+  .ai-usage-table td.ai-usage-long {
+    width: 100%;
+  }
+}
+
+.ai-usage-table tbody td {
+  border-top: 1px solid var(--color-border);
+}
+
 /* ---------- Integrations on the System page ---------- */
 
 .integrations>li {

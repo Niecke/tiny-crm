@@ -357,8 +357,8 @@ provider needs its own agreement and, outside the EEA, a transfer basis.
 
 **What is kept in the CRM.** The proposals, each with a sentence of reason and a
 quote of the mail; they are exported with the account's data and deleted with
-the mail's interaction. Per mail, which model was asked, the tokens, the cost and
-the outcome: no content.
+the mail's interaction. Per mail, which model was asked and the outcome, and per
+request the tokens and cost (section 11): no content.
 
 **Automated decisions.** None: nothing changes without the user's approval.
 
@@ -371,3 +371,18 @@ confirm*):
 > keep your messages and does not use them for training. The legal basis is our
 > legitimate interest in handling correspondence reliably (Art. 6(1)(f) GDPR).
 > You may object at any time.
+
+## 11. AI usage record
+
+For each request to an AI model (business cards, AI research, mail evaluation)
+the CRM stores which user caused it, when, the feature, the provider (for AI
+research the host of the user's own endpoint), the model, the tokens, the cost,
+the duration, the result and the id of the record it was for (FEATURES.md, "AI
+usage"). No prompt, answer or other content.
+
+**Purpose.** To know what AI costs and to hold the monthly cap of mail
+evaluation. **Who sees it:** each user their own, superusers every user's.
+
+**Retention.** No automatic deletion. Deleting a user removes the link to them;
+the rows stay. It is not part of the account's data export: *operator to
+confirm* that it is handed over on an access request (Art. 15) by other means.

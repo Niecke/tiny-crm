@@ -26,6 +26,7 @@ from typing import Any, Protocol
 
 import httpx2
 
+from app.ai_usage import AiCall
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -63,12 +64,35 @@ class SearchResult:
 
 class ResearchClient(Protocol):
     async def complete_json(
-        self, messages: list[dict[str, str]], schema: dict[str, Any]
+        self, messages: list[dict[str, str]], schema: dict[str, Any], call: AiCall
     ) -> dict[str, Any]:
-        """The model's answer as the JSON object `schema` describes."""
+        """The model's answer as the JSON object `schema` describes. What the
+        request used is put on `call`."""
         ...
 
     async def search(self, query: str) -> list[SearchResult]: ...
+
+
+def _tokens(value: object) -> int | None:
+    # The endpoint is the user's: anything else is "not reported".
+    return value if type(value) is int and 0 <= value < 10_000_000 else None
+
+
+def _report_usage(call: AiCall, payload: object) -> None:
+    usage = payload.get("usage") if isinstance(payload, dict) else None
+    if not isinstance(usage, dict):
+        return
+
+    def detail(of: str, name: str) -> int | None:
+        details = usage.get(of)
+        return _tokens(details.get(name)) if isinstance(details, dict) else None
+
+    call.report(
+        _tokens(usage.get("prompt_tokens")),
+        _tokens(usage.get("completion_tokens")),
+        detail("prompt_tokens_details", "cached_tokens"),
+        detail("completion_tokens_details", "reasoning_tokens"),
+    )
 
 
 async def check_url(url: str) -> list[str] | None:
@@ -214,6 +238,7 @@ class HttpResearchClient:
         timeout: float,
         *,
         addresses: list[str] | None = None,
+        call: AiCall | None = None,
     ) -> Any:
         # Uncompressed, so that the size limit holds for what is kept in memory.
         headers = {"Accept-Encoding": "identity"}
@@ -233,6 +258,8 @@ class HttpResearchClient:
                             client, service, url, addresses, body, headers, timeout
                         )
         except (TimeoutError, httpx2.TimeoutException):
+            if call is not None:
+                call.timed_out()
             raise ResearchError(f"{service} did not answer in time") from None
         except (httpx2.HTTPError, httpx2.InvalidURL, ValueError) as exc:
             # Only the type: a message may quote a header, which holds the key.
@@ -244,7 +271,7 @@ class HttpResearchClient:
             raise ResearchError(f"{service} sent an unusable answer") from None
 
     async def complete_json(
-        self, messages: list[dict[str, str]], schema: dict[str, Any]
+        self, messages: list[dict[str, str]], schema: dict[str, Any], call: AiCall
     ) -> dict[str, Any]:
         addresses = await check_url(self._base_url)
         # No temperature and no token limit: providers disagree on both, and
@@ -257,6 +284,7 @@ class HttpResearchClient:
                 "json_schema": {"name": "answer", "strict": True, "schema": schema},
             },
         }
+        call.started()
         payload = await self._post(
             _LLM,
             f"{self._base_url.rstrip('/')}/chat/completions",
@@ -264,7 +292,9 @@ class HttpResearchClient:
             body,
             self._llm_timeout,
             addresses=addresses,
+            call=call,
         )
+        _report_usage(call, payload)
         unusable = ResearchError(f"{_LLM} sent an unusable answer")
         try:
             message = payload["choices"][0]["message"]

@@ -98,7 +98,7 @@ async def _run(run_id: UUID) -> None:
         raise unusable
 
     try:
-        findings = await research(provider, subject, focus)
+        findings = await research(provider, subject, focus, user_id=user_id, run_id=run_id)
     except ResearchError as exc:
         if not exc.about_one_run:
             await _note(user_id, str(exc), version)

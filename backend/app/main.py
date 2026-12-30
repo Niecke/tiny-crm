@@ -26,11 +26,13 @@ from app.ratelimit import (
 )
 from app.ratelimit_store import shared_store
 from app.routers import (
+    admin_ai_usage,
     admin_card_limits,
     admin_company,
     admin_integrations,
     admin_jobs,
     agent,
+    ai_usage,
     api_tokens,
     auth,
     briefing,
@@ -225,6 +227,8 @@ app.include_router(admin_jobs.router)
 app.include_router(admin_integrations.router)
 app.include_router(admin_company.router)
 app.include_router(admin_card_limits.router)
+app.include_router(admin_ai_usage.router)
+app.include_router(ai_usage.router)
 app.include_router(tags.router)
 # /auth/jwt/login, /refresh and /logout. The throttle covers logout as well as
 # login. That is deliberate: both are the credential surface, and the budget is

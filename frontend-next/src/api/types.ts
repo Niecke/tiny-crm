@@ -15,6 +15,13 @@ export type NoteCreate = Schemas['NoteCreate']
 export type NoteUpdate = Schemas['NoteUpdate']
 export type ProposalRead = Schemas['ProposalRead']
 export type ResearchSettingsRead = Schemas['ResearchSettingsRead']
+// The numbers a month, a model and a user have in common.
+export type UsageTotals = Pick<
+  Schemas['UsageMonth'],
+  'requests' | 'failed' | 'input_tokens' | 'output_tokens' | 'cost_eur' | 'unpriced'
+>
+export type UsageMonth = Schemas['UsageMonth']
+export type TenantUsageMonth = Schemas['TenantUsageMonth']
 export type IntegrationRead = Schemas['IntegrationRead']
 export type ResearchSettingsUpdate = Schemas['ResearchSettingsUpdate']
 export type ResearchRun = Schemas['ResearchRunRead']

@@ -27,6 +27,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import research_client
+from app.ai_usage import recorded
 from app.auth.users import User
 from app.config import settings
 from app.leads import domain_key
@@ -101,6 +102,10 @@ class Provider:
 
     client: ResearchClient
     searches: bool
+    # What the usage record names: the configured model, so that prices match
+    # what the user typed, and the base URL's host, never the URL.
+    model: str
+    host: str
 
 
 def provider_for(
@@ -114,7 +119,14 @@ def provider_for(
         unseal(row.search_api_key_sealed) if searches and row.search_api_key_sealed else None,
         llm_timeout=llm_timeout,
     )
-    return Provider(client, searches)
+    return Provider(client, searches, row.model_name, _host_of(row.api_base_url))
+
+
+def _host_of(url: str) -> str:
+    try:
+        return urlsplit(url).hostname or "unknown"
+    except ValueError:
+        return "unknown"
 
 
 async def note_outcome(
@@ -309,7 +321,9 @@ def _hosts(results: list[SearchResult], links: frozenset[str]) -> frozenset[str]
     return frozenset(hosts - {""})
 
 
-async def research(provider: Provider, subject: Subject, focus: ResearchFocus) -> Findings:
+async def research(
+    provider: Provider, subject: Subject, focus: ResearchFocus, *, user_id: UUID, run_id: UUID
+) -> Findings:
     """Search, if set up, and ask the model. Holds no database connection."""
     results: list[SearchResult] | None = None
     if provider.searches:
@@ -321,11 +335,22 @@ async def research(provider: Provider, subject: Subject, focus: ResearchFocus) -
         if not results:
             # Nothing a value could be sourced from, so nothing to ask about.
             return Findings({"fields": [], "people": []}, frozenset(), asked=False)
-    answer = await provider.client.complete_json(
-        messages_for(subject, focus, results), answer_schema(subject.target_type)
-    )
-    if not isinstance(answer.get("fields"), list) and not isinstance(answer.get("people"), list):
-        raise ResearchError("The LLM provider sent an unusable answer")
+    async with recorded(
+        user_id=user_id,
+        feature="research",
+        provider=provider.host,
+        model=provider.model,
+        ref_type="research_run",
+        ref_id=run_id,
+    ) as call:
+        answer = await provider.client.complete_json(
+            messages_for(subject, focus, results), answer_schema(subject.target_type), call
+        )
+        # Inside: an answer like this counts as a failed request.
+        if not isinstance(answer.get("fields"), list) and not isinstance(
+            answer.get("people"), list
+        ):
+            raise ResearchError("The LLM provider sent an unusable answer")
     if results is None:
         return Findings(answer, None)
     links = _links(results)

@@ -6,9 +6,10 @@ each and defers it. The row is also the retry mechanism: it says when to try
 again, so a provider fault, a killed worker and a lost job are all picked up by
 the next sweep, and procrastinate's own retry is not used.
 
-The provider is called with no transaction open. Its cost is committed on its
-own, then the proposals are staged and the row is marked done in one commit, so
-a mail gets at most one set of proposals.
+The provider is called with no transaction open. What the request cost is
+committed on its own in `ai_usage` (app/ai_usage.py), which the monthly cap
+reads; then the proposals are staged and the row is marked done in one commit,
+so a mail gets at most one set of proposals.
 
 No log line and no error holds anything of a mail.
 """
@@ -18,7 +19,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from procrastinate.exceptions import AlreadyEnqueued
@@ -29,9 +31,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 # The whole model registry: SQLAlchemy configures mappers against all of it.
 import app.models  # noqa: F401
 from app import inference_client
+from app.ai_usage import AiCall, cost_of, month_start, recorded
 from app.archive import live
 from app.auth.users import User
-from app.config import settings
+from app.config import ModelPrice, settings
 from app.db import _session_factory
 from app.inference_client import InferenceClient, ProviderError, UnusableAnswer, Usage
 from app.integrations import record_failure, recording
@@ -46,6 +49,7 @@ from app.mail_ai import (
     parse_answer,
     stage_actions,
 )
+from app.models.ai_usage import AiUsage
 from app.models.filed_mail import InboundMail
 from app.models.google_mail import GoogleMailSync
 from app.models.interaction import Interaction
@@ -74,27 +78,25 @@ class EvaluationError(RuntimeError):
 class _Request:
     messages: list[dict[str, str]]
     model: str
-
-
-def _month_start(now: datetime) -> datetime:
-    return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    user_id: UUID
+    interaction_id: UUID
 
 
 async def _cap_reached(session: AsyncSession) -> bool:
     spent: Decimal | None = await session.scalar(
-        select(func.coalesce(func.sum(MailEvaluation.cost_eur), 0)).where(
-            MailEvaluation.charged_at >= _month_start(datetime.now(UTC))
+        select(func.coalesce(func.sum(AiUsage.cost_eur), 0)).where(
+            AiUsage.feature == "mail_evaluation",
+            AiUsage.created_at >= month_start(datetime.now(UTC)),
         )
     )
     return (spent or Decimal(0)) >= settings.mail_ai_monthly_cap_eur
 
 
-def _cost(usage: Usage) -> Decimal:
-    cost = (
-        usage.input_tokens * settings.mail_ai_input_price_eur
-        + usage.output_tokens * settings.mail_ai_output_price_eur
-    ) / 1_000_000
-    return cost.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
+def _price() -> ModelPrice:
+    """The mail AI has its own prices, which always apply: the cap needs a cost."""
+    return ModelPrice(
+        input=settings.mail_ai_input_price_eur, output=settings.mail_ai_output_price_eur
+    )
 
 
 async def _locked(session: AsyncSession, evaluation_id: UUID) -> MailEvaluation | None:
@@ -156,7 +158,9 @@ async def _claim(evaluation_id: UUID) -> _Request | None:
             row.next_attempt_at = now + min(FIRST_WAIT * 3 ** min(row.attempts - 1, 10), MAX_WAIT)
             row.model = settings.mail_ai_model
             context = await load_context(session, user, interaction)
-            request = _Request(messages_for(mail_of(interaction), context), row.model)
+            request = _Request(
+                messages_for(mail_of(interaction), context), row.model, user.id, interaction.id
+            )
         await session.commit()
     if capped:
         logger.warning("Mail evaluation %s waits: %s", evaluation_id, CAP_REACHED)
@@ -164,22 +168,17 @@ async def _claim(evaluation_id: UUID) -> _Request | None:
     return request
 
 
-async def _record_usage(evaluation_id: UUID, usage: Usage, *, unusable: bool) -> None:
-    """Keep what the request cost, whatever happens to the answer."""
+async def _count_unusable(evaluation_id: UUID) -> None:
+    """Give up on a mail the model cannot answer for."""
     async with _session_factory() as session:
         row = await session.scalar(
             select(MailEvaluation).where(MailEvaluation.id == evaluation_id).with_for_update()
         )
         if row is None:
             return
-        row.input_tokens += usage.input_tokens
-        row.output_tokens += usage.output_tokens
-        row.cost_eur += _cost(usage)
-        row.charged_at = datetime.now(UTC)
-        if unusable:
-            row.unusable_answers += 1
-            if row.status == "pending" and row.unusable_answers >= MAX_UNUSABLE_ANSWERS:
-                _finish(row, "failed", UNUSABLE)
+        row.unusable_answers += 1
+        if row.status == "pending" and row.unusable_answers >= MAX_UNUSABLE_ANSWERS:
+            _finish(row, "failed", UNUSABLE)
         await session.commit()
 
 
@@ -229,8 +228,17 @@ def _log(evaluation_id: UUID, model: str, usage: Usage, proposals: int) -> None:
         model,
         usage.input_tokens,
         usage.output_tokens,
-        _cost(usage),
+        cost_of(model, usage.input_tokens, usage.output_tokens, price=_price()),
         proposals,
+    )
+
+
+def _report(call: AiCall, usage: Usage) -> None:
+    call.report(
+        usage.input_tokens,
+        usage.output_tokens,
+        usage.cached_input_tokens,
+        usage.reasoning_tokens,
     )
 
 
@@ -241,8 +249,27 @@ async def _evaluate(evaluation_id: UUID) -> None:
     client: InferenceClient = inference_client.build_client()
     try:
         # An answer nobody can use is a failure of the integration too.
-        async with recording("mail_ai", ProviderError, UnusableAnswer):
-            answer = await client.complete_json(request.messages, answer_schema())
+        async with (
+            recording("mail_ai", ProviderError, UnusableAnswer),
+            # Required: a lost row would weaken the cap, so the job fails before
+            # anything is staged.
+            recorded(
+                user_id=request.user_id,
+                feature="mail_evaluation",
+                provider=urlsplit(settings.mail_ai_base_url).hostname or "unknown",
+                model=request.model,
+                ref_type="interaction",
+                ref_id=request.interaction_id,
+                price=_price(),
+                required=True,
+            ) as call,
+        ):
+            try:
+                answer = await client.complete_json(request.messages, answer_schema(), call)
+            except UnusableAnswer as exc:
+                _report(call, exc.usage)
+                raise
+            _report(call, answer.usage)
             actions = parse_answer(answer.data)
             if actions is None:
                 raise UnusableAnswer(
@@ -253,10 +280,9 @@ async def _evaluate(evaluation_id: UUID) -> None:
             await _delay(evaluation_id, exc.retry_after)
         raise
     except UnusableAnswer as exc:
-        await _record_usage(evaluation_id, exc.usage, unusable=True)
+        await _count_unusable(evaluation_id)
         _log(evaluation_id, request.model, exc.usage, 0)
         raise
-    await _record_usage(evaluation_id, answer.usage, unusable=False)
     count = await _stage(evaluation_id, actions)
     _log(evaluation_id, request.model, answer.usage, count or 0)
 

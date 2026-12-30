@@ -5,8 +5,11 @@ these assert on the code's own defaults rather than on whatever the developer
 happens to have in backend/.env.
 """
 
+from decimal import Decimal
+
 import pytest
 from cryptography.fernet import Fernet
+from pydantic_settings import SettingsError
 
 from app.config import DEFAULT_S3_ACCESS_KEY, Settings
 
@@ -218,4 +221,36 @@ def test_a_negative_price_or_cap_stops_the_start(
 ) -> None:
     monkeypatch.setenv(name, "-1")
     with pytest.raises(ValueError):
+        Settings(_env_file=None)
+
+
+def test_ai_prices_are_read_as_json(clean_env: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert Settings(_env_file=None).ai_prices_eur == {}
+    monkeypatch.setenv(
+        "AI_PRICES_EUR",
+        '{"a": {"input": 3.5, "output": "17.5"}, "b": {"input": 1, "output": 2, '
+        '"cached_input": 0.1}}',
+    )
+
+    prices = Settings(_env_file=None).ai_prices_eur
+
+    assert (prices["a"].input, prices["a"].output) == (Decimal("3.5"), Decimal("17.5"))
+    assert (prices["a"].cached_input, prices["b"].cached_input) == (None, Decimal("0.1"))
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "not json",
+        '{"a": {"input": 1}}',
+        '{"a": {"input": -1, "output": 1}}',
+        '{"a": {"input": 1, "output": 1, "cached_input": -1}}',
+        '{"a": {"input": 1, "output": 1, "cachedInput": 0.1}}',
+    ],
+)
+def test_a_bad_ai_price_stops_the_start(
+    clean_env: None, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("AI_PRICES_EUR", value)
+    with pytest.raises((ValueError, SettingsError)):
         Settings(_env_file=None)

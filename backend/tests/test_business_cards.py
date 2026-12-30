@@ -10,6 +10,7 @@ import base64
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from decimal import Decimal
 from typing import Any
 
 import httpx2
@@ -21,6 +22,7 @@ from procrastinate.exceptions import ConnectorException
 from procrastinate.testing import InMemoryConnector
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.ai_usage import AiCall
 from app.business_cards import (
     MAX_PHOTO_SCANS,
     MAX_PHOTO_SIDE,
@@ -39,7 +41,7 @@ from app.business_cards import (
     sniff_image_type,
     usable_box,
 )
-from app.config import settings
+from app.config import ModelPrice, settings
 from app.jobs import business_cards as card_jobs
 from app.models.business_card import BusinessCardScanRow
 from app.models.card_limits import CardLimits
@@ -90,7 +92,9 @@ class FakeReader:
         # Run while the card is "being read".
         self.meanwhile: Callable[[], Awaitable[None]] | None = None
 
-    async def read(self, images: list[CardImage]) -> CardRead:
+    async def read(self, images: list[CardImage], call: AiCall) -> CardRead:
+        call.started()
+        call.report(USAGE.input_tokens, USAGE.output_tokens)
         self.calls.append(images)
         if self.meanwhile:
             await self.meanwhile()
@@ -1009,7 +1013,9 @@ async def test_the_claude_reader_sends_both_sides_and_parses_the_answer() -> Non
         assert request.headers["x-api-key"] == "sk-test"
         return httpx2.Response(200, json=_message(READING.model_dump_json()))
 
-    read = await _claude(handler).read([CardImage(JPEG, "image/jpeg"), CardImage(PNG, "image/png")])
+    read = await _claude(handler).read(
+        [CardImage(JPEG, "image/jpeg"), CardImage(PNG, "image/png")], AiCall("m")
+    )
     assert read.reading == READING
     assert read.usage == CardReadUsage(
         model="claude-opus-5-5", input_tokens=1500, output_tokens=180
@@ -1047,7 +1053,128 @@ async def test_the_claude_reader_reports_an_answer_it_cannot_use(
         return httpx2.Response(200, json=_message(text, stop_reason=stop_reason))
 
     with pytest.raises(CardReadError):
-        await _claude(handler).read([CardImage(JPEG, "image/jpeg")])
+        await _claude(handler).read([CardImage(JPEG, "image/jpeg")], AiCall("m"))
+
+
+@pytest.mark.parametrize(
+    ("text", "stop_reason"),
+    [("", "refusal"), ("not JSON", "end_turn"), ('{"name": "Ada', "max_tokens")],
+)
+async def test_the_claude_reader_keeps_what_an_unusable_answer_cost(
+    text: str, stop_reason: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "ai_prices_eur", {"claude-opus-5-5": _price("4", "20")})
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json=_message(text, stop_reason=stop_reason))
+
+    call = AiCall("claude-opus-5-5")
+    with pytest.raises(CardReadError):
+        await _claude(handler).read([CardImage(JPEG, "image/jpeg")], call)
+
+    assert call.sent and not call.timeout
+    assert (call.input_tokens, call.output_tokens) == (1500, 180)
+    assert call.cost_eur == Decimal("0.009600")
+
+
+def _price(input: str, output: str, cached: str | None = None) -> ModelPrice:
+    return ModelPrice(
+        input=Decimal(input),
+        output=Decimal(output),
+        cached_input=None if cached is None else Decimal(cached),
+    )
+
+
+def _attempt(type: str, model: str, tokens: int, **cache: int) -> dict[str, Any]:
+    return {
+        "type": type,
+        "model": model,
+        "input_tokens": tokens,
+        "output_tokens": tokens // 10,
+        "cache_read_input_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        **cache,
+    }
+
+
+@pytest.mark.parametrize("both_priced", [True, False])
+async def test_every_attempt_of_a_fallback_is_counted_at_its_own_price(
+    both_priced: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prices = {"claude-opus-5-5": _price("4", "20", "0.4")}
+    if both_priced:
+        prices["claude-haiku-5-5"] = _price("1", "5")
+    monkeypatch.setattr(settings, "ai_prices_eur", prices)
+    message = _message(READING.model_dump_json())
+    message["model"] = "claude-haiku-5-5"
+    message["usage"] = {
+        "input_tokens": 2000,
+        "output_tokens": 200,
+        "output_tokens_details": {"thinking_tokens": 40},
+        "iterations": [
+            _attempt(
+                "message",
+                "claude-opus-5-5",
+                1000,
+                cache_read_input_tokens=500,
+                cache_creation_input_tokens=100,
+            ),
+            _attempt("fallback_message", "claude-haiku-5-5", 2000),
+        ],
+    }
+
+    call = AiCall("claude-opus-5-5")
+    read = await _claude(lambda _: httpx2.Response(200, json=message)).read(
+        [CardImage(JPEG, "image/jpeg")], call
+    )
+
+    assert call.model == "claude-haiku-5-5"
+    assert (call.input_tokens, call.cached_input_tokens) == (3600, 500)
+    assert (call.output_tokens, call.reasoning_tokens) == (300, 40)
+    # (1100 * 4 + 500 * 0.4 + 100 * 20) + (2000 * 1 + 200 * 5), per million.
+    assert call.cost_eur == (Decimal("0.009600") if both_priced else None)
+    # What the review screen shows stays the answering model's own.
+    assert (read.usage.input_tokens, read.usage.output_tokens) == (2000, 200)
+
+
+@pytest.mark.parametrize(
+    ("answered", "cost"),
+    [
+        # The dated form of the configured alias has the alias's price.
+        ("claude-haiku-4-5-20251001", Decimal("0.002400")),
+        # Another model does not.
+        ("claude-haiku-4-6-20260101", None),
+    ],
+)
+async def test_an_alias_is_priced_when_the_answer_names_the_dated_model(
+    answered: str, cost: Decimal | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "ai_prices_eur", {"claude-haiku-4-5": _price("1", "5")})
+    message = _message(READING.model_dump_json())
+    message["model"] = answered
+    reader = ClaudeCardReader(
+        "sk-test",
+        "claude-haiku-4-5",
+        http_client=httpx2.AsyncClient(
+            transport=httpx2.MockTransport(lambda _: httpx2.Response(200, json=message))
+        ),
+    )
+    call = AiCall("claude-haiku-4-5")
+
+    await reader.read([CardImage(JPEG, "image/jpeg")], call)
+
+    assert (call.model, call.cost_eur) == (answered, cost)
+
+
+async def test_a_read_that_times_out_is_marked_so() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("slow")
+
+    call = AiCall("m")
+    with pytest.raises(TransientCardReadError):
+        await _claude(handler).read([CardImage(JPEG, "image/jpeg")], call)
+
+    assert call.sent and call.timeout and call.input_tokens is None
 
 
 async def test_the_claude_reader_reports_an_api_error_without_its_body() -> None:
@@ -1057,7 +1184,7 @@ async def test_the_claude_reader_reports_an_api_error_without_its_body() -> None
         )
 
     with pytest.raises(CardReadError, match="refused"):
-        await _claude(handler).read([CardImage(JPEG, "image/jpeg")])
+        await _claude(handler).read([CardImage(JPEG, "image/jpeg")], AiCall("m"))
 
 
 async def test_the_readers_client_is_closed_after_the_read(
@@ -1106,7 +1233,7 @@ async def test_only_what_waiting_can_cure_is_transient_and_asked_once(
         )
 
     with pytest.raises(CardReadError) as raised:
-        await _claude(handler).read([CardImage(JPEG, "image/jpeg")])
+        await _claude(handler).read([CardImage(JPEG, "image/jpeg")], AiCall("m"))
     assert isinstance(raised.value, TransientCardReadError) is transient
     # The job does the retrying, not the client.
     assert len(requests) == 1
@@ -1155,7 +1282,7 @@ async def test_every_failed_read_is_logged(
         return response
 
     with pytest.raises(CardReadError, match=shown):
-        await _claude(handler).read([CardImage(JPEG, "image/jpeg")])
+        await _claude(handler).read([CardImage(JPEG, "image/jpeg")], AiCall("m"))
     errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
     assert any(logged in message for message in errors), errors
 
@@ -1191,7 +1318,7 @@ async def test_an_outage_is_not_worded_as_a_rejection() -> None:
         )
 
     with pytest.raises(TransientCardReadError, match="temporarily unavailable"):
-        await _claude(handler).read([CardImage(JPEG, "image/jpeg")])
+        await _claude(handler).read([CardImage(JPEG, "image/jpeg")], AiCall("m"))
 
 
 # --- The cap on waiting scans (#630) -----------------------------------------
@@ -1324,7 +1451,7 @@ async def test_the_claude_reader_tells_a_bad_photo_from_a_bad_setup(
         )
 
     with pytest.raises(CardReadError) as caught:
-        await _claude(handler).read([CardImage(JPEG, "image/jpeg")])
+        await _claude(handler).read([CardImage(JPEG, "image/jpeg")], AiCall("m"))
 
     assert isinstance(caught.value, CardServiceError) is about_the_setup
     if isinstance(caught.value, CardServiceError):

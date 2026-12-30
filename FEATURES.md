@@ -443,9 +443,10 @@ suggestion appears up to about 20 minutes after a mail arrives. A provider fault
 minutes and so on, at most every 6 hours, until the mail is 7 days old; each
 failed attempt is a failed job on the System page. After the second answer that
 does not match the schema the mail is given up. No request starts once the
-calendar month's (UTC) recorded cost has reached `MAIL_AI_MONTHLY_CAP_EUR`. The
-job log has model, tokens and cost per mail, never an address, subject, text,
-quote or key. "Stop sequence" is not suggested: a filed reply already ends it.
+calendar month's recorded cost has reached `MAIL_AI_MONTHLY_CAP_EUR`; the cost
+is that of [AI usage](#ai-usage), and so is the month. A request whose cost
+cannot be recorded stages nothing. The job log has model, tokens and cost per
+mail, never an address, subject, text, quote or key. "Stop sequence" is not suggested: a filed reply already ends it.
 
 `scripts/eval_mail_ai.py` measures precision, recall, cost and latency of one or
 more models on a file of mails with the expected suggestions.
@@ -1478,6 +1479,53 @@ active), `GET /research/runs/latest?target_type=&target_id=`.
 
 ---
 
+## AI usage
+
+Every request tinyCRM sends to a language model leaves one row (`ai_usage`,
+#701): who caused it, when, the feature, provider and model, the tokens (input,
+output, and the cached and reasoning parts where the provider says), the cost in
+EUR, the duration, the result (`ok`, `error`, `timeout`) and the record it was
+for. Never a prompt, an answer, a key or an error's text.
+
+| Feature | One row per | Provider |
+|---|---|---|
+| Business cards | try to read a card | `anthropic` |
+| AI research | run that asks the model | the host of the user's base URL |
+| AI research test | **Test connection** | the same |
+| Mail evaluation | request for a mail | the host of `MAIL_AI_BASE_URL` |
+
+- Nothing is written when nothing is sent: a missing key, a refused base URL, a
+  search without results. Tavily searches and the card test on the System page
+  use no tokens and are not recorded.
+- An answer that was paid for and cannot be used is `error`, with its tokens and
+  cost. A timeout has no tokens, although the provider may still bill it. What a
+  provider does not report stays empty, not 0; for mail evaluation an estimate on
+  the high side is taken instead, for its cap.
+- **The cost** is computed when the request is made, from `AI_PRICES_EUR`
+  (`MAIL_AI_*_PRICE_EUR` for mail evaluation). A later price changes nothing
+  recorded. A request without a cost (no price for its model, or no token counts)
+  is left out of the total, and the pages say how many there are. A card read
+  answered by the dated form of the configured model takes that model's price.
+  Research tokens are what the user's own endpoint reports, and the System page
+  says so. It is an estimate: cache writes count as input, and the
+  provider's own bill decides.
+- A card read that fell back to another model is one row, naming the model that
+  answered, with every attempt's tokens at its own model's price.
+- A row that cannot be written is logged and the answer is kept (except for mail
+  evaluation, whose cap needs it).
+- Deleting a user keeps their rows, without the user.
+
+**Account → AI usage** shows one's own requests per calendar month in
+`BRIEFING_TIMEZONE`: requests, failed, tokens and cost, split by feature and
+model; a row also says how many of its requests failed and how many have no
+cost. The System page shows a superuser **AI usage (all users)**, the same for
+the installation and split by user. The tenant is the installation.
+
+API, session login only: `GET /ai-usage?months=12` (1–24, newest first, months
+without requests left out) and `GET /admin/ai-usage?months=12`, superusers only.
+
+---
+
 ## Personal data (GDPR)
 
 The CRM holds data on named people, so the operator has to be able to hand all
@@ -1505,8 +1553,8 @@ settings with their keys. They are credentials, not data about anyone, and a
 copy in a downloaded file is a copy that can leak. Earlier versions of a
 replaced document file are not exported either: the export is the current state
 plus the change history. Nor are the record of filed mails (hashes only), the
-cost log of their AI evaluation (`mail_evaluations`, no content) and the unused
-mail inbox table.
+state of their AI evaluation (`mail_evaluations`, no content), the AI usage
+record (`ai_usage`, no content) and the unused mail inbox table.
 
 **Mail read from Gmail** (#622) goes from Google to the CRM and to nobody else,
 unless the operator turns on [mail evaluation](#mail-evaluation): then the text
@@ -1648,8 +1696,8 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/tasks` | Open tasks, soonest due first, with search, Show done, tags, a sort by due date or priority and Archived; tick them off in the list. Nav badge counts tasks due today or overdue. |
 | `/sequences` | Deals in a running outreach sequence, grouped by the step they are on, with the due date or "Late since"; links to `/account/sequences` to edit the sequences. |
 | `/approvals` | What agents propose, in tabs Pending / Approved / Rejected / Invalid; nothing is saved until approved (Agent API, below). Nav badge counts what is pending. |
-| `/system` | The running frontend and backend builds and the health of API and database (from `GET /health` and `GET /version`), with a Recheck button; superusers also see Worker and jobs (Worker and job status, below). |
-| `/account`, `/account/password`, `/account/stage-probabilities`, `/account/letter-sender`, `/account/company`, `/account/mfa`, `/account/api-tokens`, `/account/ai-research`, `/account/blocked-companies`, `/account/sequences`, `/forgot-password`, `/reset-password`, `/login` | The letter sender of the signed-in user and, for superusers, the company data (see Letters). Profile with the Appearance switch (Classic / New, see below), a *Notifications* panel (`#notifications`: the morning briefing on/off with an Email / Slack / Both switch, the Monday digest on/off, each saved at once, and a "Send now" button for each that queues the send and shows "Queued" or the error), password change, the default win probability per stage in play, two-factor sign-in, API tokens for agents, your own AI provider for research, the blocked companies, the outreach sequences, sign-in, and asking for and using a password-reset link. The account page's *Calendar feed* panel turns the private `.ics` link on, shows it once with a copy button, resets it or turns it off (both with a confirm), and shows when it was made and last fetched. |
+| `/system` | The running frontend and backend builds and the health of API and database (from `GET /health` and `GET /version`), with a Recheck button; superusers also see Worker and jobs (Worker and job status, below) and AI usage (all users) ([AI usage](#ai-usage)). |
+| `/account`, `/account/password`, `/account/stage-probabilities`, `/account/letter-sender`, `/account/company`, `/account/mfa`, `/account/api-tokens`, `/account/ai-research`, `/account/blocked-companies`, `/account/sequences`, `/forgot-password`, `/reset-password`, `/login` | The letter sender of the signed-in user and, for superusers, the company data (see Letters). Profile with the Appearance switch (Classic / New, see below), a *Notifications* panel (`#notifications`: the morning briefing on/off with an Email / Slack / Both switch, the Monday digest on/off, each saved at once, and a "Send now" button for each that queues the send and shows "Queued" or the error), password change, the default win probability per stage in play, two-factor sign-in, API tokens for agents, your own AI provider for research, the blocked companies, the outreach sequences, sign-in, and asking for and using a password-reset link. The account page also has the *AI usage* panel ([AI usage](#ai-usage)). The account page's *Calendar feed* panel turns the private `.ics` link on, shows it once with a copy button, resets it or turns it off (both with a confirm), and shows when it was made and last fetched. |
 
 The sidebar groups the pages: **Today** (Dashboard, Tasks, Keep in touch,
 Approvals, Notes), **Sales** (Leads, Deals, Sequences, Numbers),
@@ -2325,6 +2373,7 @@ All via env or `backend/.env` (see `.env.example`).
 | `MAIL_AI_REASONING_EFFORT` | `low` | left out of the request when empty |
 | `MAIL_AI_INPUT_PRICE_EUR` / `MAIL_AI_OUTPUT_PRICE_EUR` | `0.07` / `0.28` | per million tokens of the model; change them with it |
 | `MAIL_AI_MONTHLY_CAP_EUR` | `5` | no request starts once the month's recorded cost has reached it |
+| `AI_PRICES_EUR` | `{}` | JSON, model name to `{"input", "output", "cached_input"}` in EUR per million tokens, for [AI usage](#ai-usage); API and worker |
 | `PAPERLESS_TAG` | `tinycrm` | the tag every handed-over document gets |
 | `GIT_COMMIT` | `unknown` | injected at image build, served by `/version` |
 

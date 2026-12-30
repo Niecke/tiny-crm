@@ -39,7 +39,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from app import integrations, ratelimit_store
+from app import ai_usage, integrations, ratelimit_store
 from app.auth.sessions import open_session
 from app.auth.users import User, UserManager
 from app.config import settings
@@ -246,6 +246,16 @@ def no_outcome_database(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_usage_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The same for the AI usage record (app/ai_usage.py)."""
+
+    def refuse() -> None:
+        raise RuntimeError("this test has no database for AI usage")
+
+    monkeypatch.setattr(ai_usage, "_session_factory", refuse)
+
+
+@pytest.fixture(autouse=True)
 def fresh_rate_limits(monkeypatch: pytest.MonkeyPatch) -> None:
     """The rate limits' counters are module-global, so they would outlive a test."""
     monkeypatch.setattr(ratelimit_store, "_store", ratelimit_store.MemoryStore())
@@ -293,6 +303,7 @@ async def client(
 
     app.dependency_overrides[get_session] = override_get_session
     monkeypatch.setattr(integrations, "_session_factory", session_factory)
+    monkeypatch.setattr(ai_usage, "_session_factory", session_factory)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as http_client:
         yield http_client
@@ -333,6 +344,7 @@ def run_jobs(
     monkeypatch.setattr(research_jobs, "_session_factory", session_factory)
     monkeypatch.setattr(mail_ai_jobs, "_session_factory", session_factory)
     monkeypatch.setattr(integrations, "_session_factory", session_factory)
+    monkeypatch.setattr(ai_usage, "_session_factory", session_factory)
 
     async def run() -> None:
         await jobs_app.run_worker_async(wait=False, install_signal_handlers=False)
