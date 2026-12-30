@@ -93,7 +93,7 @@ function Panel<T extends UsageMonth>({
 function Totals({ totals }: { totals: UsageTotals }) {
   return (
     <p className="ai-usage-totals">
-      <span>{totals.requests.toLocaleString()} requests</span>
+      <span>{totals.requests === 1 ? '1 request' : `${totals.requests.toLocaleString()} requests`}</span>
       {totals.failed > 0 && <span>{totals.failed.toLocaleString()} failed</span>}
       <span>{totals.input_tokens.toLocaleString()} tokens in</span>
       <span>{totals.output_tokens.toLocaleString()} tokens out</span>
@@ -116,7 +116,7 @@ function ByModel({ month }: { month: UsageMonth }) {
         {month.by_model.map((row) => (
           <tr key={`${row.feature} ${row.provider} ${row.model}`}>
             <td>{featureName(row.feature)}</td>
-            <td>
+            <td className="ai-usage-long">
               {row.model} <span className="muted small">{row.provider}</span>
             </td>
             <Numbers totals={row} />
@@ -139,7 +139,7 @@ function ByUser({ month }: { month: TenantUsageMonth }) {
       <tbody>
         {month.by_user.map((row) => (
           <tr key={row.user_id ?? 'none'}>
-            <td>{row.name ?? 'System or deleted user'}</td>
+            <td className="ai-usage-long">{row.name ?? 'System or deleted user'}</td>
             <Numbers totals={row} />
           </tr>
         ))}

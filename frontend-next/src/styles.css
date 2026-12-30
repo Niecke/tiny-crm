@@ -2045,17 +2045,46 @@ a {
 
 .ai-usage-table {
   font-variant-numeric: tabular-nums;
+  /* Sized by content, so a number is never cut off or broken. */
+  table-layout: auto;
 }
 
 .ai-usage-table th,
 .ai-usage-table td {
   padding-inline: 0 var(--space-3);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .ai-usage-table .col-num,
 .ai-usage-table .col-optional {
-  width: 5.5rem;
+  width: auto;
+  white-space: nowrap;
+}
+
+/* Model names, hosts and e-mail addresses may break anywhere; they give way. */
+.ai-usage-table td.ai-usage-long {
+  overflow-wrap: anywhere;
+}
+
+/* On a phone the room goes to the names. */
+@media (max-width: 767px) {
+  .ai-usage-table {
+    font-size: 0.85rem;
+  }
+
+  .ai-usage-table th,
+  .ai-usage-table td {
+    padding-inline: 0 var(--space-2);
+  }
+
+  .ai-usage-table th:last-child,
+  .ai-usage-table td:last-child {
+    padding-right: 0;
+  }
+
+  .ai-usage-table td.ai-usage-long {
+    width: 100%;
+  }
 }
 
 .ai-usage-table tbody td {

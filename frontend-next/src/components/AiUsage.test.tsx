@@ -65,7 +65,7 @@ describe('AiUsage', () => {
     await userEvent.click(screen.getByRole('button', { name: /Month/ }))
     await userEvent.click(screen.getByRole('option', { name: /2026/, selected: false }))
 
-    expect(screen.getByText('1 requests')).toBeInTheDocument()
+    expect(screen.getByText('1 request')).toBeInTheDocument()
     expect(rowOf('something_new')).toBeInTheDocument()
     expect(screen.queryByText(/no price/)).toBeNull()
   })
