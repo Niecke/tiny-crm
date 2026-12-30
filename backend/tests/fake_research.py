@@ -7,6 +7,7 @@ from cryptography.fernet import Fernet
 from httpx2 import AsyncClient
 
 from app import research_client
+from app.ai_usage import AiCall
 from app.config import settings
 from app.research_client import SearchResult
 from tests.conftest import Account
@@ -28,13 +29,15 @@ class FakeResearch:
         self.meanwhile: Any = None
 
     async def complete_json(
-        self, messages: list[dict[str, str]], schema: dict[str, Any]
+        self, messages: list[dict[str, str]], schema: dict[str, Any], call: AiCall
     ) -> dict[str, Any]:
+        call.started()
         self.prompts.append(messages)
         if self.meanwhile is not None:
             await self.meanwhile()
         if self.llm_error is not None:
             raise self.llm_error
+        call.report(1000, 100)
         return self.answer
 
     async def search(self, query: str) -> list[SearchResult]:

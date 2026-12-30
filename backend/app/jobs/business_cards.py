@@ -19,6 +19,7 @@ from sqlalchemy.orm import undefer
 # The whole model registry, not just the scan: SQLAlchemy configures mappers
 # against all of it on first query, and a relationship naming an unimported model fails.
 import app.models  # noqa: F401
+from app.ai_usage import recorded
 from app.business_cards import (
     CardImage,
     CardRead,
@@ -28,6 +29,7 @@ from app.business_cards import (
     get_card_reader,
     sniff_image_type,
 )
+from app.config import settings
 from app.db import _session_factory
 from app.integrations import recording
 from app.jobs import CARDS_QUEUE, DEFAULT_QUEUE, jobs_app
@@ -56,9 +58,9 @@ CARD_RETRY = RetryStrategy(
 )
 
 
-async def _claim(scan_id: UUID) -> list[bytes] | None:
-    """Mark the scan as being read and return its photos, or None when there is
-    nothing to do: it is gone, or already done."""
+async def _claim(scan_id: UUID) -> tuple[UUID, list[bytes]] | None:
+    """Mark the scan as being read and return its user and photos, or None when
+    there is nothing to do: it is gone, or already done."""
     async with _session_factory() as session:
         row = await session.scalar(
             select(BusinessCardScanRow)
@@ -73,8 +75,9 @@ async def _claim(scan_id: UUID) -> list[bytes] | None:
             return None
         photos = [photo for photo in (row.front, row.back) if photo is not None]
         row.status = "reading"
+        user_id = row.user_id
         await session.commit()
-    return photos
+    return user_id, photos
 
 
 async def _settle(scan_id: UUID, **values: Any) -> None:
@@ -92,7 +95,7 @@ async def _fail(scan_id: UUID, error: str) -> None:
     await _settle(scan_id, status="failed", error=error, front=None, back=None)
 
 
-async def _read(photos: list[bytes]) -> CardRead:
+async def _read(scan_id: UUID, user_id: UUID, photos: list[bytes]) -> CardRead:
     images = []
     for photo in photos:
         media_type = sniff_image_type(photo)
@@ -102,8 +105,18 @@ async def _read(photos: list[bytes]) -> CardRead:
     async with get_card_reader() as reader:
         if reader is None:
             raise CardReadError(NOT_CONFIGURED)
-        async with recording("cards", CardServiceError, TransientCardReadError):
-            read = await reader.read(images)
+        async with (
+            recording("cards", CardServiceError, TransientCardReadError),
+            recorded(
+                user_id=user_id,
+                feature="business_card",
+                provider="anthropic",
+                model=settings.business_card_model,
+                ref_type="business_card_scan",
+                ref_id=scan_id,
+            ) as call,
+        ):
+            read = await reader.read(images, call)
     if not read.reading.names_someone:
         raise CardReadError(NOTHING_READ)
     if len(images) == 1:
@@ -121,11 +134,11 @@ async def read_business_card(context: JobContext, *, scan_id: str) -> None:
     System page.
     """
     key = UUID(scan_id)
-    photos = await _claim(key)
-    if photos is None:
+    claimed = await _claim(key)
+    if claimed is None:
         return
     try:
-        read = await _read(photos)
+        read = await _read(key, *claimed)
     except TransientCardReadError as exc:
         assert context.job is not None
         if CARD_RETRY.get_retry_decision(exception=exc, job=context.job) is None:

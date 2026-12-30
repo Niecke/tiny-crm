@@ -2408,6 +2408,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/ai-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Tenant Ai Usage
+         * @description Every user's usage per month, newest first.
+         */
+        get: operations["read_tenant_ai_usage_admin_ai_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ai-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Ai Usage
+         * @description The user's own usage per month, newest first.
+         */
+        get: operations["read_ai_usage_ai_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tags": {
         parameters: {
             query?: never;
@@ -5734,6 +5774,27 @@ export interface components {
              */
             where: "api" | "worker" | "both" | "app";
         };
+        /** ModelUsage */
+        ModelUsage: {
+            /** Requests */
+            requests: number;
+            /** Failed */
+            failed: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Cost Eur */
+            cost_eur: string | null;
+            /** Unpriced */
+            unpriced: number;
+            /** Feature */
+            feature: string;
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+        };
         /** MoneyByCurrency */
         MoneyByCurrency: {
             /** Currency */
@@ -7787,6 +7848,27 @@ export interface components {
             /** Recurrence Until */
             recurrence_until?: string | null;
         };
+        /** TenantUsageMonth */
+        TenantUsageMonth: {
+            /** Requests */
+            requests: number;
+            /** Failed */
+            failed: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Cost Eur */
+            cost_eur: string | null;
+            /** Unpriced */
+            unpriced: number;
+            /** Month */
+            month: string;
+            /** By Model */
+            by_model: components["schemas"]["ModelUsage"][];
+            /** By User */
+            by_user: components["schemas"]["UserUsage"][];
+        };
         /** TimelineItemRead */
         TimelineItemRead: {
             /**
@@ -7825,6 +7907,25 @@ export interface components {
         TrendMetrics: {
             /** Deals Opened Weekly */
             deals_opened_weekly: components["schemas"]["WeekCount"][];
+        };
+        /** UsageMonth */
+        UsageMonth: {
+            /** Requests */
+            requests: number;
+            /** Failed */
+            failed: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Cost Eur */
+            cost_eur: string | null;
+            /** Unpriced */
+            unpriced: number;
+            /** Month */
+            month: string;
+            /** By Model */
+            by_model: components["schemas"]["ModelUsage"][];
         };
         /** UserLetterSenderRead */
         UserLetterSenderRead: {
@@ -7917,6 +8018,25 @@ export interface components {
              * @default true
              */
             weekly_digest_enabled: boolean;
+        };
+        /** UserUsage */
+        UserUsage: {
+            /** Requests */
+            requests: number;
+            /** Failed */
+            failed: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Cost Eur */
+            cost_eur: string | null;
+            /** Unpriced */
+            unpriced: number;
+            /** User Id */
+            user_id: string | null;
+            /** Name */
+            name: string | null;
         };
         /**
          * VCardImportSummary
@@ -13165,6 +13285,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CardLimitsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_tenant_ai_usage_admin_ai_usage_get: {
+        parameters: {
+            query?: {
+                months?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantUsageMonth"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_ai_usage_ai_usage_get: {
+        parameters: {
+            query?: {
+                months?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageMonth"][];
                 };
             };
             /** @description Validation Error */

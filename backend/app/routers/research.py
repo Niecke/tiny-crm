@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai_usage import recorded
 from app.archive import require_live
 from app.auth import current_active_user
 from app.auth.throttle import claim_send_now
@@ -185,10 +186,14 @@ async def test_settings(
         await _note_test(session, user.id, str(exc), version)
         return ResearchSettingsTest(llm=failed, search=failed if searches else None)
     try:
-        await provider.client.complete_json(
-            [{"role": "user", "content": "Connection test. Answer with ok set to true."}],
-            TEST_SCHEMA,
-        )
+        async with recorded(
+            user_id=user.id, feature="research_test", provider=provider.host, model=provider.model
+        ) as call:
+            await provider.client.complete_json(
+                [{"role": "user", "content": "Connection test. Answer with ok set to true."}],
+                TEST_SCHEMA,
+                call,
+            )
         llm = ProviderCheck(ok=True)
     except ResearchError as exc:
         llm = ProviderCheck(ok=False, error=str(exc))

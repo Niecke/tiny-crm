@@ -6,16 +6,18 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+import httpx2
 import pytest
 from httpx2 import AsyncClient
 from procrastinate.testing import InMemoryConnector
 from sqlalchemy import select, update
 
+from app import ai_usage, inference_client
 from app.auth.users import User
 from app.config import settings
-from app.inference_client import ProviderError, UnusableAnswer, Usage
+from app.inference_client import HttpInferenceClient, ProviderError, UnusableAnswer, Usage
 from app.jobs import mail_ai as mail_ai_jobs
-from app.models import AgentProposal, IntegrationOutcome, MailEvaluation
+from app.models import AgentProposal, AiUsage, IntegrationOutcome, MailEvaluation
 from tests.conftest import Account
 from tests.fake_google import FakeGmail, FakeGoogle
 from tests.fake_inference import FakeInference, action
@@ -66,6 +68,11 @@ async def proposals(mailbox: Mailbox) -> list[AgentProposal]:
         return list(await session.scalars(select(AgentProposal)))
 
 
+async def usage(mailbox: Mailbox) -> list[AiUsage]:
+    async with mailbox.sessions() as session:
+        return list(await session.scalars(select(AiUsage).order_by(AiUsage.created_at)))
+
+
 async def make_due(mailbox: Mailbox) -> None:
     async with mailbox.sessions() as session:
         await session.execute(update(MailEvaluation).values(next_attempt_at=datetime.now(UTC)))
@@ -89,11 +96,15 @@ async def test_a_filed_mail_becomes_a_proposal(
 
     [row] = await rows(mailbox)
     assert (row.status, row.attempts, row.proposal_count) == ("done", 1, 1)
-    assert (row.input_tokens, row.output_tokens) == (1000, 100)
-    assert row.cost_eur == Decimal("0.000098")
     assert row.model == settings.mail_ai_model
+    [spent] = await usage(mailbox)
+    assert (spent.input_tokens, spent.output_tokens) == (1000, 100)
+    assert (spent.cost_eur, spent.status) == (Decimal("0.000098"), "ok")
+    assert (spent.feature, spent.provider) == ("mail_evaluation", "inference.hetzner.com")
+    assert spent.user_id == mailbox.account.id
     [proposal] = await proposals(mailbox)
     [filed] = await mailbox.filed()
+    assert (spent.ref_type, str(spent.ref_id)) == ("interaction", filed["id"])
     assert (proposal.source, str(proposal.interaction_id)) == ("mail-ai", filed["id"])
     [job] = jobs(job_queue, "succeeded")
     assert (job["queue_name"], job["priority"]) == ("research", -1)
@@ -253,7 +264,8 @@ async def test_the_second_unusable_answer_is_the_last(
 
     [row] = await rows(mailbox)
     assert (row.status, row.unusable_answers, row.error) == ("failed", 2, mail_ai_jobs.UNUSABLE)
-    assert row.cost_eur == 2 * Decimal("0.000098")
+    spent = await usage(mailbox)
+    assert [(u.status, u.cost_eur) for u in spent] == [("error", Decimal("0.000098"))] * 2
     assert len(jobs(job_queue, "failed")) == 2
     assert not await proposals(mailbox)
     async with mailbox.sessions() as session:
@@ -277,13 +289,14 @@ async def test_killed_after_the_cost_was_recorded(
         patched.setattr(mail_ai_jobs, "_stage", die)
         await sweep(run_jobs)
     [row] = await rows(mailbox)
-    assert row.status == "pending" and row.cost_eur > 0
+    assert row.status == "pending" and len(await usage(mailbox)) == 1
 
     await make_due(mailbox)
     await sweep(run_jobs)
 
     [row] = await rows(mailbox)
-    assert (row.status, row.input_tokens) == ("done", 2000)
+    assert row.status == "done"
+    assert [u.input_tokens for u in await usage(mailbox)] == [1000, 1000]
     assert len(await proposals(mailbox)) == 1
 
 
@@ -330,9 +343,7 @@ async def test_no_request_starts_once_the_cap_is_reached(
     # Last month's spend does not count.
     async with mailbox.sessions() as session:
         await session.execute(
-            update(MailEvaluation)
-            .where(MailEvaluation.status == "done")
-            .values(charged_at=datetime.now(UTC) - timedelta(days=32))
+            update(AiUsage).values(created_at=datetime.now(UTC) - timedelta(days=32))
         )
         await session.commit()
     await make_due(mailbox)
@@ -362,6 +373,44 @@ async def test_the_cap_counts_the_month_of_the_request(
     await sweep(run_jobs)
 
     assert len(suggest.prompts) == 1
+
+
+async def test_a_cost_that_cannot_be_recorded_fails_the_job_before_anything_is_staged(
+    mailbox: Mailbox,
+    suggest: FakeInference,
+    run_jobs: Run,
+    job_queue: InMemoryConnector,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await file_mail(mailbox)
+
+    def refuse() -> None:
+        raise ConnectionError(TEXT)
+
+    monkeypatch.setattr(ai_usage, "_session_factory", refuse)
+    await sweep(run_jobs)
+
+    assert len(jobs(job_queue, "failed")) == 1
+    assert [row.status for row in await rows(mailbox)] == ["pending"]
+    assert not await proposals(mailbox)
+
+
+async def test_a_timeout_is_recorded_without_tokens(
+    mailbox: Mailbox, run_jobs: Run, mail_ai_on: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def slow(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("slow")
+
+    client = HttpInferenceClient(
+        settings.mail_ai_base_url, "m", "sk", transport=httpx2.MockTransport(slow)
+    )
+    monkeypatch.setattr(inference_client, "build_client", lambda: client)
+    await file_mail(mailbox)
+
+    await sweep(run_jobs)
+
+    [spent] = await usage(mailbox)
+    assert (spent.status, spent.input_tokens, spent.cost_eur) == ("timeout", None, None)
 
 
 async def test_the_log_has_cost_and_nothing_of_the_mail(

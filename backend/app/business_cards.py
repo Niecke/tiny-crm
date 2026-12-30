@@ -23,12 +23,19 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, Literal, Protocol
 
 import anthropic
 import httpx2
+from anthropic.types.beta import (
+    BetaFallbackMessageIterationUsage,
+    BetaMessageIterationUsage,
+    BetaUsage,
+)
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.ai_usage import AiCall, cost_of
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -286,8 +293,9 @@ class CardRead:
 
 
 class CardReader(Protocol):
-    async def read(self, images: list[CardImage]) -> CardRead:
-        """Read one card from the photos of its sides, or raise CardReadError."""
+    async def read(self, images: list[CardImage], call: AiCall) -> CardRead:
+        """Read one card from the photos of its sides, or raise CardReadError.
+        What the request used is put on `call`, also for an unusable answer."""
 
 
 class ClaudeCardReader:
@@ -312,7 +320,7 @@ class ClaudeCardReader:
         """Close the client's connection pool."""
         await self._client.close()
 
-    async def read(self, images: list[CardImage]) -> CardRead:
+    async def read(self, images: list[CardImage], call: AiCall) -> CardRead:
         # The boxes are in the pixels the model sees. They match the uploaded
         # photo (1600 px at most) on a high-resolution model such as the
         # default; a standard-tier BUSINESS_CARD_MODEL downscales past 1568 px,
@@ -332,22 +340,31 @@ class ClaudeCardReader:
             )
         content.append({"type": "text", "text": "Read this business card."})
 
+        call.started()
         try:
-            response = await self._client.beta.messages.parse(
+            # Not `parse()`: it raises on an answer that does not fit the schema
+            # before handing over what that answer cost.
+            response = await self._client.beta.messages.create(
                 model=self._model,
                 max_tokens=4096,
                 system=SYSTEM_PROMPT,
                 messages=[{"role": "user", "content": content}],
-                output_format=CardReading,
                 # Transcription, not reasoning: the low end is plenty, and the
                 # operator is waiting on the answer.
-                output_config={"effort": "low"},
+                output_config={
+                    "effort": "low",
+                    "format": {
+                        "type": "json_schema",
+                        "schema": anthropic.transform_schema(CardReading),
+                    },
+                },
                 betas=[FALLBACK_BETA],
                 fallbacks="default",
             )
         # Every failure is logged before it is raised. Only the error is
         # logged, never the request — that holds the photos.
         except anthropic.APITimeoutError:
+            call.timed_out()
             logger.error("Business card read timed out after %ss", READ_TIMEOUT_SECONDS)
             raise TransientCardReadError("The card reader took too long — try again.") from None
         except anthropic.APIConnectionError as exc:
@@ -372,16 +389,22 @@ class ClaudeCardReader:
             if _about_the_setup(exc):
                 raise CardServiceError(refused, summary=_setup_summary(exc)) from None
             raise CardReadError(refused) from None
-        except ValidationError:
-            # A refusal or a cut-off answer is not the JSON the schema asks
-            # for, and the SDK's parser gives up on it before returning.
-            logger.error("Business card read returned no usable answer")
-            raise CardReadError("The card reader gave no usable answer — try again.") from None
 
+        _report_usage(call, response, self._model)
         if response.stop_reason == "refusal":
             logger.error("Business card read declined by %s", response.model)
             raise CardReadError("The card reader declined to read these photos.")
-        reading = response.parsed_output
+        try:
+            readings = [
+                CardReading.model_validate_json(block.text)
+                for block in response.content
+                if block.type == "text"
+            ]
+        except ValidationError:
+            # A cut-off answer is not the JSON the schema asks for.
+            logger.error("Business card read returned no usable answer")
+            raise CardReadError("The card reader gave no usable answer — try again.") from None
+        reading = readings[0] if readings else None
         if reading is None:
             logger.error("Business card read stopped with %s", response.stop_reason)
             raise CardReadError("The card reader gave no usable answer — try again.")
@@ -397,6 +420,42 @@ class ClaudeCardReader:
             usage.output_tokens,
         )
         return CardRead(reading, usage)
+
+
+def _report_usage(call: AiCall, response: anthropic.types.beta.BetaMessage, asked: str) -> None:
+    """Put on `call` what the request used. With `fallbacks`, one request can
+    run on several models: `usage` covers the one that answered, and
+    `usage.iterations` every attempt, each billed at its own model's price."""
+    usage = response.usage
+    # Only model attempts: compaction and advisor entries cannot come of this
+    # request, which asks for neither.
+    attempts: list[
+        tuple[str, BetaUsage | BetaMessageIterationUsage | BetaFallbackMessageIterationUsage]
+    ] = [
+        (str(a.model or asked), a)
+        for a in usage.iterations or []
+        if isinstance(a, BetaMessageIterationUsage | BetaFallbackMessageIterationUsage)
+    ] or [(response.model, usage)]
+    total_input = total_cached = total_output = 0
+    costs = []
+    for model, attempt in attempts:
+        # Anthropic's `input_tokens` leaves out what was read from or written to
+        # the cache.
+        cached = attempt.cache_read_input_tokens or 0
+        input_tokens = attempt.input_tokens + cached + (attempt.cache_creation_input_tokens or 0)
+        costs.append(cost_of(model, input_tokens, attempt.output_tokens, cached))
+        total_input += input_tokens
+        total_cached += cached
+        total_output += attempt.output_tokens
+    details = usage.output_tokens_details
+    call.report(
+        total_input,
+        total_output,
+        total_cached,
+        details.thinking_tokens if details else None,
+        model=response.model,
+        cost=None if None in costs else sum((c for c in costs if c is not None), Decimal(0)),
+    )
 
 
 def _about_the_setup(exc: anthropic.APIStatusError) -> bool:

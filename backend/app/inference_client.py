@@ -20,6 +20,7 @@ from typing import Any, Protocol
 
 import httpx2
 
+from app.ai_usage import AiCall
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -63,8 +64,11 @@ class UnusableAnswer(RuntimeError):
 
 
 class InferenceClient(Protocol):
-    async def complete_json(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> Answer:
-        """The model's answer as the JSON object `schema` describes."""
+    async def complete_json(
+        self, messages: list[dict[str, str]], schema: dict[str, Any], call: AiCall
+    ) -> Answer:
+        """The model's answer as the JSON object `schema` describes. `call` is
+        told when the request goes out."""
         ...
 
 
@@ -101,7 +105,9 @@ class HttpInferenceClient:
         self._timeout = timeout
         self._transport = transport
 
-    async def complete_json(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> Answer:
+    async def complete_json(
+        self, messages: list[dict[str, str]], schema: dict[str, Any], call: AiCall
+    ) -> Answer:
         # The key and the mail must not cross the network unencrypted.
         if not self._url.lower().startswith("https://"):
             raise ProviderError("MAIL_AI_BASE_URL must be an https URL")
@@ -118,7 +124,8 @@ class HttpInferenceClient:
             body["reasoning_effort"] = self._reasoning_effort
         # What a request costs when the provider does not say: on the high side.
         estimate = Usage(sum(len(m["content"]) for m in messages) // 3, MAX_TOKENS)
-        content = await self._post(body, estimate)
+        call.started()
+        content = await self._post(body, estimate, call)
 
         try:
             payload = json.loads(content)
@@ -151,7 +158,7 @@ class HttpInferenceClient:
             raise UnusableAnswer(f"{_PROVIDER} sent an unusable answer", usage)
         return Answer(data, usage)
 
-    async def _post(self, body: dict[str, Any], estimate: Usage) -> bytes:
+    async def _post(self, body: dict[str, Any], estimate: Usage, call: AiCall) -> bytes:
         # Uncompressed, so that the size limit holds for what is kept in memory.
         headers = {"Accept-Encoding": "identity", "Authorization": f"Bearer {self._api_key}"}
         content = bytearray()
@@ -179,6 +186,7 @@ class HttpInferenceClient:
                         if len(content) > MAX_RESPONSE_BYTES:
                             raise UnusableAnswer(f"{_PROVIDER} sent too large an answer", estimate)
         except (TimeoutError, httpx2.TimeoutException):
+            call.timed_out()
             raise ProviderError(f"{_PROVIDER} did not answer in time") from None
         except (httpx2.HTTPError, httpx2.InvalidURL, ValueError) as exc:
             # Only the type: a message may quote a header, which holds the key.

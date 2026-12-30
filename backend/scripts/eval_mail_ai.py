@@ -45,6 +45,7 @@ from typing import Any
 # directory on sys.path, not the backend root -- so `app` wouldn't import.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from app.ai_usage import AiCall
 from app.config import settings  # noqa: E402
 from app.inference_client import (  # noqa: E402
     HttpInferenceClient,
@@ -173,7 +174,10 @@ async def evaluate(rows: list[dict[str, Any]], model: Model, client: InferenceCl
         accepted: list[Accepted] = []
         started = time.monotonic()
         try:
-            answer = await client.complete_json(messages_for(mail, context), answer_schema())
+            # Nothing records it: the script has no database.
+            answer = await client.complete_json(
+                messages_for(mail, context), answer_schema(), AiCall(model.name)
+            )
         except ProviderError as exc:
             score.failed += 1
             print(f"mail {score.mails}: {exc}", file=sys.stderr)

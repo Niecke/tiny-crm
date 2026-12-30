@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import undefer
 
+from app.ai_usage import AiCall
 from app.business_cards import (
     CardImage,
     CardRead,
@@ -21,8 +22,9 @@ from app.business_cards import (
     CardServiceError,
     TransientCardReadError,
 )
+from app.config import settings
 from app.jobs import business_cards as card_jobs
-from app.models import IntegrationOutcome
+from app.models import AiUsage, IntegrationOutcome
 from app.models.business_card import BusinessCardScanRow
 from tests.conftest import Account
 
@@ -36,12 +38,15 @@ class FailingReader:
     def __init__(self, error: Exception) -> None:
         self.error = error
 
-    async def read(self, images: list[CardImage]) -> CardRead:
+    async def read(self, images: list[CardImage], call: AiCall) -> CardRead:
+        call.started()
         raise self.error
 
 
 class WorkingReader:
-    async def read(self, images: list[CardImage]) -> CardRead:
+    async def read(self, images: list[CardImage], call: AiCall) -> CardRead:
+        call.started()
+        call.report(1, 1)
         usage = CardReadUsage(model="m", input_tokens=1, output_tokens=1)
         return CardRead(CardReading(name="Ada"), usage)
 
@@ -237,3 +242,44 @@ async def test_only_a_fault_of_the_service_is_recorded(
     async with session_factory() as session:
         row = await session.get(IntegrationOutcome, "cards")
     assert (row is not None) is recorded
+
+
+async def usage(sessions: Sessions) -> list[AiUsage]:
+    async with sessions() as session:
+        return list(await session.scalars(select(AiUsage)))
+
+
+async def test_every_try_of_a_card_writes_its_own_row(
+    session_factory: Sessions,
+    alice: Account,
+    monkeypatch: pytest.MonkeyPatch,
+    run_jobs: RunJobs,
+) -> None:
+    use_reader(monkeypatch, FailingReader(TransientCardReadError("busy")))
+    scan_id = await add_scan(session_factory, alice)
+    for _ in range(3):
+        await card_jobs.read_business_card.defer_async(scan_id=str(scan_id))
+        await run_jobs()
+
+    rows = await usage(session_factory)
+    assert len(rows) == 3
+    for row in rows:
+        assert (row.user_id, row.ref_type, row.ref_id) == (alice.id, "business_card_scan", scan_id)
+        assert (row.feature, row.provider, row.status) == ("business_card", "anthropic", "error")
+        assert row.input_tokens is None
+
+
+async def test_no_key_means_no_row(
+    session_factory: Sessions,
+    alice: Account,
+    monkeypatch: pytest.MonkeyPatch,
+    run_jobs: RunJobs,
+    job_queue: InMemoryConnector,
+) -> None:
+    monkeypatch.setattr(settings, "anthropic_api_key", None)
+    scan_id = await add_scan(session_factory, alice)
+
+    await read(scan_id, run_jobs, job_queue)
+
+    await assert_failed(session_factory, scan_id, card_jobs.NOT_CONFIGURED)
+    assert not await usage(session_factory)

@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from app import inference_client
+from app.ai_usage import AiCall
 from app.config import settings
 from app.inference_client import Answer, Usage
 
@@ -39,7 +40,10 @@ class FakeInference:
         # Run while the "model" is thinking, to change things mid-run.
         self.meanwhile: Any = None
 
-    async def complete_json(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> Answer:
+    async def complete_json(
+        self, messages: list[dict[str, str]], schema: dict[str, Any], call: AiCall
+    ) -> Answer:
+        call.started()
         self.prompts.append(messages)
         if self.meanwhile is not None:
             await self.meanwhile()

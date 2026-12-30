@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.audit import AuditEvent
 from app.jobs import RESEARCH_QUEUE
 from app.jobs.research import run_research
-from app.models import Contact
+from app.models import AiUsage, Contact
 from app.models.research import ResearchRun, ResearchSettings
 from app.research_client import ResearchError, SearchResult
 from tests.conftest import Account, create_resource
@@ -738,3 +738,51 @@ async def test_a_run_of_replaced_settings_changes_nothing_on_the_new_ones(
         assert row is not None
         assert row.last_error == new_error
         assert (row.last_failed_at is not None) == (new_error is not None)
+
+
+async def usage(session_factory: async_sessionmaker[AsyncSession]) -> list[AiUsage]:
+    async with session_factory() as session:
+        return list(await session.scalars(select(AiUsage)))
+
+
+@pytest.mark.parametrize(
+    ("answer", "status"),
+    [({"fields": [], "people": []}, "ok"), ({"something": "else"}, "error")],
+)
+async def test_a_run_writes_one_usage_row(
+    client: AsyncClient,
+    alice: Account,
+    fake: FakeResearch,
+    run_jobs: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+    answer: dict[str, Any],
+    status: str,
+) -> None:
+    contact_id = await contact(client, alice)
+    fake.answer = answer
+
+    await run_one(client, alice, run_jobs, "contact", contact_id)
+
+    [row] = await usage(session_factory)
+    async with session_factory() as session:
+        run_id = await session.scalar(select(ResearchRun.id))
+    assert (row.user_id, row.ref_type, row.ref_id) == (alice.id, "research_run", run_id)
+    assert (row.feature, row.status) == ("research", status)
+    # The configured model and the host, never the URL.
+    assert (row.provider, row.model) == ("llm.example.com", "test-model")
+    assert (row.input_tokens, row.output_tokens) == (1000, 100)
+
+
+async def test_a_search_that_finds_nothing_writes_no_usage_row(
+    client: AsyncClient,
+    alice: Account,
+    fake: FakeResearch,
+    run_jobs: Any,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    contact_id = await contact(client, alice)
+    fake.results = []
+
+    await run_one(client, alice, run_jobs, "contact", contact_id)
+
+    assert not await usage(session_factory)
