@@ -67,8 +67,9 @@ def _configured(client: PeopleClient | None) -> PeopleClient:
 async def _mail_status(session: AsyncSession, user_id: UUID) -> GoogleMailStatus:
     reading = await session.get(GoogleMailSync, user_id)
     if reading is None:
-        return GoogleMailStatus()
+        return GoogleMailStatus(ai_evaluation=settings.mail_ai_enabled)
     return GoogleMailStatus(
+        ai_evaluation=settings.mail_ai_enabled,
         enabled=True,
         last_synced_at=reading.last_synced_at,
         last_error=reading.last_error,

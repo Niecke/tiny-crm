@@ -1,3 +1,4 @@
+from decimal import Decimal
 from enum import StrEnum
 
 from cryptography.fernet import Fernet
@@ -228,6 +229,22 @@ class Settings(BaseSettings):
     # resolve to public addresses only; on, a local Ollama or vLLM (and plain
     # http) is allowed.
     research_allow_private_hosts: bool = False
+    # AI evaluation of filed mails (app/mail_ai.py, #549). Off unless switched
+    # on and given a key; only the worker needs the key, the API only shows that
+    # it is on. The provider is any OpenAI-compatible endpoint; the default is
+    # Hetzner's Inference API.
+    mail_ai_enabled: bool = False
+    mail_ai_api_key: str | None = None
+    mail_ai_base_url: str = "https://inference.hetzner.com/v1"
+    mail_ai_model: str = "Aleph-Alpha/Bienenelfe-1"
+    # Left out of the request when empty.
+    mail_ai_reasoning_effort: str | None = "low"
+    # EUR per million tokens, excl. VAT, of the model above; change them with it.
+    mail_ai_input_price_eur: Decimal = Field(default=Decimal("0.07"), ge=0)
+    mail_ai_output_price_eur: Decimal = Field(default=Decimal("0.28"), ge=0)
+    # No request starts once this calendar month's recorded cost has reached it.
+    mail_ai_monthly_cap_eur: Decimal = Field(default=Decimal("5"), ge=0)
+
     # Handing documents over to Paperless-ngx (app/paperless_client.py, the
     # worker job app/jobs/paperless.py). The API URL is where the worker reaches
     # Paperless (the cluster-internal Service), the public URL is where a
@@ -305,6 +322,11 @@ class Settings(BaseSettings):
         """Env vars that must be set before AI research works; a key that is not
         a Fernet key counts as not set."""
         return [] if self.research_configured() else ["RESEARCH_ENCRYPTION_KEY"]
+
+    def missing_mail_ai_settings(self) -> list[str]:
+        """Env vars that must be set before a mail is sent to the AI provider."""
+        missing = [] if self.mail_ai_enabled else ["MAIL_AI_ENABLED"]
+        return missing if self.mail_ai_api_key else [*missing, "MAIL_AI_API_KEY"]
 
     def missing_card_settings(self) -> list[str]:
         """Env vars that must be set before a business card can be read."""

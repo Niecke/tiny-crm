@@ -185,11 +185,14 @@ def test_the_settings_each_optional_integration_lacks() -> None:
         anthropic_api_key=None,
         slack_webhook_url=None,
         scheduled_briefings_enabled=False,
+        mail_ai_enabled=False,
+        mail_ai_api_key="",
     )
     assert bare.missing_research_settings() == ["RESEARCH_ENCRYPTION_KEY"]
     assert bare.missing_card_settings() == ["ANTHROPIC_API_KEY"]
     assert bare.missing_slack_settings() == ["SLACK_WEBHOOK_URL"]
     assert bare.missing_briefing_settings() == ["SCHEDULED_BRIEFINGS_ENABLED"]
+    assert bare.missing_mail_ai_settings() == ["MAIL_AI_ENABLED", "MAIL_AI_API_KEY"]
 
     full = Settings(
         _env_file=None,
@@ -197,8 +200,22 @@ def test_the_settings_each_optional_integration_lacks() -> None:
         anthropic_api_key="key",
         slack_webhook_url="https://hooks.example",
         scheduled_briefings_enabled=True,
+        mail_ai_enabled=True,
+        mail_ai_api_key="key",
     )
     assert full.missing_research_settings() == []
     assert full.missing_card_settings() == []
     assert full.missing_slack_settings() == []
     assert full.missing_briefing_settings() == []
+    assert full.missing_mail_ai_settings() == []
+
+
+@pytest.mark.parametrize(
+    "name", ["MAIL_AI_INPUT_PRICE_EUR", "MAIL_AI_OUTPUT_PRICE_EUR", "MAIL_AI_MONTHLY_CAP_EUR"]
+)
+def test_a_negative_price_or_cap_stops_the_start(
+    clean_env: None, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setenv(name, "-1")
+    with pytest.raises(ValueError):
+        Settings(_env_file=None)

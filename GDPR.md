@@ -302,7 +302,8 @@ off until the operator sets up the Google client and the user turns it on and
 grants `gmail.readonly` on Google's screen.
 
 **Source.** The user's own mailbox at Google, over Google's API. No other
-processor sees the mail on its way into the CRM.
+processor sees the mail on its way into the CRM. What happens to a filed mail
+when AI evaluation is on is in section 10.
 
 **What is read.** For new mail, the headers of every message, to decide whether
 it concerns a contact. For earlier mail, only the messages Google's search
@@ -327,3 +328,46 @@ one filed from the past, so such a contact is not proposed for deletion.
 
 **To fill in.** The terms under which Google processes the mail (Art. 28) and
 the transfer basis: *operator to fill in*.
+
+## 10. AI evaluation of filed mails
+
+With `MAIL_AI_ENABLED` on, an AI model reads newly filed mails and suggests
+changes to the CRM (FEATURES.md, "Mail evaluation"). It is off by default and
+covers the whole installation: a user who does not want it can only turn mail
+reading off.
+
+**Purpose.** To keep the CRM up to date: tasks a mail asks for, changes to a
+deal it states, an objection to being contacted.
+
+**What leaves the CRM, and to whom.** To the AI provider set on the server (by
+default Hetzner's Inference API): the subject and new text of a mail that is at
+most 7 days old, which can hold any personal data its writer put there, with the
+names of the contacts and organizations it concerns, their open deals and open
+tasks. "New text" means without quoted history and signature; when nothing is
+left after cutting them, the whole text is sent, both included (at most 20,000
+characters either way). No addresses, phone numbers, notes or attachments are
+sent apart from what the text itself holds.
+
+**Processor.** Hetzner states that inference runs in Germany and Finland and
+that prompts and answers are neither stored nor used for training
+(docs.hetzner.com/ai/inference-api/data-protection, read 29.12.2026). The
+processing agreement (Art. 28) has to be signed for the account and has to cover
+e-mail content and the data of the senders: *operator to confirm*. Another
+provider needs its own agreement and, outside the EEA, a transfer basis.
+
+**What is kept in the CRM.** The proposals, each with a sentence of reason and a
+quote of the mail; they are exported with the account's data and deleted with
+the mail's interaction. Per mail, which model was asked, the tokens, the cost and
+the outcome: no content.
+
+**Automated decisions.** None: nothing changes without the user's approval.
+
+**Privacy notice**, a text for the operator to confirm and add (*operator to
+confirm*):
+
+> Emails we exchange with you are filed in our CRM system. An AI service
+> operating on our behalf as a processor reads new messages and suggests
+> follow-ups to us; a person decides on every suggestion. The service does not
+> keep your messages and does not use them for training. The legal basis is our
+> legitimate interest in handling correspondence reliably (Art. 6(1)(f) GDPR).
+> You may object at any time.

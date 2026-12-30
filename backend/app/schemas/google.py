@@ -13,6 +13,8 @@ class GoogleMailStatus(BaseModel):
     last_error: str | None = None
     # Contact addresses whose earlier mail is still to be filed.
     backfill_pending: int = 0
+    # Whether an AI service reads newly filed mails (#549), set by the operator.
+    ai_evaluation: bool = False
 
 
 class GoogleStatus(BaseModel):

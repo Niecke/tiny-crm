@@ -95,6 +95,14 @@ cluster where it stands: `flux -n tinycrm suspend helmrelease tinycrm`.
 > work with release N−1: add and backfill in one release, stop writing the old
 > column in the next, drop it in a third.
 
+**Before rolling back past the release with mail evaluation** (#549): switch it
+off and delete its proposals, or the previous release's Approvals page fails on
+`source = "mail-ai"`:
+
+```sql
+DELETE FROM agent_proposals WHERE source = 'mail-ai';
+```
+
 ## One-time cluster setup
 
 Flux, with only the two controllers this needs. The image automation
@@ -845,6 +853,7 @@ failed (FEATURES.md, "Integrations"). No shell is needed.
 | --- | --- | --- |
 | Mail sending | `BREVO_API_KEY`, `MAIL_FROM_ADDRESS`, `APP_URL` | [Turning on mail](#turning-on-mail) |
 | Gmail reading | as Google Contacts sync, and each user turns it on | [Turning on Gmail reading](#turning-on-gmail-reading) |
+| Mail evaluation | `MAIL_AI_ENABLED`, `MAIL_AI_API_KEY` (worker) | [Turning on mail evaluation](#turning-on-mail-evaluation) |
 | Paperless | `PAPERLESS_API_URL`, `PAPERLESS_API_TOKEN`, `PAPERLESS_PUBLIC_URL` | [Turning on Paperless](#turning-on-paperless) |
 | AI research | `RESEARCH_ENCRYPTION_KEY`, then each user's own provider | [Turning on AI research](#turning-on-ai-research) |
 | Business card scanning | `ANTHROPIC_API_KEY` | [Turning on business card scanning](#turning-on-business-card-scanning) |
@@ -1259,6 +1268,35 @@ used, by hand:
 - remove the MX records of the inbox subdomains;
 - remove `backend.inboundMail` from `tinycrm-values` and the HelmReleases;
 - remove the Gmail forwarding filter and forwarding address.
+
+### Turning on mail evaluation
+
+An AI model reads newly filed mails and suggests changes under Approvals
+(FEATURES.md, "Mail evaluation"). It needs [Gmail reading](#turning-on-gmail-reading)
+and the worker. Before switching it on:
+
+1. Sign Hetzner's processing agreement (DPA) for the account and check that it
+   names e-mail content and the senders (GDPR.md, section 10). Add the privacy
+   notice text there.
+2. Create an **Inference Token** in the Hetzner account and set its own monthly
+   cap: it is the backstop behind the app's cap.
+3. Compare the models on 30–50 real mails. Keep the file out of the repository,
+   named `mail-ai-golden*.jsonl`; the format is in the script and in
+   `backend/tests/fixtures/mail_ai_sample.jsonl`:
+
+   ```bash
+   cd backend
+   MAIL_AI_API_KEY=... uv run python scripts/eval_mail_ai.py mail-ai-golden.jsonl \
+     --model Aleph-Alpha/Bienenelfe-1:0.07:0.28 --model zai-org/GLM-5.3-Flash:0.10:0.40
+   ```
+
+**On:** set `backend.mailAi.apiKey` in `tinycrm-values` and
+`backend.mailAi.enabled: true`. Changing the model means changing
+`backend.mailAi.inputPriceEur` and `outputPriceEur` with it, or the cap counts
+wrongly.
+
+**Off:** `backend.mailAi.enabled: false`. Nothing more is sent; proposals
+already made stay under Approvals.
 
 ### Running admin CLI commands
 

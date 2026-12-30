@@ -262,3 +262,32 @@ describe('ProposalCard profile', () => {
     expect(screen.getByRole('link', { name: 'Open the profile' })).toBeInTheDocument()
   })
 })
+
+describe('ProposalCard from a mail', () => {
+  const fromMail = {
+    ...update,
+    source: 'mail-ai',
+    token_name: null,
+    interaction_id: 'i1',
+    reason: 'They moved\n"we are in Graz now"',
+  } as ProposalRead
+
+  test.each(['pending', 'rejected'] as const)('names mail-ai and links the mail when %s', (state) => {
+    render(
+      <ul>
+        <ProposalCard proposal={{ ...fromMail, status: state }} labels={{}} onApprove={() => {}} onReject={() => {}} />
+      </ul>,
+    )
+    expect(screen.getByText('mail-ai')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open the mail' })).toBeInTheDocument()
+  })
+
+  test('has no mail link on other proposals', () => {
+    render(
+      <ul>
+        <ProposalCard proposal={update} labels={{}} onApprove={() => {}} onReject={() => {}} />
+      </ul>,
+    )
+    expect(screen.queryByRole('link', { name: 'Open the mail' })).toBeNull()
+  })
+})

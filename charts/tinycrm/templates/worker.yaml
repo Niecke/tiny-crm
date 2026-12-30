@@ -4,6 +4,12 @@
 {{- if and .Values.backend.businessCards.anthropicApiKey (not .Values.worker.enabled) }}
 {{- fail "backend.businessCards.anthropicApiKey needs worker.enabled — the worker reads the cards and deletes their photos; set worker.enabled=true or remove the key" }}
 {{- end }}
+{{- if and .Values.backend.mailAi.enabled (not .Values.worker.enabled) }}
+{{- fail "backend.mailAi.enabled needs worker.enabled — the worker evaluates the mails; set worker.enabled=true or backend.mailAi.enabled=false" }}
+{{- end }}
+{{- if and .Values.backend.mailAi.enabled (not .Values.backend.mailAi.apiKey) }}
+{{- fail "backend.mailAi.enabled needs backend.mailAi.apiKey — set the key or backend.mailAi.enabled=false" }}
+{{- end }}
 {{- if .Values.worker.enabled }}
 {{- $jwt := required "backend.jwtSecret is required — generate one with `openssl rand -hex 32`" .Values.backend.jwtSecret }}
 {{- if not .Values.worker.pools }}
@@ -45,6 +51,10 @@ stringData:
   # Reads scanned business cards (app/jobs/business_cards.py).
   ANTHROPIC_API_KEY: {{ . | quote }}
   {{- end }}
+  {{- with .Values.backend.mailAi.apiKey }}
+  # Reads filed mails (app/jobs/mail_ai.py).
+  MAIL_AI_API_KEY: {{ . | quote }}
+  {{- end }}
   {{- with .Values.backend.research.encryptionKey }}
   # Seals the users' LLM and search keys (app/research.py). Unset = no research.
   RESEARCH_ENCRYPTION_KEY: {{ . | quote }}
@@ -80,7 +90,7 @@ spec:
       annotations:
         # Helm does not roll pods when only a referenced Secret changes, so a
         # rotated password would leave the running pods on the old one.
-        checksum/credentials: {{ printf "%s|%s|%s|%s|%s|%s|%s|%s" .Values.postgres.password $jwt .Values.backend.mail.brevoApiKey .Values.briefing.slackWebhookUrl .Values.backend.businessCards.anthropicApiKey .Values.backend.research.encryptionKey .Values.backend.paperless.token (ternary .Values.s3.secretKey "" (not (empty .Values.backend.paperless.token))) | sha256sum }}
+        checksum/credentials: {{ printf "%s|%s|%s|%s|%s|%s|%s|%s|%s" .Values.postgres.password $jwt .Values.backend.mail.brevoApiKey .Values.briefing.slackWebhookUrl .Values.backend.businessCards.anthropicApiKey .Values.backend.research.encryptionKey .Values.backend.paperless.token (ternary .Values.s3.secretKey "" (not (empty .Values.backend.paperless.token))) .Values.backend.mailAi.apiKey | sha256sum }}
     spec:
       {{- include "tinycrm.podServiceAccount" (include "tinycrm.fullname" .) | nindent 6 }}
       {{- with .Values.priorityClassName }}
@@ -142,6 +152,21 @@ spec:
             # change, not a release, to trade cost against accuracy.
             - name: BUSINESS_CARD_MODEL
               value: {{ .Values.backend.businessCards.model | quote }}
+            # AI evaluation of filed mails (app/jobs/mail_ai.py).
+            - name: MAIL_AI_ENABLED
+              value: {{ .Values.backend.mailAi.enabled | quote }}
+            - name: MAIL_AI_BASE_URL
+              value: {{ .Values.backend.mailAi.baseUrl | quote }}
+            - name: MAIL_AI_MODEL
+              value: {{ .Values.backend.mailAi.model | quote }}
+            - name: MAIL_AI_REASONING_EFFORT
+              value: {{ .Values.backend.mailAi.reasoningEffort | quote }}
+            - name: MAIL_AI_INPUT_PRICE_EUR
+              value: {{ .Values.backend.mailAi.inputPriceEur | quote }}
+            - name: MAIL_AI_OUTPUT_PRICE_EUR
+              value: {{ .Values.backend.mailAi.outputPriceEur | quote }}
+            - name: MAIL_AI_MONTHLY_CAP_EUR
+              value: {{ .Values.backend.mailAi.monthlyCapEur | quote }}
             # The worker calls the LLM, so it checks the URL too.
             - name: RESEARCH_ALLOW_PRIVATE_HOSTS
               value: {{ .Values.backend.research.allowPrivateHosts | quote }}

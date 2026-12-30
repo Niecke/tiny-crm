@@ -222,6 +222,7 @@ async def test_watch_checks_proposals_and_profile_are_exported(
     proposal_row = rows[proposal.json()["id"]]
     assert rows[child.json()["id"]]["depends_on"] == [proposal.json()["id"]]
     assert proposal_row["token_name"] == "claude-code"
+    assert proposal_row["interaction_id"] is None
     assert _read(archive, "profile.json") == {
         "id": str(alice.id),
         "email": alice.email,

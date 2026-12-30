@@ -13,7 +13,7 @@ vi.mock('@tanstack/react-router', () => ({
 type GoogleStatus = components['schemas']['GoogleStatus']
 type Mail = NonNullable<GoogleStatus['mail']>
 
-const off: Mail = { enabled: false, last_synced_at: null, last_error: null, backfill_pending: 0 }
+const off: Mail = { enabled: false, last_synced_at: null, last_error: null, backfill_pending: 0, ai_evaluation: false }
 const on: Mail = { ...off, enabled: true }
 
 const status = (mail: Mail, over: Partial<GoogleStatus> = {}): GoogleStatus => ({
@@ -65,6 +65,22 @@ describe('GoogleSyncCard, mail', () => {
     await waitFor(() => expect(assign).toHaveBeenCalledOnce())
     expect(asked).toEqual(['false'])
     expect(screen.queryByRole('button', { name: 'Turn on mail reading' })).toBeNull()
+  })
+
+  test.each([
+    ['off', off],
+    ['on', on],
+  ])('says that an AI reads new mail when the server has it on, with reading %s', async (_, mail) => {
+    setup(status({ ...mail, ai_evaluation: true }))
+
+    expect(await screen.findByText(/An AI service set up by the operator/)).toBeInTheDocument()
+  })
+
+  test('says nothing about an AI when the server has it off', async () => {
+    setup(status(on))
+
+    await screen.findByRole('button', { name: 'Turn off mail reading' })
+    expect(screen.queryByText(/AI service/)).toBeNull()
   })
 
   test('says what is read, and goes to Google to turn it on', async () => {

@@ -127,6 +127,7 @@ def worker_missing() -> dict[str, list[str]]:
         "research": settings.missing_research_settings(),
         "slack": settings.missing_slack_settings(),
         "briefing": settings.missing_briefing_settings(),
+        "mail_ai": settings.missing_mail_ai_settings(),
     }
 
 

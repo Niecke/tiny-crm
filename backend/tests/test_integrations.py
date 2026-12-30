@@ -36,6 +36,7 @@ URL = "/admin/integrations"
 ORDER = [
     "mail",
     "gmail",
+    "mail_ai",
     "paperless",
     "research",
     "cards",
@@ -76,6 +77,8 @@ CONFIGURED: dict[str, Any] = {
     "google_token_encryption_key": Fernet.generate_key().decode(),
     "slack_webhook_url": "https://Wk4xx.slack.example/hook",
     "scheduled_briefings_enabled": True,
+    "mail_ai_enabled": True,
+    "mail_ai_api_key": "Wk7xx-mail-ai",
 }
 # The settings with a default, which only must not leak.
 STORE = {"s3_access_key": "Wk5xx-access", "s3_secret_key": "Wk6xx-secret"}
@@ -84,9 +87,7 @@ STORE = {"s3_access_key": "Wk5xx-access", "s3_secret_key": "Wk6xx-secret"}
 @pytest.fixture
 def nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in CONFIGURED:
-        monkeypatch.setattr(
-            settings, name, False if name == "scheduled_briefings_enabled" else None
-        )
+        monkeypatch.setattr(settings, name, False if name.endswith("_enabled") else None)
 
 
 @pytest.fixture
@@ -186,14 +187,15 @@ async def test_with_nothing_set_each_one_names_what_is_missing(
         "PAPERLESS_PUBLIC_URL",
     ]
     assert names("research") == [("RESEARCH_ENCRYPTION_KEY", "both")]
+    assert names("mail_ai") == [("MAIL_AI_ENABLED", "worker"), ("MAIL_AI_API_KEY", "worker")]
     assert names("cards") == [("ANTHROPIC_API_KEY", "both")]
     assert names("letter_pdf") == [("Account → Company", "app")]
     assert [n for n, _ in names("google")] == settings.missing_google_settings()
     assert names("briefing") == [("SCHEDULED_BRIEFINGS_ENABLED", "worker"), *mail]
     assert names("slack") == [("SLACK_WEBHOOK_URL", "worker")]
-    assert {body[key]["state"] for key in ORDER[:9]} == {"not_set_up"}
+    assert {body[key]["state"] for key in ORDER[:10]} == {"not_set_up"}
     assert body["object_store"]["state"] == "set_up"
-    assert not any(body[key]["testable"] for key in ORDER[:9])
+    assert not any(body[key]["testable"] for key in ORDER[:10])
 
 
 async def test_with_everything_set_each_one_is_set_up(
@@ -243,7 +245,7 @@ async def test_without_a_report_the_workers_side_is_unknown(
 ) -> None:
     body = await read(client, root)
 
-    for key in ("mail", "paperless", "research", "cards", "briefing", "slack"):
+    for key in ("mail", "mail_ai", "paperless", "research", "cards", "briefing", "slack"):
         assert body[key]["state"] == "unknown", key
     assert body["gmail"]["state"] == "set_up"
     assert body["worker"]["state"] == "not_set_up"

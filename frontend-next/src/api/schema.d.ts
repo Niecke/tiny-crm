@@ -4905,6 +4905,11 @@ export interface components {
              * @default 0
              */
             backfill_pending: number;
+            /**
+             * Ai Evaluation
+             * @default false
+             */
+            ai_evaluation: boolean;
         };
         /**
          * GoogleStatus
@@ -4936,7 +4941,8 @@ export interface components {
             /**
              * @default {
              *       "enabled": false,
-             *       "backfill_pending": 0
+             *       "backfill_pending": 0,
+             *       "ai_evaluation": false
              *     }
              */
             mail: components["schemas"]["GoogleMailStatus"];
@@ -4952,7 +4958,7 @@ export interface components {
              * Key
              * @enum {string}
              */
-            key: "mail" | "gmail" | "paperless" | "research" | "cards" | "letter_pdf" | "google" | "briefing" | "slack" | "object_store" | "worker";
+            key: "mail" | "gmail" | "mail_ai" | "paperless" | "research" | "cards" | "letter_pdf" | "google" | "briefing" | "slack" | "object_store" | "worker";
             /**
              * State
              * @enum {string}
@@ -6763,9 +6769,11 @@ export interface components {
              * @default agent
              * @enum {string}
              */
-            source: "agent" | "research";
+            source: "agent" | "research" | "mail-ai";
             /** Token Name */
             token_name?: string | null;
+            /** Interaction Id */
+            interaction_id?: string | null;
             /** Current */
             current?: {
                 [key: string]: unknown;

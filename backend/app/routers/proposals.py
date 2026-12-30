@@ -74,6 +74,7 @@ def _read(
         reviewed_at=proposal.reviewed_at,
         source=cast(ProposalSource, proposal.source),
         token_name=token_name,
+        interaction_id=proposal.interaction_id,
         current=values,
         target_label=label,
     )

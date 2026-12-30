@@ -159,6 +159,10 @@ spec:
             # The System page's card test looks up the model the worker uses.
             - name: BUSINESS_CARD_MODEL
               value: {{ .Values.backend.businessCards.model | quote }}
+            # Only so that the account page says an AI reads filed mails; the
+            # worker does the work and alone has the key.
+            - name: MAIL_AI_ENABLED
+              value: {{ .Values.backend.mailAi.enabled | quote }}
             # Which LLM URLs a user's research settings may point at.
             - name: RESEARCH_ALLOW_PRIVATE_HOSTS
               value: {{ .Values.backend.research.allowPrivateHosts | quote }}

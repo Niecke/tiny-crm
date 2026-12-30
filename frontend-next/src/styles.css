@@ -3739,6 +3739,8 @@ textarea.input {
   padding: var(--space-2) var(--space-3);
   border-left: 3px solid var(--color-border);
   white-space: pre-wrap;
+  /* Quotes from mails can hold long links with no break point. */
+  overflow-wrap: anywhere;
 }
 
 .proposal-fields {
