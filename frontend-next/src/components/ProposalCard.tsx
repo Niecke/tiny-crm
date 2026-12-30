@@ -8,6 +8,7 @@ import type {
   LeadRead,
   OrganizationRead,
   ProfileRead,
+  ProjectRead,
   ProposalEntity,
   ProposalRead,
   TaskRead,
@@ -23,6 +24,7 @@ import { LeadForm } from './LeadForm'
 import { Markdown } from './Markdown'
 import { OrganizationForm } from './OrganizationForm'
 import { ProfileForm } from './ProfileForm'
+import { ProjectForm } from './ProjectForm'
 import { SequenceEnrollmentForm } from './SequenceEnrollmentForm'
 import { TaskForm } from './TaskForm'
 import { Button } from './ui/Button'
@@ -280,6 +282,7 @@ const recordLinks: Record<Exclude<ProposalEntity, 'sequence_enrollment'>, (id: s
     </Link>
   ),
   profile: (id: string) => <Link to="/profiles/$profileId" params={{ profileId: id }}>Open the profile</Link>,
+  project: (id: string) => <Link to="/projects/$projectId" params={{ projectId: id }}>Open the project</Link>,
 }
 
 // What became of a decided proposal.
@@ -401,13 +404,19 @@ function EditDialog({
   )
 }
 
-// The task form has no `done`, and saving replaces the proposal's payload with
-// the form body, so a proposed completion would be dropped (and the task never
-// completed or rescheduled). Carry it over.
+// Fields a proposal can carry that the entity's form does not send. Saving
+// replaces the proposal's payload with the form body, so they are carried over:
+// a proposed completion would otherwise be dropped (and the task never completed
+// or rescheduled), and so would the links a form leaves to the record's page.
+const uneditable: Partial<Record<ProposalEntity, string[]>> = {
+  task: ['done', 'project_ids'],
+  project: ['contact_ids', 'task_ids', 'document_ids'],
+}
+
 function withUneditable(proposal: ProposalRead, body: Record<string, unknown>): Record<string, unknown> {
   const proposed = proposal.proposed_payload
-  if (proposal.entity_type === 'task' && 'done' in proposed && !('done' in body)) return { ...body, done: proposed.done }
-  return body
+  const kept = (uneditable[proposal.entity_type] ?? []).filter((field) => field in proposed && !(field in body))
+  return { ...body, ...Object.fromEntries(kept.map((field) => [field, proposed[field]])) }
 }
 
 // What the forms show beside the ids: the names are read-only mirrors on the
@@ -463,6 +472,14 @@ function EditForm({
       return <LeadForm {...common} initial={initial as unknown as LeadRead} />
     case 'profile':
       return <ProfileForm {...common} initial={initial as unknown as ProfileRead} />
+    case 'project':
+      return (
+        <ProjectForm
+          {...common}
+          initial={initial as unknown as ProjectRead}
+          dealTitle={typeof initial.deal_title === 'string' ? initial.deal_title : undefined}
+        />
+      )
     case 'sequence_enrollment':
       return (
         <SequenceEnrollmentForm

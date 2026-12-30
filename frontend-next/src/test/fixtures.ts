@@ -97,6 +97,7 @@ export const task = (overrides: Partial<TaskRead> = {}): TaskRead => ({
   deal_id: 'deal-1',
   priority: 0,
   tags: [],
+  project_ids: [],
   done: false,
   recurrence_interval: 1,
   created: '2026-09-01T08:00:00Z',

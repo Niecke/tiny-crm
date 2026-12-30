@@ -41,6 +41,7 @@ export type ProjectFields = {
 export function ProjectForm({
   initial,
   prefill,
+  dealTitle,
   onSubmit,
   submitLabel,
   pending,
@@ -50,6 +51,9 @@ export function ProjectForm({
   initial?: ProjectRead
   // A new project started from a deal: the deal, and its title as the name.
   prefill?: { name?: string; deal_id?: string }
+  // What the picker calls the deal, where the caller already knows: a deal that
+  // is only proposed so far has no record to fetch.
+  dealTitle?: string
   onSubmit: (fields: ProjectFields) => void
   submitLabel: string
   pending: boolean
@@ -60,7 +64,8 @@ export function ProjectForm({
   const initialDealId = initial ? (initial.deal_id ?? null) : (prefill?.deal_id ?? null)
   // The picker shows the chosen deal by its title, which the project does not
   // carry. It waits for it, so it never starts out naming the wrong deal.
-  const initialDeal = useQuery({ ...dealQuery(api, initialDealId ?? ''), enabled: initialDealId != null })
+  const fetchDeal = initialDealId != null && dealTitle === undefined
+  const initialDeal = useQuery({ ...dealQuery(api, initialDealId ?? ''), enabled: fetchDeal })
   const { control, handleSubmit } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: {
@@ -125,7 +130,7 @@ export function ProjectForm({
           )}
         />
       </div>
-      {initialDealId == null || !initialDeal.isPending ? (
+      {!fetchDeal || !initialDeal.isPending ? (
         <Controller
           control={control}
           name="deal_id"
@@ -133,7 +138,7 @@ export function ProjectForm({
             <DealPicker
               value={field.value}
               onChange={field.onChange}
-              initialLabel={initialDeal.data?.title}
+              initialLabel={dealTitle ?? initialDeal.data?.title}
               label="Deal"
               placeholder="The deal that paid for it, if any"
             />
