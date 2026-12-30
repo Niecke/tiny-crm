@@ -16,6 +16,7 @@ EntityType = Literal[
     "lead_candidate",
     "sequence_enrollment",
     "profile",
+    "project",
 ]
 ProposalAction = Literal["create", "update", "archive"]
 ProposalStatus = Literal["pending", "approved", "rejected", "invalid"]

@@ -103,6 +103,14 @@ off and delete its proposals, or the previous release's Approvals page fails on
 DELETE FROM agent_proposals WHERE source = 'mail-ai';
 ```
 
+**Before rolling back past the release with project proposals** (#703): delete
+them, or the previous release's Approvals page fails on
+`entity_type = 'project'`:
+
+```sql
+DELETE FROM agent_proposals WHERE entity_type = 'project';
+```
+
 ## One-time cluster setup
 
 Flux, with only the two controllers this needs. The image automation
