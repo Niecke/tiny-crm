@@ -20,6 +20,7 @@ import json
 import re
 import secrets
 import unicodedata
+from bisect import bisect_left
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
@@ -36,7 +37,7 @@ from app import research_client
 from app.ai_usage import recorded
 from app.auth.users import User
 from app.config import settings
-from app.leads import domain_key
+from app.leads import FREEMAIL_HOSTS, domain_key
 from app.models.contact import Contact
 from app.models.organization import Organization
 from app.models.proposal import AgentProposal
@@ -64,6 +65,12 @@ _CONTACT_DETAILS = ("email", "phone", "address", "street", "postal_code", "city"
 
 MAX_QUERIES = 3
 MAX_PEOPLE = 5
+# Of one answer's people, how many are looked at: each costs a check of a page.
+MAX_PEOPLE_CHECKED = 20
+# An address is a street, a postcode, a town and a country or so.
+MAX_ADDRESS_PARTS = 6
+# Fewer digits are a postcode or a year, not a phone number.
+MIN_PHONE_DIGITS = 6
 MAX_VALUE_LENGTH = 500
 MAX_PAGES = 5
 # For all pages of a run together; each has its own limit too.
@@ -83,12 +90,22 @@ NO_PAGE_ERROR = (
     "No website could be read to check values against: "
     "add the organization's domain or turn on web search"
 )
+SITE_UNREADABLE_ERROR = (
+    "The website of this record could not be read to check values against "
+    "(it must be a readable https page): turn on web search to look at other pages"
+)
 # Rarely written literally on a page: they need a page, but are not compared.
 _CLASSIFICATIONS = ("industry", "country")
 # Words of a name that say nothing about which web site is the organization's.
 _LEGAL_FORMS = frozenset(
     "gmbh gesmbh mbh kg kgaa ag og eu se ug co ltd llc inc plc sarl und and the".split()
 )
+# No company is told apart by these, but a site may carry them.
+_STOP_WORDS = frozenset(
+    "der die das den dem des ein eine von vom zum zur für fuer mit bei aus auf the for of at in "
+    "on by".split()
+)
+_UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
 # Words that many names share: the place, the country, the trade.
 _GENERIC_WORDS = frozenset(
     "wien wiener vienna graz linz salzburg innsbruck berlin münchen zürich austria austrian "
@@ -406,42 +423,55 @@ class _Reader:
 
 
 def _links_to_follow(front: Page, focus: ResearchFocus) -> list[str]:
-    """Up to one link each to the imprint and to the contact (or team) page, on
-    the front page's own host."""
+    """One link each to the imprint and to the contact (or team) page, on the
+    front page's own host, or else the usual path of each."""
     host = _bare_host(front.url)
+    netloc = urlsplit(front.url).netloc
     found: list[str] = []
-    for words in (_IMPRINT, _TEAM if focus == "executives" else _CONTACT):
-        for word in words:
-            link = next(
-                (
-                    url
-                    for url, text in front.links
-                    if _bare_host(url) == host
-                    and _https(url) not in [front.url, *found]
-                    and word in f"{unquote(urlsplit(url).path)} {text}".casefold()
-                ),
-                None,
-            )
-            if link:
-                found.append(_https(link))
-                break
-    if not found:
-        parts = urlsplit(front.url)
-        found = [f"https://{parts.netloc}/{p}" for p in ("impressum", "kontakt")]
+    second = _TEAM if focus == "executives" else _CONTACT
+    for words, path in ((_IMPRINT, "impressum"), (second, "kontakt")):
+        link = next(
+            (
+                _https(url)
+                for word in words
+                for url, text in front.links
+                if _bare_host(url) == host
+                and _https(url) not in [front.url, *found]
+                and word in f"{unquote(urlsplit(url).path)} {text}".casefold()
+            ),
+            f"https://{netloc}/{path}",
+        )
+        if link not in [front.url, *found]:
+            found.append(link)
     return found
+
+
+def _decoded_label(label: str) -> str:
+    """A label of a host name as a person reads it: "xn--mller-kva" -> "müller"."""
+    # No longer than DNS allows: decoding takes quadratic time.
+    if label.startswith("xn--") and len(label) <= 63:
+        try:
+            return label[4:].encode("ascii").decode("punycode").casefold()
+        except UnicodeError:
+            pass
+    return label.casefold()
 
 
 def _site_of(results: list[SearchResult], name: str) -> str | None:
     """The host of the first result that is named after the organization: a whole
-    label of it is a distinctive word of the name, or the name written as one."""
-    words = [w for w in re.findall(r"[^\W_]+", name.casefold()) if w not in _LEGAL_FORMS]
-    wanted = {w for w in words if len(w) >= 3 and w not in _GENERIC_WORDS}
+    label of it is a distinctive word of the name, or the name written as one.
+    Umlauts count as written and as "ae", "oe", "ue"."""
+    name = unicodedata.normalize("NFC", name).casefold()
+    words = [w for w in re.findall(r"[^\W_]+", name) if w not in _LEGAL_FORMS]
+    wanted = {w for w in words if len(w) >= 3 and w not in _GENERIC_WORDS and w not in _STOP_WORDS}
     if len(words) > 1:
         wanted.add("".join(words))
+    wanted |= {w.translate(_UMLAUTS) for w in wanted}
     for result in results:
         host = _bare_host(result.url)
         # Not the top level: "net" or "com" would match any site.
-        if wanted.intersection(re.split(r"[.-]", host.rpartition(".")[0])):
+        labels = [_decoded_label(label) for label in host.split(".")[:-1]]
+        if wanted.intersection(part for label in labels for part in [label, *label.split("-")]):
             return urlsplit(result.url).hostname
     return None
 
@@ -519,7 +549,12 @@ async def research(
     if not pages:
         if not provider.searches:
             # "Nothing new" would be misleading: nothing was looked at.
-            raise ResearchError(NO_PAGE_ERROR, about_one_run=True)
+            named = subject.organization_domain or any(
+                subject.values.get(f) for f in ("domain", "website")
+            )
+            raise ResearchError(
+                SITE_UNREADABLE_ERROR if named else NO_PAGE_ERROR, about_one_run=True
+            )
         # Nothing a value could be sourced from, so nothing to ask about.
         return Findings({"fields": [], "people": []}, asked=False)
     async with recorded(
@@ -617,12 +652,21 @@ def _has_words(value: str, text: str) -> bool:
 
 def _has_address(value: str, text: str) -> bool:
     """Every part of an address, and all of them close together."""
+    wanted = list(dict.fromkeys(p.strip() for p in re.split(r"[,\r\n]+", value) if _words(p)))
+    # The model's answer is not trusted to be short: the cost grows with the parts.
+    if not 0 < len(wanted) <= MAX_ADDRESS_PARTS:
+        return False
     words = _words(text)
-    parts = [_spans(p, words) for p in re.split(r"[,\r\n]+", value) if _words(p)]
-    return bool(parts) and any(
-        all(any(s >= start and e <= start + 300 for s, e in spans) for spans in parts)
-        for start in (s for spans in parts for s, _ in spans)
-    )
+    parts = [_spans(p, words) for p in wanted]
+    if not all(parts):
+        return False
+
+    def near(spans: list[tuple[int, int]], start: int) -> bool:
+        # The first one from `start` on also ends first: all have as many words.
+        i = bisect_left(spans, (start, 0))
+        return i < len(spans) and spans[i][1] <= start + 300
+
+    return any(all(near(other, s) for other in parts) for spans in parts for s, _ in spans)
 
 
 _DASHES = str.maketrans(dict.fromkeys("‐‑‒–—−", "-"))
@@ -632,6 +676,20 @@ _NUMBER_RUN = re.compile(r"[\d+()/.\- ]+")
 # more, which is not how one number is spaced.
 _TRAILING_GROUP = re.compile(r"(?:\d[-./]?){5}\d( \d{4,5})$")
 _COPYRIGHT = re.compile(r"(?:©|\(c\)|copyright)\s*(?:\d{4}\s*-\s*)?$", re.IGNORECASE)
+# What stands before digits that are a year or a registration, not a phone number.
+_NOT_A_PHONE = re.compile(
+    r"(?:©|\(c\)|copyright"
+    r"|(?<![^\W\d_])(?:UID|ATU|FN|IBAN|USt\.?-?Id(?:Nr)?|Firmenbuch(?:nummer)?)(?![^\W\d_]))"
+    r"[-\s.:]*(?:(?:Nr|Nummer|No)\b[\s.:]*)?(?:[A-Z]{2,3}\s*)?\(?$",
+    re.IGNORECASE,
+)
+
+
+def _is_whole_number(run: str) -> bool:
+    """Whether what follows " / " is a number of its own, not an extension."""
+    run = run.lstrip("( ")
+    # A leading 0 alone says nothing: "/ 0" is the switchboard's extension.
+    return run.startswith("+") or len(_digits(run)) >= MIN_PHONE_DIGITS
 
 
 def _without_trailing_group(run: str) -> str | None:
@@ -644,17 +702,25 @@ def _numbers(text: str) -> list[str]:
     """The phone numbers a page writes, whole: never a part of a longer one."""
     numbers: list[str] = []
     for line in text.translate(_DASHES).split("\n"):
-        for run in _NUMBER_RUN.findall(" ".join(line.split())):
-            # A "+" starts a number. " / " separates two, but not an area code
-            # from the rest of its own.
-            number = ""
-            for piece in re.split(r"( / | (?=\+))", run):
-                if piece == " " or (piece == " / " and len(_digits(number)) >= 7):
-                    numbers.append(number)
-                    number = ""
+        line = " ".join(line.split())
+        for m in _NUMBER_RUN.finditer(line):
+            # A "+" starts a number. " / " separates two whole ones, but neither
+            # an area code nor an extension from the rest of its own.
+            pieces = re.split(r"( / | (?=\+))", m[0])
+            found, number = [], pieces[0]
+            for separator, piece in zip(pieces[1::2], pieces[2::2], strict=True):
+                if separator == " " or (len(_digits(number)) >= 7 and _is_whole_number(piece)):
+                    found.append(number)
+                    number = piece
                 else:
-                    number += piece
-            numbers.append(number)
+                    number += separator + piece
+            found.append(number)
+            first_digit = re.search(r"\d", m[0])
+            if first_digit:
+                end = m.start() + first_digit.start()
+                if _NOT_A_PHONE.search(line[max(end - 40, 0) : end]):
+                    del found[0]
+            numbers += found
     numbers += [short for n in numbers if (short := _without_trailing_group(n))]
     return [n.replace("(0)", "") for n in numbers]
 
@@ -677,14 +743,15 @@ def _has_postal_code(value: str, text: str) -> bool:
                 phones.append((m.start(), m.start() + len(short if short is not None else m[0])))
         for start, end in _spans(value, _words(line)):
             inside = any(start < stop and end > first for first, stop in phones)
-            if not inside and not _COPYRIGHT.search(line[:start]):
+            if not inside and not _COPYRIGHT.search(line[max(start - 40, 0) : start]):
                 return True
     return False
 
 
 def _has_phone(value: str, text: str, top_level: str) -> bool:
     value = value.translate(_DASHES).replace("(0)", "").strip()
-    if not _NUMBER_RUN.fullmatch(value) or not (wanted := _digits(value)):
+    wanted = _digits(value)
+    if not _NUMBER_RUN.fullmatch(value) or len(wanted) < MIN_PHONE_DIGITS:
         return False
     international = value.lstrip("( ").startswith(("+", "00"))
     for number in _numbers(text):
@@ -749,7 +816,9 @@ def verified(field: str, value: str, page: Page) -> bool:
     if field == "address":
         return _has_address(value, page.text)
     if field == "domain":
-        return _ascii_host(_bare_host(value)) in _named_hosts(page)
+        host = _bare_host(value)
+        # An imprint's mailbox at a provider does not make that the domain.
+        return host not in FREEMAIL_HOSTS and _ascii_host(host) in _named_hosts(page)
     if field == "website":
         if _is_on(value, page):
             return True
@@ -763,6 +832,27 @@ def verified(field: str, value: str, page: Page) -> bool:
         }
         return _ascii_host(host) in _named_hosts(page) and value.lower() in front
     return False
+
+
+def _url_key(url: str) -> tuple[str, str, str, str] | None:
+    """A URL without what does not tell two pages apart: the case of the scheme
+    and host, a trailing slash and the fragment."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    if not parts.netloc:
+        return None
+    return parts.scheme.lower(), parts.netloc.lower(), parts.path.rstrip("/"), parts.query
+
+
+def _cited(pages: dict[str, Page], source: str) -> Page | None:
+    """The page read in this run that the model names, or None."""
+    if page := pages.get(source):
+        return page
+    if (key := _url_key(source)) is None:
+        return None
+    return next((p for url, p in pages.items() if _url_key(url) == key), None)
 
 
 def _same(field: str, a: str, b: str) -> bool:
@@ -811,12 +901,14 @@ async def _stage_update(
     ]
     payload: dict[str, Any] = {}
     sources: dict[str, Any] = {}
+    # Each field is compared once, however often the answer repeats it.
+    checked: set[str] = set()
     for item in _items(findings.answer, "fields"):
         field, value = item.get("field"), _text(item.get("value"))
         source = _text(item.get("source_url"))
-        if field not in allowed or field in payload or not value:
+        if field not in allowed or field in checked or not value:
             continue
-        if (page := findings.pages.get(source)) is None:
+        if (page := _cited(findings.pages, source)) is None:
             continue
         try:
             value = validate_payload(target_type, "update", {field: value})[field]
@@ -824,6 +916,7 @@ async def _stage_update(
             continue
         if field == "domain" and not (value := _bare_host(value)):
             continue
+        checked.add(field)
         compared = field not in _CLASSIFICATIONS
         if compared and not verified(field, value, page):
             continue
@@ -834,7 +927,7 @@ async def _stage_update(
         if any(isinstance(p.get(field), str) and _same(field, value, p[field]) for p in pending):
             continue
         payload[field] = value
-        sources[field] = {"url": source, "verified": compared}
+        sources[field] = {"url": page.url, "verified": compared}
     if not payload:
         return 0
     proposal = await stage(
@@ -867,27 +960,27 @@ async def _stage_people(
         if p.proposed_payload.get("organization_id") == str(organization_id)
     }
     staged = 0
-    for item in _items(findings.answer, "people"):
+    for item in _items(findings.answer, "people")[:MAX_PEOPLE_CHECKED]:
         if staged == MAX_PEOPLE:
             break
         name = _text(item.get("name"))
         source = _text(item.get("source_url"))
         if not name or name.casefold() in known:
             continue
-        page = findings.pages.get(source)
+        page = _cited(findings.pages, source)
         if page is None or not verified("name", name, page):
             continue
         payload: dict[str, Any] = {"name": name, "organization_id": str(organization_id)}
-        sources: dict[str, Any] = {"name": {"url": source, "verified": True}}
+        sources: dict[str, Any] = {"name": {"url": page.url, "verified": True}}
         if (job_title := _text(item.get("job_title"))) and verified("job_title", job_title, page):
             payload["job_title"] = job_title
-            sources["job_title"] = {"url": source, "verified": True}
+            sources["job_title"] = {"url": page.url, "verified": True}
         # A link is clickable once approved: it must be one the page holds, not
         # one the model was talked into.
         website = _text(item.get("profile_url"))
         if _is_web_url(website) and _is_on(website, page):
             payload["website"] = website
-            sources["website"] = {"url": source, "verified": True}
+            sources["website"] = {"url": page.url, "verified": True}
         proposal = await stage(
             session,
             user,

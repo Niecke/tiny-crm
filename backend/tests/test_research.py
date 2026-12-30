@@ -488,7 +488,8 @@ async def test_when_no_page_can_be_read_the_model_is_not_asked(
 
     run = await run_one(client, alice, run_jobs, "organization", organization_id)
 
-    expected = ("succeeded", None) if search == "tavily" else ("failed", research.NO_PAGE_ERROR)
+    failed = ("failed", research.SITE_UNREADABLE_ERROR)
+    expected = ("succeeded", None) if search == "tavily" else failed
     assert (run["status"], run["error"]) == expected
     assert fake.prompts == []
     assert await inbox(client, alice) == []
@@ -918,6 +919,71 @@ async def test_a_value_must_be_on_the_page_it_cites(
     assert proposal["proposed_payload"] == {"postal_code": "1010"}
 
 
+async def test_each_field_and_so_many_people_are_checked_once(
+    client: AsyncClient,
+    alice: Account,
+    fake: FakeResearch,
+    run_jobs: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    checked: list[str] = []
+    check = research.verified
+
+    def counting(field: str, value: str, page: Page) -> bool:
+        checked.append(field)
+        return check(field, value, page)
+
+    monkeypatch.setattr(research, "verified", counting)
+    organization_id = await organization(client, alice)
+    fake.answer = {"fields": [found("phone", "+43 9 999999"), found("phone", "+43 1 234567")]}
+
+    await run_one(client, alice, run_jobs, "organization", organization_id)
+
+    assert checked == ["phone"]
+    assert await inbox(client, alice) == []
+
+    checked.clear()
+    fake.answer = {"people": [person(f"Nobody {n}") for n in range(50)]}
+    await run_one(client, alice, run_jobs, "organization", organization_id, "executives")
+
+    assert checked == ["name"] * research.MAX_PEOPLE_CHECKED
+
+
+async def test_the_cited_url_may_differ_in_slash_host_case_and_fragment(
+    client: AsyncClient, alice: Account, fake: FakeResearch, run_jobs: Any
+) -> None:
+    contact_id = await contact(client, alice)
+    fake.answer = {"fields": [found("postal_code", "1010", "HTTPS://ACME.example/imprint/#top")]}
+
+    await run_one(client, alice, run_jobs, "contact", contact_id)
+
+    (proposal,) = await inbox(client, alice)
+    assert proposal["field_sources"] == {"postal_code": {"url": SOURCE, "verified": True}}
+
+
+@pytest.mark.parametrize(
+    ("values", "error"),
+    [
+        ({}, research.NO_PAGE_ERROR),
+        ({"domain": "gone.example"}, research.SITE_UNREADABLE_ERROR),
+    ],
+)
+async def test_the_error_says_whether_a_site_was_named(
+    client: AsyncClient,
+    alice: Account,
+    fake: FakeResearch,
+    run_jobs: Any,
+    values: dict[str, str],
+    error: str,
+) -> None:
+    await set_up(client, alice, search_provider="none")
+    organization_id = await organization(client, alice, **values)
+
+    run = await run_one(client, alice, run_jobs, "organization", organization_id)
+
+    assert (run["status"], run["error"]) == ("failed", error)
+
+
 async def test_a_classification_is_cited_but_not_compared(
     client: AsyncClient, alice: Account, fake: FakeResearch, run_jobs: Any
 ) -> None:
@@ -1012,6 +1078,20 @@ async def test_an_executive_must_be_on_the_page(
         ("website", "https://acp.at", "Web: acp.at", True),
         ("website", "https://acp.at/login", "Web: acp.at", False),
         ("industry", "IT", "IT", False),
+        ("phone", "+43 1 89193", "Tel: +43 1 89193 / 0", False),
+        ("phone", "+43 1 89193-0", "Tel: +43 1 89193 / 0", True),
+        ("phone", "+43 1 89193-19", "+43 1 89193-0 / 01 89193-19", True),
+        ("phone", "1100", "1100 Wien", False),
+        ("phone", "2026", "\u00a9 2026 Acme", False),
+        ("phone", "61234567", "UID: ATU 61234567", False),
+        ("phone", "61234567", "UID-Nr.: ATU61234567", False),
+        ("phone", "123456", "FN 123456 a", False),
+        ("phone", "20041234", "Copyright 20041234", False),
+        ("phone", "+43 1 234567", "\u00a9 2026 +43 1 234567", True),
+        ("phone", "+43 1 234567", "Telefon (+43 1 234567)", True),
+        ("domain", "gmail.com", "acme.office@gmail.com", False),
+        ("address", "Ring 1, Ring 1, 1010 Wien", "Ring 1, 1010 Wien", True),
+        ("address", "a, b, c, d, e, f, g", "a b c d e f g", False),
     ],
 )
 def test_what_counts_as_written_on_a_page(
@@ -1033,6 +1113,15 @@ def test_a_national_number_takes_the_code_of_the_sites_country(
     url: str, value: str, expected: bool
 ) -> None:
     assert research.verified("phone", value, page("0664 1234567", url)) is expected
+
+
+def test_an_address_of_many_parts_is_refused_at_once() -> None:
+    text = "Wort " * 1600
+
+    # Took minutes before the parts were capped.
+    assert not research.verified("address", "Wort," * 40 + "nirgendwo", page(text))
+    far = ",".join("Wort " * n for n in range(1, 6)) + ",nirgendwo"
+    assert not research.verified("address", far, page(text + "x " * 300 + "nirgendwo"))
 
 
 def test_a_long_page_keeps_its_start_and_end_without_cutting_a_number() -> None:
@@ -1098,6 +1187,22 @@ async def test_the_imprint_and_contact_pages_of_the_known_domain_are_read() -> N
     assert "https://other.at/impressum" not in fake.fetched
 
 
+async def test_the_usual_path_stands_in_for_the_missing_link_only() -> None:
+    fake = FakeResearch()
+    fake.results = []
+    contact_url = "https://acme.at/kontakt-us"
+    fake.pages = web(
+        FRONT, "https://acme.at/impressum", contact_url, links=((contact_url, "Kontakt"),)
+    )
+
+    assert await gather(fake, acme(domain="acme.at")) == [
+        FRONT,
+        "https://acme.at/impressum",
+        contact_url,
+    ]
+    assert "https://acme.at/kontakt" not in fake.fetched
+
+
 async def test_executives_read_the_team_instead_of_the_contact_page() -> None:
     fake = FakeResearch()
     fake.results = []
@@ -1145,6 +1250,11 @@ async def test_the_site_is_found_by_the_name_when_none_is_known() -> None:
         ("Wiener Software GmbH", "wienersoftware.at", True),
         ("ACME GmbH", "acmetools.at", False),
         ("ACME Software GmbH", "shop.acme.at", True),
+        ("Haus der Musik", "www.der-standard.at", False),
+        ("Haus der Musik", "hausdermusik.at", True),
+        ("M\u00fcller GmbH", "mueller.at", True),
+        ("M\u00fcller GmbH", "xn--mller-kva.at", True),
+        ("M\u00fcller GmbH", "m\u00fcller-bau.at", True),
     ],
 )
 async def test_which_site_is_taken_for_the_organizations(

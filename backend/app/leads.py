@@ -426,6 +426,31 @@ async def _organizations_to_keep(session: AsyncSession, org_ids: set[UUID]) -> s
     return set(flagged)
 
 
+# Mailbox providers: an address there says nothing about the company.
+FREEMAIL_HOSTS = frozenset(
+    {
+        "gmail.com",
+        "googlemail.com",
+        "outlook.com",
+        "hotmail.com",
+        "live.com",
+        "yahoo.com",
+        "icloud.com",
+        "me.com",
+        "proton.me",
+        "protonmail.com",
+        "gmx.at",
+        "gmx.de",
+        "gmx.net",
+        "web.de",
+        "t-online.de",
+        "aon.at",
+        "a1.net",
+        "mail.com",
+    }
+)
+
+
 def domain_key(raw: str | None) -> str | None:
     """A domain as a comparison key: "https://www.Foo.at/about" -> "foo.at"."""
     if raw is None:

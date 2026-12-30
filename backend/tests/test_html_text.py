@@ -53,3 +53,14 @@ def test_broken_html_is_read_as_far_as_it_goes() -> None:
 
     assert page.text.startswith("x")
     assert page.links[0][0] == "https://acme.example/a"
+
+
+def test_links_are_resolved_against_the_first_base() -> None:
+    html = (
+        '<base target="_blank"><base href="/"><base href="/other/">'
+        '<a href="impressum">Impressum</a>'
+    )
+
+    links = read_page(html, "https://acme.at/de/").links
+
+    assert links == (("https://acme.at/impressum", "Impressum"),)

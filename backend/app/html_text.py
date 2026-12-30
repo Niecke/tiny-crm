@@ -70,6 +70,7 @@ class _Page(_PlainText):
         super().__init__()
         self.links: list[tuple[str, str]] = []
         self._base_url = base_url
+        self._based = False
         self._title: list[str] = []
         self._in_title = False
         self._titled = False
@@ -80,6 +81,13 @@ class _Page(_PlainText):
         super().handle_starttag(tag, attrs)
         if tag in _PAGE_BLOCK_TAGS:
             self.parts.append("\n")
+        if tag == "base" and not self._based:
+            if href := (dict(attrs).get("href") or "").strip():
+                self._based = True
+                try:
+                    self._base_url = urljoin(self._base_url, href)
+                except ValueError:
+                    pass
         if tag == "title" and not self._titled:
             self._in_title = True
         elif tag == "a":
