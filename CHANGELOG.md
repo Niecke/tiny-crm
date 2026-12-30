@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.18.0](https://github.com/Niecke/tiny-crm/compare/v0.17.0...v0.18.0) (2026-12-30)
+
+
+### Features
+
+* **ai:** record AI requests with tokens and cost and show monthly usage ([#705](https://github.com/Niecke/tiny-crm/issues/705)) ([e5d4188](https://github.com/Niecke/tiny-crm/commit/e5d4188839bd04bef191e169ee02a0cf828a7c10))
+* **mail:** AI evaluation of filed mails into approval proposals ([#702](https://github.com/Niecke/tiny-crm/issues/702)) ([33ffc62](https://github.com/Niecke/tiny-crm/commit/33ffc62087422c32f3825c075aa403db7b88b62f))
+* **mail:** read Gmail via the Google login and replace Brevo inbound filing ([#698](https://github.com/Niecke/tiny-crm/issues/698)) ([d9871bd](https://github.com/Niecke/tiny-crm/commit/d9871bdf03d22eb6d0a1896ccbc59ffd4d741d3d))
+* **notes:** replace the Inbox with simple note taking ([#688](https://github.com/Niecke/tiny-crm/issues/688)) ([14e17d3](https://github.com/Niecke/tiny-crm/commit/14e17d30f480a99dd4d6219fd4d942738a2564f8))
+* **proposals:** let agents propose profiles ([#700](https://github.com/Niecke/tiny-crm/issues/700)) ([5bddad6](https://github.com/Niecke/tiny-crm/commit/5bddad6efd42a3ff016d01fb6f680df3415c0de3))
+* **proposals:** let agents propose projects and link tasks to them ([#706](https://github.com/Niecke/tiny-crm/issues/706)) ([95df510](https://github.com/Niecke/tiny-crm/commit/95df5102ea1981a8299879bb47a6f4ce0ddfc50e))
+
+
+### Bug Fixes
+
+* **retention:** count do-not-contact organizations as outreach ([#687](https://github.com/Niecke/tiny-crm/issues/687)) ([46f7a9d](https://github.com/Niecke/tiny-crm/commit/46f7a9d65cfb805ccd60dc36c2b2b1cb81a765a7))
+
 ## [0.17.0](https://github.com/Niecke/tiny-crm/compare/v0.16.0...v0.17.0) (2026-12-28)
 
 
