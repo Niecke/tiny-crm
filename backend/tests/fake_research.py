@@ -9,16 +9,26 @@ from httpx2 import AsyncClient
 from app import research_client
 from app.ai_usage import AiCall
 from app.config import settings
-from app.research_client import SearchResult
+from app.research_client import Page, ResearchError, SearchResult
 from tests.conftest import Account
 
 SOURCE = "https://acme.example/imprint"
+# What the page at SOURCE says, unless a test puts another one there.
+PAGE_TEXT = """ACME GmbH, IT services
+Ring 1, 1010 Vienna
+Phone +43 1 234, direct +43 1 234567
+office@acme.example, www.acme.example
+CTO, CEO
+Ada Boss, No Title, Three, Four, Five, Sixth Is Too Many, Known Person"""
 
 
 class FakeResearch:
     def __init__(self) -> None:
         self.answer: dict[str, Any] = {"fields": [], "people": []}
         self.results = [SearchResult(SOURCE, "Imprint", "ACME GmbH, Vienna")]
+        # The web: what is at each URL. Anything else cannot be read.
+        self.pages = {SOURCE: Page(SOURCE, "Imprint", PAGE_TEXT)}
+        self.fetched: list[str] = []
         self.llm_error: Exception | None = None
         self.search_error: Exception | None = None
         self.prompts: list[list[dict[str, str]]] = []
@@ -45,6 +55,12 @@ class FakeResearch:
         if self.search_error is not None:
             raise self.search_error
         return self.results
+
+    async def fetch_page(self, url: str) -> Page:
+        self.fetched.append(url)
+        if url not in self.pages:
+            raise ResearchError("The web page answered HTTP 404", about_one_run=True)
+        return self.pages[url]
 
 
 @pytest.fixture
