@@ -56,6 +56,19 @@ async def test_a_project_needs_a_name_and_a_start_date(client: AsyncClient, alic
     ).status_code == 422
 
 
+@pytest.mark.parametrize("field", ["name", "start_date"])
+async def test_a_patch_cannot_null_a_required_field(
+    client: AsyncClient, alice: Account, field: str
+) -> None:
+    project = await create_resource(
+        client, alice, "/projects/", {"name": "Engine", "start_date": "2026-08-01"}
+    )
+    response = await client.patch(
+        f"/projects/{project['id']}", json={field: None}, headers=alice.headers
+    )
+    assert response.status_code == 422
+
+
 async def test_linking_another_users_rows_is_refused(
     client: AsyncClient, alice: Account, bob: Account
 ) -> None:

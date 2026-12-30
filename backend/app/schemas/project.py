@@ -1,9 +1,10 @@
 from datetime import date, datetime
+from typing import Self
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
-from app.schemas.common import VersionedUpdate
+from app.schemas.common import VersionedUpdate, reject_explicit_null
 
 
 class ProjectCreate(BaseModel):
@@ -28,6 +29,11 @@ class ProjectUpdate(VersionedUpdate):
     contact_ids: list[UUID] | None = None
     task_ids: list[UUID] | None = None
     document_ids: list[UUID] | None = None
+
+    @model_validator(mode="after")
+    def _required_fields_are_not_blanked(self) -> Self:
+        reject_explicit_null(self, ("name", "start_date"))
+        return self
 
 
 class ProjectRead(BaseModel):

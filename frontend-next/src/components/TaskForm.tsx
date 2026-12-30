@@ -5,8 +5,9 @@ import { z } from 'zod'
 import type { TaskCreate, TaskRead } from '../api/types'
 
 // What the form edits: everything but `done`, which is ticked off in lists
-// and on the task's page, never in the form.
-export type TaskFields = Omit<TaskCreate, 'done'>
+// and on the task's page, never in the form, and `project_ids`, which the
+// project's page manages.
+export type TaskFields = Omit<TaskCreate, 'done' | 'project_ids'>
 import { endOfLocalDay, localDay, splitTags } from '../format'
 import { MAX_RECURRENCE_INTERVAL, priorityOptions, recurrenceOptions } from '../tasks'
 import { ContactPicker, DealPicker } from './RecordPickers'

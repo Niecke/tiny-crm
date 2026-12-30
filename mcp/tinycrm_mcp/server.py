@@ -136,13 +136,14 @@ def _detail(response: httpx2.Response) -> str:
 
 @server.tool()
 async def tinycrm_search(query: str, limit: int = 5) -> dict[str, Any]:
-    """Find contacts, organizations, open deals and profiles matching every word of
-    `query`.
+    """Find contacts, organizations, open deals, profiles and projects matching every
+    word of `query`.
 
     Returns `{q, hits: [{type, id, title, subtitle?}]}` where type is `contact`,
-    `organization`, `deal` or `profile` (a listing on a platform or with an
-    agency). Use the id with tinycrm_get_contact, tinycrm_get_organization or
-    tinycrm_get_deal; there is no get tool for a profile. `limit` is the most hits
+    `organization`, `deal`, `profile` (a listing on a platform or with an
+    agency) or `project`. Use the id with tinycrm_get_contact,
+    tinycrm_get_organization or tinycrm_get_deal; there is no get tool for a
+    profile or a project. `limit` is the most hits
     per type (1-20, default 5).
     """
     return await _get("/search", {"q": query, "limit": limit})
@@ -256,6 +257,52 @@ async def tinycrm_propose_contact_update(
 
 
 @server.tool()
+async def tinycrm_propose_project_creation(
+    name: str,
+    start_date: str,
+    reason: str,
+    description: str | None = None,
+    end_date: str | None = None,
+    deal_id: str | None = None,
+    contact_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    """Propose a new project. Nothing is created until the operator approves it.
+
+    Search first (tinycrm_search) so an existing project is not proposed twice.
+    `start_date` and `end_date` are ISO dates (`2026-12-01`); `deal_id` is the deal
+    that paid for the work and `contact_ids` the people on it, ids from
+    tinycrm_search or the `entity_id` of a pending deal or contact proposal.
+    `reason` is why. Returns `{id, status, entity_id, hint}`; `entity_id` is the id
+    the project gets once approved, usable in later proposals (as `project_id` of a
+    task or in `project_ids` of an interaction).
+    """
+    payload = _given(
+        name=name,
+        start_date=start_date,
+        description=description,
+        end_date=end_date,
+        deal_id=deal_id,
+        contact_ids=contact_ids,
+    )
+    return await _propose("project", "create", payload, reason)
+
+
+@server.tool()
+async def tinycrm_propose_project_update(
+    project_id: str, changes: dict[str, Any], reason: str
+) -> dict[str, Any]:
+    """Propose changes to a project. Nothing changes until the operator approves.
+
+    `changes` holds only the fields to change, under the project's field names:
+    name, description, start_date, end_date, deal_id, contact_ids, task_ids,
+    document_ids. An id list replaces the project's whole list. `project_id` is an
+    id from tinycrm_search. `reason` is why. Returns `{id, status, entity_id, hint}`
+    (`entity_id` is null for an update).
+    """
+    return await _propose("project", "update", changes, reason, target_id=project_id)
+
+
+@server.tool()
 async def tinycrm_propose_deal_update(
     deal_id: str, changes: dict[str, Any], reason: str
 ) -> dict[str, Any]:
@@ -279,13 +326,14 @@ async def tinycrm_propose_task_creation(
     contact_id: str | None = None,
     deal_id: str | None = None,
     description: str | None = None,
+    project_id: str | None = None,
 ) -> dict[str, Any]:
     """Propose a new task. Nothing is created until the operator approves it.
 
-    `due_date` is ISO 8601 (`2026-12-01`); `priority` an integer; `contact_id` and
-    `deal_id` ids from tinycrm_search. At least one of `contact_id` or `deal_id` is
+    `due_date` is ISO 8601 (`2026-12-01`); `priority` an integer; `contact_id`,
+    `deal_id` and `project_id` ids from tinycrm_search. At least one of the three is
     required: a task linked to nothing is refused. Unknown fields are refused too.
-    `contact_id` may also be the `entity_id` of a pending contact proposal.
+    Each may also be the `entity_id` of a pending contact, deal or project proposal.
     `reason` is why. Returns `{id, status, entity_id, hint}`.
     """
     payload = _given(
@@ -295,6 +343,7 @@ async def tinycrm_propose_task_creation(
         contact_id=contact_id,
         deal_id=deal_id,
         description=description,
+        project_ids=None if project_id is None else [project_id],
     )
     return await _propose("task", "create", payload, reason)
 
@@ -311,21 +360,22 @@ async def tinycrm_propose_interaction_log(
     deal_ids: list[str] | None = None,
     follow_up_days: int | None = None,
     sequence_template_id: str | None = None,
+    project_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Propose logging an interaction (a call, meeting, email, note…). Nothing is
     logged until the operator approves it.
 
     `kind` is one of call, meeting, event, email, letter, note, other. `occurred_at` is an
     ISO 8601 timestamp with a timezone (`2026-11-10T10:00:00Z`). The id lists come
-    from tinycrm_search. At least one id in `contact_ids`, `organization_ids` or
-    `deal_ids` is required: an interaction linked to nothing is refused. Unknown
+    from tinycrm_search. At least one id in `contact_ids`, `organization_ids`,
+    `deal_ids` or `project_ids` is required: an interaction linked to nothing is refused. Unknown
     fields are refused too. `follow_up_days` (1–365, letter or email only) also
     files a follow-up task due that many days after `occurred_at` once approved.
     `sequence_template_id` (an id from tinycrm_list_sequence_templates; outbound
     letter or email, with a deal in `deal_ids`, and not together with
     `follow_up_days`) starts that outreach sequence on the first deal instead.
-    The id lists may also hold the `entity_id` of a pending contact proposal:
-    approving this interaction then approves that contact first. `reason` is why.
+    The id lists may also hold the `entity_id` of a pending contact or project
+    proposal: approving this interaction then approves that one first. `reason` is why.
     Returns `{id, status, entity_id, hint}`.
     """
     payload = _given(
@@ -338,6 +388,7 @@ async def tinycrm_propose_interaction_log(
         deal_ids=deal_ids,
         follow_up_days=follow_up_days,
         sequence_template_id=sequence_template_id,
+        project_ids=project_ids,
     )
     return await _propose("interaction", "create", payload, reason)
 

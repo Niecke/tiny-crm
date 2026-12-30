@@ -57,7 +57,9 @@ class Project(Record, Base):
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
     contacts: Mapped[list[Contact]] = relationship(secondary=project_contacts, lazy="selectin")
-    tasks: Mapped[list[Task]] = relationship(secondary=project_tasks, lazy="selectin")
+    tasks: Mapped[list[Task]] = relationship(
+        secondary=project_tasks, back_populates="projects", lazy="selectin"
+    )
     # back_populates because documents can now be attached from their own side
     # too — without it SQLAlchemy would treat the two as independent mappings
     # of the same table and let them overwrite each other.
@@ -65,3 +67,16 @@ class Project(Record, Base):
         secondary=project_documents, back_populates="projects", lazy="selectin"
     )
     deal: Mapped["Deal | None"] = relationship(back_populates="projects")
+
+    # What ProjectRead calls the links; app/proposals.py reads them off the row.
+    @property
+    def contact_ids(self) -> list[UUID]:
+        return [c.id for c in self.contacts]
+
+    @property
+    def task_ids(self) -> list[UUID]:
+        return [t.id for t in self.tasks]
+
+    @property
+    def document_ids(self) -> list[UUID]:
+        return [d.id for d in self.documents]

@@ -2883,7 +2883,7 @@ export interface paths {
         };
         /**
          * Search
-         * @description Contacts, organizations, open deals and profiles matching every word of `q`.
+         * @description Contacts, organizations, open deals, profiles and projects matching every word of `q`.
          */
         get: operations["search_v1_agent_search_get"];
         put?: never;
@@ -3250,7 +3250,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "contact" | "organization" | "deal" | "profile";
+            type: "contact" | "organization" | "deal" | "profile" | "project";
             /**
              * Id
              * Format: uuid
@@ -6678,7 +6678,7 @@ export interface components {
              * Entity Type
              * @enum {string}
              */
-            entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate" | "sequence_enrollment" | "profile";
+            entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate" | "sequence_enrollment" | "profile" | "project";
             /**
              * Action
              * @enum {string}
@@ -6725,7 +6725,7 @@ export interface components {
              * Entity Type
              * @enum {string}
              */
-            entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate" | "sequence_enrollment" | "profile";
+            entity_type: "contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate" | "sequence_enrollment" | "profile" | "project";
             /**
              * Action
              * @enum {string}
@@ -7593,6 +7593,11 @@ export interface components {
             /** Recurrence Until */
             recurrence_until?: string | null;
             /**
+             * Project Ids
+             * @default []
+             */
+            project_ids: string[];
+            /**
              * Id
              * Format: uuid
              */
@@ -7666,6 +7671,11 @@ export interface components {
             recurrence_interval: number;
             /** Recurrence Until */
             recurrence_until?: string | null;
+            /**
+             * Project Ids
+             * @default []
+             */
+            project_ids: string[];
         };
         /** TaskRead */
         TaskRead: {
@@ -7705,6 +7715,11 @@ export interface components {
             recurrence_interval: number;
             /** Recurrence Until */
             recurrence_until?: string | null;
+            /**
+             * Project Ids
+             * @default []
+             */
+            project_ids: string[];
             /**
              * Id
              * Format: uuid
@@ -7786,6 +7801,8 @@ export interface components {
             recurrence_interval?: number | null;
             /** Recurrence Until */
             recurrence_until?: string | null;
+            /** Project Ids */
+            project_ids?: string[] | null;
         };
         /** TimelineItemRead */
         TimelineItemRead: {
@@ -9189,7 +9206,7 @@ export interface operations {
         parameters: {
             query?: {
                 status?: "pending" | "approved" | "rejected" | "invalid";
-                entity_type?: ("contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate" | "sequence_enrollment" | "profile") | null;
+                entity_type?: ("contact" | "organization" | "deal" | "task" | "interaction" | "lead_candidate" | "sequence_enrollment" | "profile" | "project") | null;
                 skip?: number;
                 limit?: number;
             };

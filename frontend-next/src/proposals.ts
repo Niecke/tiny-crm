@@ -7,6 +7,7 @@ import { interactionQuery } from './interactions'
 import { leadQuery } from './leads'
 import { organizationQuery } from './organizations'
 import { profileQuery, statusLabel, typeLabel } from './profiles'
+import { projectQuery } from './projects'
 import { recurrenceOptions, taskQuery } from './tasks'
 
 // What agents propose (backend/app/proposals.py): a create, update or archive
@@ -63,6 +64,8 @@ export function targetRecord(queryClient: QueryClient, api: Api, type: ProposalE
       return queryClient.fetchQuery(leadQuery(api, id))
     case 'profile':
       return queryClient.fetchQuery(profileQuery(api, id))
+    case 'project':
+      return queryClient.fetchQuery(projectQuery(api, id))
     case 'sequence_enrollment':
       // Only ever a create: there is no record to edit.
       return Promise.resolve(null)
@@ -78,6 +81,7 @@ const entityLabels: Record<ProposalEntity, string> = {
   lead_candidate: 'lead candidate',
   sequence_enrollment: 'sequence',
   profile: 'profile',
+  project: 'project',
 }
 
 const fieldNames: Record<string, string> = {
@@ -90,6 +94,10 @@ const fieldNames: Record<string, string> = {
   organization_ids: 'Organizations',
   deal_ids: 'Deals',
   project_ids: 'Projects',
+  task_ids: 'Tasks',
+  document_ids: 'Documents',
+  start_date: 'Start',
+  end_date: 'End',
   expected_close_date: 'Expected close',
   due_date: 'Due',
   occurred_at: 'When',

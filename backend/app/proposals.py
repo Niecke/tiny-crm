@@ -28,7 +28,16 @@ from app.auth.users import User
 from app.db import one_at_a_time
 from app.lead_privacy import redact_person_names
 from app.leads import domain_key, lead_lock_key, same_company
-from app.models import Contact, Deal, Interaction, Organization, Profile, Project, Task
+from app.models import (
+    Contact,
+    Deal,
+    Document,
+    Interaction,
+    Organization,
+    Profile,
+    Project,
+    Task,
+)
 from app.models.lead import LeadCandidate
 from app.models.proposal import AgentProposal
 from app.models.sequence import SequenceEnrollment, SequenceTemplate
@@ -39,6 +48,7 @@ from app.routers import (
     leads,
     organizations,
     profiles,
+    projects,
     sequences,
     tasks,
 )
@@ -48,6 +58,7 @@ from app.schemas.interaction import InteractionCreate, InteractionRead, Interact
 from app.schemas.lead import LeadCandidateCreate, LeadCandidateRead
 from app.schemas.organization import OrganizationCreate, OrganizationRead, OrganizationUpdate
 from app.schemas.profile import ProfileCreate, ProfileRead, ProfileUpdate
+from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
 from app.schemas.proposal import EntityType, ProposalAction, ProposalSource
 from app.schemas.sequence import SequenceEnrollmentCreate, SequenceEnrollmentRead
 from app.schemas.task import TaskCreate, TaskRead, TaskUpdate
@@ -64,6 +75,7 @@ SCHEMAS: dict[EntityType, tuple[type[BaseModel], type[BaseModel] | None, type[Ba
     "lead_candidate": (LeadCandidateCreate, None, LeadCandidateRead),
     "sequence_enrollment": (SequenceEnrollmentCreate, None, SequenceEnrollmentRead),
     "profile": (ProfileCreate, ProfileUpdate, ProfileRead),
+    "project": (ProjectCreate, ProjectUpdate, ProjectRead),
 }
 
 # Types that exist only as a create: there is nothing to edit or archive.
@@ -74,7 +86,7 @@ CREATE_ONLY: frozenset[EntityType] = frozenset({"lead_candidate", "sequence_enro
 # page, so an agent's misspelt link field would otherwise go unnoticed.
 _REQUIRED_LINKS: dict[EntityType, tuple[str, ...]] = {
     "interaction": ("contact_ids", "organization_ids", "deal_ids", "project_ids"),
-    "task": ("contact_id", "deal_id", "interaction_id"),
+    "task": ("contact_id", "deal_id", "interaction_id", "project_ids"),
 }
 
 # entity type -> (ORM class, the attribute that names a row, label for errors).
@@ -87,6 +99,7 @@ MODELS: dict[EntityType, tuple[Any, str, str]] = {
     "lead_candidate": (LeadCandidate, "company_name", "Lead candidate"),
     "sequence_enrollment": (SequenceEnrollment, "template_name", "Sequence"),
     "profile": (Profile, "name", "Profile"),
+    "project": (Project, "name", "Project"),
 }
 
 # Payload fields that hold the id of another record, and what they point at.
@@ -97,15 +110,19 @@ _REFERENCE_MODELS: dict[str, Any] = {
     "deal": Deal,
     "interaction": Interaction,
     "project": Project,
+    "task": Task,
+    "document": Document,
     "sequence_template": SequenceTemplate,
 }
-# The entity type of a proposal that can reserve an id for each model. Projects
-# cannot be proposed, so no reserved id is ever one.
+# The entity type of a proposal whose reserved id may stand in for each model.
+# Tasks are left out on purpose: a project's `task_ids` names existing tasks only,
+# and a pending task points at its project instead, so dependencies cannot loop.
 _REFERENCE_ENTITY_TYPES: dict[Any, EntityType] = {
     Organization: "organization",
     Contact: "contact",
     Deal: "deal",
     Interaction: "interaction",
+    Project: "project",
 }
 _REFERENCE_LABELS = {
     Organization: "name",
@@ -113,6 +130,8 @@ _REFERENCE_LABELS = {
     Deal: "title",
     Interaction: "subject",
     Project: "name",
+    Task: "title",
+    Document: "title",
     SequenceTemplate: "name",
 }
 
@@ -498,6 +517,10 @@ async def apply(
                 created = await profiles.apply_create(
                     session, cast(ProfileCreate, body), user, id=proposal.entity_id
                 )
+            case "project":
+                created = await projects.apply_create(
+                    session, cast(ProjectCreate, body), user, id=proposal.entity_id
+                )
         return cast(UUID, created.id)
 
     target_id = proposal.target_id
@@ -529,6 +552,8 @@ async def apply(
             )
         case "profile":
             await profiles.apply_update(session, target_id, cast(ProfileUpdate, update), user)
+        case "project":
+            await projects.apply_update(session, target_id, cast(ProjectUpdate, update), user)
         case "lead_candidate" | "sequence_enrollment":
             raise HTTPException(status_code=409, detail="This kind of record cannot be updated")
     return target_id

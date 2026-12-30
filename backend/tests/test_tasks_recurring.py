@@ -196,6 +196,7 @@ async def test_the_next_instance_stays_in_the_same_projects(
 
     linked = await client.get(f"/projects/{project['id']}", headers=alice.headers)
     assert set(linked.json()["task_ids"]) == {task["id"], successor["id"]}
+    assert successor["project_ids"] == [project["id"]]
 
 
 async def test_a_recurring_task_needs_a_due_date(client: AsyncClient, alice: Account) -> None:

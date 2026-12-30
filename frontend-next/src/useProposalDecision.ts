@@ -6,6 +6,7 @@ import { invalidateContacts } from './contacts'
 import { invalidateDeals } from './deals'
 import { invalidateInteractions } from './interactions'
 import { invalidateProfiles } from './profiles'
+import { invalidateProjects } from './projects'
 import { type Approval, approveProposal, rejectProposal } from './proposals'
 import { invalidateSequences } from './sequences'
 import { invalidateTasks } from './tasks'
@@ -87,6 +88,8 @@ async function invalidateAfterDecision(queryClient: QueryClient, proposal: Propo
     sequence_enrollment: invalidateSequences,
     // Creating or renaming a profile also touches its review task.
     profile: invalidateProfiles,
+    // A project can link existing tasks, which show it in turn.
+    project: (qc: QueryClient) => Promise.all([invalidateProjects(qc), invalidateTasks(qc)]),
     // A letter or email can also file its follow-up task and move a draft deal.
     interaction: (qc: QueryClient) =>
       Promise.all([invalidateInteractions(qc), invalidateTasks(qc), invalidateDeals(qc)]),

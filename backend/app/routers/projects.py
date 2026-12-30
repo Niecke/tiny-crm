@@ -12,7 +12,7 @@ from app.auth import current_active_user
 from app.auth.users import User
 from app.briefing import DayWindow
 from app.config import settings
-from app.db import contains, count_rows, get_session
+from app.db import contains, count_rows, get_session, reserved_id
 from app.links import load_scoped
 from app.models.attention import QUIET_DAYS, quiet_project, window_start
 from app.models.contact import Contact
@@ -112,31 +112,41 @@ async def get_project(
     return _to_read(await _get_owned(session, project_id, user))
 
 
+async def apply_create(
+    session: AsyncSession, body: ProjectCreate, user: User, *, id: UUID | None = None
+) -> Project:
+    """Validate and add a project without committing.
+
+    Split from the route so that approving an agent proposal (#321) runs exactly
+    this, in the same transaction that marks the proposal approved.
+    """
+    await _check_deal(session, body.deal_id, user)
+    data = body.model_dump(exclude={"contact_ids", "task_ids", "document_ids"})
+    project = Project(**data, user_id=user.id, **reserved_id(id))
+    project.contacts = await _load_scoped(session, Contact, body.contact_ids, user.id)
+    project.tasks = await _load_scoped(session, Task, body.task_ids, user.id)
+    project.documents = await _load_scoped(session, Document, body.document_ids, user.id)
+    session.add(project)
+    await session.flush()
+    return project
+
+
 @router.post("/", response_model=ProjectRead, status_code=201)
 async def create_project(
     body: ProjectCreate,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
 ) -> ProjectRead:
-    await _check_deal(session, body.deal_id, user)
-    data = body.model_dump(exclude={"contact_ids", "task_ids", "document_ids"})
-    project = Project(**data, user_id=user.id)
-    project.contacts = await _load_scoped(session, Contact, body.contact_ids, user.id)
-    project.tasks = await _load_scoped(session, Task, body.task_ids, user.id)
-    project.documents = await _load_scoped(session, Document, body.document_ids, user.id)
-    session.add(project)
+    project = await apply_create(session, body, user)
     await session.commit()
     await session.refresh(project)
     return _to_read(project)
 
 
-@router.patch("/{project_id}", response_model=ProjectRead)
-async def update_project(
-    project_id: UUID,
-    body: ProjectUpdate,
-    session: AsyncSession = Depends(get_session),
-    user: User = Depends(current_active_user),
-) -> ProjectRead:
+async def apply_update(
+    session: AsyncSession, project_id: UUID, body: ProjectUpdate, user: User
+) -> Project:
+    """Change a project without committing; see `apply_create`."""
     project = await _get_owned(session, project_id, user)
     require_live(project, "Project")
     updates = body.model_dump(exclude_unset=True)
@@ -154,6 +164,18 @@ async def update_project(
         else:
             setattr(project, field, value)
     record_update(session, user, project, before)
+    await session.flush()
+    return project
+
+
+@router.patch("/{project_id}", response_model=ProjectRead)
+async def update_project(
+    project_id: UUID,
+    body: ProjectUpdate,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> ProjectRead:
+    project = await apply_update(session, project_id, body, user)
     await session.commit()
     await session.refresh(project)
     return _to_read(project)
