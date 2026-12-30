@@ -245,6 +245,7 @@ def test_ai_prices_are_read_as_json(clean_env: None, monkeypatch: pytest.MonkeyP
         '{"a": {"input": 1}}',
         '{"a": {"input": -1, "output": 1}}',
         '{"a": {"input": 1, "output": 1, "cached_input": -1}}',
+        '{"a": {"input": 1, "output": 1, "cachedInput": 0.1}}',
     ],
 )
 def test_a_bad_ai_price_stops_the_start(

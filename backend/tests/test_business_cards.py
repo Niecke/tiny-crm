@@ -1137,6 +1137,35 @@ async def test_every_attempt_of_a_fallback_is_counted_at_its_own_price(
     assert (read.usage.input_tokens, read.usage.output_tokens) == (2000, 200)
 
 
+@pytest.mark.parametrize(
+    ("answered", "cost"),
+    [
+        # The dated form of the configured alias has the alias's price.
+        ("claude-haiku-4-5-20251001", Decimal("0.002400")),
+        # Another model does not.
+        ("claude-haiku-4-6-20260101", None),
+    ],
+)
+async def test_an_alias_is_priced_when_the_answer_names_the_dated_model(
+    answered: str, cost: Decimal | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "ai_prices_eur", {"claude-haiku-4-5": _price("1", "5")})
+    message = _message(READING.model_dump_json())
+    message["model"] = answered
+    reader = ClaudeCardReader(
+        "sk-test",
+        "claude-haiku-4-5",
+        http_client=httpx2.AsyncClient(
+            transport=httpx2.MockTransport(lambda _: httpx2.Response(200, json=message))
+        ),
+    )
+    call = AiCall("claude-haiku-4-5")
+
+    await reader.read([CardImage(JPEG, "image/jpeg")], call)
+
+    assert (call.model, call.cost_eur) == (answered, cost)
+
+
 async def test_a_read_that_times_out_is_marked_so() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
         raise httpx2.ReadTimeout("slow")

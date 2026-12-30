@@ -2,7 +2,7 @@ from decimal import Decimal
 from enum import StrEnum
 
 from cryptography.fernet import Fernet
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Placeholder values shipped in the defaults so a fresh checkout runs against
@@ -32,6 +32,9 @@ class WorkerPool(BaseModel):
 
 class ModelPrice(BaseModel):
     """What one model costs, in EUR per million tokens (app/ai_usage.py)."""
+
+    # A misspelled `cached_input` must not pass as "no cached price".
+    model_config = ConfigDict(extra="forbid")
 
     input: Decimal = Field(ge=0)
     output: Decimal = Field(ge=0)

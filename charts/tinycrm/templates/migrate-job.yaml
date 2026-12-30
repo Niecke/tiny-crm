@@ -24,8 +24,9 @@
 # that brings the shared account (templates/serviceaccount.yaml), it does not
 # exist yet when the Job starts.
 #
-# alembic/env.py:25 reads only settings.database_url; every other setting has a
-# default, so this is the whole of what the migration needs.
+# Every setting but DATABASE_URL has a default. The two MAIL_AI_* variables on the
+# Job are for the AI usage backfill (c2f6a9d4e7b3), which writes the provider and
+# model onto the rows it copies; neither is secret.
 apiVersion: v1
 kind: Secret
 metadata:
@@ -97,6 +98,11 @@ spec:
           envFrom:
             - secretRef:
                 name: {{ include "tinycrm.fullname" . }}-migrate
+          env:
+            - name: MAIL_AI_BASE_URL
+              value: {{ .Values.backend.mailAi.baseUrl | quote }}
+            - name: MAIL_AI_MODEL
+              value: {{ .Values.backend.mailAi.model | quote }}
           command: ["/bin/sh", "-c"]
           args:
             - |

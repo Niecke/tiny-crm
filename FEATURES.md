@@ -1503,8 +1503,11 @@ for. Never a prompt, an answer, a key or an error's text.
   the high side is taken instead, for its cap.
 - **The cost** is computed when the request is made, from `AI_PRICES_EUR`
   (`MAIL_AI_*_PRICE_EUR` for mail evaluation). A later price changes nothing
-  recorded. A model without a price has no cost, and the pages say how many
-  requests have none. It is an estimate: cache writes count as input, and the
+  recorded. A request without a cost (no price for its model, or no token counts)
+  is left out of the total, and the pages say how many there are. A card read
+  answered by the dated form of the configured model takes that model's price.
+  Research tokens are what the user's own endpoint reports, and the System page
+  says so. It is an estimate: cache writes count as input, and the
   provider's own bill decides.
 - A card read that fell back to another model is one row, naming the model that
   answered, with every attempt's tokens at its own model's price.

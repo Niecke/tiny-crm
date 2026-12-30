@@ -191,6 +191,21 @@ async def test_an_answer_that_cannot_be_read_is_counted_in_full(
     assert raised.value.usage == ESTIMATE
 
 
+async def test_the_cached_and_reasoning_tokens_are_read() -> None:
+    usage = {
+        "prompt_tokens": 120,
+        "completion_tokens": 30,
+        "prompt_tokens_details": {"cached_tokens": 100},
+        "completion_tokens_details": {"reasoning_tokens": 20},
+    }
+
+    answer = await client(
+        lambda _: httpx2.Response(200, json=completion(usage=usage))
+    ).complete_json(MESSAGES, {}, AiCall("m"))
+
+    assert answer.usage == Usage(120, 30, 100, 20)
+
+
 async def test_missing_usage_is_estimated_on_the_high_side() -> None:
     payload = completion()
     del payload["usage"]

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -422,6 +423,14 @@ class ClaudeCardReader:
         return CardRead(reading, usage)
 
 
+def _priced_as(model: str, asked: str) -> str:
+    """The name in AI_PRICES_EUR for `model`. An answer to an alias such as
+    "claude-haiku-4-5" names the dated model, and the price is set for the model
+    as configured. Another model, such as a fallback, keeps its own name."""
+    dated = re.fullmatch(rf"{re.escape(asked)}-\d{{8}}", model)
+    return asked if dated and model not in settings.ai_prices_eur else model
+
+
 def _report_usage(call: AiCall, response: anthropic.types.beta.BetaMessage, asked: str) -> None:
     """Put on `call` what the request used. With `fallbacks`, one request can
     run on several models: `usage` covers the one that answered, and
@@ -443,7 +452,7 @@ def _report_usage(call: AiCall, response: anthropic.types.beta.BetaMessage, aske
         # the cache.
         cached = attempt.cache_read_input_tokens or 0
         input_tokens = attempt.input_tokens + cached + (attempt.cache_creation_input_tokens or 0)
-        costs.append(cost_of(model, input_tokens, attempt.output_tokens, cached))
+        costs.append(cost_of(_priced_as(model, asked), input_tokens, attempt.output_tokens, cached))
         total_input += input_tokens
         total_cached += cached
         total_output += attempt.output_tokens

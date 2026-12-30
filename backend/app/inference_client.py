@@ -39,6 +39,9 @@ _PROVIDER = "The AI provider"
 class Usage:
     input_tokens: int
     output_tokens: int
+    # Parts of the two above; None where the provider does not say.
+    cached_input_tokens: int | None = None
+    reasoning_tokens: int | None = None
 
 
 @dataclass(frozen=True)
@@ -84,6 +87,11 @@ def _retry_after(response: httpx2.Response) -> float | None:
 
 def _tokens(value: object) -> int | None:
     return value if type(value) is int and 0 <= value < 10_000_000 else None
+
+
+def _detail(usage: dict[str, Any], of: str, name: str) -> int | None:
+    details = usage.get(of)
+    return _tokens(details.get(name)) if isinstance(details, dict) else None
 
 
 class HttpInferenceClient:
@@ -139,6 +147,8 @@ class HttpInferenceClient:
         usage = Usage(
             estimate.input_tokens if input_tokens is None else input_tokens,
             estimate.output_tokens if output_tokens is None else output_tokens,
+            _detail(reported, "prompt_tokens_details", "cached_tokens"),
+            _detail(reported, "completion_tokens_details", "reasoning_tokens"),
         )
         try:
             choice = payload["choices"][0]

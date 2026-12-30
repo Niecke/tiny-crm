@@ -26,9 +26,16 @@ function TenantPanel({ api }: { api: Api }) {
       id="tenant-ai-usage-heading"
       title="AI usage (all users)"
       usage={usage}
-      unpricedHint="Set AI_PRICES_EUR."
+      unpricedHint="Set AI_PRICES_EUR for a model without a price."
     >
-      {(month) => <ByUser month={month} />}
+      {(month) => (
+        <>
+          {month.by_model.some((row) => row.feature.startsWith('research')) && (
+            <p className="small muted">AI research figures are as reported by each user's own AI endpoint.</p>
+          )}
+          <ByUser month={month} />
+        </>
+      )}
     </Panel>
   )
 }
@@ -77,8 +84,8 @@ function Panel<T extends UsageMonth>({
             <Totals totals={month} />
             {month.unpriced > 0 && (
               <p className="small">
-                {month.unpriced === 1 ? '1 request has' : `${month.unpriced} requests have`} no price, so the cost is
-                incomplete. {unpricedHint}
+                {month.unpriced === 1 ? '1 request has' : `${month.unpriced} requests have`} no cost (no price for the
+                model, or no token counts), so the total is incomplete. {unpricedHint}
               </p>
             )}
             <ByModel month={month} />

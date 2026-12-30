@@ -59,7 +59,7 @@ describe('AiUsage', () => {
     expect(rowOf('Business cards')).toHaveTextContent(/0[.,]0125/)
     // No price is a dash, never zero.
     expect(rowOf('AI research')).toHaveTextContent('—')
-    expect(screen.getByText(/3 requests have no price, so the cost is incomplete/)).toBeInTheDocument()
+    expect(screen.getByText(/3 requests have no cost .*, so the total is incomplete/)).toBeInTheDocument()
     expect(screen.queryByText(/AI_PRICES_EUR/)).toBeNull()
 
     await userEvent.click(screen.getByRole('button', { name: /Month/ }))
@@ -67,7 +67,7 @@ describe('AiUsage', () => {
 
     expect(screen.getByText('1 request')).toBeInTheDocument()
     expect(rowOf('something_new')).toBeInTheDocument()
-    expect(screen.queryByText(/no price/)).toBeNull()
+    expect(screen.queryByText(/have no cost|has no cost/)).toBeNull()
   })
 
   test('says when there is nothing yet', async () => {
@@ -97,7 +97,8 @@ describe('AiUsage', () => {
     const table = await screen.findByRole('table', { name: 'By user' })
     expect(within(table).getByText('Alice')).toBeInTheDocument()
     expect(within(table).getByText('System or deleted user')).toBeInTheDocument()
-    expect(screen.getByText(/Set AI_PRICES_EUR\./)).toBeInTheDocument()
+    expect(screen.getByText(/Set AI_PRICES_EUR for a model without a price\./)).toBeInTheDocument()
+    expect(screen.getByText(/as reported by each user's own AI endpoint/)).toBeInTheDocument()
   })
 
   test('shows nobody else a section, and asks the API nothing', async () => {

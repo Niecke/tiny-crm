@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 # The whole model registry: SQLAlchemy configures mappers against all of it.
 import app.models  # noqa: F401
 from app import inference_client
-from app.ai_usage import cost_of, month_start, recorded
+from app.ai_usage import AiCall, cost_of, month_start, recorded
 from app.archive import live
 from app.auth.users import User
 from app.config import ModelPrice, settings
@@ -233,6 +233,15 @@ def _log(evaluation_id: UUID, model: str, usage: Usage, proposals: int) -> None:
     )
 
 
+def _report(call: AiCall, usage: Usage) -> None:
+    call.report(
+        usage.input_tokens,
+        usage.output_tokens,
+        usage.cached_input_tokens,
+        usage.reasoning_tokens,
+    )
+
+
 async def _evaluate(evaluation_id: UUID) -> None:
     request = await _claim(evaluation_id)
     if request is None:
@@ -258,9 +267,9 @@ async def _evaluate(evaluation_id: UUID) -> None:
             try:
                 answer = await client.complete_json(request.messages, answer_schema(), call)
             except UnusableAnswer as exc:
-                call.report(exc.usage.input_tokens, exc.usage.output_tokens)
+                _report(call, exc.usage)
                 raise
-            call.report(answer.usage.input_tokens, answer.usage.output_tokens)
+            _report(call, answer.usage)
             actions = parse_answer(answer.data)
             if actions is None:
                 raise UnusableAnswer(
