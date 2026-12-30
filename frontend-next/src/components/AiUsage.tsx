@@ -169,10 +169,16 @@ function NumberHeads() {
 function Numbers({ totals }: { totals: UsageTotals }) {
   return (
     <>
-      <td className="col-num">{totals.requests.toLocaleString()}</td>
+      <td className="col-num">
+        {totals.requests.toLocaleString()}
+        {totals.failed > 0 && <span className="ai-usage-note">{totals.failed.toLocaleString()} failed</span>}
+      </td>
       <td className="col-num col-optional">{totals.input_tokens.toLocaleString()}</td>
       <td className="col-num col-optional">{totals.output_tokens.toLocaleString()}</td>
-      <td className="col-num">{formatCost(totals.cost_eur)}</td>
+      <td className="col-num">
+        {formatCost(totals.cost_eur)}
+        {totals.unpriced > 0 && <span className="ai-usage-note">{totals.unpriced.toLocaleString()} without cost</span>}
+      </td>
     </>
   )
 }

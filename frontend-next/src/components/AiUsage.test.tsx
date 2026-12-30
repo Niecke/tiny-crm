@@ -61,6 +61,9 @@ describe('AiUsage', () => {
     expect(rowOf('AI research')).toHaveTextContent('—')
     expect(screen.getByText(/3 requests have no cost .*, so the total is incomplete/)).toBeInTheDocument()
     expect(screen.queryByText(/AI_PRICES_EUR/)).toBeNull()
+    // Each row says what its own numbers leave out.
+    expect(rowOf('AI research')).toHaveTextContent('3 without cost')
+    expect(rowOf('Business cards')).not.toHaveTextContent(/failed|without cost/)
 
     await userEvent.click(screen.getByRole('button', { name: /Month/ }))
     await userEvent.click(screen.getByRole('option', { name: /2026/, selected: false }))
@@ -86,7 +89,7 @@ describe('AiUsage', () => {
 
   test("shows a superuser each user's share", async () => {
     const by_user = [
-      { user_id: 'user-1', name: 'Alice', ...totals(4, '0.012500', 3) },
+      { user_id: 'user-1', name: 'Alice', ...totals(4, '0.012500', 3), failed: 1 },
       { user_id: null, name: null, ...totals(1, null) },
     ]
     server.use(
@@ -97,6 +100,8 @@ describe('AiUsage', () => {
     const table = await screen.findByRole('table', { name: 'By user' })
     expect(within(table).getByText('Alice')).toBeInTheDocument()
     expect(within(table).getByText('System or deleted user')).toBeInTheDocument()
+    expect(within(table).getByText('1 failed')).toBeInTheDocument()
+    expect(within(table).getByText('3 without cost')).toBeInTheDocument()
     expect(screen.getByText(/Set AI_PRICES_EUR for a model without a price\./)).toBeInTheDocument()
     expect(screen.getByText(/as reported by each user's own AI endpoint/)).toBeInTheDocument()
   })

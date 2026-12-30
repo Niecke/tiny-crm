@@ -249,6 +249,36 @@ async def usage(sessions: Sessions) -> list[AiUsage]:
         return list(await session.scalars(select(AiUsage)))
 
 
+class NamelessReader:
+    async def read(self, images: list[CardImage], call: AiCall) -> CardRead:
+        call.started()
+        call.report(7, 3)
+        usage = CardReadUsage(model="m", input_tokens=7, output_tokens=3)
+        return CardRead(CardReading(), usage)
+
+
+async def test_a_card_that_names_nobody_counts_as_a_failed_request(
+    session_factory: Sessions,
+    alice: Account,
+    monkeypatch: pytest.MonkeyPatch,
+    run_jobs: RunJobs,
+) -> None:
+    use_reader(monkeypatch, NamelessReader())
+    scan_id = await add_scan(session_factory, alice)
+    await card_jobs.read_business_card.defer_async(scan_id=str(scan_id))
+    await run_jobs()
+
+    [row] = await usage(session_factory)
+    assert (row.status, row.input_tokens, row.output_tokens) == ("error", 7, 3)
+    async with session_factory() as session:
+        outcome = await session.scalar(
+            select(IntegrationOutcome).where(IntegrationOutcome.key == "cards")
+        )
+    assert outcome is not None
+    assert outcome.last_ok_at is not None
+    assert outcome.last_failed_at is None
+
+
 async def test_every_try_of_a_card_writes_its_own_row(
     session_factory: Sessions,
     alice: Account,

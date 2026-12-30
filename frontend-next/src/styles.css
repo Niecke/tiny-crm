@@ -2061,6 +2061,13 @@ a {
   white-space: nowrap;
 }
 
+/* What a row's number leaves out, on its own line. */
+.ai-usage-note {
+  display: block;
+  font-size: 0.8em;
+  color: var(--color-text-muted);
+}
+
 /* Model names, hosts and e-mail addresses may break anywhere; they give way. */
 .ai-usage-table td.ai-usage-long {
   overflow-wrap: anywhere;

@@ -117,6 +117,10 @@ async def _read(scan_id: UUID, user_id: UUID, photos: list[bytes]) -> CardRead:
             ) as call,
         ):
             read = await reader.read(images, call)
+            # Paid for, but nothing to file. Not raised here: the service itself
+            # answered, so the integration's outcome stays a success.
+            if not read.reading.names_someone:
+                call.unusable()
     if not read.reading.names_someone:
         raise CardReadError(NOTHING_READ)
     if len(images) == 1:

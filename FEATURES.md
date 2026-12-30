@@ -1517,7 +1517,8 @@ for. Never a prompt, an answer, a key or an error's text.
 
 **Account → AI usage** shows one's own requests per calendar month in
 `BRIEFING_TIMEZONE`: requests, failed, tokens and cost, split by feature and
-model. The System page shows a superuser **AI usage (all users)**, the same for
+model; a row also says how many of its requests failed and how many have no
+cost. The System page shows a superuser **AI usage (all users)**, the same for
 the installation and split by user. The tenant is the installation.
 
 API, session login only: `GET /ai-usage?months=12` (1–24, newest first, months

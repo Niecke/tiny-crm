@@ -77,6 +77,7 @@ class AiCall:
         self.price = price
         self.sent = False
         self.timeout = False
+        self.failed = False
         self.input_tokens: int | None = None
         self.output_tokens: int | None = None
         self.cached_input_tokens: int | None = None
@@ -89,6 +90,10 @@ class AiCall:
 
     def timed_out(self) -> None:
         self.timeout = True
+
+    def unusable(self) -> None:
+        """The answer arrived and is no use, without an exception to say so."""
+        self.failed = True
 
     def report(
         self,
@@ -165,7 +170,7 @@ async def recorded(
                 output_tokens=call.output_tokens,
                 reasoning_tokens=call.reasoning_tokens,
                 cost_eur=call.cost_eur,
-                status="timeout" if call.timeout else "error" if failed else "ok",
+                status="timeout" if call.timeout else "error" if failed or call.failed else "ok",
                 duration_ms=round((time.monotonic() - began) * 1000),
                 ref_type=ref_type,
                 ref_id=ref_id,
