@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from sqlalchemy import DateTime, ForeignKey, Index, String, func
@@ -11,6 +12,10 @@ from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.interaction import Interaction
 from app.models.profile import Profile
+
+if TYPE_CHECKING:
+    # Runtime import would be a cycle: project.py imports this module.
+    from app.models.project import Project
 
 
 class Task(Record, Base):
@@ -89,6 +94,11 @@ class Task(Record, Base):
     deal: Mapped[Deal | None] = relationship(lazy="selectin")
     interaction: Mapped[Interaction | None] = relationship(lazy="selectin")
     profile: Mapped[Profile | None] = relationship(lazy="selectin")
+    # secondary is given by table *name* so this module needs no import of
+    # project.py.
+    projects: Mapped[list["Project"]] = relationship(
+        "Project", secondary="project_tasks", back_populates="tasks", lazy="selectin"
+    )
 
     @property
     def contact_name(self) -> str | None:
@@ -106,3 +116,7 @@ class Task(Record, Base):
     @property
     def profile_name(self) -> str | None:
         return self.profile.name if self.profile is not None else None
+
+    @property
+    def project_ids(self) -> list[UUID]:
+        return [p.id for p in self.projects]

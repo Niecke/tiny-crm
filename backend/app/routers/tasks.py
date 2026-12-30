@@ -13,11 +13,12 @@ from app.audit import check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
 from app.auth.users import User
 from app.db import contains, count_rows, get_session, reserved_id
+from app.links import load_scoped
 from app.models.contact import Contact
 from app.models.deal import Deal
 from app.models.interaction import Interaction
 from app.models.profile import Profile
-from app.models.project import project_tasks
+from app.models.project import Project, project_tasks
 from app.models.task import Task
 from app.recurrence import RECURRENCE_RULES, RecurrenceRule, next_due_date
 from app.schemas.page import Page
@@ -234,7 +235,9 @@ async def apply_create(
     this, in the same transaction that marks the proposal approved.
     """
     await _check_links(session, body.model_dump(), user)
-    task = Task(**body.model_dump(), user_id=user.id, **reserved_id(id))
+    data = body.model_dump(exclude={"project_ids"})
+    task = Task(**data, user_id=user.id, **reserved_id(id))
+    task.projects = await load_scoped(session, Project, body.project_ids, user.id)
     # Entered as already done: it was completed as far as anyone can say now.
     if task.done:
         task.completed_at = datetime.now(UTC)
@@ -287,6 +290,9 @@ async def apply_update(
 
     was_done = task.done
     before = snapshot(task)
+    if "project_ids" in updates:
+        ids = updates.pop("project_ids") or []
+        task.projects = await load_scoped(session, Project, ids, user.id)
     for field, value in updates.items():
         setattr(task, field, value)
     # Only on the change itself: a form sends `done` with every save, and

@@ -238,3 +238,51 @@ async def test_sorting_by_priority_puts_the_most_important_first(
         "Medium",
         "High undated",
     ]
+
+
+# --- Projects (#703) ---------------------------------------------------------
+
+
+async def test_a_tasks_projects_can_be_set_changed_and_cleared(
+    client: AsyncClient, alice: Account
+) -> None:
+    async def project(name: str) -> str:
+        body = {"name": name, "start_date": "2026-08-01"}
+        return str((await create_resource(client, alice, "/projects/", body))["id"])
+
+    first, second = await project("Lumios"), await project("Bike app")
+    task = await create_resource(
+        client, alice, "/tasks/", {"title": "Ship", "project_ids": [first]}
+    )
+    assert task["project_ids"] == [first]
+
+    async def patch(body: dict[str, object]) -> dict[str, object]:
+        response = await client.patch(f"/tasks/{task['id']}", json=body, headers=alice.headers)
+        assert response.status_code == 200, response.text
+        saved: dict[str, object] = response.json()
+        return saved
+
+    moved = await patch({"project_ids": [second]})
+    assert moved["project_ids"] == [second]
+    assert moved["version"] == task["version"] + 1
+    # Left out means left alone.
+    assert (await patch({"title": "Ship it"}))["project_ids"] == [second]
+    assert (await patch({"project_ids": []}))["project_ids"] == []
+    await patch({"project_ids": [first, second]})
+    assert (await patch({"project_ids": None}))["project_ids"] == []
+
+
+async def test_a_task_cannot_join_another_users_project(
+    client: AsyncClient, alice: Account, bob: Account
+) -> None:
+    theirs = await create_resource(
+        client, bob, "/projects/", {"name": "Bob's", "start_date": "2026-08-01"}
+    )
+    body = {"title": "Sneak in", "project_ids": [theirs["id"]]}
+    assert (await client.post("/tasks/", json=body, headers=alice.headers)).status_code == 404
+
+    task = await create_resource(client, alice, "/tasks/", {"title": "Mine"})
+    patched = await client.patch(
+        f"/tasks/{task['id']}", json={"project_ids": [theirs["id"]]}, headers=alice.headers
+    )
+    assert patched.status_code == 404
