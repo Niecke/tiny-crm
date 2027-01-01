@@ -2,6 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { HttpResponse } from 'msw'
 import type { ReactNode } from 'react'
 import { describe, expect, test, vi } from 'vitest'
 import { routeTree } from './routeTree.gen'
@@ -202,6 +203,9 @@ describe('organization page', () => {
       expect(await screen.findByText('Nothing outstanding.', undefined, wait)).toBeInTheDocument()
       await countsOn('Tasks', 0)
       expect(screen.getByText(/Repeated: “Send the offer” is due again/)).toBeInTheDocument()
+      await openTab('Deals')
+      await openTab('Tasks')
+      expect(screen.getByText(/Repeated: “Send the offer” is due again/)).toBeInTheDocument()
       expect(sent).toEqual([{ done: true }])
     },
     TIMEOUT,
@@ -265,6 +269,65 @@ describe('organization page', () => {
           expect(screen.getByRole('link', { name: 'Follow up' }).getAttribute('href')).toContain('contactId=contact-1'),
         wait,
       )
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'Follow up waits for the contact lookups',
+    async () => {
+      fakeApi()
+      let answer = () => {}
+      const held = new Promise<void>((resolve) => (answer = resolve))
+      server.use(
+        http.get('/interactions/', ({ response }) =>
+          response(200).json(page([interaction({ contact_ids: ['outsider', 'contact-1'] })])),
+        ),
+        http.get('/contacts/{contact_id}', async ({ params, response }) => {
+          if (params.contact_id === 'contact-1') await held
+          return response(200).json(
+            contact({ id: params.contact_id, organization_id: params.contact_id === 'contact-1' ? 'org-1' : 'org-2' }),
+          )
+        }),
+      )
+      renderPage('?tab=interactions')
+      await loaded()
+      expect(await screen.findByRole('button', { name: 'Follow up' }, wait)).toBeDisabled()
+      expect(screen.queryByRole('link', { name: 'Follow up' })).not.toBeInTheDocument()
+      answer()
+      expect((await screen.findByRole('link', { name: 'Follow up' }, wait)).getAttribute('href')).toContain(
+        'contactId=contact-1',
+      )
+    },
+    TIMEOUT,
+  )
+
+  test.each([
+    ['tasks', '/tasks/{task_id}', 'checkbox', 'Mark “Send the offer” as done', 'Could not update the task'],
+    ['interactions', '/interactions/{interaction_id}', 'button', 'Mark happened', 'Could not update the interaction'],
+  ] as const)(
+    'a failed save on the %s tab is still said after a tab switch',
+    async (list, path, role, control, message) => {
+      fakeApi()
+      let fail = () => {}
+      const held = new Promise<void>((resolve) => (fail = resolve))
+      let sent = false
+      server.use(
+        http.patch(path, async ({ response }) => {
+          sent = true
+          await held
+          return response.untyped(HttpResponse.json({ detail: 'Nope' }, { status: 500 }))
+        }),
+      )
+      const { queryClient } = renderPage(`?tab=${list}`)
+      await loaded()
+      await userEvent.click(await screen.findByRole(role, { name: control }, wait))
+      await waitFor(() => expect(sent).toBe(true), wait)
+      await openTab('Deals')
+      fail()
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0), wait)
+      await openTab(list === 'tasks' ? 'Tasks' : 'Interactions')
+      expect(await screen.findByText(new RegExp(message), undefined, wait)).toBeInTheDocument()
     },
     TIMEOUT,
   )

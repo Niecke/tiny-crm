@@ -4,17 +4,27 @@ import { useState } from 'react'
 import { PAGE_SIZE } from '../../contacts'
 import { formatDay, localDay } from '../../format'
 import { sequenceNotice } from '../../sequences'
-import { organizationTasksQuery, useToggleDone } from '../../tasks'
+import { organizationTasksQuery, type useToggleDone } from '../../tasks'
 import { TaskList } from '../TaskList'
 import { Pagination } from '../ui/Pagination'
 
 // The organization page's "Tasks" tab: what is still open, each row naming its
 // contact and deal.
-export function TasksPanel({ organizationId, now }: { organizationId: string; now: number }) {
+export function TasksPanel({
+  organizationId,
+  toggling,
+  now,
+}: {
+  organizationId: string
+  // Held by the page, so an error or a "Repeated" notice is still said after a
+  // tab switch.
+  toggling: ReturnType<typeof useToggleDone>
+  now: number
+}) {
   const { api } = useRouteContext({ from: '/_authed' })
   const [page, setPage] = useState(1)
   const tasks = useQuery({ ...organizationTasksQuery(api, organizationId, page), refetchOnMount: false })
-  const { toggle, pendingId, error: toggleError, repeated, sequence } = useToggleDone(api, organizationId)
+  const { toggle, pendingId, error: toggleError, repeated, sequence } = toggling
 
   // Ticking off the last row of the last page leaves nothing to show on it. Not
   // while fetching: a cached empty page may have tasks again by now.

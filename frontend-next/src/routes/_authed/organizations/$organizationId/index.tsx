@@ -30,8 +30,8 @@ import { DealsPanel } from '../../../../components/organization/DealsPanel'
 import { InteractionsPanel } from '../../../../components/organization/InteractionsPanel'
 import { TasksPanel } from '../../../../components/organization/TasksPanel'
 import { organizationDealsQuery } from '../../../../deals'
-import { organizationInteractionsQuery } from '../../../../interactions'
-import { organizationTasksQuery } from '../../../../tasks'
+import { organizationInteractionsQuery, useToggleHappened } from '../../../../interactions'
+import { organizationTasksQuery, useToggleDone } from '../../../../tasks'
 import { linkedNotesQuery } from '../../../../notes'
 
 const tabs = ['contacts', 'deals', 'tasks', 'interactions', 'documents', 'notes'] as const
@@ -45,8 +45,14 @@ const searchSchema = z.object({
 
 export const Route = createFileRoute('/_authed/organizations/$organizationId/')({
   validateSearch: searchSchema,
-  component: OrganizationDetail,
+  component: OrganizationRoute,
 })
+
+// Keyed, so nothing the page holds is carried over to another organization.
+function OrganizationRoute() {
+  const { organizationId } = Route.useParams()
+  return <OrganizationDetail key={organizationId} />
+}
 
 function OrganizationDetail() {
   const { api } = Route.useRouteContext()
@@ -71,6 +77,10 @@ function OrganizationDetail() {
   const [now] = useState(() => Date.now())
 
   const tabsRef = useSelectedTabInView()
+
+  // Here, not in the panels: a panel is gone once another tab is opened.
+  const taskToggle = useToggleDone(api, organizationId)
+  const interactionToggle = useToggleHappened(api, organizationId)
 
   const archiving = useArchive({
     queryKey: organizationQuery(api, organizationId).queryKey,
@@ -195,15 +205,15 @@ function OrganizationDetail() {
           </TabPanel>
 
           <TabPanel id="deals" className="panel-body">
-            <DealsPanel key={organizationId} organizationId={organizationId} />
+            <DealsPanel organizationId={organizationId} />
           </TabPanel>
 
           <TabPanel id="tasks" className="panel-body">
-            <TasksPanel key={organizationId} organizationId={organizationId} now={now} />
+            <TasksPanel organizationId={organizationId} toggling={taskToggle} now={now} />
           </TabPanel>
 
           <TabPanel id="interactions" className="panel-body">
-            <InteractionsPanel key={organizationId} organizationId={organizationId} now={now} />
+            <InteractionsPanel organizationId={organizationId} toggling={interactionToggle} now={now} />
           </TabPanel>
 
           <TabPanel id="documents" className="panel-body">
@@ -229,7 +239,7 @@ function OrganizationDetail() {
           </TabPanel>
 
           <TabPanel id="notes" className="panel-body">
-            <LinkedNotes key={organizationId} link={{ organization: { id: organizationId, name: o.name } }} />
+            <LinkedNotes link={{ organization: { id: organizationId, name: o.name } }} />
           </TabPanel>
         </Tabs>
       </div>

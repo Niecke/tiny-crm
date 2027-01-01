@@ -2,20 +2,29 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
 import { useState } from 'react'
 import { PAGE_SIZE } from '../../contacts'
-import { organizationInteractionsQuery, useToggleHappened } from '../../interactions'
+import { organizationInteractionsQuery, type useToggleHappened } from '../../interactions'
 import { InteractionList } from '../InteractionList'
 import { Pagination } from '../ui/Pagination'
 
 // The organization page's "Interactions" tab: what is logged on the company or
 // on one of its contacts, who it was with on the row.
-export function InteractionsPanel({ organizationId, now }: { organizationId: string; now: number }) {
+export function InteractionsPanel({
+  organizationId,
+  toggling,
+  now,
+}: {
+  organizationId: string
+  // Held by the page, so a failed save is still said after a tab switch.
+  toggling: ReturnType<typeof useToggleHappened>
+  now: number
+}) {
   const { api } = useRouteContext({ from: '/_authed' })
   const [page, setPage] = useState(1)
   const interactions = useQuery({
     ...organizationInteractionsQuery(api, organizationId, page),
     refetchOnMount: false,
   })
-  const { toggle, pendingId, error: toggleError } = useToggleHappened(api, organizationId)
+  const { toggle, pendingId, error: toggleError } = toggling
 
   return (
     <>

@@ -114,6 +114,14 @@ function FollowUpLink({ interaction, organizationId }: { interaction: Interactio
     queries: (organizationId ? ids : []).map((id) => ({ ...contactQuery(api, id), staleTime: 300_000 })),
   })
   const theirs = people.find((p) => p.data?.organization_id === organizationId)?.data?.id
+  // A click before the answer is in would take the wrong person along.
+  if (!theirs && people.some((p) => p.isPending)) {
+    return (
+      <Button variant="quiet" isDisabled>
+        Follow up
+      </Button>
+    )
+  }
   return (
     <Link
       to="/tasks/new"
