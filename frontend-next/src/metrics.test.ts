@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'vitest'
-import type { StageMoney } from './api/types'
+import type { DealRead, StageMoney } from './api/types'
 import {
+  bucketLabel,
   byCurrency,
   conversionRate,
   dealCount,
   dealsText,
+  dealTotals,
   formatMedian,
   largest,
   moneyPair,
@@ -161,5 +163,33 @@ describe('rateText', () => {
 
   test('is 0% when something was out and nothing came of it', () => {
     expect(rateText({ rate: 0, advanced: 0, out_of: 4 })).toBe('0% · 0 of 4')
+  })
+})
+
+describe('bucketLabel', () => {
+  test('names the four kinds of bucket', () => {
+    expect(bucketLabel({ kind: 'overdue', month: null })).toBe('Overdue')
+    expect(bucketLabel({ kind: 'month', month: '2027-01-01' })).toBe(
+      new Date(2027, 0, 1).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }),
+    )
+    expect(bucketLabel({ kind: 'later', month: null })).toBe('Later')
+    expect(bucketLabel({ kind: 'no_date', month: null })).toBe('No date')
+  })
+})
+
+describe('dealTotals', () => {
+  const priced = (currency: string, expected_value: string | null) => ({ currency, expected_value }) as DealRead
+
+  test('adds exactly, keeps currencies apart and counts open-ended deals', () => {
+    expect(
+      dealTotals([priced('USD', '5'), priced('EUR', '0.10'), priced('EUR', '0.20'), priced('EUR', null)]),
+    ).toEqual([
+      { currency: 'EUR', value: '0.30', count: 3, open_ended: 1 },
+      { currency: 'USD', value: '5.00', count: 1, open_ended: 0 },
+    ])
+  })
+
+  test('has nothing to say about no deals', () => {
+    expect(dealTotals([])).toEqual([])
   })
 })
