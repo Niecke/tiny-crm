@@ -1528,6 +1528,8 @@ a {
   border-radius: var(--radius-sm);
   background: var(--color-accent-soft);
   color: var(--color-accent);
+  /* A task's title can be a long link with no place to break. */
+  overflow-wrap: anywhere;
 }
 
 /* On an archived record: what it means, and the two ways out of it. */
