@@ -92,6 +92,9 @@ function Column({
       <GridList
         aria-label={`${label} deals`}
         items={deals}
+        // Cards are cached by deal, so a move that only changes what is pending
+        // has to say so, or a card stays greyed.
+        dependencies={[pendingId]}
         dragAndDropHooks={dragAndDropHooks}
         className="board-list"
         renderEmptyState={() => <span className="board-empty">Drop a deal here</span>}
