@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
 import { z } from 'zod'
 import { ApiError } from '../../../../api/client'
@@ -136,7 +136,22 @@ function OrganizationDetail() {
 
       <div className="profile">
         <ProfileMain>
-          <OrgFacts api={api} org={o} />
+          <OrgFacts
+            api={api}
+            org={o}
+            basisLink={
+              !o.archived_at && (
+                <Link
+                  to="/organizations/$organizationId/edit"
+                  params={{ organizationId }}
+                  search={filters}
+                  hash="first-contact"
+                >
+                  Set the contact basis
+                </Link>
+              )
+            }
+          />
           {o.notes && <Notes>{o.notes}</Notes>}
           <LinkedProfiles link={{ organization_id: organizationId }} />
         </ProfileMain>
@@ -180,7 +195,20 @@ function OrganizationDetail() {
                     </Link>
                     {c.job_title && <span className="row-meta">{c.job_title}</span>}
                   </span>
-                  {c.email && <EmailLink className="row-side" email={c.email} channel={c} />}
+                  {c.email && (
+                    <EmailLink
+                      className="row-side"
+                      email={c.email}
+                      channel={c}
+                      basisLink={
+                        !c.archived_at && (
+                          <Link to="/contacts/$contactId/edit" params={{ contactId: c.id }} hash="first-contact">
+                            Set the contact basis
+                          </Link>
+                        )
+                      }
+                    />
+                  )}
                 </li>
               )}
             </Rows>
@@ -253,7 +281,7 @@ function OrganizationDetail() {
 }
 
 // Only http(s) is passed through, so the field cannot become a javascript: link.
-function OrgFacts({ api, org }: { api: Api; org: OrganizationRead }) {
+function OrgFacts({ api, org, basisLink }: { api: Api; org: OrganizationRead; basisLink: ReactNode }) {
   const { domain, email, phone, address } = org
   const channel = channelState(org)
   // Stored as a bare domain, but an older record may hold a full URL.
@@ -279,7 +307,7 @@ function OrgFacts({ api, org }: { api: Api; org: OrganizationRead }) {
       )}
       {email && (
         <Fact label="Email">
-          <EmailLink email={email} channel={org} />
+          <EmailLink email={email} channel={org} basisLink={basisLink} />
         </Fact>
       )}
       {phone && (

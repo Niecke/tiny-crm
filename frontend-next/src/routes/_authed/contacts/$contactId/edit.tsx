@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link, useLocation, useNavigate } from '@tanstack/react-router'
 import type { ContactCreate } from '../../../../api/types'
 import { ContactForm } from '../../../../components/ContactForm'
 import { contactQuery, invalidateContacts, updateContact } from '../../../../contacts'
@@ -14,6 +14,7 @@ function EditContact() {
   const { api } = Route.useRouteContext()
   const { contactId } = Route.useParams()
   const filters = Route.useSearch()
+  const hash = useLocation({ select: (l) => l.hash })
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const contact = useQuery(contactQuery(api, contactId))
@@ -56,6 +57,7 @@ function EditContact() {
           pending={mutation.isPending}
           error={formError(mutation.error)}
           cancel={back}
+          startAtBasis={hash === 'first-contact'}
         />
       )}
     </div>

@@ -1,4 +1,4 @@
-import { useRouteContext } from '@tanstack/react-router'
+import { Link, useRouteContext } from '@tanstack/react-router'
 import type { ContactRead } from '../../api/types'
 import { channelState, freelancerAnswer, labelOf, lifecycleOptions, relationOptions, sourceOptions } from '../../contacts'
 import { formatDay, today } from '../../format'
@@ -7,11 +7,12 @@ import { intervalText } from '../../keepInTouch'
 import { EmailLink } from '../EmailLink'
 import { Fact, Facts } from '../RecordPage'
 import { RetentionFact } from '../RetentionFact'
+import type { ContactFilters } from './ContactHeader'
 
 // Only http(s) is passed through, so the field cannot become a javascript: link.
 const safeUrl = (url: string) => (/^https?:\/\//i.test(url) ? url : `https://${url}`)
 
-export function ContactFacts({ contact: c }: { contact: ContactRead }) {
+export function ContactFacts({ contact: c, filters }: { contact: ContactRead; filters: ContactFilters }) {
   const { api } = useRouteContext({ from: '/_authed' })
   const freelancers = freelancerAnswer(c.works_with_freelancers)
   const channel = channelState(c)
@@ -23,6 +24,12 @@ export function ContactFacts({ contact: c }: { contact: ContactRead }) {
   const address = [c.street, [c.postal_code, c.city].filter(Boolean).join(' '), c.country]
     .filter(Boolean)
     .join('\n')
+  // An archived record cannot be edited, so it offers no way to set the basis.
+  const basisLink = c.archived_at ? undefined : (
+    <Link to="/contacts/$contactId/edit" params={{ contactId: c.id }} search={filters} hash="first-contact">
+      Set the contact basis
+    </Link>
+  )
 
   return (
     <Facts
@@ -48,12 +55,12 @@ export function ContactFacts({ contact: c }: { contact: ContactRead }) {
     >
       {c.email && (
         <Fact label="Email">
-          <EmailLink email={c.email} channel={c} />
+          <EmailLink email={c.email} channel={c} basisLink={basisLink} />
         </Fact>
       )}
       {c.email_secondary && (
         <Fact label="Second email">
-          <EmailLink email={c.email_secondary} channel={c} />
+          <EmailLink email={c.email_secondary} channel={c} basisLink={basisLink} />
         </Fact>
       )}
       {c.phone && (

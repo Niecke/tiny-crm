@@ -302,4 +302,24 @@ describe('contact page', () => {
     )
     expect(await screen.findByText('This contact does not exist, or was deleted.', undefined, slow)).toBeInTheDocument()
   }, 20000)
+
+  test('leads from a blocked email to the basis on the edit form', async () => {
+    const { router } = open({ url: '/contacts/contact-1?q=mar', record: contact({ email: 'maria@example.com' }) })
+    await loaded()
+    await userEvent.click(screen.getByRole('button', { name: 'maria@example.com' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Set the contact basis' }))
+    const basis = await screen.findByRole('button', { name: /Basis/ }, slow)
+    await waitFor(() => expect(basis).toHaveFocus())
+    expect(router.state.location.pathname).toBe('/contacts/contact-1/edit')
+    expect(router.state.location.search).toEqual({ q: 'mar' })
+    expect(router.state.location.hash).toBe('first-contact')
+  }, 20000)
+
+  test('offers no way to set the basis on an archived contact', async () => {
+    open({ record: contact({ email: 'maria@example.com', archived_at: '2026-12-27T10:00:00Z' }) })
+    await loaded()
+    await userEvent.click(screen.getByRole('button', { name: 'maria@example.com' }))
+    expect(await screen.findByRole('dialog')).toHaveTextContent('No contact basis is recorded')
+    expect(screen.queryByRole('link', { name: 'Set the contact basis' })).not.toBeInTheDocument()
+  }, 20000)
 })
