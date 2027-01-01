@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouteContext } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ContactRead } from '../api/types'
 import { channelState, contactQuery } from '../contacts'
 import { googleStatusQuery, invalidateAfterMail, sendContactMail } from '../googleSync'
@@ -92,6 +92,13 @@ export function ComposeMailDialog({
     },
   })
 
+  // The focused Send button is disabled while sending, which drops focus out of
+  // the dialog and leaves Escape dead. After a failure it goes to the error.
+  const errorRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (send.error) errorRef.current?.focus()
+  }, [send.error])
+
   return (
     <Modal title={`Write to ${contact.name}`} isOpen={isOpen} onOpenChange={onOpenChange}>
       <TextField label="From" value={from} isReadOnly />
@@ -125,7 +132,7 @@ export function ComposeMailDialog({
         isReadOnly={send.isPending}
       />
       {send.error && (
-        <p className="form-error" role="alert">
+        <p className="form-error" role="alert" ref={errorRef} tabIndex={-1}>
           {send.error.message}
         </p>
       )}

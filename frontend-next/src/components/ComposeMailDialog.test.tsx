@@ -95,6 +95,8 @@ describe('ComposeMailDialog', () => {
     await write()
     await userEvent.click(sendButton())
     expect(await screen.findByRole('alert')).toHaveTextContent('Google said no')
+    // Focus stays in the dialog, so Escape and Tab still work from the keyboard.
+    expect(screen.getByRole('alert')).toHaveFocus()
 
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     await open()
