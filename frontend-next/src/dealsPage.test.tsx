@@ -74,7 +74,7 @@ describe('deal list on a phone', () => {
   test(
     'shows an open-ended rate as such',
     async () => {
-      open(deal({ value_type: 'rate', rate: '120', rate_unit: 'hour', is_open_ended: true }))
+      open(deal({ value_type: 'rate_based', rate: '120', rate_unit: 'hour', is_open_ended: true }))
       expect(await facts()).toEqual(['Lead', '120.00 EUR/hour · open-ended'])
     },
     TIMEOUT,
