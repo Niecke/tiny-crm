@@ -328,4 +328,38 @@ describe('contact page', () => {
     },
     30000,
   )
+
+  test('"New deal" keeps its contact when the lookup fails, until it loads', async () => {
+    open({ url: '/deals/new?contactId=contact-1' })
+    let fail = true
+    server.use(
+      http.get('/contacts/{contact_id}', ({ response }) =>
+        fail ? response.untyped(HttpResponse.json({ detail: 'Not found' }, { status: 404 })) : response(200).json(contact()),
+      ),
+    )
+    expect(await screen.findByRole('alert', {}, slow)).toHaveTextContent('Could not load the contact.')
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull()
+    fail = false
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('combobox', { name: 'Contact' }, slow)).toHaveValue('Maria Huber')
+  }, 30000)
+
+  test('"New deal" can be started without a contact that cannot be loaded', async () => {
+    open({ url: '/deals/new?contactId=gone' })
+    const sent: unknown[] = []
+    server.use(
+      http.get('/contacts/{contact_id}', ({ response }) =>
+        response.untyped(HttpResponse.json({ detail: 'Not found' }, { status: 404 })),
+      ),
+      http.post('/deals/', async ({ request, response }) => {
+        sent.push(await request.clone().json())
+        return response(201).json(deal())
+      }),
+    )
+    await userEvent.click(await screen.findByRole('link', { name: 'Start without a contact' }, slow))
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Title' }, slow), 'Second phase')
+    await userEvent.click(screen.getByRole('button', { name: 'Create deal' }))
+    await waitFor(() => expect(sent).toHaveLength(1), slow)
+    expect(sent[0]).toMatchObject({ contact_id: null })
+  }, 30000)
 })

@@ -468,7 +468,10 @@ organization; **Add task** starts with the deal and its contact (a task has no
 organization). **Follow up** on an interaction there takes the deal, and the
 interaction's first contact or else the deal's. **New deal** on a contact's
 page starts with that contact and its organization, and picking a contact in
-the deal form fills the organization if it is still empty.
+the deal form fills the organization if it is still empty. Because
+of these links, an inbound entry logged on a deal counts as a reply from its
+contact or organization, so it can end sequences on their other deals too (see
+"Stops by itself").
 
 **Anonymized deals.** Once data retention has removed the personal data
 (`anonymized_at`), the deal is titled "Anonymized deal", keeps value, source and

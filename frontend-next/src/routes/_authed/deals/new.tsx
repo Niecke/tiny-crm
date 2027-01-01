@@ -3,6 +3,7 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { z } from 'zod'
 import type { DealCreate } from '../../../api/types'
 import { DealForm } from '../../../components/DealForm'
+import { Button } from '../../../components/ui/Button'
 import { contactQuery } from '../../../contacts'
 import { createDeal, dealQuery, invalidateDeals } from '../../../deals'
 
@@ -41,9 +42,26 @@ function NewDeal() {
       <header className="page-header">
         <h1>New deal</h1>
       </header>
-      {/* Not again once it has failed: a retry must not clear a form being filled in. */}
-      {contact.isLoading && contact.errorUpdateCount === 0 ? (
-        <p className="muted">Loading…</p>
+      {/* No form without the contact it was opened for: saved like that, the deal would miss it. */}
+      {contactId !== undefined && !contact.data ? (
+        // errorUpdateCount, not isError: a retry resets the error while it runs.
+        contact.errorUpdateCount === 0 ? (
+          <p className="muted">Loading…</p>
+        ) : (
+          <>
+            <p className="form-error" role="alert">
+              Could not load the contact.
+            </p>
+            <div className="form-actions">
+              <Button onPress={() => void contact.refetch()} isDisabled={contact.isFetching}>
+                Try again
+              </Button>
+              <Link to="/deals/new" search={filters} className="button button-quiet" replace>
+                Start without a contact
+              </Link>
+            </div>
+          </>
+        )
       ) : (
         <DealForm
           preset={{
