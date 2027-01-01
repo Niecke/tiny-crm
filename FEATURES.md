@@ -82,7 +82,8 @@ offered when `do_not_contact` is false and the basis is not
 reason next to it. Pressing such an address opens the explanation and, when
 the basis is what is missing, a "Set the contact basis" link to the record's
 edit form with the basis focused (no link for "do not contact" or an archived
-record). The contact form asks for the basis directly below the email field,
+record, nor on the contact rows of an organization marked "do not contact").
+The contact form asks for the basis directly below the email field,
 once an address is there, with the consent fields when consent is the basis or
 already recorded; "Do not contact" is always shown. The rarely used fields
 (second email and phone, website, address, source, freelancers, day rate,

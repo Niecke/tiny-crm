@@ -527,8 +527,13 @@ function FirstContactBasis({
 
   // What is on record stays on screen while it is being changed or cleared.
   const recordedConsent = Boolean(initial?.consent_since || initial?.consent_source)
-  const recordedBasis = initial != null && initial.first_contact_basis !== 'postal_or_in_person_only'
-  const showConsent = recordedConsent || basis === 'consent_given' || Boolean(since || source)
+  // A proposed new contact comes without the fields the agent left out.
+  const recordedBasis = (initial?.first_contact_basis ?? 'postal_or_in_person_only') !== 'postal_or_in_person_only'
+  // Once typed into, the consent row stays: emptying a field to retype it must
+  // not take the field away.
+  const [consentTyped, setConsentTyped] = useState(false)
+  if (!consentTyped && (since || source)) setConsentTyped(true)
+  const showConsent = recordedConsent || basis === 'consent_given' || consentTyped || Boolean(since || source)
   const shown =
     Boolean(email.trim() || emailSecondary.trim()) ||
     basis !== 'postal_or_in_person_only' ||

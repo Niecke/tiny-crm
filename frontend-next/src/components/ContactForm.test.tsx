@@ -151,6 +151,24 @@ describe('ContactForm first contact', () => {
     expect(basis()).toBeInTheDocument()
   })
 
+  test('asks nothing of a proposed contact without an email or a basis', () => {
+    // A proposal's payload holds only what the agent set, plus the empty lists.
+    renderForm({ name: 'Ada', tags: [] as string[] } as ReturnType<typeof contact>)
+    expect(basis()).not.toBeInTheDocument()
+  })
+
+  test('keeps the consent row while its source is emptied to be retyped', async () => {
+    renderForm()
+    await type('Email', 'ada@example.com')
+    await pick(/Basis/, 'Consent given')
+    await type('Consent source', 'Fair')
+    await pick(/Basis/, 'Existing relationship')
+    const source = screen.getByRole('textbox', { name: 'Consent source' })
+    await userEvent.clear(source)
+    expect(source).toBeInTheDocument()
+    expect(source).toHaveFocus()
+  })
+
   test('offers "Do not contact" without an email', async () => {
     const bodies = renderForm()
     await type('Name', 'Ada')

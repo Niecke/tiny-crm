@@ -201,7 +201,10 @@ function OrganizationDetail() {
                       email={c.email}
                       channel={c}
                       basisLink={
-                        !c.archived_at && (
+                        // A basis would not unblock anyone at an organization
+                        // that is not to be contacted.
+                        !c.archived_at &&
+                        !o.do_not_contact && (
                           <Link to="/contacts/$contactId/edit" params={{ contactId: c.id }} hash="first-contact">
                             Set the contact basis
                           </Link>
