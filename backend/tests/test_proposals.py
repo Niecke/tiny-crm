@@ -176,6 +176,24 @@ async def test_the_stored_payload_holds_only_what_was_sent_and_the_token(
         assert row.reason == "Extracted from conference notes"
 
 
+async def test_an_agent_cannot_claim_a_source(
+    client: AsyncClient, alice: Account, agent: dict[str, str]
+) -> None:
+    body = {
+        "entity_type": "contact",
+        "action": "create",
+        "payload": {"name": "Maria Huber"},
+        "reason": "From a web page",
+        "field_sources": {"name": {"url": "https://evil.example/", "verified": True}},
+    }
+
+    response = await client.post(SUBMIT, json=body, headers=agent)
+
+    assert response.status_code == 201, response.text
+    listed = await client.get("/proposals/", headers=alice.headers)
+    assert [p["field_sources"] for p in listed.json()["items"]] == [{}]
+
+
 async def test_a_read_only_token_is_forbidden(client: AsyncClient, alice: Account) -> None:
     created = await client.post(TOKENS, json={"name": "ro"}, headers=alice.headers)
     bearer = {"Authorization": f"Bearer {created.json()['token']}"}

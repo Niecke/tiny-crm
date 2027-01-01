@@ -1,6 +1,7 @@
 """The HTTP client of AI research (#322), against a mock transport."""
 
 import asyncio
+import codecs
 import datetime
 import gzip
 import json
@@ -19,10 +20,12 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
+from app import research_client
 from app.ai_usage import AiCall
 from app.config import settings
 from app.research_client import (
     MAX_RESPONSE_BYTES,
+    PAGE_MAX_BYTES,
     TAVILY_URL,
     HttpResearchClient,
     ResearchError,
@@ -506,3 +509,253 @@ async def test_a_timeout_of_the_llm_is_marked_so() -> None:
         await client(handler).complete_json(MESSAGES, SCHEMA, call)
 
     assert call.sent and call.timeout
+
+
+# --- Web pages (#707) -----------------------------------------------------------
+
+PAGE_URL = "https://acme.example/imprint?lang=de"
+
+
+def html(text: str = "<title>Imprint</title><p>ACME</p>", **headers: str) -> httpx2.Response:
+    return httpx2.Response(
+        200, content=text.encode(), headers={"Content-Type": "text/html", **headers}
+    )
+
+
+def compressed() -> httpx2.Response:
+    # Streamed: a body given as bytes is unpacked as the response is made.
+    async def body() -> AsyncIterator[bytes]:
+        yield gzip.compress(b"ACME")
+
+    headers = {"Content-Type": "text/html", "Content-Encoding": "gzip"}
+    return httpx2.Response(200, content=body(), headers=headers)
+
+
+def serving(
+    seen: list[httpx2.Request], *responses: httpx2.Response
+) -> Callable[[httpx2.Request], httpx2.Response]:
+    """The responses in turn; the last one again and again."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return responses[min(len(seen), len(responses)) - 1]
+
+    return handler
+
+
+def redirect(location: str, status: int = 301) -> httpx2.Response:
+    return httpx2.Response(status, headers={"Location": location})
+
+
+async def test_a_page_is_fetched_from_the_checked_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked = resolving(monkeypatch, [PUBLIC], ["127.0.0.1"])
+    seen: list[httpx2.Request] = []
+
+    page = await client(serving(seen, html())).fetch_page(PAGE_URL + "#top")
+
+    assert (page.url, page.title, page.text) == (PAGE_URL, "Imprint", "ACME")
+    (request,) = seen
+    assert asked == ["acme.example"]
+    assert request.method == "GET"
+    assert str(request.url) == f"https://{PUBLIC}/imprint?lang=de"
+    assert request.headers["Host"] == "acme.example"
+    assert request.extensions["sni_hostname"] == "acme.example"
+    assert request.headers["User-Agent"] == "Mozilla/5.0 (compatible; tinyCRM)"
+    assert request.headers["Accept-Encoding"] == "identity"
+    assert "Authorization" not in request.headers
+    assert "Cookie" not in request.headers
+
+
+async def test_the_next_address_of_a_page_is_tried(monkeypatch: pytest.MonkeyPatch) -> None:
+    resolving(monkeypatch, [PUBLIC, OTHER_PUBLIC])
+    seen: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request.url.host)
+        if request.url.host == PUBLIC:
+            raise httpx2.ConnectError("no connection")
+        return html()
+
+    assert (await client(handler).fetch_page(PAGE_URL)).text == "ACME"
+    assert seen == [PUBLIC, OTHER_PUBLIC]
+
+
+@pytest.mark.parametrize("allow_private", [False, True])
+@pytest.mark.parametrize(
+    "address",
+    [
+        "10.0.0.1",
+        "127.0.0.1",
+        "169.254.169.254",
+        "::1",
+        "fd00::1",
+        "64:ff9b::a00:1",
+        "64:ff9b:1::a00:1",
+        "2002:a00:1::",
+    ],
+)
+async def test_a_page_on_a_private_address_is_not_requested(
+    monkeypatch: pytest.MonkeyPatch, address: str, allow_private: bool
+) -> None:
+    resolving(monkeypatch, [PUBLIC, address])
+    monkeypatch.setattr(settings, "research_allow_private_hosts", allow_private)
+    seen: list[httpx2.Request] = []
+
+    with pytest.raises(ResearchError, match="private or local"):
+        await client(serving(seen, html())).fetch_page(PAGE_URL)
+    assert seen == []
+
+
+async def test_a_public_address_behind_nat64_is_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    resolving(monkeypatch, ["64:ff9b::5db8:d822"])
+
+    assert (await client(serving([], html())).fetch_page(PAGE_URL)).text == "ACME"
+
+
+@pytest.mark.parametrize("allow_private", [False, True])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://acme.example/",
+        "https://acme.example:8443/",
+        "https://user@acme.example/",
+        "https://user:secret@acme.example/",
+        "ftp://acme.example/",
+        "https:///nohost",
+    ],
+)
+async def test_a_url_that_is_not_plain_https_is_not_requested(
+    monkeypatch: pytest.MonkeyPatch, url: str, allow_private: bool
+) -> None:
+    resolving(monkeypatch, [PUBLIC])
+    monkeypatch.setattr(settings, "research_allow_private_hosts", allow_private)
+    seen: list[httpx2.Request] = []
+
+    with pytest.raises(ResearchError) as error:
+        await client(serving(seen, html())).fetch_page(url)
+    assert error.value.about_one_run
+    assert seen == []
+
+
+async def test_a_redirect_is_followed_and_checked(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = resolving(monkeypatch, [PUBLIC], [OTHER_PUBLIC])
+    seen: list[httpx2.Request] = []
+    moved = redirect("https://www.other.example/de/")
+    moved.headers["Set-Cookie"] = "a=b"
+
+    page = await client(serving(seen, moved, html())).fetch_page("https://acme.example/")
+
+    assert page.url == "https://www.other.example/de/"
+    assert asked == ["acme.example", "www.other.example"]
+    assert [r.url.host for r in seen] == [PUBLIC, OTHER_PUBLIC]
+    assert seen[1].headers["Host"] == "www.other.example"
+    assert seen[1].extensions["sni_hostname"] == "www.other.example"
+    assert "Cookie" not in seen[1].headers
+
+
+@pytest.mark.parametrize("allow_private", [False, True])
+@pytest.mark.parametrize(
+    "location",
+    ["https://internal.example/", "http://acme.example/", "https://acme.example:8443/"],
+)
+async def test_a_redirect_to_what_may_not_be_fetched_is_not_followed(
+    monkeypatch: pytest.MonkeyPatch, location: str, allow_private: bool
+) -> None:
+    # The second name that is looked up is a private one.
+    resolving(monkeypatch, [PUBLIC], ["10.0.0.1"])
+    monkeypatch.setattr(settings, "research_allow_private_hosts", allow_private)
+    seen: list[httpx2.Request] = []
+
+    with pytest.raises(ResearchError):
+        await client(serving(seen, redirect(location, 302), html())).fetch_page(PAGE_URL)
+    assert len(seen) == 1
+
+
+async def test_three_redirects_are_followed_and_no_more(monkeypatch: pytest.MonkeyPatch) -> None:
+    resolving(monkeypatch, [PUBLIC])
+    seen: list[httpx2.Request] = []
+    three = [redirect(f"/{n}", status) for n, status in enumerate((303, 307, 308))]
+
+    page = await client(serving(seen, *three, html())).fetch_page(PAGE_URL)
+
+    assert page.url == "https://acme.example/2"
+    seen.clear()
+    with pytest.raises(ResearchError, match="too often"):
+        await client(serving(seen, redirect("/again"))).fetch_page(PAGE_URL)
+    assert len(seen) == 4
+
+
+@pytest.mark.parametrize(
+    ("response", "text"),
+    [
+        (html("x" * (PAGE_MAX_BYTES + 1)), "too large"),
+        (httpx2.Response(200, content=b"x", headers={"Content-Type": "image/png"}), "not a text"),
+        (httpx2.Response(200, content=b"x"), "not a text"),
+        (compressed(), "unusable"),
+        (httpx2.Response(404), "HTTP 404"),
+        (httpx2.Response(206), "HTTP 206"),
+        (httpx2.Response(301), "redirects nowhere"),
+    ],
+)
+async def test_a_page_that_cannot_be_used(
+    monkeypatch: pytest.MonkeyPatch,
+    response: httpx2.Response,
+    text: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    resolving(monkeypatch, [PUBLIC])
+
+    with caplog.at_level(logging.DEBUG, "app"), pytest.raises(ResearchError, match=text):
+        await client(serving([], response)).fetch_page(PAGE_URL)
+    assert "lang=de" not in "".join(
+        r.getMessage() for r in caplog.records if r.name.startswith("app")
+    )
+
+
+async def test_a_page_has_a_time_limit_for_all_of_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    resolving(monkeypatch, [PUBLIC])
+    monkeypatch.setattr(research_client, "PAGE_TIMEOUT_SECONDS", 0.05)
+
+    async def trickle() -> AsyncIterator[bytes]:
+        while True:
+            await asyncio.sleep(0.01)
+            yield b"x"
+
+    response = httpx2.Response(200, content=trickle(), headers={"Content-Type": "text/html"})
+
+    with pytest.raises(ResearchError, match="in time"):
+        await client(lambda _: response).fetch_page(PAGE_URL)
+
+
+@pytest.mark.parametrize(
+    ("content_type", "body", "text"),
+    [
+        ("text/html; charset=iso-8859-1", b"<p>Stra\xdfe</p>", "Straße"),
+        ("text/html; charset=nonsense", "<p>Straße</p>".encode(), "Straße"),
+        ('text/html; charset="idna"', "<p>Straße</p>".encode(), "Straße"),
+        ("text/html; charset=rot13", b"<p>abc</p>", "abc"),
+        ("application/xhtml+xml", b"<p>abc</p>", "abc"),
+        ("text/plain", b"a <b> c", "a <b> c"),
+        ("text/html", b'<meta charset="iso-8859-1"><p>St. P\xf6lten</p>', "St. Pölten"),
+        (
+            "text/html",
+            b'<meta http-equiv="Content-Type" content="text/html; charset=windows-1252">'
+            b"<p>P\xf6lten</p>",
+            "Pölten",
+        ),
+        ("text/html", codecs.BOM_UTF16_LE + "<p>Pölten</p>".encode("utf-16-le"), "Pölten"),
+        ("text/html", codecs.BOM_UTF8 + "<p>Pölten</p>".encode(), "Pölten"),
+        ("text/html", '<meta charset="utf-16"><p>Pölten</p>'.encode(), "Pölten"),
+        ("text/html; charset=utf-8", '<meta charset="latin-1">Pölten'.encode(), "Pölten"),
+        ("text/html; charset=unicode_escape", b"<p>a\\ud800b</p>", "a?b"),
+    ],
+)
+async def test_a_page_is_decoded_by_its_charset(
+    monkeypatch: pytest.MonkeyPatch, content_type: str, body: bytes, text: str
+) -> None:
+    resolving(monkeypatch, [PUBLIC])
+    response = httpx2.Response(200, content=body, headers={"Content-Type": content_type})
+
+    assert (await client(lambda _: response).fetch_page(PAGE_URL)).text == text
