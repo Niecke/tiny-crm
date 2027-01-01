@@ -417,8 +417,8 @@ the endpoint refuse.
 
 **One mail**: plain text, to one of the contact's own two addresses, from the
 connected Google address under the user's name. No Cc, Bcc, attachments, HTML,
-templates or replies within a thread. Subject up to 255 characters on one line,
-text up to 50,000. Gmail puts it in its Sent folder. The button is on the
+templates or replies within a thread. Subject up to 255 characters on one line (a
+tab becomes a space), text up to 50,000. Gmail puts it in its Sent folder. The button is on the
 contact page and on the deal page, where the mail goes to the deal's contact.
 A draft stays while the page is open, until it is sent. Sequences still send
 nothing on their own, and system mail (invites, resets, briefing, digest) still
@@ -430,7 +430,8 @@ given, the deal, exactly like a logged email: a draft deal moves to `lead`, and
 second time: it is claimed by its Gmail message id.
 
 **Refused, with nothing sent** (409, 422 or 404): sending off; contact archived;
-contact or organization do not contact; no basis for email; an address that is
+contact, their organization or the deal's organization do not contact; no basis
+for email; `=?` in the subject (it would not be sent as written); an address that is
 not the contact's or not a valid one (a non-ASCII address included); deal
 archived or anonymized; another user's contact or deal. 503 without the Google
 settings.

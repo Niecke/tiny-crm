@@ -116,6 +116,12 @@ async def send_to_contact(
         require_live(deal, "Deal")
         if deal.anonymized_at is not None:
             raise HTTPException(status_code=409, detail="Deal is anonymized")
+        # The deal's organization need not be the contact's.
+        if deal.organization is not None and deal.organization.do_not_contact:
+            raise HTTPException(status_code=409, detail="Do not contact")
+    # The header would be sent decoded, and the interaction hold something else.
+    if "=?" in body.subject:
+        raise HTTPException(status_code=422, detail='The subject cannot contain "=?"')
     try:
         raw = build_message(user.name or "", account.email, to, body.subject, body.text)
     except (ValueError, MessageError, IndexError):

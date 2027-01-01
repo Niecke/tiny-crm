@@ -17,10 +17,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.users import User
 from app.config import settings
-from app.db import one_at_a_time
+from app.db import one_at_a_time, try_one_at_a_time
 from app.gmail_client import SendUncertain
 from app.google_client import GoogleApiError
-from app.mail_filing import file_message, filing_lock
+from app.mail_filing import file_message, filing_lock, gmail_key
 from app.models import Deal, InboundMail
 from tests.conftest import Account, create_resource, erase
 from tests.fake_google import FakeGmail, FakeGoogle, connect, invalid_grant
@@ -169,6 +169,41 @@ async def test_a_do_not_contact_organization_is_refused(box: Mailbox) -> None:
 
     await refused(box, response, 409)
     assert response.json()["detail"] == "Do not contact"
+
+
+@pytest.mark.parametrize("own_organization", [False, True])
+async def test_a_deal_of_a_do_not_contact_organization_is_refused(
+    box: Mailbox, own_organization: bool
+) -> None:
+    blocked = await create_resource(
+        box.client, box.account, "/organizations/", {"name": "ACME", "do_not_contact": True}
+    )
+    fields: dict[str, Any] = {}
+    if own_organization:
+        other = await create_resource(box.client, box.account, "/organizations/", {"name": "B"})
+        fields["organization_id"] = other["id"]
+    anna = await contact(box, **fields)
+    website = await deal(box, contact_id=anna["id"], organization_id=blocked["id"])
+
+    response = await send(box, anna, deal_id=website["id"])
+
+    await refused(box, response, 409)
+    assert response.json()["detail"] == "Do not contact"
+
+
+async def test_a_subject_with_an_encoded_word_is_refused(box: Mailbox) -> None:
+    response = await send(box, await contact(box), subject="Re: =?utf-8?q?abc?=")
+
+    await refused(box, response, 422)
+    assert response.json()["detail"] == 'The subject cannot contain "=?"'
+
+
+async def test_a_tab_in_the_subject_becomes_a_space(box: Mailbox) -> None:
+    response = await send(box, await contact(box), subject="Offer\t2027")
+
+    assert response.status_code == 201, response.text
+    assert response.json()["subject"] == "Offer 2027"
+    assert sent(box)["Subject"] == "Offer 2027"
 
 
 async def test_an_archived_contact_is_refused(box: Mailbox) -> None:
@@ -402,3 +437,29 @@ async def test_filing_waits_for_a_mail_being_sent(box: Mailbox) -> None:
         await sending.rollback()
 
         assert await asyncio.wait_for(filing, timeout=5) is True
+
+
+async def test_filing_does_not_hold_the_lock_while_it_reads_the_mail(
+    box: Mailbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A send must not wait on a slow Gmail, and one that finishes meanwhile
+    is still seen."""
+    await contact(box)
+    mail = box.gmail.sent(ANNA)
+    read = box.gmail.message
+
+    async def sent_meanwhile(access: str, message_id: str) -> dict[str, Any] | None:
+        async with box.sessions() as sending:
+            assert await try_one_at_a_time(sending, filing_lock(box.account.id))
+            sending.add(InboundMail(user_id=box.account.id, message_key=gmail_key(mail)))
+            await sending.commit()
+        return await read(access, message_id)
+
+    monkeypatch.setattr(box.gmail, "message", sent_meanwhile)
+    async with box.sessions() as syncing:
+        user = await syncing.get(User, box.account.id)
+        assert user is not None
+
+        assert await file_message(syncing, user, set(), box.gmail, "access-1", mail) is False
+
+    assert await box.filed() == []

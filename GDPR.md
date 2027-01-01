@@ -403,7 +403,8 @@ off until the user turns it on and grants `gmail.send` on Google's screen, which
 allows sending and no reading.
 
 **Who can be written to.** Only a live contact with a recorded basis for email,
-where neither the contact nor their organization is marked do not contact. The
+where neither the contact nor their organization is marked do not contact, nor,
+for a mail sent about a deal, the deal's organization. The
 server checks this before anything leaves it.
 
 **What goes to Google.** The mail the user wrote: sender name and address, the

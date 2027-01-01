@@ -136,9 +136,11 @@ export function ComposeMailDialog({
           {send.error.message}
         </p>
       )}
+      {send.isPending && <p>Sending continues if you close this.</p>}
       <div className="form-actions">
         <Button variant="quiet" onPress={() => onOpenChange(false)}>
-          Cancel
+          {/* Not "Cancel" while sending: the mail cannot be called back. */}
+          {send.isPending ? 'Close' : 'Cancel'}
         </Button>
         <Button
           onPress={() => send.mutate()}

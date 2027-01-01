@@ -327,8 +327,6 @@ async def file_message(
     if not contact_ids:
         return False
 
-    # A mail being sent right now is claimed only when that commits.
-    await one_at_a_time(session, filing_lock(user.id))
     keys = _message_keys(headers, message_id)
     filed = select(InboundMail).where(
         InboundMail.user_id == user.id, InboundMail.message_key.in_(keys)
@@ -343,13 +341,18 @@ async def file_message(
             return await client.attachment(access, message_id, attachment_id)
 
         notes = await _notes(full.get("payload") or {}, fetch)
-        # Claimed first: a concurrent run finds the row and files nothing.
-        record_id = await session.scalar(
-            insert(InboundMail)
-            .values(user_id=user.id, message_key=keys[0])
-            .on_conflict_do_nothing(index_elements=["user_id", "message_key"])
-            .returning(InboundMail.id)
-        )
+        # A mail being sent right now is claimed only when that commits. Locked
+        # after the calls to Google, which can be slow and would hold up sending.
+        await one_at_a_time(session, filing_lock(user.id))
+        record_id = None
+        if await session.scalar(filed.limit(1)) is None:
+            # Claimed first: a concurrent run finds the row and files nothing.
+            record_id = await session.scalar(
+                insert(InboundMail)
+                .values(user_id=user.id, message_key=keys[0])
+                .on_conflict_do_nothing(index_elements=["user_id", "message_key"])
+                .returning(InboundMail.id)
+            )
         if record_id is not None:
             subject = _storable(_decoded(_first(headers, "subject"))).strip()
             # The same shape and path as POST /interactions/ (#131).

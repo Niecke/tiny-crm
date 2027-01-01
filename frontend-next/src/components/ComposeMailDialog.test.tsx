@@ -128,6 +128,10 @@ describe('ComposeMailDialog', () => {
     await userEvent.click(sendButton())
 
     expect(await screen.findByRole('button', { name: 'Sending…' })).toBeDisabled()
+    // Closing does not call the mail back, so nothing offers to cancel it.
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled()
+    expect(screen.getByRole('dialog')).toHaveTextContent('Sending continues')
     release()
     await screen.findByRole('alert')
     expect(bodies).toHaveLength(1)

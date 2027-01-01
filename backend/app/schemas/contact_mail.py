@@ -20,7 +20,8 @@ class ContactMailCreate(BaseModel):
     @field_validator("subject")
     @classmethod
     def _one_line(cls, value: str) -> str:
-        value = value.strip()
+        # A tab comes along with text pasted from a spreadsheet.
+        value = value.replace("\t", " ").strip()
         if not value:
             raise ValueError("The subject is empty.")
         # Line and paragraph separators break a header as a line feed does.
