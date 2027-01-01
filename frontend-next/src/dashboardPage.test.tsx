@@ -20,7 +20,7 @@ const wait = { timeout: 5000 }
 const briefingTask = (overrides: Partial<BriefingTask>): BriefingTask => ({
   id: 'task-1',
   title: 'Send the offer',
-  due_at: '2026-10-01T08:00:00Z',
+  due_date: '2026-10-01',
   days_late: 0,
   priority: 0,
   contact_name: null,
@@ -38,8 +38,15 @@ const briefing: BriefingRead = {
   tasks_today: [briefingTask({ id: 'task-2', title: 'Due offer' })],
   interactions_today: [],
   unconfirmed_interactions: [],
-  sequences_replied: [],
   watches_due: [],
+  stalled_deals: [],
+  overdue_deals: [],
+  tender_deadlines: [],
+  revisit_deals: [],
+  keep_in_touch: [],
+  keep_in_touch_total: 0,
+  sequences_replied: [],
+  sequence_steps_due: 0,
   retention_pending: 0,
 }
 
