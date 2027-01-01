@@ -515,6 +515,16 @@ watch sweep go through it too. Reopening a decided deal clears
 the pinned 100/0, so it falls back to its stage default; a probability sent
 with the reopen is kept as typed.
 
+**Closing its tasks with it** (#696). Winning or losing a deal with open tasks
+offers to complete them: "Mark as won" lists them all checked (only when there
+are any, and not when `running` or `completed` is corrected back to `won`), and
+"Mark as lost" lists them unchecked. The stage endpoint takes them as
+`complete_task_ids` (only with `won` or `lost`; a task of another deal is a
+422) and completes them in the same transaction as the move, each like a ticked
+one: `completed_at`, history, the next instance of a repeating task. Tasks done
+or archived meanwhile are skipped. A running sequence's step completed this way
+is recorded as done; no next step opens and the end action does not run.
+
 **Probability: typed, or the stage default** (#120). `probability` is what
 the operator typed and is mostly empty, so each stage in play has a default
 win probability: lead 10, qualified 25, proposal 50, negotiation 75 to start
@@ -799,7 +809,9 @@ A step is `pending`, `open`, `done`, `skipped` or `cancelled`.
   organization, that happened after the start and is not planned for the future, ends it
   as `replied`, and its open task is archived; the same when an existing interaction is
   edited to become one. Moving the deal to another stage ends it as `advanced`,
-  losing it as `stopped` (reason `lost`), archiving it as `stopped` (`deal_archived`). A
+  losing it as `stopped` (reason `lost`), archiving it as `stopped` (`deal_archived`).
+  A step's task completed along with the move (`complete_task_ids`) is not archived:
+  the step counts as done. A
   contact put on do-not-contact stops the sequence when the current step is completed, instead of opening the next.
 * `GET /sequences/enrollments` takes `status` (default `active`), `deal_id`, `skip`
   and `limit`; ordered by the current step, then due date; archived deals are left
@@ -1686,7 +1698,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/watches` | Sources: "Due now" / "All active" / "Everything", filter by kind. **Open & sweep** opens the source in a new tab, then offers the check dialog. Nav badge counts what is due. |
 | `/leads` | Lead candidates, best score first, with the total. Search by company; filter by minimum score, verdict, city, industry and status (all in the URL). A candidate's page shows its facts and the report as Markdown, and **Promote** opens a dialog with the deal title and any organizations that look like the same company: for a match by name or Firmenbuch number "Link to … (no new deal)" is preselected, "Use … with a new draft deal" and "Create new organization" stay possible; afterwards you land on the new draft deal (or stay on the lead after a link) and the lead shows a "Promoted" badge with links. **Link to organization** suggests the matches with the reason and has a search for any other organization. Linked leads show the open deal and the last activity, in the table and on the page. |
 | `/profiles` | Profiles & listings: type, status, agency, day rate, availability and last reviewed side by side, so differences between agencies show at a glance. Filter by type and status, sort by last reviewed; overdue rows are highlighted. Organization and contact pages list their linked profiles. |
-| `/deals` | List beside detail, scoped "On my plate" / "Still competing" / "No next step" / "Past expected close" / "Won" / "Finished" / one stage. Detail moves the deal with stage chips. |
+| `/deals` | List beside detail, scoped "On my plate" / "Still competing" / "No next step" / "Past expected close" / "Won" / "Finished" / one stage. Detail moves the deal with stage chips. Winning or losing a deal offers to complete its open tasks. |
 | `/organizations` | List beside detail: contacts at the company, add-someone-here, attached documents and interactions. |
 | `/projects` | Project list and detail with its contacts, tasks, documents and interactions. |
 | `/documents` | Upload, pdf.js viewer, markdown render, replace content, attach anywhere. |
