@@ -108,9 +108,8 @@ describe('deal page', () => {
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
   }))
-  // jsdom lacks both: useSelectedTabInView calls one, the router the other.
+  // jsdom lacks it and the router calls it.
   vi.stubGlobal('scrollTo', () => undefined)
-  HTMLElement.prototype.scrollIntoView = () => undefined
 
   test(
     'the header and all six counts show without opening a tab',

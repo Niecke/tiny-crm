@@ -35,7 +35,7 @@ export function DealTabs({
   showDone: boolean
   onShowDoneChange: (showDone: boolean) => void
 }) {
-  const tabsRef = useSelectedTabInView(tab, true)
+  const tabsRef = useSelectedTabInView()
 
   return (
     <Tabs

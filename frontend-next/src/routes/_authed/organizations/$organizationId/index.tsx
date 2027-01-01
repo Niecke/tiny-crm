@@ -70,7 +70,7 @@ function OrganizationDetail() {
   // flip on an unrelated re-render.
   const [now] = useState(() => Date.now())
 
-  const tabsRef = useSelectedTabInView(tab, org.isSuccess)
+  const tabsRef = useSelectedTabInView()
 
   const archiving = useArchive({
     queryKey: organizationQuery(api, organizationId).queryKey,
