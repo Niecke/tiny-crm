@@ -79,7 +79,9 @@ because "we have consent" without provenance is not a defence.
 (`channelState` in `frontend-next/src/contacts.ts`): a `mailto:` link is only
 offered when `do_not_contact` is false and the basis is not
 `postal_or_in_person_only`; otherwise the address is shown as text with the
-reason next to it. The contact list shows the state as a chip on every row,
+reason next to it. The server applies it as well before it sends a mail, there
+also for the contact's organization marked do not contact (see
+[Sending mail](#sending-mail)). The contact list shows the state as a chip on every row,
 the record page as a badge. This records a judgement the operator made — no
 ECG-list lookup, no legal advice; `tel:` links are not gated.
 
@@ -275,7 +277,8 @@ restored.
 the browser there; Google comes back to `/google/callback`, which knows whose
 account it is from a signed, ten-minute `state` — valid only in the browser
 that asked, which holds its nonce in a cookie — and lands on
-`/account?google=connected` (or `=mail_denied`, see Gmail reading, or `=error`,
+`/account?google=connected` (or `=mail_denied`, see Gmail reading,
+`=send_denied`, see Sending mail, `=other_account`, or `=error`, the last two
 storing nothing). The refresh token is
 Fernet-sealed with `GOOGLE_TOKEN_ENCRYPTION_KEY` — its own key, so rotating
 `JWT_SECRET` does not disconnect anyone. Disconnecting revokes it and forgets
@@ -398,6 +401,50 @@ or token.
 
 ---
 
+## Sending mail
+
+`POST /contacts/{id}/mail` · `GET /google/connect?send=true` ·
+`DELETE /google/sending` · screens: Account → **Google** → Mail, and **Write
+email** on a contact or deal page (#625)
+
+**Opt-in**, apart from mail reading. "Turn on sending" asks for `gmail.send` on
+top of the contacts scopes; connecting Google and turning reading on do not. An
+existing connection keeps working without a reconnect, and turning sending on or
+off leaves the contacts sync and mail reading alone. With the Gmail box left
+unticked, sending stays off and the account page says why; choosing another
+Google account stores nothing. "Turn off sending" and disconnecting Google make
+the endpoint refuse.
+
+**One mail**: plain text, to one of the contact's own two addresses, from the
+connected Google address under the user's name. No Cc, Bcc, attachments, HTML,
+templates or replies within a thread. Subject up to 255 characters on one line (a
+tab becomes a space), text up to 50,000. Gmail puts it in its Sent folder. The button is on the
+contact page and on the deal page, where the mail goes to the deal's contact.
+A draft stays while the page is open, until it is sent. Sequences still send
+nothing on their own, and system mail (invites, resets, briefing, digest) still
+goes through Brevo.
+
+**Filed at once** as a done outbound `email` interaction on the contact and, if
+given, the deal, exactly like a logged email: a draft deal moves to `lead`, and
+`follow_up_days` files a follow-up task. With mail reading on it is not filed a
+second time: it is claimed by its Gmail message id.
+
+**Refused, with nothing sent** (409, 422 or 404): sending off; contact archived;
+contact, their organization or the deal's organization do not contact; no basis
+for email; `=?` in the subject (it would not be sent as written); an address that is
+not the contact's or not a valid one (a non-ASCII address included); deal
+archived or anonymized; another user's contact or deal. 503 without the Google
+settings.
+
+**When Google fails** (502), nothing is filed and the text stays in the dialog.
+A failure that arrives after the dialog was closed or its page left is also shown
+above every page until dismissed.
+A mail Google refused was not sent. When the outcome is unknown (no answer, or a
+5xx), the mail is **not** repeated and the message says to check Gmail's Sent
+folder first. Logs hold no address, subject, text or token.
+
+---
+
 ## Mail evaluation
 
 With `MAIL_AI_ENABLED` on, an AI model reads each newly filed mail that has a
@@ -461,6 +508,17 @@ more models on a file of mails with the expected suggestions.
 **Stages.** `draft → lead → qualified → proposal → negotiation → won →
 running → completed`, plus `lost`. Won ≠ finished: a long engagement stays on
 the board the day the work starts.
+
+**Prefilled from a record.** From a deal page, **Log call**, **Log
+interaction** and **Add note** start linked to the deal, its contact and its
+organization; **Add task** starts with the deal and its contact (a task has no
+organization). **Follow up** on an interaction there takes the deal, and the
+interaction's first contact or else the deal's. **New deal** on a contact's
+page starts with that contact and its organization, and picking a contact in
+the deal form fills the organization if it is still empty. Because
+of these links, an inbound entry logged on a deal counts as a reply from its
+contact or organization, so it can end sequences on their other deals too (see
+"Stops by itself").
 
 **Anonymized deals.** Once data retention has removed the personal data
 (`anonymized_at`), the deal is titled "Anonymized deal", keeps value, source and
@@ -851,6 +909,8 @@ contact timeline (where it travels in the item's `metadata.direction`).
 
 **`occurred_at` does double duty**: past = activity log, future = planned mail
 or meeting, `done` closes the loop. One table serves both history and calendar.
+A value without a UTC offset is read as UTC and a date alone as 00:00 UTC (#711);
+the same holds for the datetimes in task, deal and watch bodies.
 `?upcoming=true` returns planned entries oldest-first (next appointment on
 top); `?upcoming=false` the past log newest-first.
 
@@ -863,6 +923,9 @@ the ordinary `POST /interactions/`; It is offered whatever the contact's
 first-contact basis, since it records a mail rather than sending one; where
 that basis or "do not contact" forbids email, *After sending* starts on
 *Nothing*.
+
+**Log call.** A deal's Interactions tab has **Log call** next to **Log
+interaction**: the same form, starting as a Call.
 
 **Follow-up for outreach** (#254). `POST` takes an optional `follow_up_days`
 (1–365) for a `letter` or `email` (422 for any other kind; not stored, not on
@@ -1038,7 +1101,8 @@ dialog stays open and offers **Undo** (archive, then delete) and **Open** for
 the last one. `/notes` lists them, a note's page is its form, with the web
 addresses in the text as links. A contact's timeline includes its notes
 (filter **Notes**), organization and deal pages have a **Notes** tab, and each
-of the three has **Add note**.
+of the three has **Add note**. A note added on a deal is also linked to the
+deal's contact and organization.
 
 **It replaced the Inbox** (#623). Each inbox entry became a note with the same
 id: the captured line, plus the guessed name, link and note where the line did
@@ -1746,16 +1810,16 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 
 | Route | What it does |
 |---|---|
-| `/` | Dashboard: four headline numbers from `GET /metrics/dashboard` (open pipeline and committed work per currency with their open-ended counts, deals won this quarter, stalled and overdue deals), each linking to the page that explains it, above today's tasks and plans from `GET /briefing` (each task with a tick box, Undo and the same Snooze menu as `/tasks`) and the waiting queues, with a month calendar under the queues (Monday first, previous / next / Today; a solid dot on days with logged interactions, a ring on days with planned ones, the neighbouring months' days in the grid shown muted with their dots, and a day opens a popover listing its interactions with time (in the briefing's timezone, like today's list), kind, subject and links to the contacts and organizations); new deals per week for the last ten weeks run across the full width between the two. Task titles and interaction subjects link to their pages. The numbers fail on their own: today's list never waits for them. |
+| `/` | Dashboard: four headline numbers from `GET /metrics/dashboard` (open pipeline and committed work per currency with their open-ended counts, deals won this quarter, stalled and overdue deals), each linking to the page that explains it, above today's tasks and plans from `GET /briefing` (each task with a tick box, Undo and the same Snooze menu as `/tasks`) and the waiting queues, with a month calendar under the queues (Monday first, previous / next / Today; a solid dot on days with logged interactions, a ring on days with planned ones, the neighbouring months' days in the grid shown muted with their dots, and a day opens a popover listing its interactions with time (in the briefing's timezone, like today's list), kind, subject and links to the contacts and organizations); new deals per week for the last ten weeks run across the full width between the two. Task titles and interaction subjects link to their pages. The numbers fail on their own: today's list never waits for them. On a phone (below 768 px) today's list comes first, then the waiting queues, the four numbers, the weekly chart and the calendar. |
 | `/retention` | Data retention: outreach data marked for deletion, oldest last contact first, with Delete, Keep and Delete all (Personal data, above). Nav entry under Admin with a count. |
-| `/numbers` | The dashboard's aggregates from `GET /metrics/dashboard`, with a Week / Month / Quarter / Year switch (`?period=`). One panel per question in DASHBOARD.md, each marked "Now" or the period. Attention counts link to the list behind them (`/deals` scoped "No next step", "Past expected close" or "Due for a revisit", `/contacts` awaiting a reply or untouched, today's briefing). "Did it come off" lists why deals were lost and the results by source; "Am I doing the work" shows interactions by direction; **Delivery** shows running and completed projects with their value and links the quiet ones to `/projects?quiet=true`. The **Outreach** panel (`#outreach`, so `/numbers#outreach` scrolls to it) follows "Am I doing the work": last week and last 90 days side by side, open offers per currency, overdue tasks, new conversations by source and the four rates as "25% · 3 of 12" (a dash when there is nothing to divide by). It also shows sequences stopped by a reply and the sequence steps due by Sunday. It ignores the period switch and says so; keep-in-touch contacts due (linking to `/keep-in-touch`) and active partnerships ("1 of 3 · goal 1–2") are figures, and the LinkedIn figures are a `Pending` placeholder naming #550. Anything not measurable yet is a dashed skeleton naming the issue it waits on, never a zero. |
+| `/numbers` | The dashboard's aggregates from `GET /metrics/dashboard`, with a Week / Month / Quarter / Year switch (`?period=`). One panel per question in DASHBOARD.md, each marked "Now" or the period. **When does it close** is one table per currency of the deals in play by expected close month, with overdue, later and undated rows, showing deals, value and weighted value. Attention counts link to the list behind them (`/deals` scoped "No next step", "Past expected close" or "Due for a revisit", `/contacts` awaiting a reply or untouched, today's briefing). "Did it come off" lists why deals were lost and the results by source; "Am I doing the work" shows interactions by direction; **Delivery** shows running and completed projects with their value and links the quiet ones to `/projects?quiet=true`. The **Outreach** panel (`#outreach`, so `/numbers#outreach` scrolls to it) follows "Am I doing the work": last week and last 90 days side by side, open offers per currency, overdue tasks, new conversations by source and the four rates as "25% · 3 of 12" (a dash when there is nothing to divide by). It also shows sequences stopped by a reply and the sequence steps due by Sunday. It ignores the period switch and says so; keep-in-touch contacts due (linking to `/keep-in-touch`) and active partnerships ("1 of 3 · goal 1–2") are figures, and the LinkedIn figures are a `Pending` placeholder naming #550. Anything not measurable yet is a dashed skeleton naming the issue it waits on, never a zero. |
 | `/search` | Every type's hits for `?q=`, ten each, with "Show all" paging through one type. |
 | `/notes`, `/notes/{id}` | Notes newest first, with search, "Not linked", the archive and **New note**; a note's page edits the text and its contact, organization and deal. `/inbox` and `/inbox/{id}` redirect here. |
 | `/capture` | Where Android's share sheet lands. Saves what was shared as a note, then offers "Add another" or **Open the note**. |
 | `/watches` | Sources: "Due now" / "All active" / "Everything", filter by kind. **Open & sweep** opens the source in a new tab, then offers the check dialog. Nav badge counts what is due. |
 | `/leads` | Lead candidates, best score first, with the total. Search by company; filter by minimum score, verdict, city, industry and status (all in the URL). A candidate's page shows its facts and the report as Markdown, and **Promote** opens a dialog with the deal title and any organizations that look like the same company: for a match by name or Firmenbuch number "Link to … (no new deal)" is preselected, "Use … with a new draft deal" and "Create new organization" stay possible; afterwards you land on the new draft deal (or stay on the lead after a link) and the lead shows a "Promoted" badge with links. **Link to organization** suggests the matches with the reason and has a search for any other organization. Linked leads show the open deal and the last activity, in the table and on the page. |
 | `/profiles` | Profiles & listings: type, status, agency, day rate, availability and last reviewed side by side, so differences between agencies show at a glance. Filter by type and status, sort by last reviewed; overdue rows are highlighted. Organization and contact pages list their linked profiles. |
-| `/deals` | List beside detail, scoped "On my plate" / "Still competing" / "No next step" / "Past expected close" / "Won" / "Finished" / one stage. Detail moves the deal with stage chips. |
+| `/deals` | List beside detail, scoped "On my plate" / "Still competing" / "No next step" / "Past expected close" / "Won" / "Finished" / one stage. Each board column header shows its deal count and the sum of its deals' values, one amount per currency, with the number of open-ended deals. Detail moves the deal with stage chips. |
 | `/organizations` | List beside detail: contacts at the company, add-someone-here, attached documents and interactions. |
 | `/projects` | Project list and detail with its contacts, tasks, documents and interactions. |
 | `/documents` | Upload, pdf.js viewer, markdown render, replace content, attach anywhere. |
@@ -1963,7 +2027,7 @@ resolved. One response, one model per group from [DASHBOARD.md](DASHBOARD.md)
 
 | Group | Now / period | What |
 |---|---|---|
-| `pipeline` (A) | now | deals in play (`lead` to `negotiation`, never `draft`) per stage and currency: count, value, open-ended count; won + running per currency; the weighted pipeline per currency — each deal in play times its typed probability, else its stage default — with how many were `typed` and how many `defaulted` |
+| `pipeline` (A) | now | deals in play (`lead` to `negotiation`, never `draft`) per stage and currency: count, value, open-ended count; won + running per currency; the weighted pipeline per currency — each deal in play times its typed probability, else its stage default — with how many were `typed` and how many `defaulted`; a forecast per currency by expected close (overdue, the current month and the five after it, later, no date), each bucket with count, value, open-ended count and weighted value |
 | `velocity` (B) | both | per stage in play the median calendar days in stage and the oldest deal; deals entering each stage in the period (`draft` included); all-time conversion to a later stage; median days from opening to first win for deals won in the period |
 | `outcomes` (C) | period | deals decided in the period — moved into won or into lost — as they stand now, per currency: count, value, open-ended count; win rate by count across currencies and by value per currency, null when nothing was decided; lost reasons ranked (uncategorised last); per deal source the won and lost counts, win rate by count and won value per currency |
 | `attention` (D) | now | stalled deals, overdue deals, overdue tasks, unconfirmed interactions, lost deals due for a revisit, contacts awaiting a reply, prospects and customers untouched for 90 days, each with the list request behind it |
@@ -2360,8 +2424,9 @@ the panel.
   `PASSWORD_RESET_COOLDOWN_SECONDS` (300), failed deliveries included. Inside
   the cooldown the request still answers 202 and sends nothing.
 - **Request limits** (`app/ratelimit.py`), answered with 429 and `Retry-After`:
-  30 document uploads or content replacements (`RATE_LIMIT_UPLOADS`) and 60 new
-  notes (`RATE_LIMIT_NOTES`) per user per 10 minutes, 30 business-card
+  30 document uploads or content replacements (`RATE_LIMIT_UPLOADS`), 60 new
+  notes (`RATE_LIMIT_NOTES`) and 30 mails sent through Gmail
+  (`RATE_LIMIT_MAIL_SENDS`) per user per 10 minutes, 30 business-card
   scans and 30 business-card imports, each counted on its own and set on the
   System page (Business card limits), and a ceiling over
   every request of 300 a minute per signed-in user
@@ -2420,7 +2485,7 @@ All via env or `backend/.env` (see `.env.example`).
 | `RATE_LIMIT_USER_PER_MINUTE` / `RATE_LIMIT_IP_PER_MINUTE` | 300 / 120 | ceiling over all requests |
 | `RATE_LIMIT_IP_IN_FLIGHT` | 20 | unfinished requests per address without a valid token, per process |
 | `RATE_LIMIT_USER_IN_FLIGHT` | 40 | unfinished requests per signed-in user, per process |
-| `RATE_LIMIT_UPLOADS` / `RATE_LIMIT_NOTES` / `RATE_LIMIT_WINDOW_SECONDS` | 30 / 60 / 600 | per user |
+| `RATE_LIMIT_UPLOADS` / `RATE_LIMIT_NOTES` / `RATE_LIMIT_MAIL_SENDS` / `RATE_LIMIT_WINDOW_SECONDS` | 30 / 60 / 30 / 600 | per user |
 | `S3_ENDPOINT_URL` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_BUCKET` / `S3_REGION` | Versity Gateway locally, Hetzner Object Storage in production | bucket versioning is checked at boot |
 | `SLACK_WEBHOOK_URL` | unset | for the users who chose Slack; without it a Slack delivery is a failed job, and a real `send_briefing.py` run exits 2 |
 | `SCHEDULED_BRIEFINGS_ENABLED` | `false` | whether the worker sends the briefing and the digest on schedule; the chart sets it from `briefing.enabled`. "Send now" ignores it |

@@ -371,3 +371,31 @@ async def test_recurrence_can_be_added_and_removed_by_patch(
 
     completed = await complete(client, alice, task["id"])
     assert completed["next_occurrence"] is None
+
+
+async def test_an_aware_due_date_and_a_date_only_end_can_be_mixed(
+    client: AsyncClient, alice: Account
+) -> None:
+    """The two are compared with each other, which a naive value broke (#711)."""
+    body = {"title": "Check-in", "due_date": "2026-03-01T09:00:00+01:00"}
+    recurring = {**body, "recurrence_rule": "monthly"}
+
+    created = await create_resource(
+        client, alice, "/tasks/", {**recurring, "recurrence_until": "2026-12-31"}
+    )
+    assert datetime.fromisoformat(created["recurrence_until"]) == datetime(2026, 12, 31, tzinfo=UTC)
+
+    patched = await client.patch(
+        f"/tasks/{created['id']}", json={"recurrence_until": "2027-01-31"}, headers=alice.headers
+    )
+    assert patched.status_code == 200, patched.text
+    # The other way round: a date-only due date against the stored aware end.
+    patched = await client.patch(
+        f"/tasks/{created['id']}", json={"due_date": "2026-04-01"}, headers=alice.headers
+    )
+    assert patched.status_code == 200, patched.text
+
+    refused = await client.post(
+        "/tasks/", json={**recurring, "recurrence_until": "2026-02-01"}, headers=alice.headers
+    )
+    assert refused.status_code == 422, refused.text

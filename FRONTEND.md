@@ -195,7 +195,8 @@ card also has a "Move to…" menu, the plain way on a phone. Order inside a
 column is the API's (expected close date), not by hand, so a drop anywhere in a
 column means "move to this stage". Moves go through `POST /deals/{id}/stage`,
 update the board's cache at once, and ask for an optional reason on the way to
-Lost (`useMoveDeal`).
+Lost (`useMoveDeal`). The sums in the column headers are added up in the client
+from the loaded cards (`dealTotals`), so a move changes them with the counts.
 
 ### Server state: TanStack Query
 

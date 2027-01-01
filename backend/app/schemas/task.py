@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, model_validator
 
 from app.recurrence import MAX_RECURRENCE_INTERVAL, RecurrenceRule
-from app.schemas.common import VersionedUpdate
+from app.schemas.common import UtcDefaultDatetime, VersionedUpdate
 from app.schemas.sequence import EnrollmentStatus
 
 # How the list is ordered. Due date is the working order; priority puts the
@@ -51,13 +51,13 @@ class TaskLinks(BaseModel):
 class TaskCreate(TaskLinks):
     title: str
     description: str | None = None
-    due_date: datetime | None = None
+    due_date: UtcDefaultDatetime | None = None
     priority: int = 0
     tags: list[str] = []
     done: bool = False
     recurrence_rule: RecurrenceRule | None = None
     recurrence_interval: int = Field(default=1, ge=1, le=MAX_RECURRENCE_INTERVAL)
-    recurrence_until: datetime | None = None
+    recurrence_until: UtcDefaultDatetime | None = None
     project_ids: list[UUID] = []
 
     @model_validator(mode="after")
@@ -73,13 +73,13 @@ class TaskCreate(TaskLinks):
 class TaskUpdate(VersionedUpdate, TaskLinks):
     title: str | None = None
     description: str | None = None
-    due_date: datetime | None = None
+    due_date: UtcDefaultDatetime | None = None
     priority: int | None = None
     tags: list[str] | None = None
     done: bool | None = None
     recurrence_rule: RecurrenceRule | None = None
     recurrence_interval: int | None = Field(default=None, ge=1, le=MAX_RECURRENCE_INTERVAL)
-    recurrence_until: datetime | None = None
+    recurrence_until: UtcDefaultDatetime | None = None
     # [] or null takes the task off every project.
     project_ids: list[UUID] | None = None
 

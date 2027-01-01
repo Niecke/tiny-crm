@@ -50,6 +50,8 @@ PEOPLE_URL = "https://people.googleapis.com/v1"
 SCOPES = ("openid", "email", "https://www.googleapis.com/auth/contacts")
 # Asked for on top when the user turns mail reading on (app/gmail_sync.py).
 GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+# And this one when they turn sending on (app/mail_sending.py).
+GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
 
 # The People API's own ceilings.
 BATCH_LIMIT = 200
@@ -64,6 +66,10 @@ RATE_LIMIT_REASONS = frozenset({"userRateLimitExceeded", "rateLimitExceeded"})
 
 class GoogleError(RuntimeError):
     """Google did not do what was asked. The text is safe to log and show."""
+
+
+class GoogleUnreached(GoogleError):
+    """The connection never opened, so Google certainly did not act."""
 
 
 class GoogleAuthError(GoogleError):
@@ -106,7 +112,7 @@ class PeopleClient(Protocol):
     """What the sync needs from Google. `access` is a fresh access token."""
 
     def authorization_url(
-        self, state: str, *, mail: bool, login_hint: str | None = None
+        self, state: str, *, mail: bool, send: bool = False, login_hint: str | None = None
     ) -> str: ...
 
     async def exchange_code(self, code: str) -> GrantedTokens: ...
@@ -229,9 +235,8 @@ class GoogleHttp:
             except httpx2.HTTPError as exc:
                 never_sent = isinstance(exc, (httpx2.ConnectError, httpx2.ConnectTimeout))
                 if attempt + 1 == MAX_ATTEMPTS or not (idempotent or never_sent):
-                    raise GoogleError(
-                        f"Could not reach Google ({call}): {type(exc).__name__}"
-                    ) from None
+                    error = GoogleUnreached if never_sent else GoogleError
+                    raise error(f"Could not reach Google ({call}): {type(exc).__name__}") from None
             else:
                 transient = (
                     response.status_code == 429
@@ -298,17 +303,24 @@ class HttpPeopleClient(GoogleHttp):
 
     # --- OAuth ------------------------------------------------------------
 
-    def authorization_url(self, state: str, *, mail: bool, login_hint: str | None = None) -> str:
+    def authorization_url(
+        self, state: str, *, mail: bool, send: bool = False, login_hint: str | None = None
+    ) -> str:
+        scopes = [*SCOPES]
+        if mail:
+            scopes.append(GMAIL_SCOPE)
+        if send:
+            scopes.append(GMAIL_SEND_SCOPE)
         query = {
             "client_id": self._client_id,
             "redirect_uri": self._redirect_uri,
             "response_type": "code",
-            "scope": " ".join((*SCOPES, GMAIL_SCOPE) if mail else SCOPES),
+            "scope": " ".join(scopes),
             # A refresh token, and a fresh one on every connect: without
             # prompt=consent Google hands one out only on the very first.
             "access_type": "offline",
             "prompt": "consent",
-            # A reconnect for contacts alone keeps a Gmail grant given before.
+            # A reconnect for contacts alone keeps the Gmail grants given before.
             "include_granted_scopes": "true",
             "state": state,
         }

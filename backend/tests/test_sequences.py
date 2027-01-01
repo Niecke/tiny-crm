@@ -760,6 +760,31 @@ async def test_an_agent_style_log_that_is_not_marked_done_still_counts(
     assert (await get_enrollment(client, alice, the_deal["id"]))["status"] == "replied"
 
 
+async def test_a_reply_logged_without_an_offset_ends_it_as_replied(
+    client: AsyncClient, alice: Account
+) -> None:
+    maria = await contact(client, alice)
+    tpl = await template(client, alice)
+    the_deal = await deal(client, alice, maria)
+    await enroll(client, alice, tpl["id"], the_deal["id"])
+
+    await create_resource(
+        client,
+        alice,
+        "/interactions/",
+        {
+            "kind": "email",
+            "direction": "inbound",
+            "subject": "Re: your letter",
+            "occurred_at": datetime.now(UTC).replace(tzinfo=None).isoformat(),
+            "done": False,
+            "contact_ids": [maria["id"]],
+        },
+    )
+
+    assert (await get_enrollment(client, alice, the_deal["id"]))["status"] == "replied"
+
+
 async def test_a_stage_past_lead_ends_it_as_advanced(client: AsyncClient, alice: Account) -> None:
     tpl = await template(client, alice)
     the_deal = await deal(client, alice)

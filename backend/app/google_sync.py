@@ -68,6 +68,7 @@ from app.db import try_one_at_a_time
 from app.google_client import (
     BATCH_LIMIT,
     GMAIL_SCOPE,
+    GMAIL_SEND_SCOPE,
     EtagMismatch,
     GoogleAuthError,
     GoogleError,
@@ -156,7 +157,7 @@ def new_nonce() -> str:
     return secrets.token_urlsafe(32)
 
 
-def issue_state(user: User, nonce: str, *, mail: bool = False) -> str:
+def issue_state(user: User, nonce: str, *, mail: bool = False, send: bool = False) -> str:
     """The `state` for the consent screen: a short-lived JWT naming the user.
 
     The callback is reached by a plain browser redirect, without the bearer
@@ -164,18 +165,25 @@ def issue_state(user: User, nonce: str, *, mail: bool = False) -> str:
     audience, like the MFA challenge, so no other token passes for it. The
     nonce must match the cookie GET /google/connect set in the same browser,
     so a consent URL sent to someone else attaches nothing to the sender.
-    `mail` records that mail reading was asked for, so the callback knows.
+    `mail` records that mail reading was asked for, and `send` that sending
+    was, so the callback knows.
     """
     return generate_jwt(
-        {"sub": str(user.id), "nonce": nonce, "mail": mail, "aud": STATE_AUDIENCE},
+        {
+            "sub": str(user.id),
+            "nonce": nonce,
+            "mail": mail,
+            "send": send,
+            "aud": STATE_AUDIENCE,
+        },
         settings.jwt_secret,
         int(STATE_LIFETIME.total_seconds()),
     )
 
 
-def read_state(state: str, nonce: str | None) -> tuple[UUID, bool] | None:
-    """Whose grant this is and whether mail was asked for; None if the state is
-    bad or another browser's."""
+def read_state(state: str, nonce: str | None) -> tuple[UUID, bool, bool] | None:
+    """Whose grant this is and whether mail reading and sending were asked for;
+    None if the state is bad or another browser's."""
     try:
         claims = decode_jwt(state, settings.jwt_secret, STATE_AUDIENCE)
         user_id = UUID(claims["sub"])
@@ -186,12 +194,12 @@ def read_state(state: str, nonce: str | None) -> tuple[UUID, bool] | None:
         return None
     if not secrets.compare_digest(expected.encode(), nonce.encode()):
         return None
-    return user_id, claims.get("mail") is True
+    return user_id, claims.get("mail") is True, claims.get("send") is True
 
 
 # --- Connect and disconnect -----------------------------------------------------
 
-ConnectOutcome = Literal["connected", "mail_denied", "other_account"]
+ConnectOutcome = Literal["connected", "mail_denied", "send_denied", "other_account"]
 
 
 async def queue_google_deletes(
@@ -215,7 +223,13 @@ async def queue_google_deletes(
 
 
 async def connect(
-    session: AsyncSession, user_id: UUID, client: PeopleClient, code: str, *, mail: bool = False
+    session: AsyncSession,
+    user_id: UUID,
+    client: PeopleClient,
+    code: str,
+    *,
+    mail: bool = False,
+    send: bool = False,
 ) -> ConnectOutcome:
     """Store the grant from the consent screen and find or create the label.
 
@@ -227,12 +241,17 @@ async def connect(
     without it turns reading off. "mail_denied" if it was asked for and not
     granted.
 
-    Asking for `mail` never changes which account is connected: a grant for
-    another one stores nothing ("other_account"). It is not revoked either, as
-    that would end the same Google account's grant for another tinyCRM user.
+    With `send` asked for and granted, sending is on afterwards; a grant
+    without it turns sending off, and one that merely still carries it changes
+    nothing. "send_denied" if it was asked for and not granted.
+
+    Asking for `mail` or `send` never changes which account is connected: a
+    grant for another one stores nothing ("other_account"). It is not revoked
+    either, as that would end the same Google account's grant for another
+    tinyCRM user.
     """
     granted = await client.exchange_code(code)
-    if mail:
+    if mail or send:
         current = await session.scalar(
             select(GoogleAccount.email).where(GoogleAccount.user_id == user_id)
         )
@@ -256,6 +275,11 @@ async def connect(
     account.label_resource_name = label
     account.last_error = None
     account.last_failed_at = None
+    granted_send = GMAIL_SEND_SCOPE in granted.scopes
+    if not granted_send:
+        account.mail_sending = False
+    elif send:
+        account.mail_sending = True
     await session.flush()
 
     granted_mail = GMAIL_SCOPE in granted.scopes
@@ -270,7 +294,9 @@ async def connect(
             reading.last_error = None
             reading.last_failed_at = None
     await session.commit()
-    return "mail_denied" if mail and not granted_mail else "connected"
+    if mail and not granted_mail:
+        return "mail_denied"
+    return "send_denied" if send and not granted_send else "connected"
 
 
 async def disconnect(session: AsyncSession, user_id: UUID, client: PeopleClient | None) -> bool:

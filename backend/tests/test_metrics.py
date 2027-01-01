@@ -281,6 +281,149 @@ async def test_weighted_pipeline_uses_typed_probability_or_stage_default_per_cur
     assert Decimal(weighted[0]["value"]) == Decimal("4246.91")
 
 
+def _figures(
+    count: int, value: str = "0.00", open_ended: int = 0, weighted: str = "0.00"
+) -> dict[str, Any]:
+    return {
+        "count": count,
+        "value": value,
+        "open_ended": open_ended,
+        "weighted": weighted,
+    }
+
+
+def _by_bucket(forecast: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The buckets that hold a deal, keyed by month or else by kind."""
+    return {
+        b["month"] or b["kind"]: {k: b[k] for k in ("count", "value", "open_ended", "weighted")}
+        for b in forecast["buckets"]
+        if b["count"]
+    }
+
+
+async def test_the_forecast_puts_each_deal_in_one_of_nine_buckets(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    dates = [
+        date(2026, 9, 3),
+        date(2026, 9, 4),
+        date(2026, 9, 30),
+        date(2026, 10, 1),
+        date(2027, 2, 28),
+        date(2027, 3, 1),
+        None,
+    ]
+    await _seed(
+        session_factory,
+        *(_deal(alice, f"Closes {d}", expected_close_date=d) for d in dates),
+    )
+
+    (forecast,) = (await _metrics(client, alice))["pipeline"]["forecast"]
+
+    assert forecast["currency"] == "EUR"
+    assert [(b["kind"], b["month"], b["count"]) for b in forecast["buckets"]] == [
+        ("overdue", None, 1),
+        ("month", "2026-09-01", 2),
+        ("month", "2026-10-01", 1),
+        ("month", "2026-11-01", 0),
+        ("month", "2026-12-01", 0),
+        ("month", "2027-01-01", 0),
+        ("month", "2027-02-01", 1),
+        ("later", None, 1),
+        ("no_date", None, 1),
+    ]
+    assert forecast["buckets"][3] == {"kind": "month", "month": "2026-11-01", **_figures(0)}
+
+
+async def test_the_forecast_weights_each_deal_and_adds_up_to_the_pipeline(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    saved = await client.put(
+        "/deals/stage-probabilities",
+        json=[{"stage": "lead", "probability": 20}],
+        headers=alice.headers,
+    )
+    assert saved.status_code == 200, saved.text
+    september = date(2026, 9, 15)
+    await _seed(
+        session_factory,
+        # Typed 40%, the saved lead default 20%, and one with no amount.
+        _deal(
+            alice,
+            "Typed",
+            "proposal",
+            value="10000.00",
+            probability=40,
+            expected_close_date=september,
+        ),
+        _deal(alice, "Saved default", "lead", value="1000.00", expected_close_date=september),
+        _deal(alice, "Open-ended", "qualified", value=None, expected_close_date=september),
+        # The repo's proposal default, 50%.
+        _deal(
+            alice,
+            "US bid",
+            "proposal",
+            value="12000.00",
+            currency="USD",
+            expected_close_date=date(2026, 9, 1),
+        ),
+        _deal(alice, "Undated", "negotiation", value=None),
+        # None of these is in the forecast.
+        _deal(alice, "Unsent", "draft", expected_close_date=september),
+        _deal(alice, "Won", "won", expected_close_date=september),
+        _deal(alice, "Lost", "lost", expected_close_date=september),
+        _deal(alice, "Archived", "proposal", archived_at=NOW, expected_close_date=september),
+    )
+
+    body = await _metrics(client, alice)
+    pipeline = body["pipeline"]
+    eur, usd = pipeline["forecast"]
+
+    assert [eur["currency"], usd["currency"]] == ["EUR", "USD"]
+    assert _by_bucket(eur) == {
+        "2026-09-01": _figures(3, "11000.00", 1, "4200.00"),
+        "no_date": _figures(1, open_ended=1),
+    }
+    assert _by_bucket(usd) == {"overdue": _figures(1, "12000.00", 0, "6000.00")}
+    for forecast in (eur, usd):
+        stages = [s for s in pipeline["by_stage"] if s["currency"] == forecast["currency"]]
+        for field in ("count", "open_ended"):
+            assert sum(b[field] for b in forecast["buckets"]) == sum(s[field] for s in stages)
+        assert sum(Decimal(b["value"]) for b in forecast["buckets"]) == sum(
+            Decimal(s["value"]) for s in stages
+        )
+    overdue = sum(f["buckets"][0]["count"] for f in (eur, usd))
+    assert overdue == body["attention"]["overdue_deals"]["count"]
+
+
+async def test_the_forecast_turns_with_the_local_day(
+    session_factory: Sessions,
+    client: AsyncClient,
+    alice: Account,
+    pinned_clock: Callable[[datetime], None],
+) -> None:
+    assert (await _metrics(client, alice))["pipeline"]["forecast"] == []
+
+    await _seed(
+        session_factory,
+        _deal(alice, "Yesterday", expected_close_date=date(2026, 9, 30)),
+    )
+    # 30 September still in UTC, already 1 October in Berlin.
+    pinned_clock(berlin("2026-10-01T00:30"))
+
+    (forecast,) = (await _metrics(client, alice))["pipeline"]["forecast"]
+
+    assert forecast["buckets"][0]["count"] == 1
+    assert forecast["buckets"][1]["month"] == "2026-10-01"
+    assert forecast["buckets"][1]["count"] == 0
+
+
 async def test_every_group_is_in_the_response(
     client: AsyncClient, alice: Account, pinned_clock: Callable[[datetime], None]
 ) -> None:
@@ -1238,6 +1381,7 @@ async def test_another_users_rows_are_absent_from_every_total(
     # The fixture is worth something only if it shows up in Alice's totals.
     alice_body = before["quarter"]
     assert alice_body["pipeline"]["by_stage"]
+    assert alice_body["pipeline"]["forecast"]
     assert alice_body["velocity"]["entered"]
     assert alice_body["velocity"]["sales_cycle"]["deals"] == 1
     assert alice_body["activity"]["tasks_completed"] == 1

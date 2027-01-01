@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { DashboardMetrics, MoneyByCurrency } from '../../api/types'
 import { AttentionItem } from '../../components/AttentionItem'
 import { DeliveryPanel } from '../../components/DeliveryPanel'
+import { ForecastPanel } from '../../components/ForecastPanel'
 import { Panel } from '../../components/NumbersPanel'
 import { OutcomeBreakdown } from '../../components/OutcomeBreakdown'
 import { OutreachPanel } from '../../components/OutreachPanel'
@@ -80,6 +81,7 @@ function Numbers() {
       ) : (
         <>
           <Pipeline data={data!} />
+          <ForecastPanel forecast={data!.pipeline.forecast} />
           <Velocity data={data!} />
           <div className="numbers-pair">
             <Outcomes data={data!} />

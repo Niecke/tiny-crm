@@ -93,6 +93,7 @@ async def _status(session: AsyncSession, account: GoogleAccount | None) -> Googl
         conflict_count=account.conflict_count,
         matching_confirmed=account.matching_confirmed_at is not None,
         mail=await _mail_status(session, account.user_id),
+        mail_sending=account.mail_sending,
     )
 
 
@@ -116,17 +117,19 @@ async def google_status(
 async def google_connect(
     response: Response,
     mail: bool = Query(default=False, description="Also ask to read Gmail."),
+    send: bool = Query(default=False, description="Also ask to send mail through Gmail."),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
     client: PeopleClient | None = Depends(get_people_client),
 ) -> GoogleConnect:
     """The Google consent URL to send the browser to.
 
-    Asks for contacts access, with ?mail=true also to read Gmail, offline (a
-    refresh token, for the CronJob), with the consent screen every time so a
-    reconnect gets a fresh token too. With ?mail=true the connected account is
-    named to Google, as only that one is accepted then. Sets a short-lived cookie the callback
-    checks the state against.
+    Asks for contacts access, with ?mail=true also to read Gmail and with
+    ?send=true also to send through it, offline (a refresh token, for the
+    CronJob), with the consent screen every time so a reconnect gets a fresh
+    token too. With either, the connected account is named to Google, as only
+    that one is accepted then. Sets a short-lived cookie the callback checks
+    the state against.
     """
     client = _configured(client)
     nonce = new_nonce()
@@ -139,9 +142,11 @@ async def google_connect(
         # Lax: Google's redirect back is a top-level GET, which carries it.
         samesite="lax",
     )
-    state = issue_state(user, nonce, mail=mail)
-    account = await _account(session, user) if mail else None
-    url = client.authorization_url(state, mail=mail, login_hint=account.email if account else None)
+    state = issue_state(user, nonce, mail=mail, send=send)
+    account = await _account(session, user) if mail or send else None
+    url = client.authorization_url(
+        state, mail=mail, send=send, login_hint=account.email if account else None
+    )
     return GoogleConnect(authorization_url=url)
 
 
@@ -165,15 +170,16 @@ async def google_callback(
     Unauthenticated by nature; the `state` says whose account this is, and a
     missing, expired or forged one stores nothing. Always ends on the account
     page, with ?google=connected, ?google=mail_denied (connected, but not
-    allowed to read mail), ?google=other_account (mail was asked for and another
-    account chosen; nothing stored) or ?google=error.
+    allowed to read mail), ?google=send_denied (connected, but not allowed to
+    send mail), ?google=other_account (mail reading or sending was asked for and
+    another account chosen; nothing stored) or ?google=error.
     """
     client = _configured(client)
     asked = read_state(state, nonce)
     if asked is None:
         logger.warning("Google callback with an invalid state or nonce; nothing stored")
         return _done("error")
-    user_id, mail = asked
+    user_id, mail, send = asked
     user = await session.get(User, user_id)
     if user is None or not user.is_active:
         return _done("error")
@@ -182,7 +188,7 @@ async def google_callback(
         logger.info("Google consent for user %s ended without a grant: %s", user_id, error)
         return _done("error")
     try:
-        outcome = await connect(session, user_id, client, code, mail=mail)
+        outcome = await connect(session, user_id, client, code, mail=mail, send=send)
     except GoogleError as exc:
         logger.warning("Connecting Google for user %s failed: %s", user_id, exc)
         return _done("error")
@@ -220,6 +226,21 @@ async def google_mail_off(
     if reading is None:
         raise HTTPException(status_code=404, detail="Mail reading is not on")
     await session.delete(reading)
+    await session.commit()
+    return Response(status_code=204)
+
+
+@router.delete("/sending", status_code=204)
+async def google_sending_off(
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_active_user),
+) -> Response:
+    """Stop sending mail. The contacts sync and mail reading stay, and so does
+    what Google granted, until Google is disconnected."""
+    account = await _account(session, user)
+    if account is None or not account.mail_sending:
+        raise HTTPException(status_code=404, detail="Mail sending is not on")
+    account.mail_sending = False
     await session.commit()
     return Response(status_code=204)
 
