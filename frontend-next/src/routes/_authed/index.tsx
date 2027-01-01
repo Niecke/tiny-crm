@@ -7,8 +7,12 @@ import { briefingQuery, briefingTimezone } from '../../briefing'
 import { InteractionCalendar } from '../../components/InteractionCalendar'
 import { NumbersSummary, WeeklyDealsPanel } from '../../components/NumbersSummary'
 import { PriorityBadge } from '../../components/PriorityBadge'
+import { TaskCheck } from '../../components/TaskList'
+import { TaskNotices } from '../../components/TaskNotices'
+import { TaskSnooze } from '../../components/TaskSnooze'
 import { formatTime } from '../../format'
 import { keepInTouchQuery } from '../../keepInTouch'
+import { useTaskActions } from '../../tasks'
 
 const openDealsQuery = (api: Api) =>
   queryOptions({
@@ -23,6 +27,7 @@ export const Route = createFileRoute('/_authed/')({
 function Dashboard() {
   const { api } = Route.useRouteContext()
   const briefing = useQuery(briefingQuery(api))
+  const actions = useTaskActions(api)
 
   return (
     <div className="page">
@@ -37,12 +42,14 @@ function Dashboard() {
       <div className="dashboard">
         <section className="panel" aria-label="Today">
           <div className="panel-body">
+            {/* Outside TodayList: ticking the last task must not take Undo with it. */}
+            <TaskNotices {...actions} />
             {briefing.isPending ? (
               <p className="muted">Loading…</p>
             ) : briefing.error ? (
               <p className="form-error">{briefing.error.message}</p>
             ) : (
-              <TodayList briefing={briefing.data} />
+              <TodayList briefing={briefing.data} actions={actions} />
             )}
           </div>
         </section>
@@ -58,7 +65,7 @@ function Dashboard() {
 
 // Your own commitments for the day: tasks, what is planned, and the entries
 // that were planned and never confirmed.
-function TodayList({ briefing }: { briefing: BriefingRead }) {
+function TodayList({ briefing, actions }: { briefing: BriefingRead; actions: TaskActions }) {
   const { overdue_tasks, tasks_today, interactions_today, unconfirmed_interactions, timezone } = briefing
   const replied = briefing.sequences_replied ?? []
   const tasks = [...overdue_tasks, ...tasks_today]
@@ -99,7 +106,7 @@ function TodayList({ briefing }: { briefing: BriefingRead }) {
       {tasks.length > 0 && (
         <Group title="Tasks" count={tasks.length}>
           {tasks.map((t) => (
-            <TaskRow key={t.id} task={t} />
+            <TaskRow key={t.id} task={t} actions={actions} />
           ))}
         </Group>
       )}
@@ -144,11 +151,19 @@ function Group({ title, count, note, children }: { title: string; count: number;
   )
 }
 
-function TaskRow({ task }: { task: BriefingTask }) {
+type TaskActions = ReturnType<typeof useTaskActions>
+
+function TaskRow({ task, actions: { done, snooze } }: { task: BriefingTask; actions: TaskActions }) {
   const step = task.sequence_step && task.sequence_step_count ? `step ${task.sequence_step} of ${task.sequence_step_count}` : null
   const about = [task.contact_name, task.deal_title, step, task.repeats && 'repeats'].filter(Boolean).join(' · ')
   return (
-    <li>
+    <li className="task-row">
+      <TaskCheck
+        title={task.title}
+        done={false}
+        isDisabled={done.pendingId === task.id}
+        onChange={() => done.toggle({ id: task.id, title: task.title, done: false })}
+      />
       <span className="row-main">
         <span>
           <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="row-link">
@@ -168,6 +183,12 @@ function TaskRow({ task }: { task: BriefingTask }) {
       ) : (
         <span className="row-side muted">today</span>
       )}
+      <TaskSnooze
+        title={task.title}
+        due={task.due_date}
+        isDisabled={snooze.pendingId === task.id}
+        onSnooze={(day) => snooze.snooze({ id: task.id, title: task.title, day })}
+      />
     </li>
   )
 }

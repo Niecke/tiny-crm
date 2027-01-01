@@ -4,14 +4,14 @@ import { useEffect, useState } from 'react'
 import { ArchivedToggle } from '../../../components/Archive'
 import { TagFilter } from '../../../components/TagFilter'
 import { TaskList } from '../../../components/TaskList'
+import { TaskNotices } from '../../../components/TaskNotices'
+import { TaskSnooze } from '../../../components/TaskSnooze'
 import { Checkbox } from '../../../components/ui/Checkbox'
 import { Pagination } from '../../../components/ui/Pagination'
 import { SearchField } from '../../../components/ui/SearchField'
 import { Select } from '../../../components/ui/Select'
 import { PAGE_SIZE } from '../../../contacts'
-import { formatDay, localDay } from '../../../format'
-import { sequenceNotice } from '../../../sequences'
-import { taskSortOptions, tasksQuery, useToggleDone } from '../../../tasks'
+import { taskSortOptions, tasksQuery, useTaskActions } from '../../../tasks'
 import { useDebounced } from '../../../useDebounced'
 
 export const Route = createFileRoute('/_authed/tasks/')({
@@ -35,7 +35,7 @@ function TasksList() {
   const { data, error, isPending, isPlaceholderData } = useQuery(
     tasksQuery(api, { q: search, done, tags, sort, archived, page }),
   )
-  const { toggle, pendingId, error: toggleError, repeated, sequence } = useToggleDone(api)
+  const actions = useTaskActions(api)
   const [now] = useState(() => Date.now())
 
   return (
@@ -91,21 +91,7 @@ function TasksList() {
         />
       </div>
 
-      {repeated && (
-        <p className="notice" role="status">
-          Repeated: “{repeated.title}” is due again {formatDay(localDay(repeated.due))}.
-        </p>
-      )}
-      {sequence && (
-        <p className="notice" role="status">
-          {sequenceNotice(sequence)}
-        </p>
-      )}
-      {toggleError && (
-        <p className="form-error" role="alert">
-          Could not update the task: {toggleError.message}
-        </p>
-      )}
+      <TaskNotices {...actions} />
 
       {isPending ? (
         <p className="muted">Loading…</p>
@@ -126,7 +112,23 @@ function TasksList() {
       ) : (
         <>
           <div className="panel panel-body" data-stale={isPlaceholderData || undefined}>
-            <TaskList tasks={data.items} onToggle={toggle} pendingId={pendingId} now={now} />
+            <TaskList
+              tasks={data.items}
+              onToggle={actions.done.toggle}
+              pendingId={actions.done.pendingId}
+              now={now}
+              actions={(t) =>
+                !t.done &&
+                !t.archived_at && (
+                  <TaskSnooze
+                    title={t.title}
+                    due={t.due_date}
+                    isDisabled={actions.snooze.pendingId === t.id}
+                    onSnooze={(day) => actions.snooze.snooze({ id: t.id, title: t.title, day })}
+                  />
+                )
+              }
+            />
           </div>
           <Pagination
             page={page}
