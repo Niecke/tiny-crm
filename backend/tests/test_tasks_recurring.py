@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
 from httpx2 import AsyncClient
 
 from tests.conftest import Account, create_resource
@@ -18,6 +19,17 @@ async def complete(client: AsyncClient, account: Account, task_id: str) -> dict[
     assert response.status_code == 200, response.text
     body: dict[str, Any] = response.json()
     return body
+
+
+async def patch(client: AsyncClient, account: Account, task_id: str, body: dict[str, Any]) -> None:
+    response = await client.patch(f"/tasks/{task_id}", json=body, headers=account.headers)
+    assert response.status_code == 200, response.text
+
+
+async def count_tasks(client: AsyncClient, account: Account) -> int:
+    response = await client.get("/tasks/?include_done=true", headers=account.headers)
+    total: int = response.json()["total"]
+    return total
 
 
 async def test_completing_a_recurring_task_creates_the_next_one(
@@ -125,12 +137,60 @@ async def test_ticking_done_twice_does_not_fork_the_series(
 
     undone = await client.patch(f"/tasks/{task['id']}", json={"done": False}, headers=alice.headers)
     assert undone.status_code == 200
+    # The untouched next instance went with the un-tick.
+    assert await count_tasks(client, alice) == 1
     redone = await complete(client, alice, task["id"])
 
-    assert redone["next_occurrence"] is None
-    assert (await client.get("/tasks/?include_done=true", headers=alice.headers)).json()[
-        "total"
-    ] == 2
+    assert redone["next_occurrence"] is not None
+    assert await count_tasks(client, alice) == 2
+
+
+@pytest.mark.parametrize("change", [{"title": "Edited by hand"}, {"done": True}])
+async def test_un_ticking_keeps_a_successor_somebody_touched(
+    client: AsyncClient, alice: Account, change: dict[str, Any]
+) -> None:
+    task = await create_resource(
+        client,
+        alice,
+        "/tasks/",
+        {"title": "Weekly nudge", "due_date": in_days(1), "recurrence_rule": "weekly"},
+    )
+    successor = (await complete(client, alice, task["id"]))["next_occurrence"]
+    await patch(client, alice, successor["id"], change)
+    before = await count_tasks(client, alice)
+
+    await patch(client, alice, task["id"], {"done": False})
+
+    assert await count_tasks(client, alice) == before
+    kept = await client.get(f"/tasks/{successor['id']}", headers=alice.headers)
+    assert kept.status_code == 200
+    assert (await complete(client, alice, task["id"]))["next_occurrence"] is None
+    assert await count_tasks(client, alice) == before
+
+
+async def test_un_ticking_removes_the_successor_from_its_project_too(
+    client: AsyncClient, alice: Account
+) -> None:
+    task = await create_resource(
+        client,
+        alice,
+        "/tasks/",
+        {"title": "Monthly report", "due_date": in_days(1), "recurrence_rule": "monthly"},
+    )
+    project = await create_resource(
+        client,
+        alice,
+        "/projects/",
+        {"name": "Retainer", "start_date": "2026-01-01", "task_ids": [task["id"]]},
+    )
+    successor = (await complete(client, alice, task["id"]))["next_occurrence"]
+
+    await patch(client, alice, task["id"], {"done": False})
+
+    linked = await client.get(f"/projects/{project['id']}", headers=alice.headers)
+    assert linked.json()["task_ids"] == [task["id"]]
+    gone = await client.get(f"/tasks/{successor['id']}", headers=alice.headers)
+    assert gone.status_code == 404
 
 
 async def test_the_series_ends_at_recurrence_until(client: AsyncClient, alice: Account) -> None:

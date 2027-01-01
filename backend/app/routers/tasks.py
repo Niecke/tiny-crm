@@ -148,6 +148,25 @@ async def _spawn_next_occurrence(session: AsyncSession, task: Task) -> Task | No
     return successor
 
 
+async def _withdraw_next_occurrence(session: AsyncSession, task: Task) -> None:
+    """Take back the instance that completing `task` spawned, now it is open again.
+
+    Otherwise a mis-tap leaves the series with two open tasks. Only a successor
+    nobody has touched goes: one that was edited, completed or archived stays,
+    and `_spawn_next_occurrence` then creates no second one.
+    """
+    successors = await session.scalars(
+        select(Task)
+        .where(Task.recurrence_parent_id == task.id, Task.user_id == task.user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    for successor in successors.all():
+        if successor.version == 1 and not successor.done and successor.archived_at is None:
+            await erase_history(session, successor)
+            await session.delete(successor)
+
+
 @router.get("/", response_model=Page[TaskRead])
 async def list_tasks(
     skip: int = Query(default=0, ge=0),
@@ -309,6 +328,8 @@ async def apply_update(
         await _mark_profile_reviewed(session, task)
         successor = await _spawn_next_occurrence(session, task)
         progress = await sequences.complete_for_task(session, user, task)
+    elif was_done and not task.done:
+        await _withdraw_next_occurrence(session, task)
     return task, successor, progress
 
 
