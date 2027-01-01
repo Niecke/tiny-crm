@@ -16,8 +16,9 @@ export function TasksPanel({ organizationId, now }: { organizationId: string; no
   const tasks = useQuery({ ...organizationTasksQuery(api, organizationId, page), refetchOnMount: false })
   const { toggle, pendingId, error: toggleError, repeated, sequence } = useToggleDone(api, organizationId)
 
-  // Ticking off the last row of the last page leaves nothing to show on it.
-  if (page > 1 && !tasks.isPlaceholderData && tasks.data?.items.length === 0) setPage(page - 1)
+  // Ticking off the last row of the last page leaves nothing to show on it. Not
+  // while fetching: a cached empty page may have tasks again by now.
+  if (page > 1 && !tasks.isFetching && tasks.data?.items.length === 0) setPage(page - 1)
 
   return (
     <>

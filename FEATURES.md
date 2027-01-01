@@ -758,7 +758,7 @@ when the server actually created one, so the UI never guesses.
 
 **Filters.** `?search` (title, contact name — #269) · `?include_done` · the three link filters ·
 `?organization_id` (tasks about the organization's contacts, about its live
-deals, including contacts' deals without an organization, or about an
+deals, including contacts' deals without an organization, or about a live
 interaction linked to it) ·
 `?due_before` (exclusive) · `?due_after` (inclusive; after `due_before` is a 422) — both with a UTC offset, a naive time is a 422 · `?tag` (see Tags).
 Ordering is due date ascending NULLs last, so overdue floats to the top.

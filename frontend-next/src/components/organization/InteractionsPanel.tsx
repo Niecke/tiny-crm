@@ -37,7 +37,14 @@ export function InteractionsPanel({ organizationId, now }: { organizationId: str
         <p className="muted">Nothing logged yet.</p>
       ) : (
         <>
-          <InteractionList items={interactions.data.items} onToggle={toggle} pendingId={pendingId} now={now} compact />
+          <InteractionList
+            items={interactions.data.items}
+            onToggle={toggle}
+            pendingId={pendingId}
+            now={now}
+            compact
+            followUpOrganizationId={organizationId}
+          />
           <Pagination
             page={page}
             pageSize={PAGE_SIZE}

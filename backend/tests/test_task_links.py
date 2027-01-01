@@ -392,6 +392,24 @@ async def test_an_archived_deal_brings_no_tasks_to_its_organization(
     assert response.json()["total"] == 0
 
 
+async def test_an_archived_interaction_brings_no_tasks_to_its_organization(
+    client: AsyncClient, alice: Account
+) -> None:
+    acme = await create_resource(client, alice, "/organizations/", {"name": "ACME"})
+    letter = await create_resource(
+        client,
+        alice,
+        "/interactions/",
+        {"subject": "Letter", "occurred_at": OCCURRED_AT, "organization_ids": [acme["id"]]},
+    )
+    await _task(client, alice, "Call about the letter", interaction_id=letter["id"])
+    archived = await client.post(f"/interactions/{letter['id']}/archive", headers=alice.headers)
+    assert archived.status_code == 200
+
+    response = await client.get(f"/tasks/?organization_id={acme['id']}", headers=alice.headers)
+    assert response.json()["total"] == 0
+
+
 async def test_another_users_organization_lists_no_tasks(
     client: AsyncClient, alice: Account, bob: Account
 ) -> None:

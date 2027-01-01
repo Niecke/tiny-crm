@@ -202,10 +202,14 @@ async def list_tasks(
         query = query.where(
             or_(
                 Task.contact_id.in_(people_of(organization_id, user.id)),
-                # Live deals only: an archived one is not on the organization's
-                # Deals tab, so it brings no tasks with it.
+                # Live deals and interactions only: an archived one is not on the
+                # organization's tabs, so it brings no tasks with it.
                 Task.deal_id.in_(deals_of(organization_id, user.id).where(live(Deal))),
-                Task.interaction_id.in_(logged_on(organization_id)),
+                Task.interaction_id.in_(
+                    select(Interaction.id).where(
+                        Interaction.id.in_(logged_on(organization_id)), live(Interaction)
+                    )
+                ),
             )
         )
     if profile_id is not None:

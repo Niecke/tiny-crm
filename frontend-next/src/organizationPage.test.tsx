@@ -74,7 +74,7 @@ function renderPage(search = '') {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
-  return router
+  return Object.assign(router, { queryClient })
 }
 
 const loaded = () => screen.findByRole('heading', { level: 1, name: 'ACME' }, wait)
@@ -203,6 +203,68 @@ describe('organization page', () => {
       await countsOn('Tasks', 0)
       expect(screen.getByText(/Repeated: “Send the offer” is due again/)).toBeInTheDocument()
       expect(sent).toEqual([{ done: true }])
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'an emptied second page steps back, and is reachable once it has tasks again',
+    async () => {
+      fakeApi()
+      let total = 26
+      server.use(
+        http.get('/tasks/', ({ request, response }) => {
+          const second = new URL(request.url).searchParams.get('skip') === '25'
+          const items = second ? (total > 25 ? [task({ id: 'task-26', title: 'The last one' })] : []) : [task()]
+          return response(200).json(page(items, total))
+        }),
+        http.patch('/tasks/{task_id}', ({ response }) => {
+          total = 25
+          return response(200).json({ ...task({ id: 'task-26', done: true }), next_occurrence: null })
+        }),
+      )
+      const { queryClient } = renderPage('?tab=tasks')
+      await loaded()
+      await userEvent.click(await screen.findByRole('button', { name: /Next/ }, wait))
+      await userEvent.click(await screen.findByRole('checkbox', { name: 'Mark “The last one” as done' }, wait))
+      expect(await screen.findByRole('checkbox', { name: 'Mark “Send the offer” as done' }, wait)).toBeInTheDocument()
+
+      // Another task is added; away and back, as the user would see it.
+      total = 26
+      await openTab('Deals')
+      await queryClient.invalidateQueries({ queryKey: ['tasks'] })
+      await openTab('Tasks')
+      await countsOn('Tasks', 26)
+      await userEvent.click(await screen.findByRole('button', { name: /Next/ }, wait))
+      expect(await screen.findByRole('checkbox', { name: 'Mark “The last one” as done' }, wait)).toBeInTheDocument()
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'a follow-up goes to the contact who belongs to the organization',
+    async () => {
+      fakeApi()
+      server.use(
+        http.get('/interactions/', ({ response }) =>
+          response(200).json(page([interaction({ contact_ids: ['outsider', 'contact-1'] })])),
+        ),
+        http.get('/contacts/{contact_id}', ({ params, response }) =>
+          response(200).json(
+            contact({
+              id: params.contact_id,
+              organization_id: params.contact_id === 'contact-1' ? 'org-1' : 'org-2',
+            }),
+          ),
+        ),
+      )
+      renderPage('?tab=interactions')
+      await loaded()
+      await waitFor(
+        () =>
+          expect(screen.getByRole('link', { name: 'Follow up' }).getAttribute('href')).toContain('contactId=contact-1'),
+        wait,
+      )
     },
     TIMEOUT,
   )
