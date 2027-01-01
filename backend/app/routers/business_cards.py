@@ -47,6 +47,7 @@ from app.card_limits import card_limits
 from app.config import settings
 from app.db import get_session, one_at_a_time
 from app.jobs.business_cards import read_business_card
+from app.leads import FREEMAIL_HOSTS
 from app.models.business_card import BusinessCardScanRow
 from app.models.contact import Contact
 from app.models.organization import Organization
@@ -72,31 +73,6 @@ from app.schemas.contact import ContactRead
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/business-cards", tags=["business-cards"])
-
-# Mailbox providers: an address there says nothing about the company.
-_FREEMAIL = frozenset(
-    {
-        "gmail.com",
-        "googlemail.com",
-        "outlook.com",
-        "hotmail.com",
-        "live.com",
-        "yahoo.com",
-        "icloud.com",
-        "me.com",
-        "proton.me",
-        "protonmail.com",
-        "gmx.at",
-        "gmx.de",
-        "gmx.net",
-        "web.de",
-        "t-online.de",
-        "aon.at",
-        "a1.net",
-        "mail.com",
-    }
-)
-
 
 # Two photos of MAX_IMAGE_BYTES, and the default for the rest of the form.
 MAX_PHOTOS_BODY_BYTES = 2 * MAX_IMAGE_BYTES + DEFAULT_MAX_BODY_BYTES
@@ -182,7 +158,7 @@ def company_domain(reading: CardReading) -> str | None:
         address = _clean(address)
         if address and "@" in address:
             domain = normalise_domain(address.rsplit("@", 1)[1])
-            if domain and domain not in _FREEMAIL:
+            if domain and domain not in FREEMAIL_HOSTS:
                 return domain
     return None
 

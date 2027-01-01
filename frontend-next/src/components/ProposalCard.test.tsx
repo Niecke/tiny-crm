@@ -20,6 +20,7 @@ const update: ProposalRead = {
   target_id: 'o1',
   entity_id: null,
   depends_on: [],
+  field_sources: {},
   proposed_payload: { notes: `${notes}\n\nAdded.`, city: 'Vienna' },
   reason: 'Refresh the notes',
   status: 'pending',
@@ -195,6 +196,7 @@ describe('ProposalCard sequence enrollment', () => {
     target_id: null,
     entity_id: null,
     depends_on: [],
+    field_sources: {},
     proposed_payload: { sequence_template_id: 't1', deal_id: 'd1' },
     reason: 'Start the outreach',
     status: 'pending',
@@ -362,5 +364,51 @@ describe('ProposalCard project', () => {
     const task = { ...project, entity_type: 'task', proposed_payload: { title: 'Ship', project_ids: ['pr1'] } }
     const payload = await editAndSave(task as ProposalRead)
     expect(payload).toMatchObject({ title: 'Ship', project_ids: ['pr1'] })
+  })
+})
+
+describe('ProposalCard sources', () => {
+  const url = 'https://www.acp-gruppe.com/impressum'
+  const researched = {
+    ...update,
+    source: 'research',
+    proposed_payload: { phone: '+43-1-89193-0', industry: 'IT' },
+    current: { version: 1, phone: null, industry: null },
+    field_sources: { phone: { url, verified: true }, industry: { url, verified: false } },
+  } as ProposalRead
+
+  const show = (proposal: ProposalRead) =>
+    render(
+      <ul>
+        <ProposalCard proposal={proposal} labels={{}} onApprove={() => {}} onReject={() => {}} />
+      </ul>,
+    )
+
+  test('links each value of an update to its page', () => {
+    show(researched)
+    const links = screen.getAllByRole('link', { name: 'www.acp-gruppe.com/impressum' })
+    expect(links).toHaveLength(2)
+    expect(links[0]).toHaveAttribute('href', url)
+    expect(links[0]).toHaveAttribute('target', '_blank')
+    expect(links[0]).toHaveAttribute('rel', 'noreferrer')
+    expect(links[0]).toHaveAttribute('title', url)
+    expect(links[0].closest('td')).toHaveTextContent('+43-1-89193-0Source: www.acp-gruppe.com/impressum')
+    expect(links[1].closest('td')).toHaveTextContent('ITDerived from:')
+  })
+
+  test('links the values of a create', () => {
+    show({ ...researched, action: 'create', target_id: null, current: null } as ProposalRead)
+    expect(screen.getAllByRole('link', { name: 'www.acp-gruppe.com/impressum' })).toHaveLength(2)
+  })
+
+  test('has no link without sources', () => {
+    show(update)
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Source:/)).not.toBeInTheDocument()
+  })
+
+  test('has no link for a value the reviewer changed', () => {
+    show({ ...researched, applied_payload: { phone: '+43 1 1', industry: 'IT' } } as ProposalRead)
+    expect(screen.getAllByRole('link')).toHaveLength(1)
   })
 })

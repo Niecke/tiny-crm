@@ -17289,6 +17289,25 @@
         "title": "FieldChange",
         "description": "One field's value before and after, as JSON holds it.\n\nAmounts come back as strings and dates as ISO 8601, the same spelling the\nrecord itself uses. Link lists (`contact_ids`, ...) are sorted id lists."
       },
+      "FieldSource": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "verified": {
+            "type": "boolean",
+            "title": "Verified"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "verified"
+        ],
+        "title": "FieldSource",
+        "description": "The web page a value of a research proposal comes from."
+      },
       "GoogleConnect": {
         "properties": {
           "authorization_url": {
@@ -22948,6 +22967,14 @@
           "reason": {
             "type": "string",
             "title": "Reason"
+          },
+          "field_sources": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FieldSource"
+            },
+            "type": "object",
+            "title": "Field Sources",
+            "default": {}
           },
           "status": {
             "type": "string",
