@@ -3696,6 +3696,16 @@
             }
           },
           {
+            "name": "include_contacts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Contacts"
+            }
+          },
+          {
             "name": "stalled",
             "in": "query",
             "required": false,
@@ -3734,7 +3744,8 @@
                 {
                   "enum": [
                     "expected_close_date",
-                    "stage_changed_at"
+                    "stage_changed_at",
+                    "open_first"
                   ],
                   "type": "string"
                 },
@@ -5410,6 +5421,23 @@
             }
           },
           {
+            "name": "organization_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Organization Id"
+            }
+          },
+          {
             "name": "profile_id",
             "in": "query",
             "required": false,
@@ -6909,7 +6937,7 @@
           "interactions"
         ],
         "summary": "List Interactions",
-        "description": "List interactions, newest first.\n\n`upcoming=true` returns only planned (future) entries, oldest first so the\nnext appointment comes up top; `upcoming=false` returns only the past log.\n`occurred_after` / `occurred_before` bound `occurred_at` inclusively.\n`unlinked=true` returns only interactions without any link.\n`direction` keeps only outbound, inbound or internal interactions.",
+        "description": "List interactions, newest first.\n\n`upcoming=true` returns only planned (future) entries, oldest first so the\nnext appointment comes up top; `upcoming=false` returns only the past log.\n`occurred_after` / `occurred_before` bound `occurred_at` inclusively.\n`unlinked=true` returns only interactions without any link.\n`direction` keeps only outbound, inbound or internal interactions.\n`include_contacts=true`, with `organization_id`, also returns what is linked\nonly to one of the organization's contacts, each entry once.",
         "operationId": "list_interactions_interactions__get",
         "security": [
           {
@@ -6988,6 +7016,16 @@
                 }
               ],
               "title": "Organization Id"
+            }
+          },
+          {
+            "name": "include_contacts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Contacts"
             }
           },
           {

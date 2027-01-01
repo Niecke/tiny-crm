@@ -314,3 +314,90 @@ async def test_a_repeating_task_carries_its_links_to_the_next_instance(
     assert successor["contact_name"] == "Maria"
     assert successor["deal_id"] == deal["id"]
     assert successor["done"] is False
+
+
+async def _task(client: AsyncClient, account: Account, title: str, **links: Any) -> str:
+    task = await create_resource(client, account, "/tasks/", {"title": title, **links})
+    return str(task["id"])
+
+
+async def _organization_with_tasks(client: AsyncClient, account: Account) -> tuple[str, str]:
+    """ACME with one task per way of belonging to it, one that matches twice and
+    one unrelated. Returns the organization's id and the contact task's."""
+    acme = await create_resource(client, account, "/organizations/", {"name": "ACME"})
+    ada = await create_resource(
+        client, account, "/contacts/", {"name": "Ada", "organization_id": acme["id"]}
+    )
+    own_deal = await create_resource(
+        client, account, "/deals/", {"title": "Of ACME", "organization_id": acme["id"]}
+    )
+    adas_deal = await create_resource(
+        client, account, "/deals/", {"title": "Of Ada", "contact_id": ada["id"]}
+    )
+    letter = await create_resource(
+        client,
+        account,
+        "/interactions/",
+        {"subject": "Letter", "occurred_at": OCCURRED_AT, "organization_ids": [acme["id"]]},
+    )
+    about_ada = await _task(client, account, "Via contact", contact_id=ada["id"])
+    await _task(client, account, "Via deal", deal_id=own_deal["id"])
+    await _task(client, account, "Via contact's deal", deal_id=adas_deal["id"])
+    await _task(client, account, "Via interaction", interaction_id=letter["id"])
+    await _task(client, account, "Twice", contact_id=ada["id"], deal_id=own_deal["id"])
+    await _task(client, account, "Unrelated")
+    return acme["id"], about_ada
+
+
+_ACME_TASKS = ["Twice", "Via contact", "Via contact's deal", "Via deal", "Via interaction"]
+
+
+async def test_tasks_of_an_organization(client: AsyncClient, alice: Account) -> None:
+    acme, about_ada = await _organization_with_tasks(client, alice)
+
+    async def titles(query: str = "") -> list[str]:
+        response = await client.get(f"/tasks/?organization_id={acme}{query}", headers=alice.headers)
+        assert response.status_code == 200, response.text
+        page = response.json()
+        assert page["total"] == len(page["items"])
+        return sorted(task["title"] for task in page["items"])
+
+    assert await titles() == _ACME_TASKS
+    # Search joins the contact table itself, which the subquery must not pick up.
+    assert await titles("&search=Ada") == ["Twice", "Via contact"]
+
+    done = await client.patch(f"/tasks/{about_ada}", json={"done": True}, headers=alice.headers)
+    assert done.status_code == 200
+    assert "Via contact" not in await titles()
+    assert "Via contact" in await titles("&include_done=true")
+
+    archived = await client.post(f"/tasks/{about_ada}/archive", headers=alice.headers)
+    assert archived.status_code == 200
+    assert "Via contact" not in await titles("&include_done=true")
+
+
+async def test_an_archived_deal_brings_no_tasks_to_its_organization(
+    client: AsyncClient, alice: Account
+) -> None:
+    acme = await create_resource(client, alice, "/organizations/", {"name": "ACME"})
+    deal = await create_resource(
+        client, alice, "/deals/", {"title": "Dropped", "organization_id": acme["id"]}
+    )
+    await _task(client, alice, "On the dropped deal", deal_id=deal["id"])
+    archived = await client.post(f"/deals/{deal['id']}/archive", headers=alice.headers)
+    assert archived.status_code == 200
+
+    response = await client.get(f"/tasks/?organization_id={acme['id']}", headers=alice.headers)
+
+    assert response.json()["total"] == 0
+
+
+async def test_another_users_organization_lists_no_tasks(
+    client: AsyncClient, alice: Account, bob: Account
+) -> None:
+    acme, _ = await _organization_with_tasks(client, alice)
+
+    response = await client.get(f"/tasks/?organization_id={acme}", headers=bob.headers)
+
+    assert response.json()["items"] == []
+    assert response.json()["total"] == 0

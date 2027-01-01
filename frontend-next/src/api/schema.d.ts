@@ -1811,6 +1811,8 @@ export interface paths {
          *     `occurred_after` / `occurred_before` bound `occurred_at` inclusively.
          *     `unlinked=true` returns only interactions without any link.
          *     `direction` keeps only outbound, inbound or internal interactions.
+         *     `include_contacts=true`, with `organization_id`, also returns what is linked
+         *     only to one of the organization's contacts, each entry once.
          */
         get: operations["list_interactions_interactions__get"];
         put?: never;
@@ -10298,10 +10300,11 @@ export interface operations {
                 status?: ("open" | "active" | "won" | "finished") | null;
                 contact_id?: string | null;
                 organization_id?: string | null;
+                include_contacts?: boolean;
                 stalled?: boolean;
                 overdue?: boolean;
                 revisit?: boolean;
-                sort?: ("expected_close_date" | "stage_changed_at") | null;
+                sort?: ("expected_close_date" | "stage_changed_at" | "open_first") | null;
                 kind?: ("direct" | "tender") | null;
                 archived?: boolean;
             };
@@ -11268,6 +11271,7 @@ export interface operations {
                 contact_id?: string | null;
                 deal_id?: string | null;
                 interaction_id?: string | null;
+                organization_id?: string | null;
                 profile_id?: string | null;
                 due_before?: string | null;
                 due_after?: string | null;
@@ -12102,6 +12106,7 @@ export interface operations {
                 search?: string | null;
                 contact_id?: string | null;
                 organization_id?: string | null;
+                include_contacts?: boolean;
                 deal_id?: string | null;
                 project_id?: string | null;
                 kind?: ("call" | "meeting" | "event" | "email" | "letter" | "note" | "other") | null;
