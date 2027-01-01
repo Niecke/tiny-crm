@@ -3919,6 +3919,13 @@ textarea.input {
   overflow-wrap: anywhere;
 }
 
+/* Under a researched value; a long address wraps instead of widening the cell.
+   The weight of a changed row is the value's, not the link's. */
+.proposal-source {
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
 .proposal-diff {
   width: 100%;
   margin: var(--space-3) 0;

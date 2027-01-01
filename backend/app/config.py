@@ -239,7 +239,8 @@ class Settings(BaseSettings):
     research_encryption_key: str | None = None
     # A user's LLM URL is called by this server. By default it must be https and
     # resolve to public addresses only; on, a local Ollama or vLLM (and plain
-    # http) is allowed.
+    # http) is allowed. It does not apply to the web pages research reads: those
+    # are always https on a public address.
     research_allow_private_hosts: bool = False
     # AI evaluation of filed mails (app/mail_ai.py, #549). Off unless switched
     # on and given a key; only the worker needs the key, the API only shows that
