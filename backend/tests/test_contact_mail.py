@@ -15,6 +15,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import mail_sending
 from app.auth.users import User
 from app.config import settings
 from app.db import one_at_a_time, try_one_at_a_time
@@ -147,6 +148,52 @@ async def test_sending_turned_off_or_google_disconnected_refuses(box: Mailbox) -
 
     await box.client.delete("/google/connection", headers=box.account.headers)
     await refused(box, await send(box, anna), 409)
+
+
+@pytest.mark.parametrize("path", ["/google/sending", "/google/connection"])
+async def test_a_waiting_mail_is_not_sent_once_sending_is_off(
+    box: Mailbox, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    anna = await contact(box)
+    waiting = asyncio.Event()
+
+    async def wait_for_lock(session: AsyncSession, key: str) -> None:
+        waiting.set()
+        await one_at_a_time(session, key)
+
+    monkeypatch.setattr(mail_sending, "one_at_a_time", wait_for_lock)
+    async with box.sessions() as holder:
+        await one_at_a_time(holder, filing_lock(box.account.id))
+        sending = asyncio.create_task(send(box, anna))
+        await asyncio.wait_for(waiting.wait(), timeout=5)
+        off = await box.client.delete(path, headers=box.account.headers)
+        assert off.status_code == 204, off.text
+        await holder.rollback()
+
+    await refused(box, await asyncio.wait_for(sending, timeout=5), 409)
+
+
+@pytest.mark.parametrize("path", ["/google/sending", "/google/connection"])
+async def test_turning_sending_off_waits_for_a_mail_going_out(
+    box: Mailbox, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    anna = await contact(box)
+    gmail_send = box.gmail.send
+    turning_off: list[asyncio.Task[Response]] = []
+
+    async def turned_off_meanwhile(access: str, raw: bytes) -> str:
+        off = asyncio.create_task(box.client.delete(path, headers=box.account.headers))
+        turning_off.append(off)
+        done, _ = await asyncio.wait({off}, timeout=0.5)
+        assert not done
+        return await gmail_send(access, raw)
+
+    monkeypatch.setattr(box.gmail, "send", turned_off_meanwhile)
+
+    response = await send(box, anna)
+
+    assert response.status_code == 201, response.text
+    assert (await asyncio.wait_for(turning_off[0], timeout=5)).status_code == 204
 
 
 @pytest.mark.parametrize(

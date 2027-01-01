@@ -47,6 +47,25 @@ class SentNotFiled(RuntimeError):
     """The mail went out, but saving its interaction failed."""
 
 
+def _sending_off() -> HTTPException:
+    return HTTPException(
+        status_code=409, detail="Turn on sending mail under Account → Google first"
+    )
+
+
+async def _require_still_on(session: AsyncSession, account_id: UUID) -> None:
+    """Refuse if sending was turned off, or Google disconnected, since the
+    request began. The row stays locked until the transaction ends, so either
+    of those waits for a mail that is going out."""
+    still_on = await session.scalar(
+        select(GoogleAccount.mail_sending)
+        .where(GoogleAccount.id == account_id)
+        .with_for_update(read=True)
+    )
+    if not still_on:
+        raise _sending_off()
+
+
 def _address(address: str, name: str = "") -> Address:
     # A non-ASCII domain would go out as an encoded word, which is no address.
     if not address.isascii():
@@ -103,9 +122,7 @@ async def send_to_contact(
     user_id: UUID = user.id
     account = await session.scalar(select(GoogleAccount).where(GoogleAccount.user_id == user_id))
     if account is None or not account.mail_sending:
-        raise HTTPException(
-            status_code=409, detail="Turn on sending mail under Account → Google first"
-        )
+        raise _sending_off()
     require_live(contact, "Contact")
     _require_may_email(contact)
     to = _own_address(contact, body.to)
@@ -153,6 +170,9 @@ async def send_to_contact(
             ),
             user,
         )
+        # Read again: the calls and the wait above take time. Locked last, after
+        # the rows the interaction writes.
+        await _require_still_on(session, account.id)
         message_id = await gmail.send(access, raw)
     except BaseException:
         await session.rollback()
