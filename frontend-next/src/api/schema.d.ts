@@ -1171,6 +1171,11 @@ export interface paths {
          *     Its own endpoint rather than a PATCH field because moving stage is the one
          *     edit with consequences — it stamps `closed_at`, pins the probability and
          *     takes the lost reason, category and revisit date — and because it is what a kanban drag calls.
+         *
+         *     A move to won or lost may also complete some of the deal's open tasks
+         *     (`complete_task_ids`), in the same transaction: either both happen or
+         *     neither. Each is completed as if ticked off; tasks already done or
+         *     archived are left alone rather than refusing the move.
          */
         post: operations["change_stage_deals__deal_id__stage_post"];
         delete?: never;
@@ -4755,6 +4760,8 @@ export interface components {
             lost_category?: ("price" | "timing" | "scope" | "competitor" | "no_response" | "other") | null;
             /** Revisit At */
             revisit_at?: string | null;
+            /** Complete Task Ids */
+            complete_task_ids?: string[] | null;
         };
         /** DealUpdate */
         DealUpdate: {

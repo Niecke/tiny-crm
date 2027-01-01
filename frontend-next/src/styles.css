@@ -1655,6 +1655,13 @@ a {
   gap: var(--space-3);
 }
 
+/* The open tasks offered for completion when a deal is won or lost. */
+.close-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
 .quick-saved {
   display: flex;
   align-items: center;
