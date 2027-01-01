@@ -16,7 +16,7 @@ export function ForecastPanel({ forecast }: { forecast: CurrencyForecast[] }) {
       {forecast.length === 0 && <p className="muted">No deals in play.</p>}
       {forecast.map(({ currency, buckets }) => (
         <div key={currency} className="numbers-scroll">
-          <table className="numbers-table">
+          <table className="numbers-table forecast-table">
             <caption>{currency}</caption>
             <thead>
               <tr>
