@@ -61,6 +61,14 @@ class ProposalSubmitted(BaseModel):
     entity_id: UUID | None = None
 
 
+class FieldSource(BaseModel):
+    """The web page a value of a research proposal comes from."""
+
+    url: str
+    # False where the page is only cited, not searched for the value.
+    verified: bool
+
+
 class ProposalRead(BaseModel):
     id: UUID
     entity_type: EntityType
@@ -75,6 +83,8 @@ class ProposalRead(BaseModel):
     # What was applied, when the reviewer edited the proposal before approving.
     applied_payload: dict[str, Any] | None = None
     reason: str
+    # Per proposed field; only research fills it (#707).
+    field_sources: dict[str, FieldSource] = {}
     status: ProposalStatus
     rejection_reason: str | None = None
     created_at: datetime

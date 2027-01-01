@@ -16,7 +16,15 @@ import type {
 import { formatDateTime } from '../format'
 import { categoryLabel, verdictLabel } from '../leads'
 import { safeUrl } from '../watches'
-import { type Approval, actionTitle, diffRows, fieldLabel, targetRecord } from '../proposals'
+import {
+  type Approval,
+  type FieldSource,
+  actionTitle,
+  diffRows,
+  fieldLabel,
+  shortUrl,
+  targetRecord,
+} from '../proposals'
 import { ContactForm } from './ContactForm'
 import { DealForm } from './DealForm'
 import { InteractionForm } from './InteractionForm'
@@ -192,7 +200,10 @@ function ProposalBody({ proposal, labels }: { proposal: ProposalRead; labels: La
         {rows.map((row) => (
           <div key={row.field}>
             <dt>{row.field}</dt>
-            <dd>{row.proposed}</dd>
+            <dd>
+              {row.proposed}
+              <SourceLink source={row.source} />
+            </dd>
           </div>
         ))}
       </dl>
@@ -217,11 +228,28 @@ function ProposalBody({ proposal, labels }: { proposal: ProposalRead; labels: La
           <tr key={row.field} data-changed={row.changed || undefined}>
             <th scope="row" title={row.field}>{row.field}</th>
             <td data-label="Current">{row.current}</td>
-            <td data-label="Proposed">{row.proposed}</td>
+            <td data-label="Proposed">
+              {row.proposed}
+              <SourceLink source={row.source} />
+            </td>
           </tr>
         ))}
       </tbody>
     </table>
+  )
+}
+
+// Where a researched value was read, to check it with one click. A
+// classification is not on the page as such, only derived from it.
+function SourceLink({ source }: { source?: FieldSource }) {
+  if (!source) return null
+  return (
+    <div className="proposal-source muted small">
+      {source.verified ? 'Source' : 'Derived from'}:{' '}
+      <a href={safeUrl(source.url)} target="_blank" rel="noreferrer" title={source.url}>
+        {shortUrl(source.url)}
+      </a>
+    </div>
   )
 }
 

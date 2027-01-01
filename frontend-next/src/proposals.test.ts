@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { ProposalRead } from './api/types'
-import { actionTitle, diffRows, fieldLabel, formatValue } from './proposals'
+import { actionTitle, diffRows, fieldLabel, formatValue, shortUrl } from './proposals'
 
 const proposal = (over: Partial<ProposalRead>): ProposalRead => ({
   id: 'p1',
@@ -12,6 +12,7 @@ const proposal = (over: Partial<ProposalRead>): ProposalRead => ({
   proposed_payload: {},
   applied_payload: null,
   reason: 'why',
+  field_sources: {},
   status: 'pending',
   rejection_reason: null,
   created_at: '2026-11-16T10:00:00Z',
@@ -160,5 +161,40 @@ describe('approvals route', () => {
     const validate = Route.options.validateSearch as unknown as { parse: (s: unknown) => { status?: string } }
     expect(validate.parse({ status: 'invalid' }).status).toBe('invalid')
     expect(validate.parse({ status: 'bogus' }).status).toBeUndefined()
+  })
+})
+
+describe('sources of researched values', () => {
+  const source = { url: 'https://www.acp-gruppe.com/impressum', verified: true }
+  const researched = {
+    proposed_payload: { phone: '+43-1-89193-0', city: 'Wien' },
+    field_sources: { phone: source },
+  }
+
+  test('come with their row, for an update and for a create', () => {
+    for (const over of [
+      { ...researched, current: { version: 1, phone: null, city: null } },
+      { ...researched, action: 'create' as const },
+    ]) {
+      expect(diffRows(proposal(over)).map((row) => row.source)).toEqual([source, undefined])
+    }
+  })
+
+  test('are not shown for a value the reviewer changed', () => {
+    const rows = diffRows(
+      proposal({ ...researched, applied_payload: { phone: '+43 1 1', city: 'Wien' } }),
+    )
+    expect(rows[0].source).toBeUndefined()
+  })
+
+  test('are shown for a value the reviewer kept', () => {
+    const rows = diffRows(proposal({ ...researched, applied_payload: { ...researched.proposed_payload } }))
+    expect(rows[0].source).toEqual(source)
+  })
+
+  test('a long address is cut, a short one loses only its scheme', () => {
+    expect(shortUrl(source.url)).toBe('www.acp-gruppe.com/impressum')
+    expect(shortUrl('https://acme.at/')).toBe('acme.at')
+    expect(shortUrl(`https://acme.at/${'a'.repeat(80)}`)).toHaveLength(48)
   })
 })

@@ -68,6 +68,7 @@ def _read(
         proposed_payload=proposal.proposed_payload,
         applied_payload=proposal.applied_payload,
         reason=proposal.reason,
+        field_sources=proposal.field_sources or {},
         status=cast(ProposalStatus, proposal.status),
         rejection_reason=proposal.rejection_reason,
         created_at=proposal.created_at,

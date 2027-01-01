@@ -23,6 +23,7 @@ from app.models.business_card import BusinessCardScanRow
 from app.models.lead import LeadBlock, LeadCandidate
 from app.models.letter_sender import CompanySettings, UserLetterSender
 from app.models.paperless import PaperlessHandover
+from app.models.proposal import AgentProposal
 from app.models.research import ResearchSettings
 from app.routers import documents
 from tests.conftest import Account, create_resource
@@ -233,6 +234,33 @@ async def test_watch_checks_proposals_and_profile_are_exported(
     manifest = _read(archive, "manifest.json")
     assert manifest["user_id"] == str(alice.id)
     assert manifest["counts"]["watch_checks"] == 1
+
+
+async def test_the_sources_of_a_research_proposal_are_exported(
+    client: AsyncClient,
+    alice: Account,
+    session_factory: async_sessionmaker[AsyncSession],
+    object_store: dict[str, bytes],
+) -> None:
+    sources = {"city": {"url": "https://acme.example/imprint", "verified": True}}
+    async with session_factory() as session:
+        session.add(
+            AgentProposal(
+                user_id=alice.id,
+                source="research",
+                entity_type="contact",
+                action="create",
+                proposed_payload={"name": "Maria", "city": "Vienna"},
+                field_sources=sources,
+                reason="Automated AI web research",
+            )
+        )
+        await session.commit()
+
+    archive = await _download(client, alice)
+
+    (row,) = _read(archive, "proposals.json")
+    assert row["field_sources"] == sources
 
 
 async def test_another_users_data_never_appears(
