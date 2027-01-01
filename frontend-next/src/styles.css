@@ -3467,6 +3467,11 @@ textarea.input {
     text-decoration: none;
   }
 
+  /* The blocked-email link scrolls here: land below the sticky top bar. */
+  #first-contact {
+    scroll-margin-top: calc(var(--space-6) * 2);
+  }
+
   .dashboard {
     grid-template-columns: minmax(0, 1fr);
   }
