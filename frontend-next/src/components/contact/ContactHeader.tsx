@@ -5,6 +5,7 @@ import { archiveContact, contactQuery, deleteContact, exportContactVcard, restor
 import type { FileRoutesById } from '../../routeTree.gen'
 import { useArchive } from '../../useArchive'
 import { ArchiveButton, ArchivedNotice } from '../Archive'
+import { WriteEmail } from '../ComposeMailDialog'
 import { MergeContactButton } from '../MergeContact'
 import { ResearchButton, ResearchStatus } from '../ResearchButton'
 import { Button } from '../ui/Button'
@@ -57,6 +58,7 @@ export function ContactHeader({ contact: c, filters }: { contact: ContactRead; f
         </div>
         {!c.archived_at && (
           <div className="header-actions">
+            <WriteEmail contact={c} />
             {/* Records a mail already written, so not gated like mailto: (#125). */}
             <Link to="/interactions/new" search={{ contactId: c.id, log: 'email' }} className="button button-quiet">
               Log this email

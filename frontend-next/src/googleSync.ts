@@ -1,9 +1,13 @@
-import { queryOptions } from '@tanstack/react-query'
-import { type Api, unwrap } from './api/client'
+import { type QueryClient, queryOptions } from '@tanstack/react-query'
+import { type Api, ApiError, unwrap } from './api/client'
 import type { components } from './api/schema'
+import { invalidateContacts } from './contacts'
+import { invalidateDeals } from './deals'
+import { invalidateInteractions } from './interactions'
+import { invalidateTasks } from './tasks'
 
 // The Google connection: two-way sync with Google Contacts
-// (backend/app/google_sync.py) and Gmail reading.
+// (backend/app/google_sync.py), Gmail reading and sending.
 export type SyncReport = components['schemas']['SyncReport']
 
 // What the sync tags a CRM contact with when its Google contact is deleted or
@@ -21,12 +25,42 @@ export const googleStatusQuery = (api: Api) =>
     queryFn: () => unwrap(api.GET('/google/status')),
   })
 
-// With `mail`, Google is asked to allow reading Gmail as well.
-export const googleConnectUrl = async (api: Api, mail = false) =>
-  (await unwrap(api.GET('/google/connect', { params: { query: { mail } } }))).authorization_url
+// What Google is asked to allow on top of the contacts: reading Gmail, or
+// sending through it.
+export type MailPermission = 'read' | 'send'
+
+export const googleConnectUrl = async (api: Api, permission?: MailPermission) => {
+  const query = { mail: permission === 'read', send: permission === 'send' }
+  return (await unwrap(api.GET('/google/connect', { params: { query } }))).authorization_url
+}
 
 // Stops mail reading (backend/app/gmail_sync.py). Filed mails stay.
 export const turnOffMail = (api: Api) => unwrap(api.DELETE('/google/mail'))
+
+// Makes the server refuse to send (backend/app/mail_sending.py).
+export const turnOffSending = (api: Api) => unwrap(api.DELETE('/google/sending'))
+
+// Sends a mail from the connected address and files it on the contact.
+export async function sendContactMail(api: Api, contactId: string, body: components['schemas']['ContactMailCreate']) {
+  try {
+    return await unwrap(api.POST('/contacts/{contact_id}/mail', { params: { path: { contact_id: contactId } }, body }))
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    // No answer at all: the mail may be on its way.
+    throw new Error('No answer from tinyCRM. Check the Sent folder in Gmail before sending it again.', { cause: error })
+  }
+}
+
+// A sent mail is an interaction: it can move a deal, file a follow-up and
+// counts as the last contact.
+export const invalidateAfterMail = (queryClient: QueryClient) =>
+  Promise.all([
+    invalidateInteractions(queryClient),
+    invalidateContacts(queryClient),
+    invalidateDeals(queryClient),
+    invalidateTasks(queryClient),
+    queryClient.invalidateQueries({ queryKey: ['metrics'] }),
+  ])
 
 export const disconnectGoogle = (api: Api) => unwrap(api.DELETE('/google/connection'))
 
@@ -36,8 +70,8 @@ export const runGoogleSync = (api: Api, dryRun: boolean) =>
 export const confirmGoogleMatching = (api: Api) => unwrap(api.POST('/google/sync/confirm'))
 
 // The account page is where Google's consent screen sends the browser back to,
-// with ?google=connected, ?google=mail_denied, ?google=other_account or
-// ?google=error.
+// with ?google=connected, ?google=mail_denied, ?google=send_denied,
+// ?google=other_account or ?google=error.
 export function connectOutcome(google: string | undefined): { tone: 'success' | 'danger'; text: string } | null {
   if (google === 'connected') return { tone: 'success', text: 'Google is connected.' }
   if (google === 'mail_denied')
@@ -45,10 +79,15 @@ export function connectOutcome(google: string | undefined): { tone: 'success' | 
       tone: 'danger',
       text: 'Google is connected, but mail reading stays off: access to Gmail was not allowed. Turn it on again and tick the Gmail box.',
     }
+  if (google === 'send_denied')
+    return {
+      tone: 'danger',
+      text: 'Google is connected, but sending mail stays off: sending through Gmail was not allowed. Turn it on again and tick the Gmail box.',
+    }
   if (google === 'other_account')
     return {
       tone: 'danger',
-      text: 'Nothing changed: you chose a different Google account. To read mail, choose the connected one. To switch accounts, disconnect Google first.',
+      text: 'Nothing changed: you chose a different Google account. To read or send mail, choose the connected one. To switch accounts, disconnect Google first.',
     }
   if (google === 'error') return { tone: 'danger', text: 'Google was not connected. Nothing was stored — try again.' }
   return null
