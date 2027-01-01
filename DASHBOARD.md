@@ -63,6 +63,7 @@ the schema as it stands today.
 | Open pipeline value, per stage | `SUM(expected_value)` over `IN_PLAY_STAGES`, grouped by `stage` and `currency`, with the open-ended count per group. `draft` is open but not in play (#255): a letter that has not been sent is not pipeline, so groups A, B and D all start at `lead` |
 | Open deal count, per stage | `COUNT(*)` over the same — the shape of the funnel, which the value alone hides when one big deal dominates |
 | Weighted pipeline | `SUM(expected_value * effective_probability / 100)` over `IN_PLAY_STAGES`, per currency. `effective_probability` is the deal's typed `probability`, else its stage's default (#120: per user, starting from values recorded in the repo, applied when computed and never written into the deal), so the figure covers every deal in play. Each row says how many deals were `typed` and how many `defaulted` |
+| Forecast by expected close (#692) | The weighted pipeline's deals, per currency, split by `expected_close_date`: overdue (before today, as `?overdue=true`), the current month and the five after it, later, no date. Each bucket has `count`, `value`, `open_ended` and `weighted`, so the buckets add up to the per-stage figures (weighted to within rounding). Always as of now |
 | Committed but not delivered | `SUM(expected_value)` over `won` and `running` — work agreed and not yet finished. The figure that answers "can I take on another project" |
 
 ### B · Is it moving
@@ -268,7 +269,8 @@ dashboard".
 - **No forecasting or scoring.** Lead scoring is out of scope in
   [CONTRIBUTING.md](CONTRIBUTING.md) and stays out. The weighted pipeline in group A is
   arithmetic on a number the operator typed, which is a different thing from a
-  model guessing on their behalf.
+  model guessing on their behalf. The forecast by expected close month is the
+  same arithmetic, grouped by the date the operator typed.
 - **No targets or goals.** "€X this quarter" is a feature about feelings, and it
   turns every honest number on the page into a number someone is tempted to
   manage.
