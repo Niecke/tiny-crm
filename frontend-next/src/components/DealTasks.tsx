@@ -34,7 +34,16 @@ export function DealTasks({
         <Checkbox isSelected={showDone} onChange={onShowDoneChange}>
           Show done
         </Checkbox>
-        <Link to="/tasks/new" search={{ dealId: deal.id, dealTitle: deal.title }} className="button button-quiet">
+        <Link
+          to="/tasks/new"
+          search={{
+            dealId: deal.id,
+            dealTitle: deal.title,
+            contactId: deal.contact_id ?? undefined,
+            contactName: deal.contact_name ?? undefined,
+          }}
+          className="button button-quiet"
+        >
           Add task
         </Link>
       </div>
