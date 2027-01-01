@@ -39,6 +39,7 @@ from app.routers import (
     business_cards,
     calendar,
     calendar_feed,
+    contact_mail,
     contacts,
     deals,
     documents,
@@ -200,6 +201,7 @@ async def stale_write(request: Request, exc: StaleDataError) -> JSONResponse:
 
 
 app.include_router(contacts.router)
+app.include_router(contact_mail.router)
 app.include_router(notes.router)
 app.include_router(leads.router)
 app.include_router(proposals.router)

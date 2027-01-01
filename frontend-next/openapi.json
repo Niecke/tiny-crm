@@ -1018,6 +1018,65 @@
         }
       }
     },
+    "/contacts/{contact_id}/mail": {
+      "post": {
+        "tags": [
+          "contacts"
+        ],
+        "summary": "Send Contact Mail",
+        "description": "Send a plain-text mail from the connected Google address to one of the\ncontact's own addresses, and file it as an outbound email interaction.",
+        "operationId": "send_contact_mail_contacts__contact_id__mail_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "contact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Contact Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactMailCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InteractionRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/notes/": {
       "get": {
         "tags": [
@@ -2975,7 +3034,7 @@
           "google"
         ],
         "summary": "Google Connect",
-        "description": "The Google consent URL to send the browser to.\n\nAsks for contacts access, with ?mail=true also to read Gmail, offline (a\nrefresh token, for the CronJob), with the consent screen every time so a\nreconnect gets a fresh token too. With ?mail=true the connected account is\nnamed to Google, as only that one is accepted then. Sets a short-lived cookie the callback\nchecks the state against.",
+        "description": "The Google consent URL to send the browser to.\n\nAsks for contacts access, with ?mail=true also to read Gmail and with\n?send=true also to send through it, offline (a refresh token, for the\nCronJob), with the consent screen every time so a reconnect gets a fresh\ntoken too. With either, the connected account is named to Google, as only\nthat one is accepted then. Sets a short-lived cookie the callback checks\nthe state against.",
         "operationId": "google_connect_google_connect_get",
         "security": [
           {
@@ -2994,6 +3053,18 @@
               "title": "Mail"
             },
             "description": "Also ask to read Gmail."
+          },
+          {
+            "name": "send",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Also ask to send mail through Gmail.",
+              "default": false,
+              "title": "Send"
+            },
+            "description": "Also ask to send mail through Gmail."
           }
         ],
         "responses": {
@@ -3048,6 +3119,26 @@
         "summary": "Google Mail Off",
         "description": "Stop reading mail. Filed mails and the contacts sync stay, and so does\nwhat Google granted, until Google is disconnected.",
         "operationId": "google_mail_off_google_mail_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/google/sending": {
+      "delete": {
+        "tags": [
+          "google"
+        ],
+        "summary": "Google Sending Off",
+        "description": "Stop sending mail. The contacts sync and mail reading stay, and so does\nwhat Google granted, until Google is disconnected.",
+        "operationId": "google_sending_off_google_sending_delete",
         "responses": {
           "204": {
             "description": "Successful Response"
@@ -14734,6 +14825,57 @@
         ],
         "title": "ContactCreate"
       },
+      "ContactMailCreate": {
+        "properties": {
+          "to": {
+            "type": "string",
+            "title": "To"
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 255,
+            "title": "Subject"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 50000,
+            "title": "Text"
+          },
+          "deal_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deal Id"
+          },
+          "follow_up_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 365.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Follow Up Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "to",
+          "subject",
+          "text"
+        ],
+        "title": "ContactMailCreate",
+        "description": "A plain-text mail to one of a contact's own addresses (#625)."
+      },
       "ContactMerge": {
         "properties": {
           "duplicate_id": {
@@ -17509,6 +17651,11 @@
               "backfill_pending": 0,
               "ai_evaluation": false
             }
+          },
+          "mail_sending": {
+            "type": "boolean",
+            "title": "Mail Sending",
+            "default": false
           }
         },
         "type": "object",

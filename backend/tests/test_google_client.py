@@ -11,6 +11,7 @@ import pytest
 
 from app.google_client import (
     GMAIL_SCOPE,
+    GMAIL_SEND_SCOPE,
     EtagMismatch,
     GoogleApiError,
     GoogleAuthError,
@@ -72,6 +73,19 @@ def test_the_consent_url_adds_gmail_only_when_asked() -> None:
     }
     assert query["include_granted_scopes"] == ["true"]
     assert "login_hint" not in query
+
+
+def test_the_consent_url_adds_sending_only_when_asked() -> None:
+    client = _client(lambda r: httpx2.Response(500))
+
+    def scopes(url: str) -> set[str]:
+        return set(parse_qs(urlsplit(url).query)["scope"][0].split())
+
+    assert GMAIL_SEND_SCOPE not in scopes(client.authorization_url("s", mail=False))
+    assert GMAIL_SEND_SCOPE not in scopes(client.authorization_url("s", mail=True))
+    sending = scopes(client.authorization_url("s", mail=False, send=True))
+    assert GMAIL_SEND_SCOPE in sending
+    assert GMAIL_SCOPE not in sending
 
 
 def test_the_consent_url_can_name_the_account() -> None:

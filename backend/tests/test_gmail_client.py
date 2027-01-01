@@ -1,12 +1,14 @@
 """The Gmail client (app/gmail_client.py) against a mocked transport."""
 
+import base64
+import json
 import logging
 
 import httpx2
 import pytest
 
-from app.gmail_client import HistoryExpired, HttpGmailClient, Pacer
-from app.google_client import GoogleApiError
+from app.gmail_client import HistoryExpired, HttpGmailClient, Pacer, SendUncertain
+from app.google_client import GoogleApiError, GoogleUnreached
 from app.logging_config import configure_logging
 
 
@@ -211,3 +213,81 @@ async def test_a_message_too_deep_to_decode_is_none() -> None:
 
     client = _client(httpx2.MockTransport(lambda _: httpx2.Response(200, text=content)))
     assert await client.message("t", "m1") is None
+
+
+# --- Sending (#625) ------------------------------------------------------------------
+
+RAW = b"To: anna@acme.example\r\n\r\nGr\xc3\xbc\xc3\x9fe?>"
+
+
+async def test_send_posts_the_message_base64url_encoded_and_paces_it() -> None:
+    spent: list[int] = []
+
+    class Counting(Pacer):
+        async def spend(self, cost: int) -> None:
+            spent.append(cost)
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        assert request.method == "POST"
+        assert request.url.path == "/gmail/v1/users/me/messages/send"
+        assert base64.urlsafe_b64decode(json.loads(request.content)["raw"]) == RAW
+        return httpx2.Response(200, json={"id": "m7"})
+
+    client = _client(httpx2.MockTransport(handler), pacer=Counting())
+
+    assert await client.send("access", RAW) == "m7"
+    assert spent == [100]
+
+
+async def test_a_429_to_a_send_is_retried() -> None:
+    answers = [_error(429, "rateLimitExceeded"), httpx2.Response(200, json={"id": "m7"})]
+    client = _client(httpx2.MockTransport(lambda r: answers.pop(0)))
+
+    assert await client.send("access", RAW) == "m7"
+    assert answers == []
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        httpx2.Response(503),
+        httpx2.ReadTimeout("anna@acme.example"),
+        httpx2.Response(200, json={}),
+        httpx2.Response(200, text="<html>"),
+    ],
+    ids=["503", "no answer", "no id", "unreadable"],
+)
+async def test_an_unknown_outcome_goes_out_once_and_is_uncertain(
+    outcome: httpx2.Response | Exception,
+) -> None:
+    calls = 0
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        nonlocal calls
+        calls += 1
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    with pytest.raises(SendUncertain) as raised:
+        await _client(httpx2.MockTransport(handler)).send("access", RAW)
+
+    assert calls == 1
+    assert "anna" not in str(raised.value)
+
+
+async def test_a_refused_send_is_certain() -> None:
+    client = _client(httpx2.MockTransport(lambda r: _error(400, "invalidArgument")))
+
+    with pytest.raises(GoogleApiError) as raised:
+        await client.send("access", RAW)
+
+    assert "anna" not in str(raised.value)
+
+
+async def test_a_send_that_never_connected_is_certain() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("no route")
+
+    with pytest.raises(GoogleUnreached):
+        await _client(httpx2.MockTransport(handler)).send("access", RAW)

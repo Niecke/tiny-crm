@@ -49,6 +49,8 @@ class GoogleAccount(Base):
     matching_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Fields both sides changed since the last sync, summed over every run.
     conflict_count: Mapped[int] = mapped_column(server_default="0", default=0)
+    # The user turned sending mail on and Google granted it (#625).
+    mail_sending: Mapped[bool] = mapped_column(server_default="false", default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
