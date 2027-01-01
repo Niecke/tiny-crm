@@ -266,7 +266,14 @@ async def test_an_address_of_someone_else_is_refused(box: Mailbox) -> None:
 
 @pytest.mark.parametrize(
     "address",
-    ["anna", "anna@", "a@acme.example, b@acme.example", "müller@acme.example", "a@müller.example"],
+    [
+        "anna",
+        "anna@",
+        "a@acme.example, b@acme.example",
+        "müller@acme.example",
+        "a@müller.example",
+        "a@=?utf-8?q?b.com=2Cv=40evil.com?=",
+    ],
 )
 async def test_a_stored_address_that_is_none_is_refused(box: Mailbox, address: str) -> None:
     response = await send(box, await contact(box, email=address))

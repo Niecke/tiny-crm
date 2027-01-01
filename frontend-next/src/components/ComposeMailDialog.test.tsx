@@ -8,6 +8,7 @@ import { contact } from '../test/fixtures'
 import { withQueryClient } from '../test/query'
 import { http, server, testApi } from '../test/server'
 import { WriteEmail } from './ComposeMailDialog'
+import { MailFailureNotice } from './MailFailureNotice'
 
 vi.mock('@tanstack/react-router', () => ({
   useRouteContext: () => ({ api: testApi() }),
@@ -45,8 +46,9 @@ function setup({ to = maria(), sending = true, refuse }: { to?: ContactRead; sen
     }),
   )
   const { wrapper } = withQueryClient()
-  render(<WriteEmail contact={to} />, { wrapper })
-  return { bodies, asked: () => asked }
+  const view = render(<WriteEmail contact={to} />, { wrapper })
+  render(<MailFailureNotice />, { wrapper })
+  return { bodies, asked: () => asked, leave: view.unmount }
 }
 
 const open = async () => userEvent.click(await screen.findByRole('button', { name: 'Write email' }))
@@ -135,6 +137,29 @@ describe('ComposeMailDialog', () => {
     release()
     await screen.findByRole('alert')
     expect(bodies).toHaveLength(1)
+  })
+
+  test.each(['closed', 'left'])('reports a failure once the dialog was %s', async (how) => {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const { leave } = setup({
+      refuse: async () => {
+        await held
+        return HttpResponse.json({ detail: 'Google said no' }, { status: 502 })
+      },
+    })
+    await open()
+    await write()
+    await userEvent.click(sendButton())
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    if (how === 'left') leave()
+    release()
+
+    const notice = await screen.findByRole('alert')
+    expect(notice).toHaveTextContent('Problem with your mail “Our offer” to')
+    expect(notice).toHaveTextContent('Google said no')
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   })
 
   test.each([

@@ -1,4 +1,4 @@
-import { type QueryClient, queryOptions } from '@tanstack/react-query'
+import { type QueryClient, queryOptions, skipToken } from '@tanstack/react-query'
 import { type Api, ApiError, unwrap } from './api/client'
 import type { components } from './api/schema'
 import { invalidateContacts } from './contacts'
@@ -50,6 +50,16 @@ export async function sendContactMail(api: Api, contactId: string, body: compone
     throw new Error('No answer from tinyCRM. Check the Sent folder in Gmail before sending it again.', { cause: error })
   }
 }
+
+// A send that failed after its dialog was closed or left, for the app-wide
+// notice (components/MailFailureNotice.tsx). Only ever set by hand.
+export type MailFailure = { contactId: string; contactName: string; subject: string; message: string }
+
+export const mailFailureQuery = queryOptions<MailFailure | null>({
+  queryKey: ['mailFailure'],
+  queryFn: skipToken,
+  gcTime: Infinity,
+})
 
 // A sent mail is an interaction: it can move a deal, file a follow-up and
 // counts as the last contact.

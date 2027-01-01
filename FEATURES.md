@@ -437,6 +437,8 @@ archived or anonymized; another user's contact or deal. 503 without the Google
 settings.
 
 **When Google fails** (502), nothing is filed and the text stays in the dialog.
+A failure that arrives after the dialog was closed or its page left is also shown
+above every page until dismissed.
 A mail Google refused was not sent. When the outcome is unknown (no answer, or a
 5xx), the mail is **not** repeated and the message says to check Gmail's Sent
 folder first. Logs hold no address, subject, text or token.

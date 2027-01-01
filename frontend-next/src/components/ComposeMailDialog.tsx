@@ -3,7 +3,7 @@ import { useRouteContext } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import type { ContactRead } from '../api/types'
 import { channelState, contactQuery } from '../contacts'
-import { googleStatusQuery, invalidateAfterMail, sendContactMail } from '../googleSync'
+import { googleStatusQuery, invalidateAfterMail, mailFailureQuery, sendContactMail } from '../googleSync'
 import { Button } from './ui/Button'
 import { Modal } from './ui/Modal'
 import { Select } from './ui/Select'
@@ -78,11 +78,36 @@ export function ComposeMailDialog({
   const followUp = days.trim() === '' ? null : Number(days)
   const daysValid = followUp === null || (Number.isInteger(followUp) && followUp >= 1 && followUp <= 365)
 
+  // Whether the dialog, and an error in it, is there to be seen.
+  const shown = useRef(isOpen)
+  useEffect(() => {
+    shown.current = isOpen
+    return () => {
+      shown.current = false
+    }
+  }, [isOpen])
+
   // An error stays with the draft until the next try: "check the Sent folder"
   // must not be lost by closing the dialog.
   const send = useMutation({
     mutationFn: () =>
       sendContactMail(api, contact.id, { to, subject, text, deal_id: dealId, follow_up_days: followUp }),
+    onMutate: () => {
+      // The next try replaces the report of the last one.
+      queryClient.setQueryData(mailFailureQuery.queryKey, (failure) =>
+        failure?.contactId === contact.id ? null : failure,
+      )
+    },
+    // Here rather than on mutate(): this still runs once the page was left.
+    onError: (error) => {
+      if (shown.current) return
+      queryClient.setQueryData(mailFailureQuery.queryKey, {
+        contactId: contact.id,
+        contactName: contact.name,
+        subject,
+        message: error.message,
+      })
+    },
     onSuccess: async () => {
       setSubject('')
       setText('')

@@ -70,7 +70,13 @@ def _address(address: str, name: str = "") -> Address:
     # A non-ASCII domain would go out as an encoded word, which is no address.
     if not address.isascii():
         raise ValueError("not ASCII")
-    return Address(display_name=name, addr_spec=address)
+    # An encoded word is decoded, and can turn one address into two.
+    if "=?" in address:
+        raise ValueError("encoded word")
+    parsed = Address(display_name=name, addr_spec=address)
+    if parsed.addr_spec != address:
+        raise ValueError("would not be sent as written")
+    return parsed
 
 
 def build_message(sender_name: str, sender: str, to: str, subject: str, text: str) -> bytes:
