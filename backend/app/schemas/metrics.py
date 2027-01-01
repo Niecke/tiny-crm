@@ -11,6 +11,7 @@ figure carries `open_ended`, the deals with no derivable amount, beside it.
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -61,6 +62,29 @@ class WeightedMoney(MoneyByCurrency):
     defaulted: int
 
 
+class ForecastBucket(BaseModel):
+    """The deals in play expected to close in one window. `value` is
+    unweighted; `weighted` is it times each deal's effective probability."""
+
+    kind: Literal["overdue", "month", "later", "no_date"]
+    # First day of the month; set only for `kind="month"`.
+    month: date | None
+    count: int
+    value: Decimal
+    # Deals with no derivable amount, in neither `value` nor `weighted`.
+    open_ended: int
+    weighted: Decimal
+
+
+class CurrencyForecast(BaseModel):
+    """One currency's deals in play by expected close."""
+
+    currency: str
+    # Always nine, empty ones as zeros: overdue, six months from the current
+    # one, later, no date.
+    buckets: list[ForecastBucket]
+
+
 class PipelineMetrics(BaseModel):
     """Now."""
 
@@ -73,6 +97,9 @@ class PipelineMetrics(BaseModel):
     # else the stage default, so the sum covers every open deal. One row per
     # currency.
     weighted: list[WeightedMoney]
+    # Stages in play by expected close, one entry per currency with a deal.
+    # As of now, independent of `period`.
+    forecast: list[CurrencyForecast]
 
 
 # --- B · Is it moving --------------------------------------------------------
