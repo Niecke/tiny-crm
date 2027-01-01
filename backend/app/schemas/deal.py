@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, StringConstraints
 
-from app.schemas.common import Currency, Money, VersionedUpdate
+from app.schemas.common import Currency, Money, UtcDefaultDatetime, VersionedUpdate
 from app.schemas.contact import ContactSource
 
 DealStage = Literal[
@@ -121,7 +121,7 @@ class DealTenderFields(BaseModel):
     cpv_type: CpvType | None = None
     procedure: TenderProcedure | None = None
     # When the bid has to be in — a moment, with its time of day.
-    submission_deadline: datetime | None = None
+    submission_deadline: UtcDefaultDatetime | None = None
     # None is "not known yet", not "no".
     sme_suitable: bool | None = None
     # Whether a consortium (ARGE) may bid.
@@ -177,7 +177,7 @@ class DealUpdate(VersionedUpdate):
     deal_kind: DealKind | None = None
     cpv_type: CpvType | None = None
     procedure: TenderProcedure | None = None
-    submission_deadline: datetime | None = None
+    submission_deadline: UtcDefaultDatetime | None = None
     sme_suitable: bool | None = None
     consortium_allowed: bool | None = None
     multi_role: bool | None = None
