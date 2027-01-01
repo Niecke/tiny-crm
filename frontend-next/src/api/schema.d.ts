@@ -4925,6 +4925,16 @@ export interface components {
             new: unknown;
         };
         /**
+         * FieldSource
+         * @description The web page a value of a research proposal comes from.
+         */
+        FieldSource: {
+            /** Url */
+            url: string;
+            /** Verified */
+            verified: boolean;
+        };
+        /**
          * GoogleConnect
          * @description Where to send the browser to grant access. A URL rather than a redirect:
          *     the API is called with a bearer token, which a plain navigation cannot carry.
@@ -6818,6 +6828,13 @@ export interface components {
             } | null;
             /** Reason */
             reason: string;
+            /**
+             * Field Sources
+             * @default {}
+             */
+            field_sources: {
+                [key: string]: components["schemas"]["FieldSource"];
+            };
             /**
              * Status
              * @enum {string}

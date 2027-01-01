@@ -28,7 +28,6 @@ from datetime import UTC, datetime
 from email.errors import MessageError
 from email.header import decode_header, make_header
 from email.utils import getaddresses
-from html.parser import HTMLParser
 from typing import Any, Literal
 from uuid import UUID
 
@@ -42,6 +41,7 @@ from app.audit import record_update, snapshot
 from app.auth.users import User
 from app.email_match import normalize_email, same_email
 from app.gmail_client import GmailClient
+from app.html_text import html_to_text
 from app.models.contact import Contact
 from app.models.filed_mail import InboundMail
 from app.models.interaction import Interaction
@@ -142,46 +142,6 @@ def _is_automatic(headers: Headers) -> bool:
 
 # --- Text ---------------------------------------------------------------------
 
-_BLOCK_TAGS = frozenset(
-    "address article aside blockquote br dd div dl dt footer h1 h2 h3 h4 h5 h6 header hr li "
-    "main nav ol p pre section table tr ul".split()
-)
-_SKIPPED_TAGS = frozenset({"script", "style", "title"})
-
-
-class _PlainText(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.parts: list[str] = []
-        self._skipping = 0
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in _SKIPPED_TAGS:
-            self._skipping += 1
-        elif tag in _BLOCK_TAGS:
-            self.parts.append("\n")
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag in _SKIPPED_TAGS:
-            self._skipping = max(self._skipping - 1, 0)
-        elif tag in _BLOCK_TAGS:
-            self.parts.append("\n")
-
-    def handle_data(self, data: str) -> None:
-        if not self._skipping:
-            # Line breaks in the source are not line breaks on the screen.
-            self.parts.append(re.sub(r"\s+", " ", data))
-
-
-def _html_to_text(html: str) -> str:
-    parser = _PlainText()
-    parser.feed(html)
-    parser.close()
-    # Split and joined, not matched by a pattern around the line breaks: that
-    # takes quadratic time on a long run of spaces.
-    text = "\n".join(" ".join(line.split()) for line in "".join(parser.parts).split("\n"))
-    return re.sub(r"\n{3,}", "\n\n", text).strip()
-
 
 def _leaves(part: dict[str, Any]) -> Iterator[dict[str, Any]]:
     """The parts of the mail itself, depth first; not those of a mail attached
@@ -235,7 +195,7 @@ async def _notes(payload: dict[str, Any], fetch: Fetch) -> str | None:
     text = await _body(payload, "text/plain", fetch)
     if not (text and text.strip()):
         html = await _body(payload, "text/html", fetch)
-        text = _html_to_text(html) if html else None
+        text = html_to_text(html) if html else None
     if not (text and text.strip()):
         return None
     text = _storable(text)
