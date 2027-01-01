@@ -10,7 +10,14 @@ import { Pagination } from './ui/Pagination'
 
 // The "Notes" tab of an organization or deal page. The page loads the same
 // query for the tab's count, so it is not fetched again when the tab opens.
-export function LinkedNotes({ link }: { link: NoteLink }) {
+export function LinkedNotes({
+  link,
+  alsoLink,
+}: {
+  link: NoteLink
+  // Filed on a new note as well, but not what the list is filtered by.
+  alsoLink?: Pick<NoteLink, 'contact' | 'organization'>
+}) {
   const { api } = useRouteContext({ from: '/_authed' })
   const [adding, setAdding] = useState(false)
   // Not in the URL: the record page's address stays about the record.
@@ -45,7 +52,7 @@ export function LinkedNotes({ link }: { link: NoteLink }) {
           />
         </>
       )}
-      <QuickNoteDialog isOpen={adding} onOpenChange={setAdding} link={link} />
+      <QuickNoteDialog isOpen={adding} onOpenChange={setAdding} link={{ ...alsoLink, ...link }} />
     </>
   )
 }
