@@ -624,8 +624,8 @@ a {
 
 /* ---------- Dashboard ---------- */
 
-/* Today's list takes the width; the queues sit beside it on a desktop and
-   above it on a phone, where they are the quick summary. */
+/* Today's list takes the width, the queues and the calendar sit beside it.
+   A phone renders them without this grid, as one column. */
 .dashboard {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
@@ -690,8 +690,8 @@ a {
   color: var(--color-warning);
 }
 
-/* The headline numbers above today's list (#138): four tiles, each a link
-   into the page that explains it. Two across on a phone. */
+/* The headline numbers (#138), above today's list, below it on a phone: four
+   tiles, each a link into the page that explains it. Two across on a phone. */
 .summary {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1466,6 +1466,12 @@ a {
   justify-content: flex-end;
   gap: var(--space-2) var(--space-3);
   padding-bottom: var(--space-3);
+}
+
+/* Without wrapping, a control wider than the toolbar overflows to the left
+   (justify-content: flex-end), where it cannot be scrolled to. */
+.tab-toolbar .segmented {
+  flex-wrap: wrap;
 }
 
 /* ---------- Inbox ---------- */
@@ -3404,19 +3410,6 @@ textarea.input {
     padding: 0;
     color: inherit;
     text-decoration: none;
-  }
-
-  .dashboard {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* The queues rise above today's list; the calendar stays below it. */
-  .dashboard-side {
-    display: contents;
-  }
-
-  .queues {
-    order: -1;
   }
 
   /* The facts column moves above the tabs, and the table drops the column
