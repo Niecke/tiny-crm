@@ -33,7 +33,7 @@ const row: BriefingTask = {
 }
 
 // A briefing that lists the task while it is open and due by now.
-function open({ sequence, fails }: { sequence?: TaskSequenceRead; fails?: boolean } = {}) {
+function open({ sequence, fails, keeps }: { sequence?: TaskSequenceRead; fails?: boolean; keeps?: boolean } = {}) {
   const sent: unknown[] = []
   let listed = true
   server.use(
@@ -56,7 +56,7 @@ function open({ sequence, fails }: { sequence?: TaskSequenceRead; fails?: boolea
       const body = await request.json()
       sent.push(body)
       if (fails) return response.untyped(Response.json({ detail: 'No luck' }, { status: 422 }))
-      listed = body.done === false
+      listed = keeps || body.done === false
       return response(200).json({ ...task({ done: body.done === true }), sequence })
     }),
   )
@@ -76,6 +76,10 @@ function open({ sequence, fails }: { sequence?: TaskSequenceRead; fails?: boolea
 
 const tick = async () =>
   userEvent.click(await screen.findByRole('checkbox', { name: 'Mark “Send the offer” as done' }, { timeout: 5000 }))
+const snoozeTomorrow = async () => {
+  await userEvent.click(await screen.findByRole('button', { name: 'Snooze “Send the offer”' }, { timeout: 5000 }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: /^Tomorrow/ }))
+}
 const link = () => screen.queryByRole('link', { name: 'Send the offer' })
 
 describe('dashboard tasks', () => {
@@ -118,6 +122,22 @@ describe('dashboard tasks', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not update the task: No luck')
     expect(link()).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: 'Mark “Send the offer” as done' })).not.toBeChecked()
+  }, 20000)
+
+  test.each([
+    ['tick', 'is done', tick],
+    ['snooze', 'is snoozed to', () => snoozeTomorrow()],
+  ])('a failed %s takes the notice of the one before away', async (_, notice, act) => {
+    // Both tasks stay listed, so the second action has a row to fail on.
+    open({ keeps: true })
+    await act()
+    expect(await screen.findByRole('status')).toHaveTextContent(notice)
+
+    server.use(http.patch('/tasks/{task_id}', ({ response }) => response.untyped(Response.json({ detail: 'No luck' }, { status: 422 }))))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Snooze “Send the offer”' })).toBeEnabled())
+    await act()
+    expect(await screen.findByRole('alert')).toHaveTextContent('No luck')
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
   }, 20000)
 
   test('a failed snooze says so and keeps the row', async () => {

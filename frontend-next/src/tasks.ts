@@ -240,7 +240,8 @@ export function useSnoozeTask(api: Api) {
 }
 
 // Ticking and snoozing on one list. Only the latest action has a notice, so
-// starting one clears the other's.
+// starting one clears what came before. Undo belongs to the notice it is on,
+// and leaves it there until it has worked.
 export function useTaskActions(api: Api) {
   const done = useToggleDone(api)
   const snooze = useSnoozeTask(api)
@@ -248,6 +249,7 @@ export function useTaskActions(api: Api) {
     done: {
       ...done,
       toggle: (task: Pick<TaskRead, 'id' | 'title' | 'done'>) => {
+        done.clear()
         snooze.clear()
         done.toggle(task)
       },
@@ -260,6 +262,7 @@ export function useTaskActions(api: Api) {
       ...snooze,
       snooze: (task: { id: string; title: string; day: string }) => {
         done.clear()
+        snooze.clear()
         snooze.snooze(task)
       },
     },

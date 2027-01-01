@@ -660,6 +660,13 @@ a {
 }
 
 /* A clear day is the good outcome; it gets room, not an apology. */
+/* Keeps the task notices clear of each other and of the list. */
+.today-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
 .today-clear {
   padding: var(--space-6) 0;
   text-align: center;

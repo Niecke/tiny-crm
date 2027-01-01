@@ -41,7 +41,7 @@ function Dashboard() {
 
       <div className="dashboard">
         <section className="panel" aria-label="Today">
-          <div className="panel-body">
+          <div className="panel-body today-panel">
             {/* Outside TodayList: ticking the last task must not take Undo with it. */}
             <TaskNotices {...actions} />
             {briefing.isPending ? (
