@@ -63,6 +63,9 @@ _USER_AGENT = "Mozilla/5.0 (compatible; tinyCRM)"
 # An IPv4 address behind a NAT64 gateway, which Python calls global whatever
 # the address inside is.
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
+# Others that carry an IPv4 address inside, local-use NAT64 and 6to4: refused
+# whatever is inside. Python calls them private today; this does not rest on that.
+_EMBEDDING = (ipaddress.ip_network("64:ff9b:1::/48"), ipaddress.ip_network("2002::/16"))
 
 
 class ResearchError(RuntimeError):
@@ -156,6 +159,8 @@ async def check_url(url: str) -> list[str] | None:
 
 
 def _is_public(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if any(ip in network for network in _EMBEDDING):
+        return False
     if ip in _NAT64:
         ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
     return ip.is_global and not ip.is_multicast

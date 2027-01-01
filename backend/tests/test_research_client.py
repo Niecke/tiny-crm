@@ -585,7 +585,16 @@ async def test_the_next_address_of_a_page_is_tried(monkeypatch: pytest.MonkeyPat
 @pytest.mark.parametrize("allow_private", [False, True])
 @pytest.mark.parametrize(
     "address",
-    ["10.0.0.1", "127.0.0.1", "169.254.169.254", "::1", "fd00::1", "64:ff9b::a00:1"],
+    [
+        "10.0.0.1",
+        "127.0.0.1",
+        "169.254.169.254",
+        "::1",
+        "fd00::1",
+        "64:ff9b::a00:1",
+        "64:ff9b:1::a00:1",
+        "2002:a00:1::",
+    ],
 )
 async def test_a_page_on_a_private_address_is_not_requested(
     monkeypatch: pytest.MonkeyPatch, address: str, allow_private: bool

@@ -1493,8 +1493,9 @@ fragment aside). Anything else is left out:
 - `phone`: a whole number on the page has the same digits (`(0)` aside; the
   national form `01 …` counts for `+43 1 …`, with the calling code of the
   page's country domain, or any real one for `.com` and the like). Never a part
-  of a longer number, also not one before ` / 0`, `DW 100`, `, Klappe 100` or `ext. 100`; a
-  postcode or year right after a long number is not part of it, nor is a group
+  of a longer number, also not one before ` / 0`, `DW 100`, `, Klappe 100` or `ext. 100`.
+  A group right after a long number is left off only if it is a year (19xx, 20xx)
+  or a town follows it (a postcode); so is a group
   before `h`, `Uhr`, `Stunden` or `Jahre` (`24h`) or one that is a day or floor
   (`24. Dezember`). At least 6 digits, and not those after
   a copyright sign or a UID, FN or IBAN label.

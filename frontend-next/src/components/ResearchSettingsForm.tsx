@@ -164,7 +164,8 @@ export function ResearchSettingsForm({
       <p className="muted small">
         Research sends the record’s name and contact details (for a contact also the organization’s name and domain) and
         the text of web pages to your AI provider, and search queries with the name to Tavily. Only values found on a page
-        are proposed. Without web search, only the websites on the record are read.
+        are proposed, except industry and country: these are derived from a page and not checked against its text. Without
+        web search, only the websites on the record are read.
       </p>
 
       {(save.error || remove.error) && (

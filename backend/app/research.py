@@ -711,9 +711,17 @@ def _has_address(value: str, text: str) -> bool:
 _DASHES = str.maketrans(dict.fromkeys("‐‑‒–—−", "-"))
 # A run of what a phone number is written with, within one line.
 _NUMBER_RUN = re.compile(r"[\d+()/.\- ]+")
-# A postcode or a year after a number: four or five digits after a group of six or
-# more, which is not how one number is spaced.
+# What may be a postcode or a year after a number: four or five digits after a group
+# of six or more. The digits alone do not tell it from the end of the number.
 _TRAILING_GROUP = re.compile(r"(?:\d[-./]?){5}\d( \d{4,5})$")
+_YEAR = re.compile(r" (?:19|20)\d\d")
+# What makes it a postcode: a town after it, so a capitalized word that is not the
+# label of the next entry.
+_TOWN = re.compile(
+    r" (?!(?i:Fax|Telefax|Tel|Telefon|Phone|Fon|Mobil|Mobile|Handy|E|Email|Mail|Web|Website"
+    r"|Internet|Homepage|Hotline|Office|Kontakt|DW|Durchwahl|Klappe|Nebenstelle)(?![^\W\d_]))"
+    r"[A-ZÄÖÜ][^\W\d_]+(?![^\W\d_]| ?:)"
+)
 _COPYRIGHT = re.compile(r"(?:©|\(c\)|copyright)\s*(?:\d{4}\s*-\s*)?$", re.IGNORECASE)
 # What stands before digits that are a year or a registration, not a phone number.
 _NOT_A_PHONE = re.compile(
@@ -764,15 +772,23 @@ def _is_whole_number(run: str) -> bool:
     return run.startswith("+") or len(_digits(run)) >= MIN_PHONE_DIGITS
 
 
-def _without_trailing_group(run: str) -> str | None:
-    run = run.rstrip(" ./-(")
-    tail = _TRAILING_GROUP.search(run)
-    return run[: tail.start(1)] if tail else None
+def _without_trailing_group(run: str, rest: str, *, year: bool = False) -> str | None:
+    """`run`, which `rest` follows on its line, without a last group that is shown
+    to be a postcode or, if `year` counts, a year. None otherwise."""
+    trimmed = run.rstrip(" ./-(")
+    tail = _TRAILING_GROUP.search(trimmed)
+    if not tail:
+        return None
+    is_year = year and _YEAR.fullmatch(tail[1])
+    if not is_year and not _TOWN.match(run[len(trimmed) :] + rest):
+        return None
+    return trimmed[: tail.start(1)]
 
 
 def _numbers(text: str) -> list[str]:
     """The phone numbers a page writes, whole: never a part of a longer one."""
     numbers: list[str] = []
+    shortened: list[str] = []
     for line in text.translate(_DASHES).split("\n"):
         line = " ".join(line.split())
         for m in _NUMBER_RUN.finditer(line):
@@ -796,8 +812,12 @@ def _numbers(text: str) -> list[str]:
                 if found and _NOT_A_PHONE.search(line[max(end - 40, 0) : end]):
                     del found[0]
             numbers += found
-    numbers += [short for n in numbers if (short := _without_trailing_group(n))]
-    return [n.replace("(0)", "") for n in numbers]
+            # Only the last number of a run has text after it.
+            for i, number in enumerate(found, 1):
+                rest = line[m.end() :] if i == len(found) else ""
+                if short := _without_trailing_group(number, rest, year=True):
+                    shortened.append(short)
+    return [n.replace("(0)", "") for n in numbers + shortened]
 
 
 def _is_calling_code(code: str) -> bool:
@@ -814,7 +834,7 @@ def _has_postal_code(value: str, text: str) -> bool:
         for m in _NUMBER_RUN.finditer(line):
             run = m[0].strip()
             if "+" in run or (run.lstrip("(").startswith("0") and len(_digits(run)) >= 7):
-                short = _without_trailing_group(m[0])
+                short = _without_trailing_group(m[0], line[m.end() :])
                 phones.append((m.start(), m.start() + len(short if short is not None else m[0])))
         for start, end in _spans(value, _words(line)):
             inside = any(start < stop and end > first for first, stop in phones)
