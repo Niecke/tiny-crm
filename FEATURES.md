@@ -1443,29 +1443,92 @@ separately, at most once a minute.
 The base URL must be https and resolve to public addresses only, unless
 `RESEARCH_ALLOW_PRIVATE_HOSTS` is set, and the server connects to the address
 it checked; redirects are not followed. An answer over 4 MB is given up on.
+`RESEARCH_ALLOW_PRIVATE_HOSTS` is about that URL only, never about web pages.
 
 **A run** has a focus: the full profile, phone and address (plus e-mail), or —
 organizations only — key executives. Sent out: the record's name, the fields
 below and, for a contact, the organization's name and domain. No notes, deals
-or interactions. With Tavily, at most 3 searches (basic depth, 5 results each);
-the results go to the model marked as untrusted.
+or interactions. With Tavily, at most 3 searches (basic depth, 5 results each).
+A search only says where to look: its snippets are neither given to the model
+nor taken as evidence.
+
+**Pages** (#707). Before it asks the model, the server reads at most 5 web pages
+itself, in this order:
+
+1. the organization's `domain` (with or without `www.`); for a contact the
+   employer's domain, then the contact's own `website`;
+2. if none of those gave a front page (a profile page is none) and search is on, the first result with a host
+   label (or its part between `-`) that is a word of the organization's name, or
+   the whole name written as one; umlauts also count as `ae`, `oe`, `ue`. Stop,
+   place, country and trade words do not count on their own;
+3. from that front page, one link each to the imprint and the contact page (the
+   team page for key executives) on the same host, chosen by whole words of its
+   path or text; `/impressum` or `/kontakt` stands in for whichever has no link;
+4. the other search results.
+
+A page is fetched over https on port 443, from a public address only and from
+the address that was checked, on every one of at most 3 redirects, without a key
+or cookie. It must be HTML or plain text of at most 2 MB, within 10 seconds; all
+pages within 45 seconds. A page that fails is skipped. Of a long page the first
+5000 and the last 3000 characters are used. The text goes to the model marked as
+untrusted; it is part of the run's one request and its tokens. Where a website
+or profile link can be proposed, up to 30 of each page's links go with it, those
+to other sites first. `robots.txt` is
+not read: a few pages, only when a user asks. Not read: sites without https,
+behind bot protection, or that build their text with JavaScript. A page without
+text counts as not read, though its links are still followed. Of a page's links the
+first and the last 250 are kept, each once and none to the page itself, none
+longer than 2048 characters. The charset comes
+from the header, else from the page itself (BOM or `<meta>`), else UTF-8.
+
+With no page at all the model is not asked and nothing is recorded as AI usage:
+with search on the run ends as "nothing new", with search off it fails and says
+to add the organization's domain or turn on web search, or, if the record
+already has a domain or website, that it could not be read.
+
+**What is proposed** is only what the server finds on the page the model cites,
+which must be one it read in this run (a trailing slash, the host's case and a
+fragment aside). Anything else is left out:
+
+- `phone`: a whole number on the page has the same digits (`(0)` aside; the
+  national form `01 …` counts for `+43 1 …`, with the calling code of the
+  page's country domain, or any real one for `.com` and the like). Never a part
+  of a longer number, also not one before ` / 0`, `DW 100`, `, Klappe 100` or `ext. 100`.
+  A group right after a long number is left off only if it is a year (19xx, 20xx)
+  or a town follows it (a postcode); so is a group
+  before `h`, `Uhr`, `Stunden` or `Jahre` (`24h`) or one that is a day or floor
+  (`24. Dezember`). At least 6 digits, and not those after
+  a copyright sign or a UID, FN or IBAN label.
+- `email`: the whole address is there, also written with `(at)` or `[dot]`.
+- `street`, `postal_code`, `city`, `job_title`: its words, together and in order.
+  `address`: every part of it (at most 6), close together. A `postal_code` does not count as
+  part of a phone number or as a copyright year.
+- `domain`: the page's own host or one it names, never a mailbox provider such
+  as `gmail.com`. `website`: the page itself, a
+  link on it, or the front page of a host it names (again no mailbox provider).
+- `industry`, `country`: rarely written literally, so they need a cited page but
+  are not compared.
+
+At most 3 values of one field are checked; the first that passes is the one.
+
+This shows that a value is on the page, not that it belongs to the right
+company: on a group's site the switchboard may be the group's.
 
 - Fields that can be proposed — organization: `domain`, `email`, `phone`,
   `address`, `industry`; contact: `job_title`, `email`, `phone`, `website`,
   `street`, `postal_code`, `city`, `country`. Never a name, notes, tags or
   anything about consent or do-not-contact.
 - At most one `update` proposal, with only values that differ from the record
-  and from pending proposals, and that pass the record's own validation. Phones
-  are compared by their digits, and a contact's secondary e-mail and phone
-  count as known. With search on, a value must cite one of the search results,
-  a `website` must be a link the search showed (or the front page of a host it
-  named) and a `domain` a host it named. A domain is proposed as a bare host
+  and from pending proposals, that pass the record's own validation and the
+  check above. Phones are compared by their digits, and a contact's secondary
+  e-mail and phone count as known. A domain is proposed as a bare host
   (`acme.at`, not `https://www.acme.at/`).
 - Key executives become up to 5 `create` contact proposals linked to the
-  organization; names already on it, or pending, are skipped. With search on, a
-  person's profile link is kept only if a search result's URL or text holds it.
-- The reason lists each field's source URL. Without search it says that the
-  values come from the model's own knowledge.
+  organization; names already on it, or pending, are skipped. The name must be on
+  the cited page; a job title or profile link that is not on it is dropped.
+- Each proposal keeps the page of each value (`field_sources`). Approvals shows
+  it under the value as **Source** (**Derived from** for `industry` and
+  `country`), except for a value the reviewer changed.
 - Approvals shows these as **via AI research**.
 
 One run per record at a time; a run still active after 15 minutes is given up
@@ -1495,8 +1558,8 @@ for. Never a prompt, an answer, a key or an error's text.
 | Mail evaluation | request for a mail | the host of `MAIL_AI_BASE_URL` |
 
 - Nothing is written when nothing is sent: a missing key, a refused base URL, a
-  search without results. Tavily searches and the card test on the System page
-  use no tokens and are not recorded.
+  run that could read no page. Tavily searches and the card test on the System
+  page use no tokens and are not recorded.
 - An answer that was paid for and cannot be used is `error`, with its tokens and
   cost. A timeout has no tokens, although the provider may still bill it. What a
   provider does not report stays empty, not 0; for mail evaluation an estimate on
@@ -2010,8 +2073,10 @@ proposals they stage for approval, #321.
   - API, session login only (a token gets 401): `GET /proposals/` (`status`,
     default `pending`; `entity_type`; oldest first; paged, with `current` values
     for updates, `token_name`, `source` (`agent`, `research` or `mail-ai`),
-    `interaction_id` for [mail evaluation](#mail-evaluation), and a `labels` map
-    of ids to names),
+    `interaction_id` for [mail evaluation](#mail-evaluation), `field_sources`
+    for [AI research](#ai-research): per proposed field `{url, verified}`, `{}`
+    for every other proposal and not settable by an agent; and a `labels` map of
+    ids to names),
     `GET /proposals/count`, `POST /proposals/{id}/approve` (optional
     `{payload, version}`: 409 if the target changed since the reviewer loaded
     it) and `POST /proposals/{id}/reject` (optional `rejection_reason`, ≤ 2000).
@@ -2136,7 +2201,7 @@ cannot be read, a file Paperless does not take or finds too large, a refused or
 oversized research answer, a missing object — is not one. There are two
 exceptions. Every failed letter render counts, except that of a busy renderer.
 And every mail Brevo refuses counts, including one refused for its recipient,
-until another mail or a test succeeds. A research run whose search finds nothing
+until another mail or a test succeeds. A research run that could read no page
 never asks the model, so it does not clear a failure. A research run or
 settings test that ends after other settings were saved records nothing. The
 briefing and the Slack webhook show a failure only while an active account uses
@@ -2365,7 +2430,7 @@ All via env or `backend/.env` (see `.env.example`).
 | `GOOGLE_TOKEN_ENCRYPTION_KEY` | unset | Fernet key sealing the refresh tokens; a malformed one is reported at startup |
 | `GOOGLE_SYNC_LABEL` | `tinyCRM` | the Google contact group that marks what is synced |
 | `RESEARCH_ENCRYPTION_KEY` | unset | Fernet key sealing the users' LLM and search keys; without it AI research answers 503 |
-| `RESEARCH_ALLOW_PRIVATE_HOSTS` | `false` | lets a user's LLM URL be http or point at a private address |
+| `RESEARCH_ALLOW_PRIVATE_HOSTS` | `false` | lets a user's LLM URL be http or point at a private address; does not apply to the web pages research reads |
 | `PAPERLESS_API_URL` / `PAPERLESS_API_TOKEN` / `PAPERLESS_PUBLIC_URL` | unset | the Paperless-ngx hand-over, API and worker; without all three the button is hidden and the POST answers 503 |
 | `MAIL_AI_ENABLED` | `false` | AI evaluation of filed mails; the worker needs it, the API only to say so on the account page |
 | `MAIL_AI_API_KEY` | unset | worker only; without it nothing is sent |

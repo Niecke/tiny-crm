@@ -14,6 +14,7 @@ const proposal: ProposalRead = {
   target_id: null,
   entity_id: 'e1',
   depends_on: [],
+  field_sources: {},
   proposed_payload: { title: 'Call back', contact_id: 'c1' },
   applied_payload: null,
   reason: 'why',
