@@ -92,6 +92,11 @@ class AgentProposal(Base):
     proposed_payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
     applied_payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
+    # Which page each value of a research proposal is on (#707):
+    # {field: {"url": …, "verified": bool}}. `verified` is False for a
+    # classification the page is only cited for. NULL for every other proposal.
+    field_sources: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+
     # The agent's own account of why — "Extracted from conference notes".
     reason: Mapped[str] = mapped_column(Text)
     rejection_reason: Mapped[str | None] = mapped_column(Text)
