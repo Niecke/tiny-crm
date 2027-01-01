@@ -1462,8 +1462,8 @@ itself, in this order:
    the whole name written as one; umlauts also count as `ae`, `oe`, `ue`. Stop,
    place, country and trade words do not count on their own;
 3. from that front page, one link each to the imprint and the contact page (the
-   team page for key executives) on the same host; `/impressum` or `/kontakt`
-   stands in for whichever has no link;
+   team page for key executives) on the same host, chosen by whole words of its
+   path or text; `/impressum` or `/kontakt` stands in for whichever has no link;
 4. the other search results.
 
 A page is fetched over https on port 443, from a public address only and from
@@ -1471,10 +1471,13 @@ the address that was checked, on every one of at most 3 redirects, without a key
 or cookie. It must be HTML or plain text of at most 2 MB, within 10 seconds; all
 pages within 45 seconds. A page that fails is skipped. Of a long page the first
 5000 and the last 3000 characters are used. The text goes to the model marked as
-untrusted; it is part of the run's one request and its tokens. `robots.txt` is
+untrusted; it is part of the run's one request and its tokens. Where a website
+or profile link can be proposed, up to 30 of each page's links go with it, those
+to other sites first. `robots.txt` is
 not read: a few pages, only when a user asks. Not read: sites without https,
 behind bot protection, or that build their text with JavaScript. A page without
-text counts as not read, though its links are still followed. The charset comes
+text counts as not read, though its links are still followed. Of a page's links the
+first 500 are kept, none longer than 2048 characters. The charset comes
 from the header, else from the page itself (BOM or `<meta>`), else UTF-8.
 
 With no page at all the model is not asked and nothing is recorded as AI usage:
@@ -1489,8 +1492,9 @@ fragment aside). Anything else is left out:
 - `phone`: a whole number on the page has the same digits (`(0)` aside; the
   national form `01 …` counts for `+43 1 …`, with the calling code of the
   page's country domain, or any real one for `.com` and the like). Never a part
-  of a longer number, also not one before ` / 0`; a postcode or year right
-  after a long number is not part of it. At least 6 digits, and not those after
+  of a longer number, also not one before ` / 0`, `DW 100` or `ext. 100`; a
+  postcode or year right after a long number is not part of it, nor is a group
+  that runs into a word (`24h`) or is a day or floor (`24. Dezember`). At least 6 digits, and not those after
   a copyright sign or a UID, FN or IBAN label.
 - `email`: the whole address is there, also written with `(at)` or `[dot]`.
 - `street`, `postal_code`, `city`, `job_title`: its words, together and in order.
@@ -1501,6 +1505,8 @@ fragment aside). Anything else is left out:
   link on it, or the front page of a host it names.
 - `industry`, `country`: rarely written literally, so they need a cited page but
   are not compared.
+
+At most 3 values of one field are checked; the first that passes is the one.
 
 This shows that a value is on the page, not that it belongs to the right
 company: on a group's site the switchboard may be the group's.

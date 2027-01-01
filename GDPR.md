@@ -276,7 +276,8 @@ enters a provider.
   contact fields (job title, e-mail, phone, website, address; for an
   organization domain and industry), for a contact the organization's name and
   domain, and the text of up to 5 web pages, which can hold personal data of the
-  people named there. No notes, deals, interactions or documents.
+  people named there; where a website or profile link can be proposed, also up
+  to 30 links of each page. No notes, deals, interactions or documents.
 - To Tavily, if chosen: search queries made of the name, for a contact the
   organization's name and domain.
 - To the websites read: the server requests pages from the organization's and the

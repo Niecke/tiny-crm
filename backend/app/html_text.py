@@ -15,6 +15,11 @@ _SKIPPED_TAGS = frozenset({"script", "style", "title"})
 # Also apart on the screen: a label and the value in the next cell must not be read
 # as one word. Only for pages; mail text is as it was.
 _PAGE_BLOCK_TAGS = frozenset({"td", "th", "option", "figcaption"})
+# A page is not trusted: without these a small one fills the memory, as every link
+# is joined to the base, which can be as long as the page.
+MAX_LINK_LENGTH = 2048
+MAX_LINKS = 500
+MAX_LINK_TEXT_LENGTH = 200
 
 
 class _PlainText(HTMLParser):
@@ -55,10 +60,16 @@ def html_to_text(html: str) -> str:
 
 
 def _web_link(base_url: str, href: str) -> str | None:
-    """`href` as an absolute http(s) URL without its fragment, or None."""
+    """`href` as an absolute http(s) URL without its fragment, or None, also for
+    one longer than MAX_LINK_LENGTH."""
+    href = href.strip()
+    if len(href) > MAX_LINK_LENGTH:
+        return None
     try:
-        url = urldefrag(urljoin(base_url, href.strip())).url
+        url = urldefrag(urljoin(base_url, href)).url
     except ValueError:
+        return None
+    if len(url) > MAX_LINK_LENGTH:
         return None
     return url if url.lower().startswith(("https://", "http://")) else None
 
@@ -84,10 +95,8 @@ class _Page(_PlainText):
         if tag == "base" and not self._based:
             if href := (dict(attrs).get("href") or "").strip():
                 self._based = True
-                try:
-                    self._base_url = urljoin(self._base_url, href)
-                except ValueError:
-                    pass
+                # One too long or unusable leaves the page's own URL as the base.
+                self._base_url = _web_link(self._base_url, href) or self._base_url
         if tag == "title" and not self._titled:
             self._in_title = True
         elif tag == "a":
@@ -98,7 +107,7 @@ class _Page(_PlainText):
                 value = unquote(target.partition("?")[0]).strip()
                 # A line of its own, so that it joins no number next to it.
                 self.parts.append(f"\n{' '.join(value.split())}\n")
-            elif href:
+            elif href and len(self.links) < MAX_LINKS:
                 self._link = _web_link(self._base_url, href)
 
     def handle_endtag(self, tag: str) -> None:
@@ -119,7 +128,8 @@ class _Page(_PlainText):
 
     def _close_link(self) -> None:
         if self._link is not None:
-            self.links.append((self._link, " ".join("".join(self._link_text).split())))
+            text = " ".join("".join(self._link_text).split())
+            self.links.append((self._link, text[:MAX_LINK_TEXT_LENGTH]))
         self._link, self._link_text = None, []
 
     def close(self) -> None:

@@ -1,6 +1,7 @@
 """AI research runs (#322): what they stage, and that they change nothing else."""
 
 import asyncio
+import json
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -20,7 +21,7 @@ from app.jobs.research import run_research
 from app.models import AiUsage, Contact
 from app.models.research import ResearchRun, ResearchSettings
 from app.research_client import Page, ResearchError, SearchResult
-from app.schemas.research import ResearchFocus
+from app.schemas.research import ResearchFocus, ResearchTarget
 from tests.conftest import Account, create_resource
 from tests.fake_research import (
     PAGE_TEXT,
@@ -939,8 +940,15 @@ async def test_each_field_and_so_many_people_are_checked_once(
 
     await run_one(client, alice, run_jobs, "organization", organization_id)
 
-    assert checked == ["phone"]
-    assert await inbox(client, alice) == []
+    # The second value is checked after a wrong first one, and passes.
+    assert checked == ["phone", "phone"]
+    (proposal,) = await inbox(client, alice)
+    assert proposal["proposed_payload"] == {"phone": "+43 1 234567"}
+
+    checked.clear()
+    fake.answer = {"fields": [found("email", f"no{n}@acme.example") for n in range(10)]}
+    await run_one(client, alice, run_jobs, "organization", organization_id)
+    assert checked == ["email"] * research.MAX_VALUE_CHECKS
 
     checked.clear()
     fake.answer = {"people": [person(f"Nobody {n}") for n in range(50)]}
@@ -1092,6 +1100,20 @@ async def test_an_executive_must_be_on_the_page(
         ("domain", "gmail.com", "acme.office@gmail.com", False),
         ("address", "Ring 1, Ring 1, 1010 Wien", "Ring 1, 1010 Wien", True),
         ("address", "a, b, c, d, e, f, g", "a b c d e f g", False),
+        ("phone", "+43 1 89193", "Tel: +43 1 89193 DW 100", False),
+        ("phone", "+43 1 89193", "Tel: +43 1 89193-DW", False),
+        ("phone", "+43 1 89193", "Tel: +43 1 89193 - DW: 100", False),
+        ("phone", "+43 1 89193", "Tel: +43 1 89193 (Durchwahl 12)", False),
+        ("phone", "+43 1 89193", "Tel: +43 1 89193, ext. 12", True),
+        ("phone", "+43 1 89193", "Tel: +43 1 89193 ext. 12", False),
+        ("phone", "+43 1 89193-0", "+43 1 89193-0 DWH Solutions", True),
+        ("phone", "+43 1 89193-0", "Tel +43 1 89193-0 24h Hotline", True),
+        ("phone", "+43 1 89193-0", "Tel +43 1 89193-0 24-Stunden-Hotline", True),
+        ("phone", "+43 1 89193-0", "Tel +43 1 89193-0 24. Dezember geschlossen", True),
+        ("phone", "+43 1 89193-0", "Tel +43 1 89193-0 2. Stock", True),
+        # A sentence that ends after a spaced number cuts nothing off it.
+        ("phone", "+43 1 234", "Tel +43 1 234 56. Fax folgt", False),
+        ("phone", "+43 1 234 56", "Tel +43 1 234 56. Fax folgt", True),
     ],
 )
 def test_what_counts_as_written_on_a_page(
@@ -1135,6 +1157,58 @@ def test_a_long_page_keeps_its_start_and_end_without_cutting_a_number() -> None:
     assert cut.startswith("word") and cut.endswith("footer")
     assert "+43" not in cut
     assert research.excerpt("short") == "short"
+
+
+def test_a_long_page_is_not_cut_after_a_dash_of_a_number() -> None:
+    head = "word " * 997 + "+43 1 89193\u2013"  # 4997 characters, then "0" and on
+    cut = research.excerpt(head + "0 " + "middle " * 1000)
+
+    assert "+43" not in cut
+
+
+@pytest.mark.parametrize(
+    ("target", "focus", "linked"),
+    [
+        ("organization", "executives", True),
+        ("contact", "full", True),
+        ("organization", "full", False),
+        ("contact", "contact_details", False),
+    ],
+)
+def test_the_model_sees_some_links_where_one_may_be_proposed(
+    target: ResearchTarget, focus: ResearchFocus, linked: bool
+) -> None:
+    own = tuple((f"{SOURCE}/{n}", "own") for n in range(40))
+    profile = "https://social.example/max"
+    long = "https://social.example/" + "a" * 300
+    links = (*own, (long, "Long"), (profile, "LinkedIn"), (profile, "again"))
+    subject = research.Subject(target, "ACME", {})
+
+    system, user = research.messages_for(subject, focus, [page("Team", links=links)])
+
+    assert ("`links`" in system["content"]) is linked
+    sent = json.loads(user["content"].split(">\n", 1)[1].rsplit("\n</", 1)[0])
+    if not linked:
+        assert "links" not in sent[0]
+        return
+    # Other sites first, each link once.
+    assert sent[0]["links"][0] == {"url": profile, "text": "LinkedIn"}
+    assert len(sent[0]["links"]) == research.MAX_PROMPT_LINKS
+    assert long not in user["content"]
+
+
+async def test_a_link_word_must_be_a_whole_word() -> None:
+    fake = FakeResearch()
+    fake.results = []
+    viewer, data, about = (
+        "https://acme.at/teamviewer",
+        "https://acme.at/datenmanagement",
+        "https://acme.at/firma",
+    )
+    links = ((viewer, "Support"), (data, "Datenmanagement"), (about, "Über uns / About"))
+    fake.pages = web(FRONT, viewer, data, about, links=links)
+
+    assert await gather(fake, acme(domain="acme.at"), "executives") == [FRONT, about]
 
 
 # --- Which pages are read ------------------------------------------------------

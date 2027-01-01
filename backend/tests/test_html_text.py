@@ -1,6 +1,8 @@
 """HTML as text, for mail filing and research (#707)."""
 
-from app.html_text import html_to_text, read_page
+import tracemalloc
+
+from app.html_text import MAX_LINK_LENGTH, MAX_LINKS, html_to_text, read_page
 
 BASE = "https://acme.example/de/"
 
@@ -64,3 +66,19 @@ def test_links_are_resolved_against_the_first_base() -> None:
     links = read_page(html, "https://acme.at/de/").links
 
     assert links == (("https://acme.at/impressum", "Impressum"),)
+
+
+def test_links_and_the_base_are_limited() -> None:
+    base = f'<base href="https://x.at/{"a" * 100_000}/">'
+    html = base + "<a href=y>i</a>" * 2000 + f'<a href="/{"b" * MAX_LINK_LENGTH}">long</a>'
+
+    tracemalloc.start()
+    try:
+        links = read_page(html, "https://acme.at/").links
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+    # The long base is not used, and the memory stays near the page's own size.
+    assert links == (("https://acme.at/y", "i"),) * MAX_LINKS
+    assert peak < 10_000_000

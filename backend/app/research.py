@@ -6,7 +6,8 @@ proposals (app/proposals.py) for the user to approve. Nothing here writes to a
 record.
 
 Sent: the record's name, the fields research may propose, for a contact the
-organization's name and domain, and the text of the web pages that were read.
+organization's name and domain, and the text of the web pages that were read,
+with some of their links where a link may be proposed.
 No notes, deals or interactions.
 
 A value is proposed only if the server itself finds it on a page it fetched:
@@ -21,6 +22,7 @@ import re
 import secrets
 import unicodedata
 from bisect import bisect_left
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
@@ -67,6 +69,12 @@ MAX_QUERIES = 3
 MAX_PEOPLE = 5
 # Of one answer's people, how many are looked at: each costs a check of a page.
 MAX_PEOPLE_CHECKED = 20
+# Of one answer's values for a field, how many are checked until one passes.
+MAX_VALUE_CHECKS = 3
+# Of one page's links, how many the model sees, and how long each may be.
+MAX_PROMPT_LINKS = 30
+MAX_PROMPT_LINK_LENGTH = 200
+MAX_PROMPT_LINK_TEXT_LENGTH = 50
 # An address is a street, a postcode, a town and a country or so.
 MAX_ADDRESS_PARTS = 6
 # Fewer digits are a postcode or a year, not a phone number.
@@ -141,6 +149,7 @@ _TEAM = (
     "ueber-uns",
     "über-uns",
     "about",
+    "aboutus",
 )
 
 
@@ -323,6 +332,18 @@ _TASKS: dict[ResearchFocus, str] = {
 }
 
 
+def _prompt_links(page: Page) -> list[dict[str, str]]:
+    """Some of a page's links, whose targets its text does not show. Those to other
+    sites first: that is where profiles and a person's own website are."""
+    own = _bare_host(page.url)
+    links: dict[str, str] = {}
+    for url, text in page.links:
+        if len(url) <= MAX_PROMPT_LINK_LENGTH and url != page.url:
+            links.setdefault(url, text[:MAX_PROMPT_LINK_TEXT_LENGTH])
+    ordered = sorted(links, key=lambda url: _bare_host(url) == own)
+    return [{"url": url, "text": links[url]} for url in ordered[:MAX_PROMPT_LINKS]]
+
+
 def messages_for(subject: Subject, focus: ResearchFocus, pages: list[Page]) -> list[dict[str, str]]:
     record: dict[str, Any] = {
         "type": subject.target_type,
@@ -350,10 +371,22 @@ def messages_for(subject: Subject, focus: ResearchFocus, pages: list[Page]) -> l
         "organization. For a contact, report only what a page gives for that person or their "
         "employer."
     )
-    task = _TASKS[focus].format(fields=", ".join(fields_for(subject.target_type, focus)))
+    fields = fields_for(subject.target_type, focus)
+    # Only `website` and a person's `profile_url` are links.
+    linked = focus == "executives" or "website" in fields
+    if linked:
+        system += (
+            " A page's `links` are some of its links: use them for `website` and "
+            "`profile_url`, copied exactly."
+        )
+    task = _TASKS[focus].format(fields=", ".join(fields))
     user = f"Record:\n{json.dumps(record, ensure_ascii=False)}\n\n{task}"
     read = json.dumps(
-        [{"url": p.url, "title": p.title[:MAX_TITLE_LENGTH], "text": p.text} for p in pages],
+        [
+            {"url": p.url, "title": p.title[:MAX_TITLE_LENGTH], "text": p.text}
+            | ({"links": _prompt_links(p)} if linked else {})
+            for p in pages
+        ],
         ensure_ascii=False,
     )
     user += f"\n\n<{tag}>\n{read}\n</{tag}>"
@@ -377,7 +410,7 @@ def excerpt(text: str) -> str:
     longer phone number must not pass for a number."""
     if len(text) <= PAGE_HEAD_CHARS + PAGE_TAIL_CHARS:
         return text
-    number = "0123456789+()/.- \t"
+    number = "0123456789+()/.- \t" + "".join(map(chr, _DASHES))
     head, tail = text[:PAGE_HEAD_CHARS], text[-PAGE_TAIL_CHARS:]
     end = len(head)
     while end and not head[end - 1].isspace():
@@ -428,16 +461,20 @@ def _links_to_follow(front: Page, focus: ResearchFocus) -> list[str]:
     host = _bare_host(front.url)
     netloc = urlsplit(front.url).netloc
     found: list[str] = []
+    # Whole words of the path and the link's text: "team" is not "teamviewer".
+    named = [
+        (url, _words(f"{unquote(urlsplit(url).path)} {text}"))
+        for url, text in front.links
+        if _bare_host(url) == host
+    ]
     second = _TEAM if focus == "executives" else _CONTACT
     for words, path in ((_IMPRINT, "impressum"), (second, "kontakt")):
         link = next(
             (
                 _https(url)
                 for word in words
-                for url, text in front.links
-                if _bare_host(url) == host
-                and _https(url) not in [front.url, *found]
-                and word in f"{unquote(urlsplit(url).path)} {text}".casefold()
+                for url, words_of in named
+                if _https(url) not in [front.url, *found] and _spans(word, words_of)
             ),
             f"https://{netloc}/{path}",
         )
@@ -685,6 +722,36 @@ _NOT_A_PHONE = re.compile(
 )
 
 
+# An extension written with letters: the number before it is not the whole one.
+_EXTENSION = re.compile(r"(?:DW|Durchwahl|ext)(?![^\W\d_])\.?[\s:.-]*\d", re.IGNORECASE)
+_EXTENSION_MARK = re.compile(r"(?:DW|Durchwahl)(?![^\W\d_])", re.IGNORECASE)
+# A last digit group that belongs to what follows it: "24h", "24-Stunden", or a day
+# or floor with its ordinal dot. A dot alone may end a sentence after a number.
+_ATTACHED_GROUP = re.compile(r" \d{1,4}-?(?=[^\W\d_])")
+_ORDINAL_GROUP = re.compile(
+    r" \d{1,2}\. ?(?=(?:Jänner|Januar|Februar|März|April|Mai|Juni|Juli|August|September"
+    r"|Oktober|November|Dezember|Stock|OG|Bezirk)(?![^\W\d_]))"
+)
+
+
+def _is_cut_by_extension(run: str, rest: str) -> bool:
+    """Whether `rest`, which follows `run` on its line, extends its last number:
+    "89193 DW 100" or "89193-DW"."""
+    if _EXTENSION.match(rest):
+        return True
+    return run.endswith("-") and bool(_EXTENSION_MARK.match(rest))
+
+
+def _without_following_group(line: str, start: int, end: int) -> str:
+    """The run at `line[start:end]` without a last group that is not part of it."""
+    for pattern, stop in ((_ATTACHED_GROUP, end + 1), (_ORDINAL_GROUP, len(line))):
+        # Looked for where the run ends only: at most a few characters before.
+        for m in pattern.finditer(line, max(end - 8, start), stop):
+            if m.start() < end <= m.end():
+                return line[start : m.start()]
+    return line[start:end]
+
+
 def _is_whole_number(run: str) -> bool:
     """Whether what follows " / " is a number of its own, not an extension."""
     run = run.lstrip("( ")
@@ -706,7 +773,8 @@ def _numbers(text: str) -> list[str]:
         for m in _NUMBER_RUN.finditer(line):
             # A "+" starts a number. " / " separates two whole ones, but neither
             # an area code nor an extension from the rest of its own.
-            pieces = re.split(r"( / | (?=\+))", m[0])
+            run = _without_following_group(line, m.start(), m.end())
+            pieces = re.split(r"( / | (?=\+))", run)
             found, number = [], pieces[0]
             for separator, piece in zip(pieces[1::2], pieces[2::2], strict=True):
                 if separator == " " or (len(_digits(number)) >= 7 and _is_whole_number(piece)):
@@ -715,10 +783,12 @@ def _numbers(text: str) -> list[str]:
                 else:
                     number += separator + piece
             found.append(number)
+            if _is_cut_by_extension(m[0].rstrip(" ("), line[m.end() :]):
+                found.pop()
             first_digit = re.search(r"\d", m[0])
             if first_digit:
                 end = m.start() + first_digit.start()
-                if _NOT_A_PHONE.search(line[max(end - 40, 0) : end]):
+                if found and _NOT_A_PHONE.search(line[max(end - 40, 0) : end]):
                     del found[0]
             numbers += found
     numbers += [short for n in numbers if (short := _without_trailing_group(n))]
@@ -901,12 +971,14 @@ async def _stage_update(
     ]
     payload: dict[str, Any] = {}
     sources: dict[str, Any] = {}
-    # Each field is compared once, however often the answer repeats it.
-    checked: set[str] = set()
+    # A few values of a field are compared, however often the answer repeats it,
+    # and none after one that passed.
+    checks: Counter[str] = Counter()
+    passed: set[str] = set()
     for item in _items(findings.answer, "fields"):
         field, value = item.get("field"), _text(item.get("value"))
         source = _text(item.get("source_url"))
-        if field not in allowed or field in checked or not value:
+        if field not in allowed or field in passed or not value:
             continue
         if (page := _cited(findings.pages, source)) is None:
             continue
@@ -916,10 +988,14 @@ async def _stage_update(
             continue
         if field == "domain" and not (value := _bare_host(value)):
             continue
-        checked.add(field)
         compared = field not in _CLASSIFICATIONS
-        if compared and not verified(field, value, page):
-            continue
+        if compared:
+            if checks[field] == MAX_VALUE_CHECKS:
+                continue
+            checks[field] += 1
+            if not verified(field, value, page):
+                continue
+        passed.add(field)
         if _same(field, value, current[field]):
             continue
         if secondary.get(field) and _same(field, value, secondary[field]):
