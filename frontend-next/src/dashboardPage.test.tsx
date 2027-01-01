@@ -1,6 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { delay, HttpResponse } from 'msw'
 import type { ReactNode } from 'react'
 import { describe, expect, test, vi } from 'vitest'
@@ -55,10 +56,14 @@ const page = { items: [], total: 0, skip: 0, limit: 25 }
 // The figures stay loading unless a test fails them: their regions render
 // either way.
 function open({ wide, metricsFail = false }: { wide: boolean; metricsFail?: boolean }) {
+  let matches = wide
+  const listeners = new Set<() => void>()
   vi.stubGlobal('matchMedia', () => ({
-    matches: wide,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
+    get matches() {
+      return matches
+    },
+    addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
   }))
   server.use(
     http.get('/users/me', ({ response }) => response(200).json(me())),
@@ -83,6 +88,13 @@ function open({ wide, metricsFail = false }: { wide: boolean; metricsFail?: bool
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
+  return {
+    resize: (next: boolean) =>
+      act(() => {
+        matches = next
+        listeners.forEach((listener) => listener())
+      }),
+  }
 }
 
 // The labelled sections of the dashboard, in document order.
@@ -114,6 +126,32 @@ describe('dashboard', () => {
       open({ wide: true })
       await tasksListed()
       expect(regions()).toEqual(['Numbers', 'New deals per week', 'Today', 'Waiting', 'Calendar'])
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'changing the width keeps the browsed month and the open day',
+    async () => {
+      const user = userEvent.setup()
+      const { resize } = open({ wide: false })
+      await tasksListed()
+      const month = () => screen.getByRole('heading', { level: 2, name: /\d{4}/ }).textContent
+      const current = month()
+      await user.click(screen.getByRole('button', { name: 'Next month' }))
+      const browsed = month()
+      expect(browsed).not.toBe(current)
+
+      resize(true)
+      expect(regions()[0]).toBe('Numbers')
+      expect(month()).toBe(browsed)
+
+      await user.click(screen.getByRole('button', { name: /15,/ }))
+      expect(await screen.findByRole('dialog', { name: /Interactions on .*15/ })).toBeInTheDocument()
+
+      resize(false)
+      expect(regions()[0]).toBe('Today')
+      expect(await screen.findByRole('dialog', { name: /Interactions on .*15/ })).toBeInTheDocument()
     },
     TIMEOUT,
   )

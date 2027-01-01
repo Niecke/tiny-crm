@@ -8,16 +8,26 @@ import { formatTime } from '../format'
 import { calendarInteractionsQuery, isPlanned, kindLabel } from '../interactions'
 import { RecordName } from './LinksPicker'
 
+// The month being browsed and the day that is open. A page that moves the
+// calendar to another parent holds this itself, so a remount keeps both.
+export function useCalendarView(timezone: string) {
+  const [focused, setFocused] = useState<CalendarDate>(() => today(timezone))
+  const [selected, setSelected] = useState<CalendarDate | null>(null)
+  return { focused, setFocused, selected, setSelected }
+}
+
+type CalendarView = ReturnType<typeof useCalendarView>
+
 // The month at a glance: a dot under each day with something logged (solid)
 // or planned (ring); a day opens the list of what is on it. Weeks start on
 // Monday. Days are days in the briefing's timezone, the one the times are
 // shown in, so an entry sits under the day its displayed time belongs to.
-export function InteractionCalendar({ timezone }: { timezone: string }) {
+export function InteractionCalendar({ timezone, view }: { timezone: string; view?: CalendarView }) {
   const { api } = useRouteContext({ from: '/_authed' })
   const zone = timezone
   const dayKey = useMemo(() => new Intl.DateTimeFormat('en-CA', { timeZone: zone }), [zone])
-  const [focused, setFocused] = useState<CalendarDate>(() => today(zone))
-  const [selected, setSelected] = useState<CalendarDate | null>(null)
+  const ownView = useCalendarView(zone)
+  const { focused, setFocused, selected, setSelected } = view ?? ownView
   const anchor = useRef<HTMLDivElement>(null)
   const [now, setNow] = useState(() => Date.now())
 

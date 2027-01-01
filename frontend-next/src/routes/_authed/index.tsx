@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { type Api, unwrap } from '../../api/client'
 import type { BriefingInteraction, BriefingRead, BriefingTask } from '../../api/types'
 import { briefingQuery, briefingTimezone } from '../../briefing'
-import { InteractionCalendar } from '../../components/InteractionCalendar'
+import { InteractionCalendar, useCalendarView } from '../../components/InteractionCalendar'
 import { NumbersSummary, WeeklyDealsPanel } from '../../components/NumbersSummary'
 import { PriorityBadge } from '../../components/PriorityBadge'
 import { formatTime } from '../../format'
@@ -40,7 +40,10 @@ function Dashboard() {
     </section>
   )
   const queues = <Queues briefing={briefing.data} />
-  const calendar = <InteractionCalendar timezone={briefingTimezone(briefing.data?.timezone)} />
+  const timezone = briefingTimezone(briefing.data?.timezone)
+  // Held here: crossing the breakpoint remounts the calendar.
+  const calendarView = useCalendarView(timezone)
+  const calendar = <InteractionCalendar timezone={timezone} view={calendarView} />
 
   return (
     <div className="page">
