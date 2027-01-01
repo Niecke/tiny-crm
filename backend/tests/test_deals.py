@@ -788,6 +788,160 @@ async def test_the_stage_endpoint_is_owner_only(
     ] == "lead"
 
 
+# --- Completing tasks with the move (#696) -----------------------------------
+
+
+async def _task(
+    client: AsyncClient, account: Account, deal_id: str, **fields: Any
+) -> dict[str, Any]:
+    body: dict[str, Any] = {"title": "Follow up on offer", "deal_id": deal_id, **fields}
+    return await create_resource(client, account, "/tasks/", body)
+
+
+async def _read_task(client: AsyncClient, account: Account, task_id: str) -> dict[str, Any]:
+    response = await client.get(f"/tasks/{task_id}", headers=account.headers)
+    assert response.status_code == 200, response.text
+    task: dict[str, Any] = response.json()
+    return task
+
+
+async def test_winning_completes_the_chosen_tasks_and_no_others(
+    client: AsyncClient, alice: Account
+) -> None:
+    deal = await _deal(client, alice)
+    first, second, third = [await _task(client, alice, deal["id"]) for _ in range(3)]
+
+    response = await client.post(
+        f"/deals/{deal['id']}/stage",
+        json={"stage": "won", "complete_task_ids": [first["id"], second["id"]]},
+        headers=alice.headers,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["stage"] == "won"
+    for task in (first, second):
+        read = await _read_task(client, alice, task["id"])
+        assert read["done"] is True
+        assert read["completed_at"] is not None
+    assert (await _read_task(client, alice, third["id"]))["done"] is False
+
+
+async def test_losing_takes_a_reason_and_tasks_together(
+    client: AsyncClient, alice: Account
+) -> None:
+    deal = await _deal(client, alice)
+    task = await _task(client, alice, deal["id"])
+
+    response = await client.post(
+        f"/deals/{deal['id']}/stage",
+        json={"stage": "lost", "lost_reason": "Too late", "complete_task_ids": [task["id"]]},
+        headers=alice.headers,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["lost_reason"] == "Too late"
+    assert (await _read_task(client, alice, task["id"]))["done"] is True
+
+
+async def test_a_move_without_task_ids_leaves_the_tasks_open(
+    client: AsyncClient, alice: Account
+) -> None:
+    deal = await _deal(client, alice)
+    task = await _task(client, alice, deal["id"])
+
+    await client.post(f"/deals/{deal['id']}/stage", json={"stage": "won"}, headers=alice.headers)
+
+    assert (await _read_task(client, alice, task["id"]))["done"] is False
+
+
+@pytest.mark.parametrize(
+    ("stage", "wrong", "status"),
+    [
+        ("won", "missing", 404),
+        ("won", "foreign", 404),
+        ("won", "other deal", 422),
+        ("negotiation", None, 422),
+    ],
+)
+async def test_a_refused_task_id_changes_neither_deal_nor_task(
+    client: AsyncClient,
+    alice: Account,
+    bob: Account,
+    stage: str,
+    wrong: str | None,
+    status: int,
+) -> None:
+    deal = await _deal(client, alice)
+    task = await _task(client, alice, deal["id"])
+    ids = [task["id"]]
+    if wrong == "missing":
+        ids.append("00000000-0000-0000-0000-000000000000")
+    elif wrong == "foreign":
+        ids.append((await _task(client, bob, (await _deal(client, bob))["id"]))["id"])
+    elif wrong == "other deal":
+        ids.append((await _task(client, alice, (await _deal(client, alice))["id"]))["id"])
+
+    response = await client.post(
+        f"/deals/{deal['id']}/stage",
+        json={"stage": stage, "complete_task_ids": ids},
+        headers=alice.headers,
+    )
+
+    assert response.status_code == status, response.text
+    read = await client.get(f"/deals/{deal['id']}", headers=alice.headers)
+    assert read.json()["stage"] == "lead"
+    assert (await _read_task(client, alice, task["id"]))["done"] is False
+
+
+async def test_a_task_finished_or_archived_meanwhile_does_not_block_the_move(
+    client: AsyncClient, alice: Account
+) -> None:
+    deal = await _deal(client, alice)
+    finished = await _task(client, alice, deal["id"])
+    archived = await _task(client, alice, deal["id"])
+    ticked = await client.patch(
+        f"/tasks/{finished['id']}", json={"done": True}, headers=alice.headers
+    )
+    await client.post(f"/tasks/{archived['id']}/archive", headers=alice.headers)
+
+    response = await client.post(
+        f"/deals/{deal['id']}/stage",
+        json={"stage": "won", "complete_task_ids": [finished["id"], archived["id"]]},
+        headers=alice.headers,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["stage"] == "won"
+    # The day it was finished does not move.
+    read = await _read_task(client, alice, finished["id"])
+    assert read["completed_at"] == ticked.json()["completed_at"]
+    assert (await _read_task(client, alice, archived["id"]))["done"] is False
+
+
+async def test_completing_a_repeating_task_with_the_move_creates_the_next_one(
+    client: AsyncClient, alice: Account
+) -> None:
+    deal = await _deal(client, alice)
+    task = await _task(
+        client,
+        alice,
+        deal["id"],
+        due_date="2026-12-01T22:59:00Z",
+        recurrence_rule="weekly",
+    )
+
+    await client.post(
+        f"/deals/{deal['id']}/stage",
+        json={"stage": "won", "complete_task_ids": [task["id"]]},
+        headers=alice.headers,
+    )
+
+    listed = await client.get(f"/tasks/?deal_id={deal['id']}", headers=alice.headers)
+    [successor] = listed.json()["items"]
+    assert successor["recurrence_parent_id"] == task["id"]
+    assert (await _read_task(client, alice, task["id"]))["done"] is True
+
+
 # --- Public tenders (#129) ---------------------------------------------------
 
 _TENDER: dict[str, Any] = {

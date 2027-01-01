@@ -196,6 +196,9 @@ class DealStageChange(BaseModel):
     lost_reason: str | None = None
     lost_category: LostCategory | None = None
     revisit_at: date | None = None
+    # Open tasks of the deal to complete in the same transaction, offered with a
+    # move to "won" or "lost" (#696).
+    complete_task_ids: list[UUID] | None = Field(default=None, max_length=200)
 
 
 class StageProbabilityRead(BaseModel):

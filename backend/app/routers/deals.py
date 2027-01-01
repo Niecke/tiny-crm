@@ -20,6 +20,7 @@ from app.briefing import DayWindow
 from app.config import settings
 from app.db import contains, count_rows, get_session, reserved_id
 from app.importers.lead_generation import import_lead_generation_deals
+from app.links import load_scoped
 from app.models.contact import Contact
 from app.models.deal import (
     ACTIVE_STAGES,
@@ -36,6 +37,8 @@ from app.models.deal import (
 )
 from app.models.organization import Organization
 from app.models.stage_probability import StageProbability
+from app.models.task import Task
+from app.routers import tasks as tasks_router
 from app.routers.briefing import current_time
 from app.schemas.deal import (
     DealCreate,
@@ -51,6 +54,7 @@ from app.schemas.deal import (
 )
 from app.schemas.import_export import DealImportSummary
 from app.schemas.page import Page
+from app.schemas.task import TaskUpdate
 from app.stage_probabilities import read_deal, stage_defaults
 from app.uploads import checked_size
 
@@ -662,12 +666,27 @@ async def change_stage(
     Its own endpoint rather than a PATCH field because moving stage is the one
     edit with consequences — it stamps `closed_at`, pins the probability and
     takes the lost reason, category and revisit date — and because it is what a kanban drag calls.
+
+    A move to won or lost may also complete some of the deal's open tasks
+    (`complete_task_ids`), in the same transaction: either both happen or
+    neither. Each is completed as if ticked off; tasks already done or
+    archived are left alone rather than refusing the move.
     """
     deal = await _get_owned(session, deal_id, user)
     require_live(deal, "Deal")
     _require_personal(deal)
 
     _reject_orphan_lost_fields(body.stage, body.model_dump(include=set(LOST_FIELDS)))
+    if body.complete_task_ids and body.stage not in ("won", "lost"):
+        raise HTTPException(
+            status_code=422,
+            detail="Tasks can only be completed with a move to won or lost.",
+        )
+    asked = await load_scoped(session, Task, body.complete_task_ids or [], user.id)
+    if any(task.deal_id != deal.id for task in asked):
+        raise HTTPException(status_code=422, detail="A task does not belong to this deal.")
+    # Another tab may have finished or put away one of them meanwhile.
+    open_task_ids = [task.id for task in asked if not task.done and task.archived_at is None]
     # A deal that is already lost and stays lost keeps whatever the body does
     # not mention, as PATCH does: re-sending only a reason must not silently
     # drop the category and the revisit date. Any other move takes the body.
@@ -679,7 +698,11 @@ async def change_stage(
     apply_stage(deal, body.stage, lost["lost_reason"], lost["lost_category"], lost["revisit_at"])
     record_update(session, user, deal, before)
     if deal.stage != previous_stage:
-        await sequences.stop_for_stage(session, user, deal)
+        # Before the tasks are completed: a sequence step among them is marked
+        # done here, so completing it opens no next step.
+        await sequences.stop_for_stage(session, user, deal, done_task_ids=open_task_ids)
+    for task_id in open_task_ids:
+        await tasks_router.apply_update(session, task_id, TaskUpdate(done=True), user)
 
     await session.commit()
     await session.refresh(deal)

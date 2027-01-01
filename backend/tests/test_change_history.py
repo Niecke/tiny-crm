@@ -238,6 +238,25 @@ async def test_what_the_server_changes_alongside_is_recorded_too(
     assert entry["changes"]["closed_at"]["old"] is None
 
 
+async def test_a_task_completed_with_a_stage_move_is_on_record(
+    client: AsyncClient, alice: Account
+) -> None:
+    deal = await create_resource(client, alice, "/deals/", {"title": "Relaunch"})
+    task = await create_resource(
+        client, alice, "/tasks/", {"title": "Follow up", "deal_id": deal["id"]}
+    )
+
+    response = await client.post(
+        f"/deals/{deal['id']}/stage",
+        json={"stage": "won", "complete_task_ids": [task["id"]]},
+        headers=alice.headers,
+    )
+    assert response.status_code == 200, response.text
+
+    [entry] = await _history(client, alice, "task", task["id"])
+    assert entry["changes"]["done"] == {"old": False, "new": True}
+
+
 async def test_relinking_is_a_change_like_any_other(client: AsyncClient, alice: Account) -> None:
     ada = await create_resource(client, alice, "/contacts/", {"name": "Ada"})
     call = await create_resource(

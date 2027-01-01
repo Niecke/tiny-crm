@@ -10,6 +10,7 @@ import this module, so it must not import them at module level — `apply_stage`
 is imported inside the function that needs it.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -452,10 +453,17 @@ async def _stop(
     enrollment: SequenceEnrollment,
     status: str,
     reason: str | None,
+    *,
+    done_task_ids: Collection[UUID] = (),
 ) -> None:
     step = _open_step(enrollment)
     if step is not None:
-        await _archive_task(session, user, step)
+        if step.task_id in done_task_ids:
+            # The caller is completing it: the work happened.
+            step.status = "done"
+            step.finished_at = datetime.now(UTC)
+        else:
+            await _archive_task(session, user, step)
     _finish(enrollment, status, reason)
 
 
@@ -470,17 +478,23 @@ async def stop(session: AsyncSession, user: User, enrollment_id: UUID) -> Sequen
     return enrollment
 
 
-async def stop_for_stage(session: AsyncSession, user: User, deal: Deal) -> None:
-    """The deal's stage changed: past `lead` ends the sequence as advanced, lost as stopped."""
+async def stop_for_stage(
+    session: AsyncSession, user: User, deal: Deal, *, done_task_ids: Collection[UUID] = ()
+) -> None:
+    """The deal's stage changed: past `lead` ends the sequence as advanced, lost as stopped.
+
+    `done_task_ids` are tasks the caller completes along with the move: if the
+    open step's task is one of them, the step counts as done instead of the task
+    being put away. The caller has to call this before completing them, so that
+    completing does not move the sequence on.
+    """
     if deal.stage in STARTABLE_STAGES:
         return
     enrollment = await _active_enrollment(session, deal.id, lock=True)
     if enrollment is None:
         return
-    if deal.stage == "lost":
-        await _stop(session, user, enrollment, "stopped", "lost")
-    else:
-        await _stop(session, user, enrollment, "advanced", None)
+    status, reason = ("stopped", "lost") if deal.stage == "lost" else ("advanced", None)
+    await _stop(session, user, enrollment, status, reason, done_task_ids=done_task_ids)
 
 
 async def stop_for_reply(session: AsyncSession, user: User, interaction: Interaction) -> None:
