@@ -6,8 +6,8 @@ import { dealCount, dealsText, formatMedian, metricsQuery, moneyPair, totalsByCu
 import { WeeklyDeals } from './WeeklyDeals'
 
 // The dashboard's headline numbers (#138): four figures from
-// GET /metrics/dashboard above today's list, each a link into the page that
-// explains it. Quarter, as /numbers opens with, so a click lands on the same
+// GET /metrics/dashboard, above today's list (below it on a phone), each a
+// link into the page that explains it. Quarter, as /numbers opens with, so a click lands on the same
 // figure. A failure here stays here: today's list does not depend on it.
 export function NumbersSummary() {
   const { api } = useRouteContext({ from: '/_authed' })

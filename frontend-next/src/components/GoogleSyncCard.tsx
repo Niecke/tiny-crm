@@ -13,7 +13,9 @@ import {
   reportSections,
   runGoogleSync,
   type SyncReport,
+  type MailPermission,
   turnOffMail,
+  turnOffSending,
 } from '../googleSync'
 import { Button } from './ui/Button'
 import { ConfirmDialog } from './ui/ConfirmDialog'
@@ -21,7 +23,8 @@ import { ConfirmDialog } from './ui/ConfirmDialog'
 type GoogleStatus = components['schemas']['GoogleStatus']
 
 // The account page's Google card (backend/app/routers/google.py): connect, the
-// state of the last contacts sync, the buttons that run one, and mail reading.
+// state of the last contacts sync, the buttons that run one, and mail reading
+// and sending.
 // The first sync is a dry run the owner has to confirm; until then "Sync now"
 // is off and the report offers "Confirm and sync" instead.
 export function GoogleSyncCard() {
@@ -36,7 +39,7 @@ export function GoogleSyncCard() {
   }
 
   const connect = useMutation({
-    mutationFn: (mail: boolean) => googleConnectUrl(api, mail),
+    mutationFn: (permission?: MailPermission) => googleConnectUrl(api, permission),
     // Off to Google's consent screen; it comes back to /account?google=….
     onSuccess: (url) => window.location.assign(url),
   })
@@ -93,7 +96,7 @@ export function GoogleSyncCard() {
               <strong>{status.label}</strong>; phone contacts you give that label come back.
             </p>
             <div className="form-actions">
-              <Button onPress={() => connect.mutate(false)} isDisabled={connect.isPending}>
+              <Button onPress={() => connect.mutate(undefined)} isDisabled={connect.isPending}>
                 {connect.isPending ? 'Opening Google…' : 'Connect Google'}
               </Button>
             </div>
@@ -159,7 +162,14 @@ export function GoogleSyncCard() {
         )}
 
         {status?.configured && status.connected && (
-          <MailPart mail={status.mail} onTurnOn={() => connect.mutate(true)} opening={connect.isPending} onChange={refresh} />
+          <MailPart
+            mail={status.mail}
+            onTurnOn={() => connect.mutate('read')}
+            opening={connect.isPending}
+            onChange={refresh}
+          >
+            <SendingPart status={status} onTurnOn={() => connect.mutate('send')} opening={connect.isPending} onChange={refresh} />
+          </MailPart>
         )}
       </div>
 
@@ -179,7 +189,7 @@ export function GoogleSyncCard() {
         error={disconnect.error}
       >
         <p>
-          Syncing and mail reading stop and tinyCRM forgets its access to <strong>{status?.email}</strong>. Your contacts
+          Syncing, mail reading and sending stop and tinyCRM forgets its access to <strong>{status?.email}</strong>. Your contacts
           and filed mails stay, and reconnecting the same account picks up where the contacts sync left off.
         </p>
       </ConfirmDialog>
@@ -192,11 +202,13 @@ function MailPart({
   onTurnOn,
   opening,
   onChange,
+  children,
 }: {
   mail: GoogleStatus['mail']
   onTurnOn: () => void
   opening: boolean
   onChange: () => Promise<void>
+  children: ReactNode
 }) {
   const { api } = useRouteContext({ from: '/_authed' })
   const [asking, setAsking] = useState(false)
@@ -260,6 +272,8 @@ function MailPart({
         </>
       )}
 
+      {children}
+
       <ConfirmDialog
         title="Turn off mail reading"
         isOpen={asking}
@@ -281,6 +295,53 @@ function MailPart({
         </p>
       </ConfirmDialog>
     </div>
+  )
+}
+
+function SendingPart({
+  status,
+  onTurnOn,
+  opening,
+  onChange,
+}: {
+  status: GoogleStatus
+  onTurnOn: () => void
+  opening: boolean
+  onChange: () => Promise<void>
+}) {
+  const { api } = useRouteContext({ from: '/_authed' })
+  const off = useMutation({ mutationFn: () => turnOffSending(api), onSettled: onChange })
+
+  return (
+    <>
+      <h4>Sending</h4>
+      {!status.mail_sending ? (
+        <>
+          <p>Write to a contact on their page or a deal's, and send it through your Gmail.</p>
+          <div className="form-actions">
+            <Button onPress={onTurnOn} isDisabled={opening}>
+              Turn on sending
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p>
+            Mail is sent as <strong>{status.email}</strong>.
+          </p>
+          <div className="form-actions">
+            <Button variant="quiet" onPress={() => off.mutate()} isDisabled={off.isPending}>
+              Turn off sending
+            </Button>
+          </div>
+        </>
+      )}
+      {off.error && (
+        <p className="form-error" role="alert">
+          {off.error.message}
+        </p>
+      )}
+    </>
   )
 }
 

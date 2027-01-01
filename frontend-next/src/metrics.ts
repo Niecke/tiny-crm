@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 import { type Api, unwrap } from './api/client'
-import type { MoneyByCurrency, StageMoney, WeightedMoney } from './api/types'
+import type { DealRead, ForecastBucket, MoneyByCurrency, StageMoney, WeightedMoney } from './api/types'
 import { formatMoney } from './deals'
 
 // The Numbers page (#138): GET /metrics/dashboard, the dashboard's aggregates
@@ -46,6 +46,14 @@ export function formatPeriod(start: string, end: string): string {
 // Noon, so no timezone offset can move a date-only string across midnight.
 const localDate = (isoDate: string) => new Date(`${isoDate}T12:00:00`)
 
+// A forecast row's name: "Overdue", "Jan 2027", "Later" or "No date".
+export function bucketLabel({ kind, month }: Pick<ForecastBucket, 'kind' | 'month'>): string {
+  if (kind === 'overdue') return 'Overdue'
+  if (kind === 'later') return 'Later'
+  if (kind === 'no_date' || !month) return 'No date'
+  return localDate(month).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
+}
+
 // One money figure as the API sends it: an amount and the deals that have
 // none. Open-ended deals are never zero, so they are always said.
 export function moneyPair(m: Pick<MoneyByCurrency, 'value' | 'currency' | 'open_ended'>): {
@@ -86,10 +94,11 @@ export function byCurrency(rows: StageMoney[]): CurrencyBlock[] {
   return [...blocks.values()].sort((a, b) => a.currency.localeCompare(b.currency))
 }
 
-// One total per currency over the open pipeline, for the dashboard's summary.
+// One total per currency, over the open pipeline for the dashboard's summary
+// or over a board column's deals.
 // Decimal strings are added as integer cents in BigInt, so the sum is exact —
 // never through a float. Currencies are never added to each other.
-export function totalsByCurrency(rows: StageMoney[]): MoneyByCurrency[] {
+export function totalsByCurrency(rows: MoneyByCurrency[]): MoneyByCurrency[] {
   const totals = new Map<string, { cents: bigint; count: number; open_ended: number }>()
   for (const row of rows) {
     const t = totals.get(row.currency) ?? { cents: BigInt(0), count: 0, open_ended: 0 }
@@ -102,6 +111,18 @@ export function totalsByCurrency(rows: StageMoney[]): MoneyByCurrency[] {
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([currency, t]) => ({ currency, value: fromCents(t.cents), count: t.count, open_ended: t.open_ended }))
 }
+
+// What a set of deals is worth, per currency. A deal with no derivable amount
+// is counted as open-ended, not as zero.
+export const dealTotals = (deals: DealRead[]): MoneyByCurrency[] =>
+  totalsByCurrency(
+    deals.map((d) => ({
+      currency: d.currency,
+      value: d.expected_value ?? '0',
+      count: 1,
+      open_ended: d.expected_value == null ? 1 : 0,
+    })),
+  )
 
 const HUNDRED = BigInt(100)
 

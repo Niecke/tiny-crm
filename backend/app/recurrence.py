@@ -51,7 +51,7 @@ def advance(moment: datetime, rule: RecurrenceRule, interval: int) -> datetime:
             return _add_months(moment, 12 * interval)
 
 
-def _as_aware(moment: datetime) -> datetime:
+def as_aware(moment: datetime) -> datetime:
     """Naive timestamps are UTC — the columns are timestamptz, but a caller
     holding a hand-built datetime should not blow up on a mixed comparison."""
     return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
@@ -77,8 +77,8 @@ def next_due_date(
 
     `until` is inclusive: an occurrence falling exactly on it is still created.
     """
-    due_date = _as_aware(due_date)
-    completed_at = _as_aware(completed_at)
+    due_date = as_aware(due_date)
+    completed_at = as_aware(completed_at)
 
     scheduled = advance(due_date, rule, interval)
     if scheduled <= completed_at:
@@ -90,7 +90,7 @@ def next_due_date(
         )
         scheduled = advance(anchor, rule, interval)
 
-    if until is not None and scheduled > _as_aware(until):
+    if until is not None and scheduled > as_aware(until):
         return None
     return scheduled
 
@@ -103,9 +103,5 @@ def follow_up_due(occurred_at: datetime, days: int) -> datetime:
     exactly that day — DST changes in between included.
     """
     zone = ZoneInfo(settings.briefing_timezone)
-    if occurred_at.tzinfo is None:
-        # A naive timestamp is read as UTC, as the database stores it, not in
-        # whatever zone the server process happens to run in.
-        occurred_at = occurred_at.replace(tzinfo=UTC)
-    day = occurred_at.astimezone(zone).date() + timedelta(days=days)
+    day = as_aware(occurred_at).astimezone(zone).date() + timedelta(days=days)
     return datetime.combine(day, time(23, 59), tzinfo=zone)
