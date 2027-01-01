@@ -1163,6 +1163,13 @@ a {
   .numbers-table .numbers-bar-col {
     display: none;
   }
+
+  /* Four columns with two amounts each: narrower gaps, or the wider font of
+     the new theme pushes the last one out of view. */
+  .forecast-table th,
+  .forecast-table td {
+    padding-right: var(--space-2);
+  }
 }
 
 /* ---------- List table ---------- */
@@ -3129,8 +3136,16 @@ textarea.input {
   margin: 0;
   font-size: 0.9rem;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+
+.board-sum {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .board-column[data-stage='won'] .board-heading,

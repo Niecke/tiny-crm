@@ -2260,11 +2260,11 @@ export interface paths {
          * Get Dashboard Metrics
          * @description The dashboard's numbers for the calendar `period` containing today.
          *
-         *     Pipeline, the per-stage ages, the attention counts and the running and quiet
-         *     projects are as of now; the rest covers the period, which is echoed back
-         *     resolved. `trends` is always the last ten weeks, and `outreach` has fixed
-         *     windows of its own. Today is a calendar day in BRIEFING_TIMEZONE, as in the
-         *     morning briefing.
+         *     Pipeline and its forecast by expected close month, the per-stage ages, the
+         *     attention counts and the running and quiet projects are as of now; the rest
+         *     covers the period, which is echoed back resolved. `trends` is always the
+         *     last ten weeks, and `outreach` has fixed windows of its own. Today is a
+         *     calendar day in BRIEFING_TIMEZONE, as in the morning briefing.
          */
         get: operations["get_dashboard_metrics_metrics_dashboard_get"];
         put?: never;
@@ -4518,6 +4518,16 @@ export interface components {
             /** Notes */
             notes?: string | null;
         };
+        /**
+         * CurrencyForecast
+         * @description One currency's deals in play by expected close.
+         */
+        CurrencyForecast: {
+            /** Currency */
+            currency: string;
+            /** Buckets */
+            buckets: components["schemas"]["ForecastBucket"][];
+        };
         /** DashboardMetrics */
         DashboardMetrics: {
             period: components["schemas"]["PeriodRead"];
@@ -4926,6 +4936,28 @@ export interface components {
             url: string;
             /** Verified */
             verified: boolean;
+        };
+        /**
+         * ForecastBucket
+         * @description The deals in play expected to close in one window. `value` is
+         *     unweighted; `weighted` is it times each deal's effective probability.
+         */
+        ForecastBucket: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "overdue" | "month" | "later" | "no_date";
+            /** Month */
+            month: string | null;
+            /** Count */
+            count: number;
+            /** Value */
+            value: string;
+            /** Open Ended */
+            open_ended: number;
+            /** Weighted */
+            weighted: string;
         };
         /**
          * GoogleConnect
@@ -6438,6 +6470,8 @@ export interface components {
             committed: components["schemas"]["MoneyByCurrency"][];
             /** Weighted */
             weighted: components["schemas"]["WeightedMoney"][];
+            /** Forecast */
+            forecast: components["schemas"]["CurrencyForecast"][];
         };
         /** PoolRead */
         PoolRead: {
