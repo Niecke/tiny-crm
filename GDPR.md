@@ -307,7 +307,8 @@ record the purpose and legal basis, before using the focus.
 
 A user can let the CRM read their Gmail (FEATURES.md, "Gmail reading"). It is
 off until the operator sets up the Google client and the user turns it on and
-grants `gmail.readonly` on Google's screen.
+grants `gmail.readonly` on Google's screen. Sending is a separate permission,
+section 12.
 
 **Source.** The user's own mailbox at Google, over Google's API. No other
 processor sees the mail on its way into the CRM. What happens to a filed mail
@@ -394,3 +395,24 @@ evaluation. **Who sees it:** each user their own, superusers every user's.
 **Retention.** No automatic deletion. Deleting a user removes the link to them;
 the rows stay. It is not part of the account's data export: *operator to
 confirm* that it is handed over on an access request (Art. 15) by other means.
+
+## 12. Sending mail through Gmail
+
+A user can write to a contact from the CRM (FEATURES.md, "Sending mail"). It is
+off until the user turns it on and grants `gmail.send` on Google's screen, which
+allows sending and no reading.
+
+**Who can be written to.** Only a live contact with a recorded basis for email,
+where neither the contact nor their organization is marked do not contact. The
+server checks this before anything leaves it.
+
+**What goes to Google.** The mail the user wrote: sender name and address, the
+recipient's address, subject and text. Google delivers it and keeps it in the
+user's Sent folder. Nothing goes to Google if the send is refused.
+
+**What is stored.** The sent mail as an interaction, as one read from Gmail
+(section 9), and a hash of its Gmail message id so that it is filed once. The
+log holds no address, subject or text.
+
+**To fill in.** The terms under which Google processes the mail (Art. 28) and
+the transfer basis: as for section 9.

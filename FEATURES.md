@@ -79,7 +79,9 @@ because "we have consent" without provenance is not a defence.
 (`channelState` in `frontend-next/src/contacts.ts`): a `mailto:` link is only
 offered when `do_not_contact` is false and the basis is not
 `postal_or_in_person_only`; otherwise the address is shown as text with the
-reason next to it. The contact list shows the state as a chip on every row,
+reason next to it. The server applies it as well before it sends a mail, there
+also for the contact's organization marked do not contact (see
+[Sending mail](#sending-mail)). The contact list shows the state as a chip on every row,
 the record page as a badge. This records a judgement the operator made — no
 ECG-list lookup, no legal advice; `tel:` links are not gated.
 
@@ -275,7 +277,8 @@ restored.
 the browser there; Google comes back to `/google/callback`, which knows whose
 account it is from a signed, ten-minute `state` — valid only in the browser
 that asked, which holds its nonce in a cookie — and lands on
-`/account?google=connected` (or `=mail_denied`, see Gmail reading, or `=error`,
+`/account?google=connected` (or `=mail_denied`, see Gmail reading,
+`=send_denied`, see Sending mail, `=other_account`, or `=error`, the last two
 storing nothing). The refresh token is
 Fernet-sealed with `GOOGLE_TOKEN_ENCRYPTION_KEY` — its own key, so rotating
 `JWT_SECRET` does not disconnect anyone. Disconnecting revokes it and forgets
@@ -395,6 +398,47 @@ a run starts no further address; the account page shows how many are left.
 the System page, the CronJob's run fails, and the mail is read again next time.
 Calls stay under 5,000 quota units a minute. Logs hold no address, subject, body
 or token.
+
+---
+
+## Sending mail
+
+`POST /contacts/{id}/mail` · `GET /google/connect?send=true` ·
+`DELETE /google/sending` · screens: Account → **Google** → Mail, and **Write
+email** on a contact or deal page (#625)
+
+**Opt-in**, apart from mail reading. "Turn on sending" asks for `gmail.send` on
+top of the contacts scopes; connecting Google and turning reading on do not. An
+existing connection keeps working without a reconnect, and turning sending on or
+off leaves the contacts sync and mail reading alone. With the Gmail box left
+unticked, sending stays off and the account page says why; choosing another
+Google account stores nothing. "Turn off sending" and disconnecting Google make
+the endpoint refuse.
+
+**One mail**: plain text, to one of the contact's own two addresses, from the
+connected Google address under the user's name. No Cc, Bcc, attachments, HTML,
+templates or replies within a thread. Subject up to 255 characters on one line,
+text up to 50,000. Gmail puts it in its Sent folder. The button is on the
+contact page and on the deal page, where the mail goes to the deal's contact.
+A draft stays while the page is open, until it is sent. Sequences still send
+nothing on their own, and system mail (invites, resets, briefing, digest) still
+goes through Brevo.
+
+**Filed at once** as a done outbound `email` interaction on the contact and, if
+given, the deal, exactly like a logged email: a draft deal moves to `lead`, and
+`follow_up_days` files a follow-up task. With mail reading on it is not filed a
+second time: it is claimed by its Gmail message id.
+
+**Refused, with nothing sent** (409, 422 or 404): sending off; contact archived;
+contact or organization do not contact; no basis for email; an address that is
+not the contact's or not a valid one (a non-ASCII address included); deal
+archived or anonymized; another user's contact or deal. 503 without the Google
+settings.
+
+**When Google fails** (502), nothing is filed and the text stays in the dialog.
+A mail Google refused was not sent. When the outcome is unknown (no answer, or a
+5xx), the mail is **not** repeated and the message says to check Gmail's Sent
+folder first. Logs hold no address, subject, text or token.
 
 ---
 
@@ -2354,8 +2398,9 @@ the panel.
   `PASSWORD_RESET_COOLDOWN_SECONDS` (300), failed deliveries included. Inside
   the cooldown the request still answers 202 and sends nothing.
 - **Request limits** (`app/ratelimit.py`), answered with 429 and `Retry-After`:
-  30 document uploads or content replacements (`RATE_LIMIT_UPLOADS`) and 60 new
-  notes (`RATE_LIMIT_NOTES`) per user per 10 minutes, 30 business-card
+  30 document uploads or content replacements (`RATE_LIMIT_UPLOADS`), 60 new
+  notes (`RATE_LIMIT_NOTES`) and 30 mails sent through Gmail
+  (`RATE_LIMIT_MAIL_SENDS`) per user per 10 minutes, 30 business-card
   scans and 30 business-card imports, each counted on its own and set on the
   System page (Business card limits), and a ceiling over
   every request of 300 a minute per signed-in user
@@ -2414,7 +2459,7 @@ All via env or `backend/.env` (see `.env.example`).
 | `RATE_LIMIT_USER_PER_MINUTE` / `RATE_LIMIT_IP_PER_MINUTE` | 300 / 120 | ceiling over all requests |
 | `RATE_LIMIT_IP_IN_FLIGHT` | 20 | unfinished requests per address without a valid token, per process |
 | `RATE_LIMIT_USER_IN_FLIGHT` | 40 | unfinished requests per signed-in user, per process |
-| `RATE_LIMIT_UPLOADS` / `RATE_LIMIT_NOTES` / `RATE_LIMIT_WINDOW_SECONDS` | 30 / 60 / 600 | per user |
+| `RATE_LIMIT_UPLOADS` / `RATE_LIMIT_NOTES` / `RATE_LIMIT_MAIL_SENDS` / `RATE_LIMIT_WINDOW_SECONDS` | 30 / 60 / 30 / 600 | per user |
 | `S3_ENDPOINT_URL` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_BUCKET` / `S3_REGION` | Versity Gateway locally, Hetzner Object Storage in production | bucket versioning is checked at boot |
 | `SLACK_WEBHOOK_URL` | unset | for the users who chose Slack; without it a Slack delivery is a failed job, and a real `send_briefing.py` run exits 2 |
 | `SCHEDULED_BRIEFINGS_ENABLED` | `false` | whether the worker sends the briefing and the digest on schedule; the chart sets it from `briefing.enabled`. "Send now" ignores it |
