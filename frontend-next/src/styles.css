@@ -1468,6 +1468,12 @@ a {
   padding-bottom: var(--space-3);
 }
 
+/* Without wrapping, a control wider than the toolbar overflows to the left
+   (justify-content: flex-end), where it cannot be scrolled to. */
+.tab-toolbar .segmented {
+  flex-wrap: wrap;
+}
+
 /* ---------- Inbox ---------- */
 
 /* What is waiting: on a nav entry, a collapsed nav group and the menu button. */
