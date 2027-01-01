@@ -1299,6 +1299,11 @@ a {
   white-space: nowrap;
 }
 
+/* The deal list's second line, for phones only. */
+.deal-list-facts {
+  display: none;
+}
+
 .col-optional {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3467,6 +3472,47 @@ textarea.input {
 
   .leads-table .col-status {
     width: 6.5rem;
+  }
+
+  /* A deal row reads as two lines: title and organization, then stage, value
+     and date. */
+  .deals-table .col-stage {
+    display: none;
+  }
+
+  .deals-table .cell-main {
+    flex-flow: row wrap;
+    align-items: baseline;
+    column-gap: var(--space-2);
+  }
+
+  .deals-table .cell-title {
+    flex: 1 1 0;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .deals-table .cell-meta {
+    flex: 0 1 auto;
+    max-width: 40%;
+  }
+
+  .deal-list-facts {
+    display: flex;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    margin-top: var(--space-1);
+    font-size: 0.85rem;
+  }
+
+  .deal-list-facts .badge {
+    align-self: center;
   }
 
   /* Narrow id and time columns, so a task name does not break mid-word. */

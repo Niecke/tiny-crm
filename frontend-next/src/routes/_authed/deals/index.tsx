@@ -148,18 +148,24 @@ function Deals() {
           <div className="panel table-wrap" data-stale={list.isPlaceholderData || undefined}>
             <Table
               aria-label="Deals"
-              className="table"
+              className="table deals-table"
               onRowAction={(id) => navigate({ to: '/deals/$dealId', params: { dealId: String(id) }, search: filters })}
             >
               <TableHeader>
                 <Column isRowHeader>Deal</Column>
                 <Column className="col-optional">Value</Column>
                 <Column className="col-optional">{revisiting ? 'Revisit' : 'Expected close'}</Column>
-                <Column>Stage</Column>
+                <Column className="col-stage">Stage</Column>
               </TableHeader>
               <TableBody items={list.data.items}>
                 {(d) => {
                   const date = revisiting ? d.revisit_at : d.expected_close_date
+                  const value = valueSummary(d)
+                  const stage = (
+                    <span className="badge" data-tone={stageTone(d.stage)}>
+                      {stageLabel(d.stage)}
+                    </span>
+                  )
                   return (
                     <Row id={d.id} className="table-row">
                       <Cell>
@@ -168,17 +174,23 @@ function Deals() {
                           {(d.organization_name || d.contact_name) && (
                             <span className="cell-meta">{d.organization_name ?? d.contact_name}</span>
                           )}
+                          {/* The hidden columns, shown under the title on a phone. */}
+                          <span className="deal-list-facts">
+                            {stage}
+                            {value && <span>{value}</span>}
+                            {date && (
+                              <span className="muted">
+                                {revisiting ? 'revisit' : 'by'} {formatDay(date)}
+                              </span>
+                            )}
+                          </span>
                         </span>
                       </Cell>
-                      <Cell className="col-optional">{valueSummary(d) ?? <span className="muted">—</span>}</Cell>
+                      <Cell className="col-optional">{value ?? <span className="muted">—</span>}</Cell>
                       <Cell className="col-optional muted">
                         {date ? formatDay(date) : '—'}
                       </Cell>
-                      <Cell>
-                        <span className="badge" data-tone={stageTone(d.stage)}>
-                          {stageLabel(d.stage)}
-                        </span>
-                      </Cell>
+                      <Cell className="col-stage">{stage}</Cell>
                     </Row>
                   )
                 }}
