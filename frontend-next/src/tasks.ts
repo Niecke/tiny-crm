@@ -146,6 +146,20 @@ export const invalidateTasks = (queryClient: QueryClient) =>
     queryClient.invalidateQueries({ queryKey: ['profiles'] }),
   ])
 
+// An organization's Tasks tab (#691): the open tasks about its people, its deals
+// and what is logged on it.
+export const organizationTasksQuery = (api: Api, organizationId: string, page = 1) =>
+  queryOptions({
+    queryKey: ['tasks', 'by-organization', organizationId, page],
+    queryFn: () =>
+      unwrap(
+        api.GET('/tasks/', {
+          params: { query: { organization_id: organizationId, skip: (page - 1) * PAGE_SIZE, limit: PAGE_SIZE } },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  })
+
 // Ticking a task off, wherever it is listed. Completing a repeating task
 // leaves it as history and creates the next instance; the server decides
 // whether the series has one left (recurrence_until), so the answer is shown

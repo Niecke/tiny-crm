@@ -26,11 +26,15 @@ import {
 } from '../../../../organizations'
 import { DocumentRows } from '../../../../components/DocumentRows'
 import { linkedDocumentsQuery } from '../../../../documents'
-import { InteractionList } from '../../../../components/InteractionList'
-import { linkedInteractionsQuery, useToggleHappened } from '../../../../interactions'
+import { DealsPanel } from '../../../../components/organization/DealsPanel'
+import { InteractionsPanel } from '../../../../components/organization/InteractionsPanel'
+import { TasksPanel } from '../../../../components/organization/TasksPanel'
+import { organizationDealsQuery } from '../../../../deals'
+import { organizationInteractionsQuery } from '../../../../interactions'
+import { organizationTasksQuery } from '../../../../tasks'
 import { linkedNotesQuery } from '../../../../notes'
 
-const tabs = ['contacts', 'interactions', 'documents', 'notes'] as const
+const tabs = ['contacts', 'deals', 'tasks', 'interactions', 'documents', 'notes'] as const
 type TabId = (typeof tabs)[number]
 
 // The open tab is part of the URL, so a reload or a shared link lands on it.
@@ -54,8 +58,10 @@ function OrganizationDetail() {
   // All of them load up front: each tab label shows its count, and switching
   // tabs should not wait on a request.
   const contacts = useQuery(orgContactsQuery(api, organizationId))
-  const interactions = useQuery(linkedInteractionsQuery(api, { organization_id: organizationId }))
-  const { toggle: toggleInteraction, pendingId: pendingInteraction, error: toggleInteractionError } = useToggleHappened(api)
+  // The first page of each paged tab, for its count; the panel reads the same.
+  const deals = useQuery(organizationDealsQuery(api, organizationId))
+  const tasks = useQuery(organizationTasksQuery(api, organizationId))
+  const interactions = useQuery(organizationInteractionsQuery(api, organizationId))
   const documents = useQuery(linkedDocumentsQuery(api, { organization_id: organizationId }))
 
   const notes = useQuery(linkedNotesQuery(api, { organization_id: organizationId }))
@@ -96,6 +102,8 @@ function OrganizationDetail() {
   const o = org.data
   const counts: Record<TabId, number | undefined> = {
     contacts: contacts.data?.total,
+    deals: deals.data?.total,
+    tasks: tasks.data?.total,
     interactions: interactions.data?.total,
     documents: documents.data?.total,
     notes: notes.data?.total,
@@ -186,39 +194,16 @@ function OrganizationDetail() {
             </Rows>
           </TabPanel>
 
+          <TabPanel id="deals" className="panel-body">
+            <DealsPanel key={organizationId} organizationId={organizationId} />
+          </TabPanel>
+
+          <TabPanel id="tasks" className="panel-body">
+            <TasksPanel key={organizationId} organizationId={organizationId} now={now} />
+          </TabPanel>
+
           <TabPanel id="interactions" className="panel-body">
-            <div className="tab-toolbar">
-              <Link to="/interactions/new" search={{ organizationId }} className="button button-quiet">
-                Log interaction
-              </Link>
-            </div>
-            {toggleInteractionError && (
-              <p className="form-error" role="alert">
-                Could not update the interaction: {toggleInteractionError.message}
-              </p>
-            )}
-            {interactions.isPending ? (
-              <p className="muted">Loading…</p>
-            ) : interactions.error ? (
-              <p className="form-error">{interactions.error.message}</p>
-            ) : interactions.data.items.length === 0 ? (
-              <p className="muted">Nothing logged yet.</p>
-            ) : (
-              <>
-                <InteractionList
-                  items={interactions.data.items}
-                  onToggle={toggleInteraction}
-                  pendingId={pendingInteraction}
-                  now={now}
-                  compact
-                />
-                {interactions.data.total > interactions.data.items.length && (
-                  <p className="muted small">
-                    {interactions.data.total - interactions.data.items.length} older not shown.
-                  </p>
-                )}
-              </>
-            )}
+            <InteractionsPanel key={organizationId} organizationId={organizationId} now={now} />
           </TabPanel>
 
           <TabPanel id="documents" className="panel-body">
