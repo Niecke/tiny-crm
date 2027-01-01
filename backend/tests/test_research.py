@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import research
 from app.audit import AuditEvent
+from app.html_text import read_page
 from app.jobs import RESEARCH_QUEUE
 from app.jobs.research import run_research
 from app.models import AiUsage, Contact
@@ -1104,7 +1105,16 @@ async def test_an_executive_must_be_on_the_page(
         ("phone", "+43 1 89193", "Tel: +43 1 89193-DW", False),
         ("phone", "+43 1 89193", "Tel: +43 1 89193 - DW: 100", False),
         ("phone", "+43 1 89193", "Tel: +43 1 89193 (Durchwahl 12)", False),
-        ("phone", "+43 1 89193", "Tel: +43 1 89193, ext. 12", True),
+        ("phone", "+43 1 89193", "Tel: +43 1 89193, ext. 12", False),
+        ("phone", "+43 1 89193", "Tel: +43 1 89193 Klappe 100", False),
+        ("phone", "+43 1 89193", "Tel: +43 1 89193, DW 100", False),
+        ("phone", "+43 1 89193", "Tel: +43 1 89193 (Klappe 100)", False),
+        ("phone", "+43 1 89193", "Tel: +43 1 89193, Nebenstelle 100", False),
+        ("phone", "+43 1 89193", "Tel: +43 1 89193-Klappe", False),
+        ("phone", "+43 1 89193", "Tel: +43 1 89193, 1010 Wien", True),
+        ("phone", "+43 1 89193-0", "Tel +43 1 89193-0 24Uhr erreichbar", True),
+        ("phone", "+43 1 89193-0", "Tel +43 1 89193-0 25Jahre", True),
+        ("website", "https://gmx.at", "office.acme@gmx.at", False),
         ("phone", "+43 1 89193", "Tel: +43 1 89193 ext. 12", False),
         ("phone", "+43 1 89193-0", "+43 1 89193-0 DWH Solutions", True),
         ("phone", "+43 1 89193-0", "Tel +43 1 89193-0 24h Hotline", True),
@@ -1120,6 +1130,25 @@ def test_what_counts_as_written_on_a_page(
     field: str, value: str, text: str, expected: bool
 ) -> None:
     assert research.verified(field, value, page(text)) is expected
+
+
+@pytest.mark.parametrize(
+    ("html", "whole", "cut"),
+    [
+        (
+            "<span>Tel: +43 1 89193 100</span><span>E-Mail: info@acp.at</span>",
+            "+43 1 89193 100",
+            "+43 1 89193",
+        ),
+        ("+43 1 616 44 44<span>Fax</span>", "+43 1 616 44 44", "+43 1 616 44"),
+        ("+43 1 616 44 44<span>homepage</span>", "+43 1 616 44 44", "+43 1 616 44"),
+    ],
+)
+def test_a_word_glued_to_a_number_does_not_cut_it(html: str, whole: str, cut: str) -> None:
+    glued = page(read_page(html, SOURCE).text)
+
+    assert research.verified("phone", whole, glued)
+    assert not research.verified("phone", cut, glued)
 
 
 @pytest.mark.parametrize(
@@ -1261,6 +1290,16 @@ async def test_the_imprint_and_contact_pages_of_the_known_domain_are_read() -> N
     assert "https://other.at/impressum" not in fake.fetched
 
 
+async def test_management_ranks_after_the_about_page() -> None:
+    fake = FakeResearch()
+    fake.results = []
+    service, about = "https://acme.at/leistungen/it-management", "https://acme.at/ueber-uns"
+    links = ((service, "IT-Management"), (about, "Über uns"))
+    fake.pages = web(FRONT, service, about, links=links)
+
+    assert await gather(fake, acme(domain="acme.at"), "executives") == [FRONT, about]
+
+
 async def test_the_usual_path_stands_in_for_the_missing_link_only() -> None:
     fake = FakeResearch()
     fake.results = []
@@ -1376,6 +1415,16 @@ async def test_a_contact_reads_the_employer_and_then_their_own_website() -> None
     assert await gather(fake, subject, searches=False) == [FRONT, profile]
     # A profile on someone else's platform is no site to follow links on.
     assert "https://people.example/impressum" not in fake.fetched
+
+
+async def test_a_profile_does_not_stand_in_for_the_employers_site() -> None:
+    fake = FakeResearch()
+    profile, imprint = "https://github.example/max", "https://acme.at/legal"
+    fake.results = [SearchResult("https://acme.at/jobs", "", "")]
+    fake.pages = web(FRONT, profile, imprint, links=((imprint, "Impressum"),))
+    subject = research.Subject("contact", "Max", {"website": profile}, "ACME")
+
+    assert await gather(fake, subject) == [profile, FRONT, imprint]
 
 
 async def test_no_more_than_five_pages_are_read() -> None:

@@ -141,7 +141,6 @@ _IMPRINT = ("impressum", "imprint", "legal-notice")
 _CONTACT = ("kontakt", "contact")
 _TEAM = (
     "team",
-    "management",
     "vorstand",
     "geschaeftsfuehrung",
     "geschäftsführung",
@@ -150,6 +149,8 @@ _TEAM = (
     "über-uns",
     "about",
     "aboutus",
+    # Last: it is also a service ("IT-Management").
+    "management",
 )
 
 
@@ -539,7 +540,8 @@ async def _read_pages(
         elif path:
             await reader.read(url)
     # The organization's site as the search shows it, if none is known.
-    if not reader.pages and (found := _site_of(results, organization)):
+    # Also when what was read is no front page, such as a profile.
+    if (front is None or not reader.pages) and (found := _site_of(results, organization)):
         front = await reader.read(f"https://{found}/") or front
     if front is not None:
         for url in _links_to_follow(front, focus):
@@ -723,11 +725,14 @@ _NOT_A_PHONE = re.compile(
 
 
 # An extension written with letters: the number before it is not the whole one.
-_EXTENSION = re.compile(r"(?:DW|Durchwahl|ext)(?![^\W\d_])\.?[\s:.-]*\d", re.IGNORECASE)
-_EXTENSION_MARK = re.compile(r"(?:DW|Durchwahl)(?![^\W\d_])", re.IGNORECASE)
+_EXTENSION = re.compile(
+    r"(?:, ?)?(?:DW|Durchwahl|Klappe|Nebenstelle|ext)(?![^\W\d_])\.?[\s:.-]*\d", re.IGNORECASE
+)
+_EXTENSION_MARK = re.compile(r"(?:DW|Durchwahl|Klappe|Nebenstelle)(?![^\W\d_])", re.IGNORECASE)
 # A last digit group that belongs to what follows it: "24h", "24-Stunden", or a day
-# or floor with its ordinal dot. A dot alone may end a sentence after a number.
-_ATTACHED_GROUP = re.compile(r" \d{1,4}-?(?=[^\W\d_])")
+# or floor with its ordinal dot. Only before these words: elements side by side
+# glue any word to a number ("100E-Mail"). A dot alone may end a sentence.
+_ATTACHED_GROUP = re.compile(r" \d{1,4}-?(?=(?:h|Uhr|Stunden|Jahre)(?![^\W\d_]))")
 _ORDINAL_GROUP = re.compile(
     r" \d{1,2}\. ?(?=(?:Jänner|Januar|Februar|März|April|Mai|Juni|Juli|August|September"
     r"|Oktober|November|Dezember|Stock|OG|Bezirk)(?![^\W\d_]))"
@@ -744,9 +749,9 @@ def _is_cut_by_extension(run: str, rest: str) -> bool:
 
 def _without_following_group(line: str, start: int, end: int) -> str:
     """The run at `line[start:end]` without a last group that is not part of it."""
-    for pattern, stop in ((_ATTACHED_GROUP, end + 1), (_ORDINAL_GROUP, len(line))):
-        # Looked for where the run ends only: at most a few characters before.
-        for m in pattern.finditer(line, max(end - 8, start), stop):
+    for pattern in (_ATTACHED_GROUP, _ORDINAL_GROUP):
+        # Looked for where the run ends only, with room for the longest word after.
+        for m in pattern.finditer(line, max(end - 8, start), end + 16):
             if m.start() < end <= m.end():
                 return line[start : m.start()]
     return line[start:end]
@@ -900,7 +905,10 @@ def verified(field: str, value: str, page: Page) -> bool:
             for w in ("", "www.")
             for p in ("", "/")
         }
-        return _ascii_host(host) in _named_hosts(page) and value.lower() in front
+        # As for a domain: a mailbox provider is nobody's website.
+        if host in FREEMAIL_HOSTS or value.lower() not in front:
+            return False
+        return _ascii_host(host) in _named_hosts(page)
     return False
 
 

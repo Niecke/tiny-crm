@@ -70,7 +70,8 @@ def test_links_are_resolved_against_the_first_base() -> None:
 
 def test_links_and_the_base_are_limited() -> None:
     base = f'<base href="https://x.at/{"a" * 100_000}/">'
-    html = base + "<a href=y>i</a>" * 2000 + f'<a href="/{"b" * MAX_LINK_LENGTH}">long</a>'
+    many = "".join(f"<a href=y{n}>i</a>" for n in range(2000))
+    html = base + many + f'<a href="/{"b" * MAX_LINK_LENGTH}">long</a>'
 
     tracemalloc.start()
     try:
@@ -80,5 +81,19 @@ def test_links_and_the_base_are_limited() -> None:
         tracemalloc.stop()
 
     # The long base is not used, and the memory stays near the page's own size.
-    assert links == (("https://acme.at/y", "i"),) * MAX_LINKS
+    # The first and the last ones: a footer is not lost behind a long menu.
+    kept = [*range(MAX_LINKS // 2), *range(2000 - MAX_LINKS // 2, 2000)]
+    assert links == tuple((f"https://acme.at/y{n}", "i") for n in kept)
     assert peak < 10_000_000
+
+
+def test_a_link_is_kept_once_and_never_to_the_page_itself() -> None:
+    html = (
+        '<a href="#top">Top</a><a href="/de/">Home</a>'
+        '<a href="/impressum"><img></a><a href="/impressum#a">Impressum</a>'
+        '<a href="/impressum">Legal</a>'
+    )
+
+    links = read_page(html, "https://acme.at/de/").links
+
+    assert links == (("https://acme.at/impressum", "Impressum"),)

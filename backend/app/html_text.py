@@ -79,7 +79,10 @@ class _Page(_PlainText):
 
     def __init__(self, base_url: str) -> None:
         super().__init__()
-        self.links: list[tuple[str, str]] = []
+        # The first links and the last ones, by URL: the imprint is in the footer.
+        self._first: dict[str, str] = {}
+        self._last: dict[str, str] = {}
+        self._own_url = urldefrag(base_url).url
         self._base_url = base_url
         self._based = False
         self._title: list[str] = []
@@ -107,7 +110,7 @@ class _Page(_PlainText):
                 value = unquote(target.partition("?")[0]).strip()
                 # A line of its own, so that it joins no number next to it.
                 self.parts.append(f"\n{' '.join(value.split())}\n")
-            elif href and len(self.links) < MAX_LINKS:
+            elif href:
                 self._link = _web_link(self._base_url, href)
 
     def handle_endtag(self, tag: str) -> None:
@@ -127,10 +130,27 @@ class _Page(_PlainText):
             self._link_text.append(data)
 
     def _close_link(self) -> None:
-        if self._link is not None:
+        if self._link is not None and self._link != self._own_url:
             text = " ".join("".join(self._link_text).split())
-            self.links.append((self._link, text[:MAX_LINK_TEXT_LENGTH]))
+            self._keep_link(self._link, text[:MAX_LINK_TEXT_LENGTH])
         self._link, self._link_text = None, []
+
+    def _keep_link(self, url: str, text: str) -> None:
+        """Each URL once, with its first text: a logo's link has none."""
+        for kept in (self._first, self._last):
+            if url in kept:
+                kept[url] = kept[url] or text
+                return
+        if len(self._first) < MAX_LINKS // 2:
+            self._first[url] = text
+            return
+        self._last[url] = text
+        if len(self._last) > MAX_LINKS - MAX_LINKS // 2:
+            del self._last[next(iter(self._last))]
+
+    @property
+    def links(self) -> tuple[tuple[str, str], ...]:
+        return (*self._first.items(), *self._last.items())
 
     def close(self) -> None:
         super().close()
@@ -153,4 +173,4 @@ def read_page(html: str, base_url: str) -> ReadPage:
     parser = _Page(base_url)
     parser.feed(html)
     parser.close()
-    return ReadPage(parser.text(), parser.title, tuple(parser.links))
+    return ReadPage(parser.text(), parser.title, parser.links)

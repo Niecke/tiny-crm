@@ -1457,7 +1457,7 @@ itself, in this order:
 
 1. the organization's `domain` (with or without `www.`); for a contact the
    employer's domain, then the contact's own `website`;
-2. if none of those could be read and search is on, the first result with a host
+2. if none of those gave a front page (a profile page is none) and search is on, the first result with a host
    label (or its part between `-`) that is a word of the organization's name, or
    the whole name written as one; umlauts also count as `ae`, `oe`, `ue`. Stop,
    place, country and trade words do not count on their own;
@@ -1477,7 +1477,8 @@ to other sites first. `robots.txt` is
 not read: a few pages, only when a user asks. Not read: sites without https,
 behind bot protection, or that build their text with JavaScript. A page without
 text counts as not read, though its links are still followed. Of a page's links the
-first 500 are kept, none longer than 2048 characters. The charset comes
+first and the last 250 are kept, each once and none to the page itself, none
+longer than 2048 characters. The charset comes
 from the header, else from the page itself (BOM or `<meta>`), else UTF-8.
 
 With no page at all the model is not asked and nothing is recorded as AI usage:
@@ -1492,9 +1493,10 @@ fragment aside). Anything else is left out:
 - `phone`: a whole number on the page has the same digits (`(0)` aside; the
   national form `01 …` counts for `+43 1 …`, with the calling code of the
   page's country domain, or any real one for `.com` and the like). Never a part
-  of a longer number, also not one before ` / 0`, `DW 100` or `ext. 100`; a
+  of a longer number, also not one before ` / 0`, `DW 100`, `, Klappe 100` or `ext. 100`; a
   postcode or year right after a long number is not part of it, nor is a group
-  that runs into a word (`24h`) or is a day or floor (`24. Dezember`). At least 6 digits, and not those after
+  before `h`, `Uhr`, `Stunden` or `Jahre` (`24h`) or one that is a day or floor
+  (`24. Dezember`). At least 6 digits, and not those after
   a copyright sign or a UID, FN or IBAN label.
 - `email`: the whole address is there, also written with `(at)` or `[dot]`.
 - `street`, `postal_code`, `city`, `job_title`: its words, together and in order.
@@ -1502,7 +1504,7 @@ fragment aside). Anything else is left out:
   part of a phone number or as a copyright year.
 - `domain`: the page's own host or one it names, never a mailbox provider such
   as `gmail.com`. `website`: the page itself, a
-  link on it, or the front page of a host it names.
+  link on it, or the front page of a host it names (again no mailbox provider).
 - `industry`, `country`: rarely written literally, so they need a cited page but
   are not compared.
 
