@@ -462,6 +462,14 @@ more models on a file of mails with the expected suggestions.
 running → completed`, plus `lost`. Won ≠ finished: a long engagement stays on
 the board the day the work starts.
 
+**Prefilled from a record.** From a deal page, **Log call**, **Log
+interaction** and **Add note** start linked to the deal, its contact and its
+organization; **Add task** starts with the deal and its contact (a task has no
+organization). **Follow up** on an interaction there takes the deal, and the
+interaction's first contact or else the deal's. **New deal** on a contact's
+page starts with that contact and its organization, and picking a contact in
+the deal form fills the organization if it is still empty.
+
 **Anonymized deals.** Once data retention has removed the personal data
 (`anonymized_at`), the deal is titled "Anonymized deal", keeps value, source and
 stage history, and is read-only: `PATCH` and the stage endpoint are a 409, the
@@ -858,6 +866,9 @@ first-contact basis, since it records a mail rather than sending one; where
 that basis or "do not contact" forbids email, *After sending* starts on
 *Nothing*.
 
+**Log call.** A deal's Interactions tab has **Log call** next to **Log
+interaction**: the same form, starting as a Call.
+
 **Follow-up for outreach** (#254). `POST` takes an optional `follow_up_days`
 (1–365) for a `letter` or `email` (422 for any other kind; not stored, not on
 PATCH). It files one open task in the same transaction: due on the local day of
@@ -1032,7 +1043,8 @@ dialog stays open and offers **Undo** (archive, then delete) and **Open** for
 the last one. `/notes` lists them, a note's page is its form, with the web
 addresses in the text as links. A contact's timeline includes its notes
 (filter **Notes**), organization and deal pages have a **Notes** tab, and each
-of the three has **Add note**.
+of the three has **Add note**. A note added on a deal is also linked to the
+deal's contact and organization.
 
 **It replaced the Inbox** (#623). Each inbox entry became a note with the same
 id: the captured line, plus the guessed name, link and note where the line did
