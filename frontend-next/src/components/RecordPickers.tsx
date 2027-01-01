@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useRouteContext } from '@tanstack/react-router'
 import { useState } from 'react'
+import type { ContactRead } from '../api/types'
 import { contactOptionsQuery, notShown } from '../contacts'
 import { dealOptionsQuery } from '../deals'
 import { organizationOptionsQuery } from '../organizations'
@@ -57,7 +58,11 @@ export function ContactPicker({
   label = 'Contact',
   placeholder = 'Search contacts',
   errorMessage,
-}: PickerProps) {
+  onPick,
+}: PickerProps & {
+  // The whole record of a chosen option, for a caller that fills other fields from it.
+  onPick?: (contact: ContactRead) => void
+}) {
   const { api } = useRouteContext({ from: '/_authed' })
   const { text, selectedLabel, onSelect, onInput } = useRecordPickerState(initialLabel)
   const search = useDebounced(text.trim())
@@ -79,7 +84,11 @@ export function ContactPicker({
       options={options}
       more={notShown(data)}
       value={value}
-      onChange={(id) => onSelect(id, options, onChange)}
+      onChange={(id) => {
+        onSelect(id, options, onChange)
+        const picked = data?.items.find((c) => c.id === id)
+        if (picked) onPick?.(picked)
+      }}
       inputValue={text}
       onInputChange={(t) => onInput(t, onChange)}
       emptyText={search ? `No contact matches “${search}”.` : 'No contacts yet.'}

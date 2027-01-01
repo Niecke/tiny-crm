@@ -302,4 +302,30 @@ describe('contact page', () => {
     )
     expect(await screen.findByText('This contact does not exist, or was deleted.', undefined, slow)).toBeInTheDocument()
   }, 20000)
+
+  test.each([
+    ['its organization', { organization_id: 'org-1', organization_name: 'ACME' }, 'ACME', 'org-1'],
+    ['no organization', {}, '', null],
+  ] as const)(
+    '"New deal" starts with the contact and %s',
+    async (_, fields, shown, sentId) => {
+      open({ url: '/contacts/contact-1?tab=deals', record: contact(fields) })
+      const sent: unknown[] = []
+      server.use(
+        http.post('/deals/', async ({ request, response }) => {
+          sent.push(await request.clone().json())
+          return response(201).json(deal())
+        }),
+      )
+      await userEvent.click(await screen.findByRole('link', { name: 'New deal' }, slow))
+      const title = await screen.findByRole('textbox', { name: 'Title' }, slow)
+      expect(screen.getByRole('combobox', { name: 'Contact' })).toHaveValue('Maria Huber')
+      expect(screen.getByRole('combobox', { name: 'Organization' })).toHaveValue(shown)
+      await userEvent.type(title, 'Second phase')
+      await userEvent.click(screen.getByRole('button', { name: 'Create deal' }))
+      await waitFor(() => expect(sent).toHaveLength(1), slow)
+      expect(sent[0]).toMatchObject({ contact_id: 'contact-1', organization_id: sentId })
+    },
+    30000,
+  )
 })
