@@ -1,6 +1,6 @@
 import { useQueries } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
-import type { InteractionRead } from '../api/types'
+import type { DealRead, InteractionRead } from '../api/types'
 import { contactQuery } from '../contacts'
 import { formatDateTime } from '../format'
 import { isOverdueInteraction, isPlanned, kindLabel } from '../interactions'
@@ -20,6 +20,7 @@ export function InteractionList({
   compact,
   hideContacts,
   followUpOrganizationId,
+  deal,
 }: {
   items: InteractionRead[]
   onToggle: (i: InteractionRead) => void
@@ -33,6 +34,9 @@ export function InteractionList({
   // On an organization's page: a follow-up goes to one of its people, so the
   // task shows up there.
   followUpOrganizationId?: string
+  // On a deal's tab: a follow-up is about the deal, and with its contact when
+  // the interaction names none.
+  deal?: Pick<DealRead, 'id' | 'title' | 'contact_id' | 'contact_name'>
 }) {
   return (
     <ul className="rows interaction-list">
@@ -90,7 +94,7 @@ export function InteractionList({
               )}
             </span>
             <span className="row-actions">
-              <FollowUpLink interaction={i} organizationId={followUpOrganizationId} />
+              <FollowUpLink interaction={i} organizationId={followUpOrganizationId} deal={deal} />
               {/* Only offered while it is still open; undoing it is rare
                   enough to live in the form's Happened box. */}
               {!i.done && (
@@ -106,7 +110,15 @@ export function InteractionList({
   )
 }
 
-function FollowUpLink({ interaction, organizationId }: { interaction: InteractionRead; organizationId?: string }) {
+function FollowUpLink({
+  interaction,
+  organizationId,
+  deal,
+}: {
+  interaction: InteractionRead
+  organizationId?: string
+  deal?: Pick<DealRead, 'id' | 'title' | 'contact_id' | 'contact_name'>
+}) {
   const { api } = useRouteContext({ from: '/_authed' })
   const ids = interaction.contact_ids
   // The same queries as the names on the row, so nothing extra is fetched.
@@ -125,7 +137,15 @@ function FollowUpLink({ interaction, organizationId }: { interaction: Interactio
   return (
     <Link
       to="/tasks/new"
-      search={{ interactionId: interaction.id, interactionSubject: interaction.subject, contactId: theirs ?? ids[0] }}
+      search={{
+        interactionId: interaction.id,
+        interactionSubject: interaction.subject,
+        contactId: theirs ?? ids[0] ?? deal?.contact_id ?? undefined,
+        // Only with the deal's own contact: it is not the name of another.
+        contactName: ids[0] ? undefined : (deal?.contact_name ?? undefined),
+        dealId: deal?.id,
+        dealTitle: deal?.title,
+      }}
       className="button button-quiet"
     >
       Follow up

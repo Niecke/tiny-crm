@@ -108,7 +108,7 @@ export function QuickNoteDialog({
     submit()
   }
 
-  const linkedTo = link?.contact?.name ?? link?.organization?.name ?? link?.deal?.title
+  const linkedTo = [link?.deal?.title, link?.contact?.name, link?.organization?.name].filter(Boolean).join(', ')
   const last = saved[0]
 
   return (

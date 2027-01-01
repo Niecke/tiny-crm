@@ -146,4 +146,19 @@ describe('quick note', () => {
 
     await waitFor(() => expect(bodies).toEqual([{ body: 'Call them', deal_id: 'deal-1' }]))
   }, 20000)
+
+  test('names every link and sends them all', async () => {
+    const { bodies } = open({
+      deal: { id: 'deal-1', title: 'Platform migration' },
+      contact: { id: 'contact-1', name: 'Maria Huber' },
+      organization: { id: 'org-1', name: 'ACME' },
+    })
+    await userEvent.type(await field(), 'Call them')
+    expect(screen.getByText('Platform migration, Maria Huber, ACME')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(bodies).toEqual([{ body: 'Call them', contact_id: 'contact-1', organization_id: 'org-1', deal_id: 'deal-1' }]),
+    )
+  }, 20000)
 })

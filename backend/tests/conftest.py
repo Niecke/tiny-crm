@@ -57,7 +57,7 @@ from app.main import app
 
 # The fake Google account's fixtures, for test_google_sync.py and the
 # cross-user tests alike.
-from tests.fake_google import gmail, google, google_settings  # noqa: F401
+from tests.fake_google import gmail, gmail_api, google, google_settings  # noqa: F401
 
 # The fake AI provider of mail evaluation (#549).
 from tests.fake_inference import inference, mail_ai_on  # noqa: F401

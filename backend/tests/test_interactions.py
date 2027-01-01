@@ -717,3 +717,29 @@ async def test_another_users_organization_lists_no_interactions(
 
     assert response.json()["items"] == []
     assert response.json()["total"] == 0
+
+
+@pytest.mark.parametrize(
+    ("sent", "moment"),
+    [
+        ("2026-12-31", datetime(2026, 12, 31, tzinfo=UTC)),
+        ("2026-12-31T10:00:00", datetime(2026, 12, 31, 10, tzinfo=UTC)),
+        ("2026-12-31T10:00:00+01:00", datetime(2026, 12, 31, 9, tzinfo=UTC)),
+    ],
+)
+async def test_an_occurred_at_without_an_offset_is_read_as_utc(
+    client: AsyncClient, alice: Account, sent: str, moment: datetime
+) -> None:
+    """An inbound entry is compared with the clock, which a naive value broke (#711)."""
+    inbound = {"direction": "inbound", "subject": "Re: hello"}
+    created = await create_resource(
+        client, alice, "/interactions/", {**inbound, "occurred_at": sent}
+    )
+    assert datetime.fromisoformat(created["occurred_at"]) == moment
+
+    other = await create_resource(client, alice, "/interactions/", {**inbound, "occurred_at": PAST})
+    patched = await client.patch(
+        f"/interactions/{other['id']}", json={"occurred_at": sent}, headers=alice.headers
+    )
+    assert patched.status_code == 200, patched.text
+    assert datetime.fromisoformat(patched.json()["occurred_at"]) == moment

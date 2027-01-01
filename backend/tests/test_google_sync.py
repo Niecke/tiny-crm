@@ -1114,3 +1114,104 @@ async def test_the_status_says_when_an_ai_reads_the_mail(
 
     await connect(client, alice, mail=True)
     assert (await _status(client, alice))["mail"]["ai_evaluation"] is True
+
+
+# --- Turning mail sending on and off (#625) ---------------------------------------
+
+
+async def test_turning_sending_on_keeps_contacts_and_reading(
+    client: AsyncClient, alice: Account, google: FakeGoogle
+) -> None:
+    await connect_and_confirm(client, alice)
+    await connect(client, alice, mail=True)
+    assert google.asked_send is False
+    assert (await _status(client, alice))["mail_sending"] is False
+
+    assert (await connect(client, alice, send=True)).endswith("google=connected")
+
+    status = await _status(client, alice)
+    assert google.asked_send is True
+    assert google.login_hint == "alice@gmail.example"
+    assert status["mail_sending"] is True
+    assert status["matching_confirmed"] is True
+    assert status["mail"]["enabled"] is True
+
+
+async def test_an_unticked_box_leaves_sending_off(
+    client: AsyncClient, alice: Account, google: FakeGoogle
+) -> None:
+    google.refuse_send = True
+
+    assert (await connect(client, alice, send=True)).endswith("google=send_denied")
+
+    status = await _status(client, alice)
+    assert (status["connected"], status["mail_sending"]) == (True, False)
+
+
+async def test_turning_sending_on_does_not_switch_accounts(
+    client: AsyncClient, alice: Account, google: FakeGoogle
+) -> None:
+    await connect(client, alice)
+    google.email = "other@gmail.example"
+
+    assert (await connect(client, alice, send=True)).endswith("google=other_account")
+
+    status = await _status(client, alice)
+    assert (status["email"], status["mail_sending"]) == ("alice@gmail.example", False)
+
+
+async def test_a_reconnect_keeps_sending_as_it_is(
+    client: AsyncClient, alice: Account, google: FakeGoogle
+) -> None:
+    await connect(client, alice, send=True)
+    await connect(client, alice)
+    assert (await _status(client, alice))["mail_sending"] is True
+
+    # Turned off here, while Google still holds the grant.
+    await client.delete("/google/sending", headers=alice.headers)
+    await connect(client, alice)
+    assert (await _status(client, alice))["mail_sending"] is False
+
+
+@pytest.mark.parametrize("how", ["grant_lost", "other_account"])
+async def test_a_reconnect_without_the_grant_turns_sending_off(
+    client: AsyncClient, alice: Account, google: FakeGoogle, how: str
+) -> None:
+    await connect(client, alice, send=True)
+    if how == "grant_lost":
+        google.refuse_send = True
+    else:
+        google.email, google.send_granted = "other@gmail.example", False
+
+    await connect(client, alice)
+
+    assert (await _status(client, alice))["mail_sending"] is False
+
+
+async def test_turning_sending_off_leaves_the_rest_and_only_for_oneself(
+    client: AsyncClient, alice: Account, bob: Account, google: FakeGoogle
+) -> None:
+    await connect_and_confirm(client, alice)
+    await connect(client, alice, mail=True)
+    await connect(client, alice, send=True)
+    assert (await client.delete("/google/sending", headers=bob.headers)).status_code == 404
+
+    assert (await client.delete("/google/sending", headers=alice.headers)).status_code == 204
+
+    status = await _status(client, alice)
+    assert (status["connected"], status["mail_sending"]) == (True, False)
+    assert status["mail"]["enabled"] is True
+    assert google.revoked == []
+    assert (await client.delete("/google/sending", headers=alice.headers)).status_code == 404
+
+
+async def test_disconnecting_turns_sending_off(
+    client: AsyncClient, alice: Account, google: FakeGoogle
+) -> None:
+    await connect(client, alice, send=True)
+
+    await client.delete("/google/connection", headers=alice.headers)
+    google.send_granted = False
+    await connect(client, alice)
+
+    assert (await _status(client, alice))["mail_sending"] is False

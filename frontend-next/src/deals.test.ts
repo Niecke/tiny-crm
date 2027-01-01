@@ -6,6 +6,7 @@ import {
   canStartProject,
   dealValue,
   fitOptions,
+  formatAmount,
   formatMoney,
   fromTriState,
   isDecided,
@@ -105,6 +106,13 @@ describe('formatMoney', () => {
 
   test('shows what it cannot parse as it came', () => {
     expect(formatMoney('n/a', 'EUR')).toBe('n/a EUR')
+  })
+})
+
+describe('formatAmount', () => {
+  test('groups the thousands and keeps two decimals, with no currency', () => {
+    expect(formatAmount('999999.9')).toBe('999,999.90')
+    expect(formatAmount('n/a')).toBe('n/a')
   })
 })
 

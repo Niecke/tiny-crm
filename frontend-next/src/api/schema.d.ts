@@ -239,6 +239,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/contacts/{contact_id}/mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Contact Mail
+         * @description Send a plain-text mail from the connected Google address to one of the
+         *     contact's own addresses, and file it as an outbound email interaction.
+         */
+        post: operations["send_contact_mail_contacts__contact_id__mail_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notes/": {
         parameters: {
             query?: never;
@@ -853,11 +874,12 @@ export interface paths {
          * Google Connect
          * @description The Google consent URL to send the browser to.
          *
-         *     Asks for contacts access, with ?mail=true also to read Gmail, offline (a
-         *     refresh token, for the CronJob), with the consent screen every time so a
-         *     reconnect gets a fresh token too. With ?mail=true the connected account is
-         *     named to Google, as only that one is accepted then. Sets a short-lived cookie the callback
-         *     checks the state against.
+         *     Asks for contacts access, with ?mail=true also to read Gmail and with
+         *     ?send=true also to send through it, offline (a refresh token, for the
+         *     CronJob), with the consent screen every time so a reconnect gets a fresh
+         *     token too. With either, the connected account is named to Google, as only
+         *     that one is accepted then. Sets a short-lived cookie the callback checks
+         *     the state against.
          */
         get: operations["google_connect_google_connect_get"];
         put?: never;
@@ -905,6 +927,27 @@ export interface paths {
          *     what Google granted, until Google is disconnected.
          */
         delete: operations["google_mail_off_google_mail_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/google/sending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Google Sending Off
+         * @description Stop sending mail. The contacts sync and mail reading stay, and so does
+         *     what Google granted, until Google is disconnected.
+         */
+        delete: operations["google_sending_off_google_sending_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2262,11 +2305,11 @@ export interface paths {
          * Get Dashboard Metrics
          * @description The dashboard's numbers for the calendar `period` containing today.
          *
-         *     Pipeline, the per-stage ages, the attention counts and the running and quiet
-         *     projects are as of now; the rest covers the period, which is echoed back
-         *     resolved. `trends` is always the last ten weeks, and `outreach` has fixed
-         *     windows of its own. Today is a calendar day in BRIEFING_TIMEZONE, as in the
-         *     morning briefing.
+         *     Pipeline and its forecast by expected close month, the per-stage ages, the
+         *     attention counts and the running and quiet projects are as of now; the rest
+         *     covers the period, which is echoed back resolved. `trends` is always the
+         *     last ten weeks, and `outreach` has fixed windows of its own. Today is a
+         *     calendar day in BRIEFING_TIMEZONE, as in the morning briefing.
          */
         get: operations["get_dashboard_metrics_metrics_dashboard_get"];
         put?: never;
@@ -4349,6 +4392,22 @@ export interface components {
             notes?: string | null;
         };
         /**
+         * ContactMailCreate
+         * @description A plain-text mail to one of a contact's own addresses (#625).
+         */
+        ContactMailCreate: {
+            /** To */
+            to: string;
+            /** Subject */
+            subject: string;
+            /** Text */
+            text: string;
+            /** Deal Id */
+            deal_id?: string | null;
+            /** Follow Up Days */
+            follow_up_days?: number | null;
+        };
+        /**
          * ContactMerge
          * @description Which contact to fold into the one named in the path (#141).
          *
@@ -4519,6 +4578,16 @@ export interface components {
             tags?: string[] | null;
             /** Notes */
             notes?: string | null;
+        };
+        /**
+         * CurrencyForecast
+         * @description One currency's deals in play by expected close.
+         */
+        CurrencyForecast: {
+            /** Currency */
+            currency: string;
+            /** Buckets */
+            buckets: components["schemas"]["ForecastBucket"][];
         };
         /** DashboardMetrics */
         DashboardMetrics: {
@@ -4930,6 +4999,28 @@ export interface components {
             verified: boolean;
         };
         /**
+         * ForecastBucket
+         * @description The deals in play expected to close in one window. `value` is
+         *     unweighted; `weighted` is it times each deal's effective probability.
+         */
+        ForecastBucket: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "overdue" | "month" | "later" | "no_date";
+            /** Month */
+            month: string | null;
+            /** Count */
+            count: number;
+            /** Value */
+            value: string;
+            /** Open Ended */
+            open_ended: number;
+            /** Weighted */
+            weighted: string;
+        };
+        /**
          * GoogleConnect
          * @description Where to send the browser to grant access. A URL rather than a redirect:
          *     the API is called with a bearer token, which a plain navigation cannot carry.
@@ -4998,6 +5089,11 @@ export interface components {
              *     }
              */
             mail: components["schemas"]["GoogleMailStatus"];
+            /**
+             * Mail Sending
+             * @default false
+             */
+            mail_sending: boolean;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -6440,6 +6536,8 @@ export interface components {
             committed: components["schemas"]["MoneyByCurrency"][];
             /** Weighted */
             weighted: components["schemas"]["WeightedMoney"][];
+            /** Forecast */
+            forecast: components["schemas"]["CurrencyForecast"][];
         };
         /** PoolRead */
         PoolRead: {
@@ -8848,6 +8946,41 @@ export interface operations {
             };
         };
     };
+    send_contact_mail_contacts__contact_id__mail_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactMailCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InteractionRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_notes_notes__get: {
         parameters: {
             query?: {
@@ -9937,6 +10070,8 @@ export interface operations {
             query?: {
                 /** @description Also ask to read Gmail. */
                 mail?: boolean;
+                /** @description Also ask to send mail through Gmail. */
+                send?: boolean;
             };
             header?: never;
             path?: never;
@@ -9983,6 +10118,24 @@ export interface operations {
         };
     };
     google_mail_off_google_mail_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    google_sending_off_google_sending_delete: {
         parameters: {
             query?: never;
             header?: never;

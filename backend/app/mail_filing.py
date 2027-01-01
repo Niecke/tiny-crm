@@ -11,7 +11,8 @@ only when the mail is to be filed:
 * a mail that matches no contact stores nothing.
 
 A mail is filed once per user, by its Message-ID (`inbound_mails`), which also
-covers the mails Brevo delivered before.
+covers the mails Brevo delivered before. A mail sent from tinyCRM (#625) is
+claimed by its Gmail id instead, as Gmail may give it another Message-ID.
 
 Nothing here logs an address, a subject or a body.
 """
@@ -39,6 +40,7 @@ from app import sequences
 from app.archive import live
 from app.audit import record_update, snapshot
 from app.auth.users import User
+from app.db import one_at_a_time
 from app.email_match import normalize_email, same_email
 from app.gmail_client import GmailClient
 from app.html_text import html_to_text
@@ -222,16 +224,28 @@ def _hash(identity: list[str]) -> str:
     return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
+def gmail_key(gmail_id: str) -> str:
+    """The key of a mail known by its Gmail id: one without a Message-ID, or
+    one sent from tinyCRM (app/mail_sending.py)."""
+    return _hash(["gmail", gmail_id])
+
+
+def filing_lock(user_id: UUID) -> str:
+    """The `one_at_a_time` key under which a mail of the user is looked up and
+    filed, by the sync here and by sending."""
+    return f"mail-filing:{user_id}"
+
+
 def _message_keys(headers: Headers, gmail_id: str) -> list[str]:
     """The key this mail is claimed under, then those it may be filed under
     already: Brevo may have given the Message-ID without its angle brackets."""
     message_id = _storable(_first(headers, "message-id")).strip()
     if not message_id:
-        return [_hash(["gmail", gmail_id])]
+        return [gmail_key(gmail_id)]
     keys = [_hash(["id", message_id])]
     if message_id.startswith("<") and message_id.endswith(">"):
         keys.append(_hash(["id", message_id[1:-1]]))
-    return keys
+    return [*keys, gmail_key(gmail_id)]
 
 
 async def _matching_contacts(
@@ -327,13 +341,18 @@ async def file_message(
             return await client.attachment(access, message_id, attachment_id)
 
         notes = await _notes(full.get("payload") or {}, fetch)
-        # Claimed first: a concurrent run finds the row and files nothing.
-        record_id = await session.scalar(
-            insert(InboundMail)
-            .values(user_id=user.id, message_key=keys[0])
-            .on_conflict_do_nothing(index_elements=["user_id", "message_key"])
-            .returning(InboundMail.id)
-        )
+        # A mail being sent right now is claimed only when that commits. Locked
+        # after the calls to Google, which can be slow and would hold up sending.
+        await one_at_a_time(session, filing_lock(user.id))
+        record_id = None
+        if await session.scalar(filed.limit(1)) is None:
+            # Claimed first: a concurrent run finds the row and files nothing.
+            record_id = await session.scalar(
+                insert(InboundMail)
+                .values(user_id=user.id, message_key=keys[0])
+                .on_conflict_do_nothing(index_elements=["user_id", "message_key"])
+                .returning(InboundMail.id)
+            )
         if record_id is not None:
             subject = _storable(_decoded(_first(headers, "subject"))).strip()
             # The same shape and path as POST /interactions/ (#131).

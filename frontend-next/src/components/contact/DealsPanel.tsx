@@ -10,7 +10,7 @@ export function DealsPanel({ contactId }: { contactId: string }) {
   return (
     <>
       <div className="tab-toolbar">
-        <Link to="/deals/new" className="button button-quiet">
+        <Link to="/deals/new" search={{ contactId }} className="button button-quiet">
           New deal
         </Link>
       </div>

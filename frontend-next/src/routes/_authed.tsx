@@ -2,6 +2,7 @@ import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
 import { ApiError } from '../api/client'
 import { meQuery } from '../auth'
 import { AppShell } from '../components/AppShell'
+import { MailFailureNotice } from '../components/MailFailureNotice'
 import { useAppliedTheme } from '../theme'
 import { clearTokens, getToken } from '../token'
 
@@ -31,6 +32,7 @@ function AuthedLayout() {
   useAppliedTheme(Route.useRouteContext().api)
   return (
     <AppShell>
+      <MailFailureNotice />
       <Outlet />
     </AppShell>
   )

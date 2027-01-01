@@ -3,6 +3,7 @@ import type { DealRead } from '../api/types'
 import { canStartProject, type DealSearch, stageLabel, stageTone } from '../deals'
 import type { Archiving } from '../useArchive'
 import { ArchiveButton } from './Archive'
+import { WriteDealEmail } from './ComposeMailDialog'
 
 // The deal page's title, stage and organization, and what can be done with the
 // deal. `filters` are the list's, carried along so the way back keeps them.
@@ -27,6 +28,7 @@ export function DealHeader({ deal: d, filters, archiving }: { deal: DealRead; fi
       </div>
       {!d.archived_at && (
         <div className="header-actions">
+          {!d.anonymized_at && d.contact_id && <WriteDealEmail contactId={d.contact_id} dealId={d.id} />}
           <ArchiveButton archiving={archiving} />
           {/* Won or running: open the project it pays for, already linked. */}
           {canStartProject(d) && (
