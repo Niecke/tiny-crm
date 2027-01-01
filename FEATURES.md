@@ -845,6 +845,8 @@ contact timeline (where it travels in the item's `metadata.direction`).
 
 **`occurred_at` does double duty**: past = activity log, future = planned mail
 or meeting, `done` closes the loop. One table serves both history and calendar.
+A value without a UTC offset is read as UTC and a date alone as 00:00 UTC (#711);
+the same holds for the datetimes in task, deal and watch bodies.
 `?upcoming=true` returns planned entries oldest-first (next appointment on
 top); `?upcoming=false` the past log newest-first.
 

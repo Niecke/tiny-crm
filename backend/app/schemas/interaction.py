@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.schemas.common import VersionedUpdate
+from app.schemas.common import UtcDefaultDatetime, VersionedUpdate
 
 InteractionKind = Literal["call", "meeting", "event", "email", "letter", "note", "other"]
 # Who started it: outbound = I reached out, inbound = they did, internal = no
@@ -37,7 +37,7 @@ class InteractionCreate(InteractionLinks):
     subject: str
     notes: str | None = None
     # Future timestamps are planned interactions, past ones the activity log.
-    occurred_at: datetime
+    occurred_at: UtcDefaultDatetime
     duration_minutes: int | None = None
     done: bool = False
     tags: list[str] = []
@@ -71,7 +71,7 @@ class InteractionUpdate(VersionedUpdate):
     direction: InteractionDirection | None = None
     subject: str | None = None
     notes: str | None = None
-    occurred_at: datetime | None = None
+    occurred_at: UtcDefaultDatetime | None = None
     duration_minutes: int | None = None
     done: bool | None = None
     tags: list[str] | None = None

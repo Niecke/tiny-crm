@@ -1384,6 +1384,56 @@ async def test_a_create_from_before_reserved_ids_still_approves(
     assert response.json()["target_id"] is not None
 
 
+# Dates a caller sends without a UTC offset (#711), and what each one means.
+NO_OFFSET = [
+    ("2026-12-31", "2026-12-31T00:00:00Z"),
+    ("2026-12-31T10:00:00", "2026-12-31T10:00:00Z"),
+]
+
+
+@pytest.mark.parametrize(("sent", "stored"), NO_OFFSET)
+async def test_an_inbound_interaction_without_an_offset_is_staged_and_approved(
+    client: AsyncClient, alice: Account, agent: dict[str, str], sent: str, stored: str
+) -> None:
+    payload = linked(
+        "interaction",
+        {"kind": "email", "direction": "inbound", "subject": "Re: hello", "occurred_at": sent},
+        await contact(client, alice),
+    )
+    proposal_id = await staged(client, agent, "interaction", "create", payload)
+
+    listed = (await client.get(INBOX, headers=alice.headers)).json()["items"]
+    assert listed[0]["proposed_payload"]["occurred_at"] == stored
+
+    response = await client.post(f"{INBOX}{proposal_id}/approve", headers=alice.headers)
+    assert response.status_code == 200, response.text
+
+
+async def test_a_proposal_stored_with_a_naive_occurred_at_still_approves(
+    client: AsyncClient,
+    alice: Account,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    payload = linked(
+        "interaction",
+        {"direction": "inbound", "subject": "Re: hello", "occurred_at": "2026-12-31T10:00:00"},
+        await contact(client, alice),
+    )
+    async with session_factory() as session:
+        legacy = AgentProposal(
+            user_id=alice.id,
+            entity_type="interaction",
+            action="create",
+            proposed_payload=payload,
+            reason="from the previous release",
+        )
+        session.add(legacy)
+        await session.commit()
+        legacy_id = str(legacy.id)
+    response = await client.post(f"{INBOX}{legacy_id}/approve", headers=alice.headers)
+    assert response.status_code == 200, response.text
+
+
 async def test_an_edit_that_adds_a_pending_reference_pulls_that_parent_in(
     client: AsyncClient,
     alice: Account,
