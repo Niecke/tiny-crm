@@ -193,6 +193,31 @@ async def test_un_ticking_removes_the_successor_from_its_project_too(
     assert gone.status_code == 404
 
 
+async def test_un_ticking_keeps_a_successor_filed_from_a_project_page(
+    client: AsyncClient, alice: Account
+) -> None:
+    created = await create_resource(
+        client,
+        alice,
+        "/tasks/",
+        {"title": "Follow up", "due_date": in_days(1), "recurrence_rule": "weekly"},
+    )
+    task_id = str(created["id"])
+    successor = (await complete(client, alice, task_id))["next_occurrence"]
+    project = await create_resource(
+        client,
+        alice,
+        "/projects/",
+        {"name": "Retainer", "start_date": "2027-01-01", "task_ids": [successor["id"]]},
+    )
+
+    await patch(client, alice, task_id, {"done": False})
+
+    kept = await client.get(f"/tasks/{successor['id']}", headers=alice.headers)
+    assert kept.status_code == 200
+    assert kept.json()["project_ids"] == [project["id"]]
+
+
 async def test_the_series_ends_at_recurrence_until(client: AsyncClient, alice: Account) -> None:
     task = await create_resource(
         client,

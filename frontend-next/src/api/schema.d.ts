@@ -7710,6 +7710,8 @@ export interface components {
             version: number;
             next_occurrence?: components["schemas"]["TaskRead"] | null;
             sequence?: components["schemas"]["TaskSequenceRead"] | null;
+            /** Is Sequence Step */
+            is_sequence_step?: boolean | null;
         };
         /** TaskCreate */
         TaskCreate: {

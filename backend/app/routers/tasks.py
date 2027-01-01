@@ -148,12 +148,16 @@ async def _spawn_next_occurrence(session: AsyncSession, task: Task) -> Task | No
     return successor
 
 
-async def _withdraw_next_occurrence(session: AsyncSession, task: Task) -> None:
+async def _withdraw_next_occurrence(
+    session: AsyncSession, task: Task, project_ids: list[str]
+) -> None:
     """Take back the instance that completing `task` spawned, now it is open again.
 
     Otherwise a mis-tap leaves the series with two open tasks. Only a successor
     nobody has touched goes: one that was edited, completed or archived stays,
-    and `_spawn_next_occurrence` then creates no second one.
+    and `_spawn_next_occurrence` then creates no second one. So does one filed
+    under other projects than `project_ids`, the ones `task` handed it: filing
+    from the project's side leaves the task's `version` alone.
     """
     successors = await session.scalars(
         select(Task)
@@ -162,7 +166,12 @@ async def _withdraw_next_occurrence(session: AsyncSession, task: Task) -> None:
         .execution_options(populate_existing=True)
     )
     for successor in successors.all():
-        if successor.version == 1 and not successor.done and successor.archived_at is None:
+        if (
+            successor.version == 1
+            and not successor.done
+            and successor.archived_at is None
+            and sorted(str(p.id) for p in successor.projects) == project_ids
+        ):
             await erase_history(session, successor)
             await session.delete(successor)
 
@@ -329,7 +338,7 @@ async def apply_update(
         successor = await _spawn_next_occurrence(session, task)
         progress = await sequences.complete_for_task(session, user, task)
     elif was_done and not task.done:
-        await _withdraw_next_occurrence(session, task)
+        await _withdraw_next_occurrence(session, task, before["project_ids"])
     return task, successor, progress
 
 
@@ -358,6 +367,7 @@ async def update_task(
     await session.commit()
     await session.refresh(task)
     completed = TaskCompletionRead.model_validate(task)
+    completed.is_sequence_step = await sequences.is_step_task(session, task)
     if progress is not None:
         next_task = progress.next_task
         if next_task is not None:

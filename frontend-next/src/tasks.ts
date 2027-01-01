@@ -166,17 +166,24 @@ export function useToggleDone(api: Api, scope?: string) {
   const [completed, setCompleted] = useState<{ id: string; title: string } | null>(null)
   // Bumped by clear(), so an answer still on its way does not bring a notice back.
   const round = useRef(0)
+  // Not mutation.error: a request still on its way when clear() is called must
+  // still be able to report that it failed.
+  const [error, setError] = useState<Error | null>(null)
   const mutation = useMutation({
     mutationKey,
     mutationFn: (task: Pick<TaskRead, 'id' | 'title' | 'done'>) =>
       unwrap(api.PATCH('/tasks/{task_id}', { params: { path: { task_id: task.id } }, body: { done: !task.done } })),
-    onMutate: () => ({ round: round.current }),
+    onMutate: () => {
+      setError(null)
+      return { round: round.current }
+    },
+    onError: setError,
     onSuccess: async (saved, _, started) => {
       if (started.round === round.current) {
         const next = saved.next_occurrence
         setRepeated(next?.due_date ? { title: next.title, due: next.due_date } : null)
         setSequence(saved.sequence ?? null)
-        setCompleted(saved.done && !saved.sequence ? { id: saved.id, title: saved.title } : null)
+        setCompleted(saved.done && !saved.is_sequence_step ? { id: saved.id, title: saved.title } : null)
       }
       await invalidateTasks(queryClient)
       // A sequence moved on, and may have lost the deal.
@@ -188,12 +195,12 @@ export function useToggleDone(api: Api, scope?: string) {
     setRepeated(null)
     setSequence(null)
     setCompleted(null)
-    mutation.reset()
+    setError(null)
   }
   const undo = () => {
     if (completed) mutation.mutate({ ...completed, done: true })
   }
-  return { toggle: mutation.mutate, pendingId, error: mutation.error, repeated, sequence, completed, undo, clear }
+  return { toggle: mutation.mutate, pendingId, error, repeated, sequence, completed, undo, clear }
 }
 
 // The days the snooze menu offers, as YYYY-MM-DD. "+1 week" counts from the
@@ -216,10 +223,16 @@ export function useSnoozeTask(api: Api) {
   const queryClient = useQueryClient()
   const [snoozed, setSnoozed] = useState<{ title: string; day: string } | null>(null)
   const round = useRef(0)
+  // As in useToggleDone.
+  const [error, setError] = useState<Error | null>(null)
   const mutation = useMutation({
     mutationFn: ({ id, day }: { id: string; title: string; day: string }) =>
       updateTask(api, id, { due_date: endOfLocalDay(day) }),
-    onMutate: () => ({ round: round.current }),
+    onMutate: () => {
+      setError(null)
+      return { round: round.current }
+    },
+    onError: setError,
     onSuccess: async (_, { title, day }, started) => {
       if (started.round === round.current) setSnoozed({ title, day })
       await invalidateTasks(queryClient)
@@ -228,12 +241,12 @@ export function useSnoozeTask(api: Api) {
   function clear() {
     round.current += 1
     setSnoozed(null)
-    mutation.reset()
+    setError(null)
   }
   return {
     snooze: mutation.mutate,
     pendingId: mutation.isPending ? mutation.variables.id : undefined,
-    error: mutation.error,
+    error,
     snoozed,
     clear,
   }

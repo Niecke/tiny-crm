@@ -398,6 +398,14 @@ async def enroll(
     return enrollment
 
 
+async def is_step_task(session: AsyncSession, task: Task) -> bool:
+    """Whether `task` belongs to a sequence step, finished or not."""
+    step_id = await session.scalar(
+        select(SequenceEnrollmentStep.id).where(SequenceEnrollmentStep.task_id == task.id).limit(1)
+    )
+    return step_id is not None
+
+
 async def complete_for_task(session: AsyncSession, user: User, task: Task) -> Progress | None:
     """A task was just ticked off: if it was a sequence's current step, move on.
 

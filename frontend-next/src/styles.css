@@ -659,7 +659,6 @@ a {
   font-size: 0.95rem;
 }
 
-/* A clear day is the good outcome; it gets room, not an apology. */
 /* Keeps the task notices clear of each other and of the list. */
 .today-panel {
   display: flex;
@@ -667,6 +666,7 @@ a {
   gap: var(--space-3);
 }
 
+/* A clear day is the good outcome; it gets room, not an apology. */
 .today-clear {
   padding: var(--space-6) 0;
   text-align: center;

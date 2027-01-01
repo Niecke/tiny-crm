@@ -459,6 +459,7 @@ async def test_re_ticking_a_finished_step_creates_nothing(
     assert after_first == 2
     assert await task_count(session_factory) == 2
     assert again["sequence"] is None
+    assert again["is_sequence_step"] is True
 
 
 async def test_only_the_current_step_has_an_open_task(client: AsyncClient, alice: Account) -> None:

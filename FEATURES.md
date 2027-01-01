@@ -739,7 +739,7 @@ one instance instead of a backlog. Month steps clamp to short months
 inherits description, priority, tags, project links and all three record links.
 
 Un-ticking removes that next instance again if nobody has touched it (never
-edited, not done, not archived), so undoing a mis-tap leaves one open task and
+edited, not done, not archived, filed under the same projects), so undoing a mis-tap leaves one open task and
 ticking again creates one successor. A touched one stays, and the series is not
 forked.
 
@@ -789,7 +789,8 @@ A step is `pending`, `open`, `done`, `skipped` or `cancelled`.
 * **Completing** the task (ticking it, or `PATCH /tasks/{id}` with `done`) completes
   the step and opens the next. The response carries `sequence` (template name,
   status, `next_task`, `deal_lost`), and the UI says what happened. Un-ticking a task
-  does not undo a step.
+  does not undo a step. The response's `is_sequence_step` marks a step's task even
+  when nothing moved, so that ticking one again offers no Undo either.
 * **Skip** archives the open task and moves on. `only_if_previous_done` steps are
   skipped when the step before was skipped. **Email** steps are skipped, or refused
   when started by hand, unless there is a basis to email the contact. The offsets of

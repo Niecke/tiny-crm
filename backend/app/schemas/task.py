@@ -132,5 +132,7 @@ class TaskCompletionRead(TaskRead):
     """
 
     next_occurrence: TaskRead | None = None
-    # Filled in when the task was a sequence step (#548).
+    # Filled in when this change moved a sequence on (#548).
     sequence: TaskSequenceRead | None = None
+    # A sequence step, whether or not this change moved the sequence.
+    is_sequence_step: bool | None = None

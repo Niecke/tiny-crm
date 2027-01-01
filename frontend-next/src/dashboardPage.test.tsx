@@ -33,7 +33,9 @@ const row: BriefingTask = {
 }
 
 // A briefing that lists the task while it is open and due by now.
-function open({ sequence, fails, keeps }: { sequence?: TaskSequenceRead; fails?: boolean; keeps?: boolean } = {}) {
+type Setup = { sequence?: TaskSequenceRead; step?: boolean; fails?: boolean; keeps?: boolean }
+
+function open({ sequence, step, fails, keeps }: Setup = {}) {
   const sent: unknown[] = []
   let listed = true
   server.use(
@@ -57,7 +59,7 @@ function open({ sequence, fails, keeps }: { sequence?: TaskSequenceRead; fails?:
       sent.push(body)
       if (fails) return response.untyped(Response.json({ detail: 'No luck' }, { status: 422 }))
       listed = keeps || body.done === false
-      return response(200).json({ ...task({ done: body.done === true }), sequence })
+      return response(200).json({ ...task({ done: body.done === true }), sequence, is_sequence_step: step || !!sequence })
     }),
   )
   const { queryClient } = withQueryClient()
@@ -104,6 +106,43 @@ describe('dashboard tasks', () => {
     await tick()
     expect(await screen.findByText('Outreach has run out.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+  }, 20000)
+
+  test('a re-ticked sequence step, which moves nothing on, offers no Undo either', async () => {
+    open({ step: true })
+    await tick()
+    expect(await screen.findByText('Nothing due today.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+  }, 20000)
+
+  test('a failed Undo says so and keeps the button', async () => {
+    open()
+    await tick()
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    server.use(http.patch('/tasks/{task_id}', ({ response }) => response.untyped(Response.json({ detail: 'No luck' }, { status: 422 }))))
+    await userEvent.click(undo)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not update the task: No luck')
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+    expect(link()).not.toBeInTheDocument()
+  }, 20000)
+
+  test('a tick that fails after the next action has started is still reported', async () => {
+    open({ keeps: true })
+    await screen.findByRole('checkbox', { name: 'Mark “Send the offer” as done' }, { timeout: 5000 })
+    let fail = () => {}
+    const held = new Promise<void>((resolve) => (fail = resolve))
+    server.use(
+      http.patch('/tasks/{task_id}', async ({ request, response }) => {
+        if (!('done' in (await request.json()))) return response(200).json(task())
+        await held
+        return response.untyped(Response.json({ detail: 'No luck' }, { status: 422 }))
+      }),
+    )
+    await tick()
+    await snoozeTomorrow()
+    expect(await screen.findByRole('status')).toHaveTextContent('is snoozed to')
+    fail()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not update the task: No luck')
   }, 20000)
 
   test('snoozing to tomorrow sends that day, and the row goes', async () => {
