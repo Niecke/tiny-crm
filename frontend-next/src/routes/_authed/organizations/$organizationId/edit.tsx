@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link, useLocation, useNavigate } from '@tanstack/react-router'
 import { OrganizationForm } from '../../../../components/OrganizationForm'
 import type { OrganizationCreate } from '../../../../api/types'
 import { organizationQuery, updateOrganization } from '../../../../organizations'
@@ -14,6 +14,7 @@ function EditOrganization() {
   const { api } = Route.useRouteContext()
   const { organizationId } = Route.useParams()
   const { q } = Route.useSearch()
+  const hash = useLocation({ select: (l) => l.hash })
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const org = useQuery(organizationQuery(api, organizationId))
@@ -52,6 +53,7 @@ function EditOrganization() {
           submitLabel="Save changes"
           pending={mutation.isPending}
           error={formError(mutation.error)}
+          startAtBasis={hash === 'first-contact'}
           cancel={
             <Link {...backToDetail} className="button button-quiet">
               Cancel

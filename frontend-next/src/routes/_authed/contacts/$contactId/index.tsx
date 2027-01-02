@@ -58,7 +58,7 @@ function ContactDetail() {
 
       <div className="profile">
         <ProfileMain>
-          <ContactFacts contact={c} />
+          <ContactFacts contact={c} filters={filters} />
           {c.notes && <Notes>{c.notes}</Notes>}
           <LinkedProfiles link={{ contact_id: contactId }} />
         </ProfileMain>

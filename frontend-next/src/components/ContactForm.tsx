@@ -1,8 +1,10 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
-import { type ReactNode, useRef, useState } from 'react'
-import { type Control, Controller, useForm, useWatch } from 'react-hook-form'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { Button as AriaButton, Disclosure, DisclosurePanel, Heading } from 'react-aria-components'
+import { flushSync } from 'react-dom'
+import { type Control, Controller, type FieldErrors, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import type { ContactCreate, ContactRead } from '../api/types'
 import { splitTags } from '../format'
@@ -150,6 +152,24 @@ const freelancerOptions: { value: 'yes' | 'no'; label: string }[] = [
   { value: 'no', label: 'Does not use freelancers' },
 ]
 
+// The fields under "More fields". An invalid one opens the section on submit.
+const moreFields = [
+  'email_secondary',
+  'phone_secondary',
+  'website',
+  'street',
+  'postal_code',
+  'city',
+  'country',
+  'source',
+  'works_with_freelancers',
+  'known_day_rate',
+  'rate_currency',
+  'preferred_language',
+  'birthday',
+  'retention_keep',
+] as const satisfies readonly (keyof FormInput)[]
+
 export function ContactForm({
   initial,
   organization,
@@ -158,6 +178,7 @@ export function ContactForm({
   pending,
   error,
   cancel,
+  startAtBasis,
 }: {
   // Absent for a new contact.
   initial?: ContactRead
@@ -168,6 +189,9 @@ export function ContactForm({
   pending: boolean
   error: Error | null
   cancel: ReactNode
+  // Opens on the first-contact basis instead of the name: where a blocked
+  // address's "Set the contact basis" link lands.
+  startAtBasis?: boolean
 }) {
   const { control, handleSubmit, setValue, getValues } = useForm<FormInput, unknown, FormOutput>({
     resolver: zodResolver(formSchema),
@@ -191,10 +215,17 @@ export function ContactForm({
     setValue('keep_in_touch_days', String(DEFAULT_INTERVAL_DAYS), { shouldDirty: false })
   }
   const orgLabel = created?.name ?? initial?.organization_name ?? organization?.name ?? null
+  // Closed only for a new contact: on an edit, hidden values would look lost.
+  const [moreOpen, setMoreOpen] = useState(Boolean(initial))
+  // flushSync: react-hook-form focuses the first invalid field as soon as this
+  // returns, and a field in a closed panel cannot take focus.
+  const openOnInvalid = (errors: FieldErrors<FormInput>) => {
+    if (moreFields.some((name) => errors[name])) flushSync(() => setMoreOpen(true))
+  }
 
   return (
-    <form className="panel form" onSubmit={handleSubmit((values) => onSubmit(toBody(values)))} noValidate>
-      <FormTextField control={control} name="name" label="Name" autoFocus />
+    <form className="panel form" onSubmit={handleSubmit((values) => onSubmit(toBody(values)), openOnInvalid)} noValidate>
+      <FormTextField control={control} name="name" label="Name" autoFocus={!startAtBasis} />
       <div className="form-row">
         <FormTextField control={control} name="job_title" label="Job title" />
         <div className="field-with-action">
@@ -221,28 +252,25 @@ export function ContactForm({
 
       <fieldset className="form-section">
         <legend>Reach</legend>
-        <div className="form-row">
-          <FormTextField control={control} name="email" label="Email" type="email" />
-          <FormTextField control={control} name="email_secondary" label="Second email" type="email" />
-        </div>
-        <div className="form-row">
-          <FormTextField control={control} name="phone" label="Phone" type="tel" />
-          <FormTextField control={control} name="phone_secondary" label="Second phone" type="tel" />
-        </div>
-        <FormTextField control={control} name="website" label="Website" placeholder="https://" />
+        <FormTextField control={control} name="email" label="Email" type="email" />
+        <FirstContactBasis control={control} initial={initial} startAtBasis={startAtBasis} />
+        <FormTextField control={control} name="phone" label="Phone" type="tel" />
+        <Controller
+          control={control}
+          name="do_not_contact"
+          render={({ field }) => (
+            <Checkbox
+              isSelected={field.value}
+              onChange={field.onChange}
+              description="Overrides the basis: no email link at all."
+            >
+              Do not contact
+            </Checkbox>
+          )}
+        />
       </fieldset>
       {/* Only on create: an edit is the contact itself, already known. */}
       {!initial && <Duplicates control={control} />}
-
-      <fieldset className="form-section">
-        <legend>Address</legend>
-        <FormTextField control={control} name="street" label="Street" />
-        <div className="form-row form-row-3">
-          <FormTextField control={control} name="postal_code" label="Postcode" />
-          <FormTextField control={control} name="city" label="City" />
-          <FormTextField control={control} name="country" label="Country" placeholder="AT" maxLength={2} />
-        </div>
-      </fieldset>
 
       <fieldset className="form-section">
         <legend>Relationship</legend>
@@ -297,128 +325,111 @@ export function ContactForm({
             )}
           />
         </div>
-        <div className="form-row">
-          <Controller
-            control={control}
-            name="source"
-            render={({ field }) => (
-              <Select
-                label="Source"
-                emptyLabel="Not set"
-                options={sourceOptions}
-                value={field.value}
-                onChange={field.onChange}
-              />
-            )}
-          />
-          <Controller
-            control={control}
-            name="works_with_freelancers"
-            render={({ field }) => (
-              <Select
-                label="Works with freelancers?"
-                emptyLabel="Never asked"
-                options={freelancerOptions}
-                value={field.value}
-                onChange={field.onChange}
-              />
-            )}
-          />
-        </div>
-        <div className="form-row">
-          <FormTextField control={control} name="known_day_rate" label="Known day rate" inputMode="decimal" />
-          <FormTextField control={control} name="rate_currency" label="Currency" maxLength={3} />
-        </div>
-        <div className="form-row">
-          <FormTextField
-            control={control}
-            name="preferred_language"
-            label="Preferred language"
-            placeholder="de"
-            maxLength={2}
-          />
-          <Controller
-            control={control}
-            name="birthday"
-            render={({ field }) => (
-              <DatePicker
-                label="Birthday"
-                value={field.value}
-                onChange={field.onChange}
-                minValue="1900-01-01"
-                maxValue={today()}
-              />
-            )}
-          />
-        </div>
-      </fieldset>
-
-      <fieldset className="form-section">
-        <legend>First contact</legend>
-        <p className="row-meta">
-          May an unsolicited email go out at all (§174 TKG)? Without a recorded basis, every email link stays
-          disabled. This records your judgement; nothing is looked up.
-        </p>
-        <Controller
-          control={control}
-          name="first_contact_basis"
-          render={({ field }) => (
-            <Select
-              label="Basis"
-              options={firstContactBasisOptions}
-              value={field.value}
-              onChange={(v) => field.onChange(v || 'postal_or_in_person_only')}
-            />
-          )}
-        />
-        <div className="form-row">
-          <Controller
-            control={control}
-            name="consent_since"
-            render={({ field }) => (
-              <DatePicker label="Consent since" value={field.value} onChange={field.onChange} maxValue={today()} />
-            )}
-          />
-          <FormTextField
-            control={control}
-            name="consent_source"
-            label="Consent source"
-            placeholder="Where it came from"
-          />
-        </div>
-        <Controller
-          control={control}
-          name="do_not_contact"
-          render={({ field }) => (
-            <Checkbox
-              isSelected={field.value}
-              onChange={field.onChange}
-              description="Overrides the basis: no email link at all."
-            >
-              Do not contact
-            </Checkbox>
-          )}
-        />
       </fieldset>
 
       <fieldset className="form-section">
         <legend>Filing</legend>
         <FormTagPicker control={control} name="tags" label="Tags" description="Separated by commas." />
-        <Controller
-          control={control}
-          name="retention_keep"
-          render={({ field }) => (
-            <Checkbox
-              isSelected={field.value}
-              onChange={field.onChange}
-              description="Never list this for deletion. Outreach data is otherwise listed 2 years after the last contact."
-            >
-              Keep
-            </Checkbox>
-          )}
-        />
         <FormTextField control={control} name="notes" label="Notes" rows={10} />
       </fieldset>
+
+      <Disclosure className="more-fields" isExpanded={moreOpen} onExpandedChange={setMoreOpen}>
+        <Heading level={2}>
+          <AriaButton slot="trigger" className="more-fields-trigger">
+            <svg className="more-fields-chevron" aria-hidden="true" viewBox="0 0 16 16">
+              <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth={2} />
+            </svg>
+            More fields
+          </AriaButton>
+        </Heading>
+        <DisclosurePanel>
+          {/* The layout is on this wrapper: a `display` on the panel would
+              override the `hidden` attribute that closes it. */}
+          <div className="more-fields-body">
+            <div className="form-row">
+              <FormTextField control={control} name="email_secondary" label="Second email" type="email" />
+              <FormTextField control={control} name="phone_secondary" label="Second phone" type="tel" />
+            </div>
+            <FormTextField control={control} name="website" label="Website" placeholder="https://" />
+            <fieldset className="form-section">
+              <legend>Address</legend>
+              <FormTextField control={control} name="street" label="Street" />
+              <div className="form-row form-row-3">
+                <FormTextField control={control} name="postal_code" label="Postcode" />
+                <FormTextField control={control} name="city" label="City" />
+                <FormTextField control={control} name="country" label="Country" placeholder="AT" maxLength={2} />
+              </div>
+            </fieldset>
+            <div className="form-row">
+              <Controller
+                control={control}
+                name="source"
+                render={({ field }) => (
+                  <Select
+                    label="Source"
+                    emptyLabel="Not set"
+                    options={sourceOptions}
+                    value={field.value}
+                    onChange={field.onChange}
+                  />
+                )}
+              />
+              <Controller
+                control={control}
+                name="works_with_freelancers"
+                render={({ field }) => (
+                  <Select
+                    label="Works with freelancers?"
+                    emptyLabel="Never asked"
+                    options={freelancerOptions}
+                    value={field.value}
+                    onChange={field.onChange}
+                  />
+                )}
+              />
+            </div>
+            <div className="form-row">
+              <FormTextField control={control} name="known_day_rate" label="Known day rate" inputMode="decimal" />
+              <FormTextField control={control} name="rate_currency" label="Currency" maxLength={3} />
+            </div>
+            <div className="form-row">
+              <FormTextField
+                control={control}
+                name="preferred_language"
+                label="Preferred language"
+                placeholder="de"
+                maxLength={2}
+              />
+              <Controller
+                control={control}
+                name="birthday"
+                render={({ field }) => (
+                  <DatePicker
+                    label="Birthday"
+                    value={field.value}
+                    onChange={field.onChange}
+                    minValue="1900-01-01"
+                    maxValue={today()}
+                  />
+                )}
+              />
+            </div>
+            <Controller
+              control={control}
+              name="retention_keep"
+              render={({ field }) => (
+                <Checkbox
+                  isSelected={field.value}
+                  onChange={field.onChange}
+                  description="Never list this for deletion. Outreach data is otherwise listed 2 years after the last contact."
+                >
+                  Keep
+                </Checkbox>
+              )}
+            />
+          </div>
+        </DisclosurePanel>
+      </Disclosure>
 
       {error && (
         <p className="form-error" role="alert">
@@ -491,6 +502,83 @@ function NewOrganization({ onCreated }: { onCreated: (org: { id: string; name: s
         </form>
       </Modal>
     </>
+  )
+}
+
+// May an unsolicited email go out? Asked right below the address, once there
+// is one. Hiding a field here keeps its value.
+function FirstContactBasis({
+  control,
+  initial,
+  startAtBasis,
+}: {
+  control: Control<FormInput, unknown, FormOutput>
+  initial?: ContactRead
+  startAtBasis?: boolean
+}) {
+  const [email, emailSecondary, basis, since, source] = useWatch({
+    control,
+    name: ['email', 'email_secondary', 'first_contact_basis', 'consent_since', 'consent_source'],
+  })
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (startAtBasis) ref.current?.scrollIntoView?.({ block: 'start' })
+  }, [startAtBasis])
+
+  // What is on record stays on screen while it is being changed or cleared.
+  const recordedConsent = Boolean(initial?.consent_since || initial?.consent_source)
+  // A proposed new contact comes without the fields the agent left out.
+  const recordedBasis = (initial?.first_contact_basis ?? 'postal_or_in_person_only') !== 'postal_or_in_person_only'
+  // Once typed into, the consent row stays: emptying a field to retype it must
+  // not take the field away.
+  const [consentTyped, setConsentTyped] = useState(false)
+  if (!consentTyped && (since || source)) setConsentTyped(true)
+  const showConsent = recordedConsent || basis === 'consent_given' || consentTyped || Boolean(since || source)
+  const shown =
+    Boolean(email.trim() || emailSecondary.trim()) ||
+    basis !== 'postal_or_in_person_only' ||
+    recordedBasis ||
+    showConsent ||
+    startAtBasis
+  if (!shown) return null
+
+  return (
+    <div id="first-contact" className="first-contact" ref={ref}>
+      <Controller
+        control={control}
+        name="first_contact_basis"
+        render={({ field }) => (
+          <Select
+            label="Basis"
+            options={firstContactBasisOptions}
+            value={field.value}
+            onChange={(v) => field.onChange(v || 'postal_or_in_person_only')}
+            autoFocus={startAtBasis}
+          />
+        )}
+      />
+      <p className="row-meta">
+        May an unsolicited email go out at all (§174 TKG)? Without a recorded basis, every email link stays
+        disabled. This records your judgement; nothing is looked up.
+      </p>
+      {showConsent && (
+        <div className="form-row">
+          <Controller
+            control={control}
+            name="consent_since"
+            render={({ field }) => (
+              <DatePicker label="Consent since" value={field.value} onChange={field.onChange} maxValue={today()} />
+            )}
+          />
+          <FormTextField
+            control={control}
+            name="consent_source"
+            label="Consent source"
+            placeholder="Where it came from"
+          />
+        </div>
+      )}
+    </div>
   )
 }
 

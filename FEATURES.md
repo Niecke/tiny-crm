@@ -81,7 +81,17 @@ offered when `do_not_contact` is false and the basis is not
 `postal_or_in_person_only`; otherwise the address is shown as text with the
 reason next to it. The server applies it as well before it sends a mail, there
 also for the contact's organization marked do not contact (see
-[Sending mail](#sending-mail)). The contact list shows the state as a chip on every row,
+[Sending mail](#sending-mail)). Pressing such an address opens the explanation and, when
+the basis is what is missing, a "Set the contact basis" link to the record's
+edit form with the basis focused (no link for "do not contact" or an archived
+record, nor for a contact whose organization is marked "do not contact",
+where the explanation names the organization).
+The contact form asks for the basis directly below the email field,
+once an address is there, with the consent fields when consent is the basis or
+already recorded; "Do not contact" is always shown. The rarely used fields
+(second email and phone, website, address, source, freelancers, day rate,
+language, birthday, Keep) sit under "More fields", collapsed on a new contact
+and open on an edit. The contact list shows the state as a chip on every row,
 the record page as a badge. This records a judgement the operator made — no
 ECG-list lookup, no legal advice; `tel:` links are not gated.
 

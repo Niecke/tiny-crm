@@ -22,6 +22,7 @@ export function Select<T extends string>({
   emptyLabel,
   errorMessage,
   hideLabel,
+  autoFocus,
 }: {
   label: string
   options: SelectOption<T>[]
@@ -33,6 +34,7 @@ export function Select<T extends string>({
   errorMessage?: string
   // For a filter in a toolbar, where the options say what it is.
   hideLabel?: boolean
+  autoFocus?: boolean
 }) {
   const items: SelectOption<T | ''>[] = emptyLabel ? [{ value: '', label: emptyLabel }, ...options] : options
   return (
@@ -43,6 +45,7 @@ export function Select<T extends string>({
       isInvalid={Boolean(errorMessage)}
       validationBehavior="aria"
       aria-label={hideLabel ? label : undefined}
+      autoFocus={autoFocus}
     >
       {!hideLabel && <Label className="field-label">{label}</Label>}
       <Button className="input select-button">

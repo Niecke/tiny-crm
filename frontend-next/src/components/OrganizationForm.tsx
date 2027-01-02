@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect, useRef } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
 import type { OrganizationCreate, OrganizationRead } from '../api/types'
@@ -72,6 +72,7 @@ export function OrganizationForm({
   pending,
   error,
   cancel,
+  startAtBasis,
 }: {
   // Absent for a new organization.
   initial?: OrganizationRead
@@ -81,15 +82,22 @@ export function OrganizationForm({
   error: Error | null
   // A link rendered with the button's look; where Cancel goes is the caller's.
   cancel: ReactNode
+  // Opens on the first-contact basis instead of the name: where a blocked
+  // address's "Set the contact basis" link lands.
+  startAtBasis?: boolean
 }) {
   const { control, handleSubmit } = useForm<FormInput, unknown, FormOutput>({
     resolver: zodResolver(formSchema),
     defaultValues: toDefaults(initial),
   })
+  const basisRef = useRef<HTMLFieldSetElement>(null)
+  useEffect(() => {
+    if (startAtBasis) basisRef.current?.scrollIntoView?.({ block: 'start' })
+  }, [startAtBasis])
 
   return (
     <form className="panel form" onSubmit={handleSubmit((values) => onSubmit(toBody(values)))} noValidate>
-      <FormTextField control={control} name="name" label="Name" autoFocus />
+      <FormTextField control={control} name="name" label="Name" autoFocus={!startAtBasis} />
 
       <div className="form-row">
         <FormTextField control={control} name="domain" label="Domain" placeholder="acme.example" />
@@ -109,7 +117,7 @@ export function OrganizationForm({
 
       <FormTextField control={control} name="address" label="Address" rows={2} />
 
-      <fieldset className="form-section">
+      <fieldset id="first-contact" className="form-section" ref={basisRef}>
         <legend>First contact</legend>
         <p className="row-meta">
           May an unsolicited email go out at all (§174 TKG)? Without a recorded basis, its email link stays
@@ -124,6 +132,7 @@ export function OrganizationForm({
               options={firstContactBasisOptions}
               value={field.value}
               onChange={(v) => field.onChange(v || 'postal_or_in_person_only')}
+              autoFocus={startAtBasis}
             />
           )}
         />
