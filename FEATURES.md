@@ -581,7 +581,10 @@ are any, and not when `running` or `completed` is corrected back to `won`), and
 422) and completes them in the same transaction as the move, each like a ticked
 one: `completed_at`, history, the next instance of a repeating task. Tasks done
 or archived meanwhile are skipped. A running sequence's step completed this way
-is recorded as done; no next step opens and the end action does not run.
+is recorded as done; no next step opens and the end action does not run. There
+is no offer when the stage is set in the edit form, by an approved agent
+proposal, or straight to `running` or `completed`. A win also goes ahead without
+it when the tasks cannot be read within 5 seconds or the page is left first.
 
 **Probability: typed, or the stage default** (#120). `probability` is what
 the operator typed and is mostly empty, so each stage in play has a default

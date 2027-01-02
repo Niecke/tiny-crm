@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { HttpResponse } from 'msw'
+import { delay, HttpResponse } from 'msw'
 import { describe, expect, test, vi } from 'vitest'
 import type { DealRead, TaskRead } from './api/types'
 import { deal, task } from './test/fixtures'
@@ -133,6 +133,48 @@ describe('useMoveDeal', () => {
     await waitFor(() => expect(endpoint.bodies).toEqual([{ stage: 'won', lost_reason: null }]))
     expect(result.current.askingWon).toBeNull()
   })
+
+  test('a task lookup that stalls gives way to the plain win', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const endpoint = stageEndpoint()
+      endpoint.release()
+      server.use(endpoint.handler)
+      const { d, result } = setup()
+      server.use(http.get('/tasks/', () => delay('infinite')))
+
+      act(() => result.current.move(d, 'won'))
+      await act(() => vi.advanceTimersByTimeAsync(5000))
+
+      await waitFor(() => expect(endpoint.bodies).toEqual([{ stage: 'won', lost_reason: null }]))
+      expect(result.current.askingWon).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test.each(['turns to another deal', 'is left'])(
+    'a page that %s during the lookup still wins the deal, without asking',
+    async (how) => {
+      const endpoint = stageEndpoint()
+      endpoint.release()
+      server.use(endpoint.handler)
+      openTasks([task()])
+      const { wrapper } = withQueryClient()
+      const api = testApi()
+      const { result, rerender, unmount } = renderHook(({ page }) => useMoveDeal(api, page), {
+        wrapper,
+        initialProps: { page: 'deal-1' },
+      })
+
+      act(() => result.current.move(deal(), 'won'))
+      if (how === 'is left') unmount()
+      else rerender({ page: 'deal-2' })
+
+      await waitFor(() => expect(endpoint.bodies).toEqual([{ stage: 'won', lost_reason: null }]))
+      expect(result.current.askingWon).toBeNull()
+    },
+  )
 
   test('correcting a running deal back to won does not ask', async () => {
     const endpoint = stageEndpoint()

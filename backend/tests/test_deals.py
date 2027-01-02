@@ -20,13 +20,18 @@ history depends on which button was pressed.
 
 from datetime import date
 from typing import Any
+from uuid import UUID
 
 import pytest
+from fastapi import HTTPException
 from httpx2 import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.auth.users import User
 from app.models.deal import WON_STAGES, Deal
+from app.routers import tasks as tasks_router
+from app.schemas.task import TaskUpdate
 from tests.conftest import Account, create_resource, erase
 from tests.test_metrics import _deal as deal_row
 from tests.test_metrics import _seed, pinned_clock  # noqa: F401
@@ -891,6 +896,38 @@ async def test_a_refused_task_id_changes_neither_deal_nor_task(
     read = await client.get(f"/deals/{deal['id']}", headers=alice.headers)
     assert read.json()["stage"] == "lead"
     assert (await _read_task(client, alice, task["id"]))["done"] is False
+
+
+async def test_a_failed_completion_takes_the_move_and_the_others_with_it(
+    client: AsyncClient, alice: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deal = await _deal(client, alice)
+    first, second = [await _task(client, alice, deal["id"]) for _ in range(2)]
+    apply_update = tasks_router.apply_update
+    completed: list[UUID] = []
+
+    async def fail_on_the_second(
+        session: AsyncSession, task_id: UUID, body: TaskUpdate, user: User
+    ) -> Any:
+        if completed:
+            raise HTTPException(status_code=409, detail="Boom")
+        completed.append(task_id)
+        return await apply_update(session, task_id, body, user)
+
+    monkeypatch.setattr(tasks_router, "apply_update", fail_on_the_second)
+
+    response = await client.post(
+        f"/deals/{deal['id']}/stage",
+        json={"stage": "won", "complete_task_ids": [first["id"], second["id"]]},
+        headers=alice.headers,
+    )
+
+    assert response.status_code == 409, response.text
+    assert len(completed) == 1
+    read = await client.get(f"/deals/{deal['id']}", headers=alice.headers)
+    assert read.json()["stage"] == "lead"
+    for task in (first, second):
+        assert (await _read_task(client, alice, task["id"]))["done"] is False
 
 
 async def test_a_task_finished_or_archived_meanwhile_does_not_block_the_move(

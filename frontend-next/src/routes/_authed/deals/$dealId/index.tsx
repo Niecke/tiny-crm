@@ -34,7 +34,7 @@ function DealDetail() {
   const deal = useQuery(dealQuery(api, dealId))
   const [showDone, setShowDone] = useState(false)
   const counts = useDealTabCounts(api, dealId, showDone)
-  const mover = useMoveDeal(api)
+  const mover = useMoveDeal(api, dealId)
   const [now] = useState(() => Date.now())
 
   const archiving = useArchive({

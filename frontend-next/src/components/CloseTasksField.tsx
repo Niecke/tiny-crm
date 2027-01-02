@@ -10,7 +10,7 @@ function describe(task: TaskRead): string | undefined {
   const repeats = recurrenceLabel(task, day)
   const parts = [
     task.due_date ? `Due ${day(task.due_date)}` : null,
-    repeats && `${repeats}; completing it creates the next one`,
+    repeats && `${repeats}; completing it creates the next one unless the series has ended`,
   ].filter(Boolean)
   return parts.join(' · ') || undefined
 }
