@@ -12,12 +12,16 @@ export function EmailLink({
   channel,
   className,
   basisLink,
+  organizationBlocked,
 }: {
   email: string
   channel: { first_contact_basis?: string | null; do_not_contact?: boolean | null }
   className?: string
   // Offered only when a missing basis is what blocks the address.
   basisLink?: ReactNode
+  // The record's organization is marked "do not contact": no basis recorded on
+  // the record would help, so the explanation says that instead.
+  organizationBlocked?: boolean
 }) {
   const state = channelState(channel)
   if (state.emailAllowed) {
@@ -27,9 +31,12 @@ export function EmailLink({
       </a>
     )
   }
+  const doNotContact = channel.do_not_contact || organizationBlocked
   const explanation = channel.do_not_contact
     ? 'Marked “Do not contact”. This overrides every basis.'
-    : 'No contact basis is recorded, so this address is not a link. Record why you may write to them, or use post or meet in person.'
+    : organizationBlocked
+      ? 'The organization is marked “Do not contact”. This overrides every basis.'
+      : 'No contact basis is recorded, so this address is not a link. Record why you may write to them, or use post or meet in person.'
   return (
     <span className={['email-blocked', className].filter(Boolean).join(' ')} title={explanation}>
       <DialogTrigger>
@@ -37,7 +44,7 @@ export function EmailLink({
         <Popover className="popover email-popover" placement="bottom start">
           <Dialog className="email-dialog" aria-label={`Why ${email} is not a link`}>
             <p>{explanation}</p>
-            {!channel.do_not_contact && basisLink}
+            {!doNotContact && basisLink}
           </Dialog>
         </Popover>
       </DialogTrigger>

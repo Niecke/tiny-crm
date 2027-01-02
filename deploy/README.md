@@ -865,6 +865,7 @@ failed (FEATURES.md, "Integrations"). No shell is needed.
 | --- | --- | --- |
 | Mail sending | `BREVO_API_KEY`, `MAIL_FROM_ADDRESS`, `APP_URL` | [Turning on mail](#turning-on-mail) |
 | Gmail reading | as Google Contacts sync, and each user turns it on | [Turning on Gmail reading](#turning-on-gmail-reading) |
+| Sending through Gmail | as Google Contacts sync, and each user turns it on | [Turning on sending mail](#turning-on-sending-mail) |
 | Mail evaluation | `MAIL_AI_ENABLED`, `MAIL_AI_API_KEY` (worker) | [Turning on mail evaluation](#turning-on-mail-evaluation) |
 | Paperless | `PAPERLESS_API_URL`, `PAPERLESS_API_TOKEN`, `PAPERLESS_PUBLIC_URL` | [Turning on Paperless](#turning-on-paperless) |
 | AI research | `RESEARCH_ENCRYPTION_KEY`, then each user's own provider | [Turning on AI research](#turning-on-ai-research) |
@@ -1063,8 +1064,8 @@ answer 503; nothing else changes. Turning it on is three steps, by hand.
 - Create a project (or reuse one) and enable the **People API** under APIs &
   Services → Library.
 - OAuth consent screen: user type *Internal*, app name tinyCRM, the scopes
-  `.../auth/contacts`, `openid` and `email`, and for Gmail reading
-  `.../auth/gmail.readonly`. *Internal* needs a project that belongs to a Google
+  `.../auth/contacts`, `openid` and `email`, for Gmail reading
+  `.../auth/gmail.readonly` and for sending `.../auth/gmail.send`. *Internal* needs a project that belongs to a Google
   Workspace organization, and only its members can connect, the staging test
   account included. It needs no verification, and there is no *Testing* status
   in which refresh tokens lapse. An *External* app would need a security
@@ -1311,6 +1312,27 @@ used, by hand:
 - remove the MX records of the inbox subdomains;
 - remove `backend.inboundMail` from `tinycrm-values` and the HelmReleases;
 - remove the Gmail forwarding filter and forwarding address.
+
+### Turning on sending mail
+
+Lets a user send mail to a contact through their own Gmail (`app/mail_sending.py`,
+FEATURES.md "Sending mail"). It runs in the API, with the OAuth client of
+[Google Contacts sync](#turning-on-google-contacts-sync). Once per Google Cloud
+project:
+
+1. Enable the **Gmail API** under APIs & Services → Library, if reading has not
+   already.
+2. On the OAuth consent screen add the scope `.../auth/gmail.send`, with user
+   type *Internal*.
+
+Each user then turns it on under Account → Google → **Turn on sending**.
+
+Check on staging with real mail, since Google does not document all of it:
+
+- a sent mail shows in Gmail's Sent folder and arrives;
+- it carries the user's name as the sender's;
+- with mail reading on before, it is still on after turning sending on;
+- with reading on, one CronJob run later there is one entry for the mail, not two.
 
 ### Turning on mail evaluation
 

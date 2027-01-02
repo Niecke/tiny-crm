@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import type { InteractionRead } from '../api/types'
+import type { DealRead, InteractionRead } from '../api/types'
 import { formatDateTime } from '../format'
 import { isOverdueInteraction, isPlanned, kindLabel } from '../interactions'
 import { DirectionArrow } from './DirectionArrow'
@@ -17,6 +17,7 @@ export function InteractionList({
   now,
   compact,
   hideContacts,
+  deal,
 }: {
   items: InteractionRead[]
   onToggle: (i: InteractionRead) => void
@@ -27,6 +28,9 @@ export function InteractionList({
   compact?: boolean
   // On a contact's page, "with Jane" on every row says nothing.
   hideContacts?: boolean
+  // On a deal's tab: a follow-up is about the deal, and with its contact when
+  // the interaction names none.
+  deal?: Pick<DealRead, 'id' | 'title' | 'contact_id' | 'contact_name'>
 }) {
   return (
     <ul className="rows interaction-list">
@@ -90,7 +94,11 @@ export function InteractionList({
                 search={{
                   interactionId: i.id,
                   interactionSubject: i.subject,
-                  contactId: firstContact,
+                  contactId: firstContact ?? deal?.contact_id ?? undefined,
+                  // Only with the deal's own contact: it is not the name of another.
+                  contactName: firstContact ? undefined : (deal?.contact_name ?? undefined),
+                  dealId: deal?.id,
+                  dealTitle: deal?.title,
                 }}
                 className="button button-quiet"
               >

@@ -77,12 +77,29 @@ const document: DocumentRead = {
 
 const page = <T,>(items: T[]) => ({ items, total: items.length, skip: 0, limit: 50 })
 
-function open({ url = '/contacts/contact-1', record = contact() }: { url?: string; record?: ContactRead } = {}) {
+function open({
+  url = '/contacts/contact-1',
+  record = contact(),
+  organizationDoNotContact = false,
+}: { url?: string; record?: ContactRead; organizationDoNotContact?: boolean } = {}) {
   const calls: string[] = []
   let current = record
   server.use(
     http.get('/users/me', ({ response }) => response(200).json(me())),
     http.get('/contacts/{contact_id}', ({ response }) => response(200).json(current)),
+    http.get('/organizations/{organization_id}', ({ response }) =>
+      response(200).json({
+        id: 'org-1',
+        name: 'ACME',
+        first_contact_basis: 'postal_or_in_person_only',
+        do_not_contact: organizationDoNotContact,
+        retention_keep: false,
+        contact_count: 1,
+        created_at: '2026-09-01T08:00:00Z',
+        updated_at: '2026-09-01T08:00:00Z',
+        version: 1,
+      }),
+    ),
     http.get('/contacts/{contact_id}/timeline', ({ response }) =>
       response(200).json(
         page([
@@ -315,6 +332,27 @@ describe('contact page', () => {
     expect(router.state.location.hash).toBe('first-contact')
   }, 20000)
 
+  test.each([
+    [false, 'No contact basis is recorded', 1],
+    [true, 'The organization is marked “Do not contact”', 0],
+  ])(
+    'offers the basis link depending on the organization (do not contact: %s)',
+    async (organizationDoNotContact, explanation, links) => {
+      open({
+        record: contact({ email: 'maria@example.com', organization_id: 'org-1', organization_name: 'ACME' }),
+        organizationDoNotContact,
+      })
+      await loaded()
+      await userEvent.click(screen.getByRole('button', { name: 'maria@example.com' }))
+      const dialog = await screen.findByRole('dialog')
+      await waitFor(() => {
+        expect(dialog).toHaveTextContent(explanation)
+        expect(within(dialog).queryAllByRole('link', { name: 'Set the contact basis' })).toHaveLength(links)
+      }, slow)
+    },
+    20000,
+  )
+
   test('offers no way to set the basis on an archived contact', async () => {
     open({ record: contact({ email: 'maria@example.com', archived_at: '2026-12-27T10:00:00Z' }) })
     await loaded()
@@ -322,4 +360,64 @@ describe('contact page', () => {
     expect(await screen.findByRole('dialog')).toHaveTextContent('No contact basis is recorded')
     expect(screen.queryByRole('link', { name: 'Set the contact basis' })).not.toBeInTheDocument()
   }, 20000)
+
+  test.each([
+    ['its organization', { organization_id: 'org-1', organization_name: 'ACME' }, 'ACME', 'org-1'],
+    ['no organization', {}, '', null],
+  ] as const)(
+    '"New deal" starts with the contact and %s',
+    async (_, fields, shown, sentId) => {
+      open({ url: '/contacts/contact-1?tab=deals', record: contact(fields) })
+      const sent: unknown[] = []
+      server.use(
+        http.post('/deals/', async ({ request, response }) => {
+          sent.push(await request.clone().json())
+          return response(201).json(deal())
+        }),
+      )
+      await userEvent.click(await screen.findByRole('link', { name: 'New deal' }, slow))
+      const title = await screen.findByRole('textbox', { name: 'Title' }, slow)
+      expect(screen.getByRole('combobox', { name: 'Contact' })).toHaveValue('Maria Huber')
+      expect(screen.getByRole('combobox', { name: 'Organization' })).toHaveValue(shown)
+      await userEvent.type(title, 'Second phase')
+      await userEvent.click(screen.getByRole('button', { name: 'Create deal' }))
+      await waitFor(() => expect(sent).toHaveLength(1), slow)
+      expect(sent[0]).toMatchObject({ contact_id: 'contact-1', organization_id: sentId })
+    },
+    30000,
+  )
+
+  test('"New deal" keeps its contact when the lookup fails, until it loads', async () => {
+    open({ url: '/deals/new?contactId=contact-1' })
+    let fail = true
+    server.use(
+      http.get('/contacts/{contact_id}', ({ response }) =>
+        fail ? response.untyped(HttpResponse.json({ detail: 'Not found' }, { status: 404 })) : response(200).json(contact()),
+      ),
+    )
+    expect(await screen.findByRole('alert', {}, slow)).toHaveTextContent('Could not load the contact.')
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull()
+    fail = false
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('combobox', { name: 'Contact' }, slow)).toHaveValue('Maria Huber')
+  }, 30000)
+
+  test('"New deal" can be started without a contact that cannot be loaded', async () => {
+    open({ url: '/deals/new?contactId=gone' })
+    const sent: unknown[] = []
+    server.use(
+      http.get('/contacts/{contact_id}', ({ response }) =>
+        response.untyped(HttpResponse.json({ detail: 'Not found' }, { status: 404 })),
+      ),
+      http.post('/deals/', async ({ request, response }) => {
+        sent.push(await request.clone().json())
+        return response(201).json(deal())
+      }),
+    )
+    await userEvent.click(await screen.findByRole('link', { name: 'Start without a contact' }, slow))
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Title' }, slow), 'Second phase')
+    await userEvent.click(screen.getByRole('button', { name: 'Create deal' }))
+    await waitFor(() => expect(sent).toHaveLength(1), slow)
+    expect(sent[0]).toMatchObject({ contact_id: null })
+  }, 30000)
 })

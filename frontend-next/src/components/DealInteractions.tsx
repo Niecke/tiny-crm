@@ -9,11 +9,20 @@ import { InteractionList } from './InteractionList'
 export function DealInteractions({ api, dealId, deal, now }: { api: Api; dealId: string; deal: DealRead; now: number }) {
   const interactions = useQuery({ ...linkedInteractionsQuery(api, { deal_id: dealId }), refetchOnMount: false })
   const happened = useToggleHappened(api, deal.id)
+  // What is logged here belongs to the deal's contact and organization too.
+  const links = {
+    dealId: deal.id,
+    contactId: deal.contact_id ?? undefined,
+    organizationId: deal.organization_id ?? undefined,
+  }
 
   return (
     <>
       <div className="tab-toolbar">
-        <Link to="/interactions/new" search={{ dealId: deal.id }} className="button button-quiet">
+        <Link to="/interactions/new" search={{ ...links, log: 'call' }} className="button button-quiet">
+          Log call
+        </Link>
+        <Link to="/interactions/new" search={links} className="button button-quiet">
           Log interaction
         </Link>
       </div>
@@ -30,6 +39,7 @@ export function DealInteractions({ api, dealId, deal, now }: { api: Api; dealId:
           pendingId={happened.pendingId}
           now={now}
           compact
+          deal={deal}
         />
       )}
     </>

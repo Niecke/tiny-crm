@@ -71,7 +71,13 @@ from app.models.attention import (
     untouched,
     window_start,
 )
-from app.models.deal import DECIDED_STAGES, IN_PLAY_STAGES, OPEN_STAGES, WON_STAGES
+from app.models.deal import (
+    DECIDED_STAGES,
+    IN_PLAY_STAGES,
+    OPEN_STAGES,
+    WON_STAGES,
+    overdue_on,
+)
 from app.models.interaction import (
     interaction_contacts,
     interaction_deals,
@@ -83,7 +89,9 @@ from app.schemas.metrics import (
     ActivityMetrics,
     AttentionMetrics,
     AttentionRow,
+    CurrencyForecast,
     DeliveryMetrics,
+    ForecastBucket,
     InteractionDirectionCount,
     InteractionKindCount,
     ListQuery,
@@ -123,6 +131,9 @@ PIPELINE = OPEN_STAGES + WON_STAGES
 COMMITTED_STAGES = ("won", "running")
 
 CENT = Decimal("0.01")
+
+# The forecast's month buckets: the current calendar month and the five after it.
+FORECAST_MONTHS = 6
 
 
 def _first_of_month(day: date, months_ahead: int = 0) -> date:
@@ -219,7 +230,7 @@ def _stage_rank(column: Any) -> ColumnElement[int]:
 # --- A · What is in play -----------------------------------------------------
 
 
-async def pipeline_metrics(session: AsyncSession, user_id: UUID) -> PipelineMetrics:
+async def pipeline_metrics(session: AsyncSession, user_id: UUID, day: DayWindow) -> PipelineMetrics:
     def money_query(*group: Any) -> Any:
         return (
             select(
@@ -278,7 +289,64 @@ async def pipeline_metrics(session: AsyncSession, user_id: UUID) -> PipelineMetr
             )
             for currency, n, total, oe, typed, defaulted in weighted
         ],
+        forecast=await _forecast(session, user_id, day),
     )
+
+
+async def _forecast(session: AsyncSession, user_id: UUID, day: DayWindow) -> list[CurrencyForecast]:
+    """The deals in play by when they are expected to close, per currency.
+
+    Every deal is in exactly one bucket, so the buckets add up to `by_stage`.
+    """
+    closes = Deal.expected_close_date
+    # The order matters: each branch only sees what the ones above let through.
+    kind = case(
+        (closes.is_(None), "no_date"),
+        (overdue_on(day.today), "overdue"),
+        (closes >= _first_of_month(day.today, FORECAST_MONTHS), "later"),
+        else_="month",
+    )
+    month = case((kind == "month", cast(func.date_trunc("month", closes), Date)))
+    rows = await session.execute(
+        select(
+            kind,
+            month,
+            Deal.currency,
+            func.count(),
+            func.sum(Deal.expected_value),
+            func.count().filter(Deal.expected_value.is_(None)),
+            func.sum(Deal.expected_value * effective_probability_sql(user_id) / 100),
+        )
+        .where(Deal.user_id == user_id, live(Deal), Deal.stage.in_(IN_PLAY_STAGES))
+        .group_by(kind, month, Deal.currency)
+    )
+    found = {
+        (currency, bucket, first): (n, total, oe, weighted)
+        for bucket, first, currency, n, total, oe, weighted in rows
+    }
+
+    slots: list[tuple[Literal["overdue", "month", "later", "no_date"], date | None]] = [
+        ("overdue", None),
+        *(("month", _first_of_month(day.today, n)) for n in range(FORECAST_MONTHS)),
+        ("later", None),
+        ("no_date", None),
+    ]
+
+    def bucket(currency: str, kind: Any, first: date | None) -> ForecastBucket:
+        n, total, oe, weighted = found.get((currency, kind, first), (0, None, 0, None))
+        return ForecastBucket(
+            kind=kind,
+            month=first,
+            count=n,
+            value=_money(total),
+            open_ended=oe,
+            weighted=_money(weighted),
+        )
+
+    return [
+        CurrencyForecast(currency=currency, buckets=[bucket(currency, *slot) for slot in slots])
+        for currency in sorted({currency for currency, _, _ in found})
+    ]
 
 
 # --- B · Is it moving --------------------------------------------------------

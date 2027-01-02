@@ -4,11 +4,12 @@ import type { ReactNode } from 'react'
 import { type Api, unwrap } from '../../api/client'
 import type { BriefingInteraction, BriefingRead, BriefingTask } from '../../api/types'
 import { briefingQuery, briefingTimezone } from '../../briefing'
-import { InteractionCalendar } from '../../components/InteractionCalendar'
+import { InteractionCalendar, useCalendarView } from '../../components/InteractionCalendar'
 import { NumbersSummary, WeeklyDealsPanel } from '../../components/NumbersSummary'
 import { PriorityBadge } from '../../components/PriorityBadge'
 import { formatTime } from '../../format'
 import { keepInTouchQuery } from '../../keepInTouch'
+import { useMediaQuery } from '../../useMediaQuery'
 
 const openDealsQuery = (api: Api) =>
   queryOptions({
@@ -23,6 +24,26 @@ export const Route = createFileRoute('/_authed/')({
 function Dashboard() {
   const { api } = Route.useRouteContext()
   const briefing = useQuery(briefingQuery(api))
+  const wide = useMediaQuery('(min-width: 768px)')
+
+  const today = (
+    <section className="panel" aria-label="Today">
+      <div className="panel-body">
+        {briefing.isPending ? (
+          <p className="muted">Loading…</p>
+        ) : briefing.error ? (
+          <p className="form-error">{briefing.error.message}</p>
+        ) : (
+          <TodayList briefing={briefing.data} />
+        )}
+      </div>
+    </section>
+  )
+  const queues = <Queues briefing={briefing.data} />
+  const timezone = briefingTimezone(briefing.data?.timezone)
+  // Held here: crossing the breakpoint remounts the calendar.
+  const calendarView = useCalendarView(timezone)
+  const calendar = <InteractionCalendar timezone={timezone} view={calendarView} />
 
   return (
     <div className="page">
@@ -31,27 +52,30 @@ function Dashboard() {
         {briefing.data && <p>{formatDay(briefing.data.date)}</p>}
       </header>
 
-      <NumbersSummary />
-      <WeeklyDealsPanel />
+      {/* On a phone today's list comes before the figures. Not CSS `order`:
+          keyboard and screen-reader order should match what is shown. */}
+      {wide ? (
+        <>
+          <NumbersSummary />
+          <WeeklyDealsPanel />
 
-      <div className="dashboard">
-        <section className="panel" aria-label="Today">
-          <div className="panel-body">
-            {briefing.isPending ? (
-              <p className="muted">Loading…</p>
-            ) : briefing.error ? (
-              <p className="form-error">{briefing.error.message}</p>
-            ) : (
-              <TodayList briefing={briefing.data} />
-            )}
+          <div className="dashboard">
+            {today}
+            <div className="dashboard-side">
+              {queues}
+              {calendar}
+            </div>
           </div>
-        </section>
-
-        <div className="dashboard-side">
-          <Queues briefing={briefing.data} />
-          <InteractionCalendar timezone={briefingTimezone(briefing.data?.timezone)} />
-        </div>
-      </div>
+        </>
+      ) : (
+        <>
+          {today}
+          {queues}
+          <NumbersSummary />
+          <WeeklyDealsPanel />
+          {calendar}
+        </>
+      )}
     </div>
   )
 }

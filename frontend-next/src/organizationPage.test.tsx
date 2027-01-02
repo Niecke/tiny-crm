@@ -101,7 +101,7 @@ describe('organization page, blocked email', () => {
   test('offers a contact row no link when the organization is not to be contacted', async () => {
     open(organization({ do_not_contact: true }))
     await press('maria@example.com')
-    expect(await screen.findByRole('dialog')).toHaveTextContent('No contact basis is recorded')
+    expect(await screen.findByRole('dialog')).toHaveTextContent('The organization is marked “Do not contact”')
     expect(basisLink()).not.toBeInTheDocument()
   }, 20000)
 })

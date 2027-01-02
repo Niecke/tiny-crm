@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import base64
 import copy
+import email
+import email.policy
 import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -22,9 +24,10 @@ from cryptography.fernet import Fernet
 from httpx2 import AsyncClient
 
 from app.config import settings
-from app.gmail_client import Added, HistoryExpired, Message
+from app.gmail_client import Added, HistoryExpired, Message, get_gmail_client
 from app.google_client import (
     GMAIL_SCOPE,
+    GMAIL_SEND_SCOPE,
     SCOPES,
     Connections,
     EtagMismatch,
@@ -70,6 +73,10 @@ class FakeGoogle:
         self.refuse_mail = False
         self.mail_granted = False
         self.asked_mail = False
+        # The same for the box that lets the app send mail.
+        self.refuse_send = False
+        self.send_granted = False
+        self.asked_send = False
         self.login_hint: str | None = None
         self._seq = 0
         self._next_id = 0
@@ -132,8 +139,11 @@ class FakeGoogle:
 
     # --- OAuth ---------------------------------------------------------------
 
-    def authorization_url(self, state: str, *, mail: bool, login_hint: str | None = None) -> str:
+    def authorization_url(
+        self, state: str, *, mail: bool, send: bool = False, login_hint: str | None = None
+    ) -> str:
         self.asked_mail = mail
+        self.asked_send = send
         self.login_hint = login_hint
         return f"https://accounts.google.example/auth?state={state}"
 
@@ -145,8 +155,16 @@ class FakeGoogle:
             self.mail_granted = False
         elif self.asked_mail:
             self.mail_granted = True
-        scopes = frozenset(SCOPES) | ({GMAIL_SCOPE} if self.mail_granted else set())
-        return GrantedTokens(self.refresh_token, "access-1", self.email, scopes)
+        if self.refuse_send:
+            self.send_granted = False
+        elif self.asked_send:
+            self.send_granted = True
+        scopes = set(SCOPES)
+        if self.mail_granted:
+            scopes.add(GMAIL_SCOPE)
+        if self.send_granted:
+            scopes.add(GMAIL_SEND_SCOPE)
+        return GrantedTokens(self.refresh_token, "access-1", self.email, frozenset(scopes))
 
     async def refresh(self, refresh_token: str) -> str:
         self.calls.append(("refresh", refresh_token))
@@ -279,6 +297,9 @@ class FakeGmail:
         self.calls: list[tuple[str, str]] = []
         # Raised by the next fetch of the headers of this message id.
         self.fail: dict[str, Exception] = {}
+        # The raw messages handed to `send`, and what the next one raises.
+        self.outbox: list[bytes] = []
+        self.send_error: Exception | None = None
         self._next_id = 0
 
     # --- Test helpers ----------------------------------------------------------
@@ -334,6 +355,23 @@ class FakeGmail:
         return [argument for call, argument in self.calls if call == name]
 
     # --- GmailClient ---------------------------------------------------------
+
+    async def send(self, access: str, raw: bytes) -> str:
+        """Filed in the mailbox as Gmail does, with a Message-ID of its own."""
+        self.calls.append(("send", ""))
+        if self.send_error is not None:
+            error, self.send_error = self.send_error, None
+            raise error
+        self.outbox.append(raw)
+        mail = email.message_from_bytes(raw, policy=email.policy.default)
+        return self.add(
+            str(mail["From"]),
+            str(mail["To"]),
+            subject=str(mail["Subject"]),
+            text=mail.get_content(),
+            labels=("SENT",),
+            message_id=f"<replaced-{len(self.outbox)}@mail.gmail.example>",
+        )
 
     async def profile_history_id(self, access: str) -> str:
         self.calls.append(("profile", ""))
@@ -418,12 +456,21 @@ def gmail() -> FakeGmail:
     return FakeGmail()
 
 
+@pytest.fixture
+def gmail_api(client: AsyncClient, gmail: FakeGmail) -> FakeGmail:
+    """`gmail`, also behind the API's own client (sending, #625)."""
+    app.dependency_overrides[get_gmail_client] = lambda: gmail
+    return gmail
+
+
 async def start_connect(
-    client: AsyncClient, account: Account, mail: bool = False
+    client: AsyncClient, account: Account, mail: bool = False, send: bool = False
 ) -> tuple[str, str]:
     """GET /google/connect as `account`: the state and the browser's nonce cookie."""
     started = await client.get(
-        "/google/connect", params={"mail": str(mail).lower()}, headers=account.headers
+        "/google/connect",
+        params={"mail": str(mail).lower(), "send": str(send).lower()},
+        headers=account.headers,
     )
     assert started.status_code == 200, started.text
     state = started.json()["authorization_url"].split("state=", 1)[1]
@@ -434,10 +481,15 @@ async def start_connect(
 
 
 async def connect(
-    client: AsyncClient, account: Account, code: str = GOOD_CODE, *, mail: bool = False
+    client: AsyncClient,
+    account: Account,
+    code: str = GOOD_CODE,
+    *,
+    mail: bool = False,
+    send: bool = False,
 ) -> str:
     """Go through the consent dance as `account`; the callback's Location."""
-    state, nonce = await start_connect(client, account, mail)
+    state, nonce = await start_connect(client, account, mail, send)
     callback = await client.get(
         "/google/callback",
         params={"state": state, "code": code},

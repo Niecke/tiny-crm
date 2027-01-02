@@ -1,4 +1,4 @@
-"""The slice of the Gmail API that mail reading uses (#622). Read only.
+"""The slice of the Gmail API that mail reading (#622) and sending (#625) use.
 
 As app/google_client.py, whose sending and error mapping it shares: no Google
 SDK, `GmailClient` is what the sync talks to and the tests fake it, and error
@@ -11,16 +11,23 @@ under QUOTA_PER_MINUTE by waiting before a call that would pass it.
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 import httpx2
 
-from app.google_client import GoogleApiError, GoogleHttp
+from app.google_client import (
+    GoogleApiError,
+    GoogleAuthError,
+    GoogleError,
+    GoogleHttp,
+    GoogleUnreached,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +43,7 @@ LIST_COST = 5
 HEADERS_COST = 20
 MESSAGE_COST = 60
 ATTACHMENT_COST = 20
+SEND_COST = 100
 
 # A message as the API sends it: id, labelIds, internalDate, payload.
 Message = dict[str, Any]
@@ -43,6 +51,10 @@ Message = dict[str, Any]
 
 class HistoryExpired(GoogleApiError):
     """The history cursor is too old; what happened since has to be searched."""
+
+
+class SendUncertain(GoogleError):
+    """A mail went out to Google, and whether it was sent is not known."""
 
 
 @dataclass(frozen=True)
@@ -81,6 +93,12 @@ class GmailClient(Protocol):
     async def attachment(self, access: str, message_id: str, attachment_id: str) -> str | None:
         """The base64url data of a part Gmail holds back from the message, as it
         does with a large body; None if it is gone."""
+        ...
+
+    async def send(self, access: str, raw: bytes) -> str:
+        """Send the RFC 2822 message `raw`; its Gmail message id. Raises
+        SendUncertain when it may or may not have gone out, and any other
+        GoogleError when it certainly did not."""
         ...
 
 
@@ -215,6 +233,43 @@ class HttpGmailClient(GoogleHttp):
                 return None
             raise
         return str(body.get("data") or "")
+
+    async def send(self, access: str, raw: bytes) -> str:
+        await self._pacer.spend(SEND_COST)
+        try:
+            body = await self._json(
+                "messages.send",
+                "POST",
+                f"{GMAIL_URL}/messages/send",
+                access,
+                # Never repeated once Google may have it: that could send twice.
+                idempotent=False,
+                json={"raw": base64.urlsafe_b64encode(raw).decode()},
+            )
+        except (GoogleAuthError, GoogleUnreached):
+            raise
+        except GoogleApiError as exc:
+            if exc.status < 500:
+                raise
+            raise SendUncertain(str(exc)) from None
+        except GoogleError as exc:
+            raise SendUncertain(str(exc)) from None
+        except ValueError:
+            # A success whose body cannot be read.
+            raise SendUncertain("Google's answer to messages.send cannot be read") from None
+        message_id = body.get("id")
+        if not isinstance(message_id, str) or not message_id:
+            raise SendUncertain("Google's answer to messages.send names no message")
+        return message_id
+
+
+async def get_gmail_client() -> AsyncIterator[GmailClient]:
+    """The client for one request; tests put a fake in its place."""
+    client = HttpGmailClient()
+    try:
+        yield client
+    finally:
+        await client.aclose()
 
 
 def http_gmail_client() -> HttpGmailClient:

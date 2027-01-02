@@ -130,7 +130,8 @@ function Deals() {
             />
             {board.data.total > BOARD_LIMIT && (
               <p className="muted small">
-                Showing {BOARD_LIMIT} of {board.data.total}. Narrow the search or the scope to see the rest.
+                Showing {BOARD_LIMIT} of {board.data.total}; the column counts and sums cover only the deals shown. Narrow the
+                search or the scope to see the rest.
               </p>
             )}
           </>
