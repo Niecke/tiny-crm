@@ -77,12 +77,29 @@ const document: DocumentRead = {
 
 const page = <T,>(items: T[]) => ({ items, total: items.length, skip: 0, limit: 50 })
 
-function open({ url = '/contacts/contact-1', record = contact() }: { url?: string; record?: ContactRead } = {}) {
+function open({
+  url = '/contacts/contact-1',
+  record = contact(),
+  organizationDoNotContact = false,
+}: { url?: string; record?: ContactRead; organizationDoNotContact?: boolean } = {}) {
   const calls: string[] = []
   let current = record
   server.use(
     http.get('/users/me', ({ response }) => response(200).json(me())),
     http.get('/contacts/{contact_id}', ({ response }) => response(200).json(current)),
+    http.get('/organizations/{organization_id}', ({ response }) =>
+      response(200).json({
+        id: 'org-1',
+        name: 'ACME',
+        first_contact_basis: 'postal_or_in_person_only',
+        do_not_contact: organizationDoNotContact,
+        retention_keep: false,
+        contact_count: 1,
+        created_at: '2026-09-01T08:00:00Z',
+        updated_at: '2026-09-01T08:00:00Z',
+        version: 1,
+      }),
+    ),
     http.get('/contacts/{contact_id}/timeline', ({ response }) =>
       response(200).json(
         page([
@@ -301,6 +318,47 @@ describe('contact page', () => {
       </QueryClientProvider>,
     )
     expect(await screen.findByText('This contact does not exist, or was deleted.', undefined, slow)).toBeInTheDocument()
+  }, 20000)
+
+  test('leads from a blocked email to the basis on the edit form', async () => {
+    const { router } = open({ url: '/contacts/contact-1?q=mar', record: contact({ email: 'maria@example.com' }) })
+    await loaded()
+    await userEvent.click(screen.getByRole('button', { name: 'maria@example.com' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Set the contact basis' }))
+    const basis = await screen.findByRole('button', { name: /Basis/ }, slow)
+    await waitFor(() => expect(basis).toHaveFocus())
+    expect(router.state.location.pathname).toBe('/contacts/contact-1/edit')
+    expect(router.state.location.search).toEqual({ q: 'mar' })
+    expect(router.state.location.hash).toBe('first-contact')
+  }, 20000)
+
+  test.each([
+    [false, 'No contact basis is recorded', 1],
+    [true, 'The organization is marked “Do not contact”', 0],
+  ])(
+    'offers the basis link depending on the organization (do not contact: %s)',
+    async (organizationDoNotContact, explanation, links) => {
+      open({
+        record: contact({ email: 'maria@example.com', organization_id: 'org-1', organization_name: 'ACME' }),
+        organizationDoNotContact,
+      })
+      await loaded()
+      await userEvent.click(screen.getByRole('button', { name: 'maria@example.com' }))
+      const dialog = await screen.findByRole('dialog')
+      await waitFor(() => {
+        expect(dialog).toHaveTextContent(explanation)
+        expect(within(dialog).queryAllByRole('link', { name: 'Set the contact basis' })).toHaveLength(links)
+      }, slow)
+    },
+    20000,
+  )
+
+  test('offers no way to set the basis on an archived contact', async () => {
+    open({ record: contact({ email: 'maria@example.com', archived_at: '2026-12-27T10:00:00Z' }) })
+    await loaded()
+    await userEvent.click(screen.getByRole('button', { name: 'maria@example.com' }))
+    expect(await screen.findByRole('dialog')).toHaveTextContent('No contact basis is recorded')
+    expect(screen.queryByRole('link', { name: 'Set the contact basis' })).not.toBeInTheDocument()
   }, 20000)
 
   test.each([

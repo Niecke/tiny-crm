@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, test } from 'vitest'
 import { EmailLink } from './EmailLink'
 
@@ -28,5 +29,32 @@ describe('EmailLink', () => {
     )
     expect(screen.queryByRole('link')).toBeNull()
     expect(screen.getByText('Do not contact')).toBeTruthy()
+  })
+
+  const blocked = { first_contact_basis: 'postal_or_in_person_only', do_not_contact: false }
+  const basisLink = <a href="/edit">Set the contact basis</a>
+
+  test('pressing a blocked address explains it and offers the given link', async () => {
+    render(<EmailLink email="ada@example.com" channel={blocked} basisLink={basisLink} />)
+    await userEvent.click(screen.getByRole('button', { name: 'ada@example.com' }))
+    expect(screen.getByRole('dialog')).toHaveTextContent('No contact basis is recorded')
+    expect(screen.getByRole('link', { name: 'Set the contact basis' })).toBeTruthy()
+  })
+
+  test('opens with the keyboard, and has no link unless one is given', async () => {
+    render(<EmailLink email="ada@example.com" channel={blocked} />)
+    await userEvent.tab()
+    await userEvent.keyboard('{Enter}')
+    expect(screen.getByRole('dialog')).toHaveTextContent('No contact basis is recorded')
+    expect(screen.queryByRole('link')).toBeNull()
+  })
+
+  test('"do not contact" overrides every basis and offers no link', async () => {
+    render(
+      <EmailLink email="ada@example.com" channel={{ ...blocked, do_not_contact: true }} basisLink={basisLink} />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'ada@example.com' }))
+    expect(screen.getByRole('dialog')).toHaveTextContent('This overrides every basis.')
+    expect(screen.queryByRole('link')).toBeNull()
   })
 })

@@ -1313,6 +1313,11 @@ a {
   white-space: nowrap;
 }
 
+/* The deal list's second line, for phones only. */
+.deal-list-facts {
+  display: none;
+}
+
 .col-optional {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2692,6 +2697,67 @@ textarea.input {
   letter-spacing: 0.04em;
 }
 
+/* The basis question below the email field, and the consent that backs it. */
+.first-contact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* The rarely used fields of a long form, closed until asked for. */
+.more-fields {
+  border-top: 1px solid var(--color-border);
+}
+
+.more-fields h2 {
+  margin: 0;
+  font-size: inherit;
+}
+
+.more-fields-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+/* Points right, and down when the section is open. */
+.more-fields-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  transition: transform 150ms;
+}
+
+.more-fields[data-expanded] .more-fields-chevron {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .more-fields-chevron {
+    transition: none;
+  }
+}
+
+.more-fields-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-top: var(--space-2);
+}
+
 .form-row-3 {
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
 }
@@ -3480,6 +3546,11 @@ textarea.input {
     text-decoration: none;
   }
 
+  /* The blocked-email link scrolls here: land below the sticky top bar. */
+  #first-contact {
+    scroll-margin-top: calc(var(--space-6) * 2);
+  }
+
   /* The facts column moves above the tabs, and the table drops the column
      that matters least. */
   .profile {
@@ -3528,6 +3599,54 @@ textarea.input {
 
   .leads-table .col-status {
     width: 6.5rem;
+  }
+
+  /* A deal row reads as two lines: title and organization, then stage, value
+     and date. */
+  .deals-table .col-stage {
+    display: none;
+  }
+
+  /* The Deal cell and header are alone in sight, so round all their corners.
+     [data-theme] outranks the new theme's th:first-child further down. */
+  .deals-table .table-row td:first-child,
+  [data-theme] .table.deals-table th:first-child {
+    border-radius: var(--radius-sm);
+  }
+
+  .deals-table .cell-main {
+    flex-flow: row wrap;
+    align-items: baseline;
+    column-gap: var(--space-2);
+  }
+
+  .deals-table .cell-title {
+    flex: 1 1 0;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .deals-table .cell-meta {
+    flex: 0 1 auto;
+    max-width: 40%;
+  }
+
+  .deal-list-facts {
+    display: flex;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    margin-top: var(--space-1);
+    font-size: 0.85rem;
+  }
+
+  .deal-list-facts .badge {
+    align-self: center;
   }
 
   /* Narrow id and time columns, so a task name does not break mid-word. */
@@ -4280,9 +4399,35 @@ textarea.input {
 }
 
 .email-blocked-address {
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--color-text-muted);
+  font: inherit;
+  text-align: inherit;
   text-decoration: line-through;
-  cursor: not-allowed;
+  overflow-wrap: anywhere;
+  cursor: help;
+}
+
+/* Why the address is not a link. A width of its own: a popover otherwise takes
+   its trigger's. */
+.popover.email-popover {
+  width: 300px;
+  max-width: calc(100vw - 2 * var(--space-3));
+}
+
+.email-dialog {
+  padding: var(--space-3) var(--space-4);
+  font-size: 0.9rem;
+}
+
+.email-dialog p {
+  margin: 0 0 var(--space-2);
+}
+
+.email-dialog p:last-child {
+  margin-bottom: 0;
 }
 
 .email-blocked-reason {

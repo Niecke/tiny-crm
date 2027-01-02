@@ -81,7 +81,17 @@ offered when `do_not_contact` is false and the basis is not
 `postal_or_in_person_only`; otherwise the address is shown as text with the
 reason next to it. The server applies it as well before it sends a mail, there
 also for the contact's organization marked do not contact (see
-[Sending mail](#sending-mail)). The contact list shows the state as a chip on every row,
+[Sending mail](#sending-mail)). Pressing such an address opens the explanation and, when
+the basis is what is missing, a "Set the contact basis" link to the record's
+edit form with the basis focused (no link for "do not contact" or an archived
+record, nor for a contact whose organization is marked "do not contact",
+where the explanation names the organization).
+The contact form asks for the basis directly below the email field,
+once an address is there, with the consent fields when consent is the basis or
+already recorded; "Do not contact" is always shown. The rarely used fields
+(second email and phone, website, address, source, freelancers, day rate,
+language, birthday, Keep) sit under "More fields", collapsed on a new contact
+and open on an edit. The contact list shows the state as a chip on every row,
 the record page as a badge. This records a judgement the operator made — no
 ECG-list lookup, no legal advice; `tel:` links are not gated.
 
@@ -1854,7 +1864,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/watches` | Sources: "Due now" / "All active" / "Everything", filter by kind. **Open & sweep** opens the source in a new tab, then offers the check dialog. Nav badge counts what is due. |
 | `/leads` | Lead candidates, best score first, with the total. Search by company; filter by minimum score, verdict, city, industry and status (all in the URL). A candidate's page shows its facts and the report as Markdown, and **Promote** opens a dialog with the deal title and any organizations that look like the same company: for a match by name or Firmenbuch number "Link to … (no new deal)" is preselected, "Use … with a new draft deal" and "Create new organization" stay possible; afterwards you land on the new draft deal (or stay on the lead after a link) and the lead shows a "Promoted" badge with links. **Link to organization** suggests the matches with the reason and has a search for any other organization. Linked leads show the open deal and the last activity, in the table and on the page. |
 | `/profiles` | Profiles & listings: type, status, agency, day rate, availability and last reviewed side by side, so differences between agencies show at a glance. Filter by type and status, sort by last reviewed; overdue rows are highlighted. Organization and contact pages list their linked profiles. |
-| `/deals` | List beside detail, scoped "On my plate" / "Still competing" / "No next step" / "Past expected close" / "Won" / "Finished" / one stage. Each board column header shows its deal count and the sum of its deals' values, one amount per currency, with the number of open-ended deals. Detail moves the deal with stage chips. Winning or losing a deal offers to complete its open tasks. |
+| `/deals` | List beside detail, scoped "On my plate" / "Still competing" / "No next step" / "Past expected close" / "Won" / "Finished" / one stage. Each board column header shows its deal count and the sum of its deals' values, one amount per currency, with the number of open-ended deals. Detail moves the deal with stage chips. Winning or losing a deal offers to complete its open tasks. On a phone each list row has two parts: title and organization, then stage, value and expected close date (the revisit date under "Due for a revisit"). |
 | `/organizations` | List beside detail with the tabs Contacts (add-someone-here), Deals, Tasks (tick them off), Interactions (the contacts' too), Documents and Notes. |
 | `/projects` | Project list and detail with its contacts, tasks, documents and interactions. |
 | `/documents` | Upload, pdf.js viewer, markdown render, replace content, attach anywhere. |
