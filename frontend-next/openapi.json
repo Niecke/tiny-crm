@@ -25523,6 +25523,17 @@
                 "type": "null"
               }
             ]
+          },
+          "is_sequence_step": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Sequence Step"
           }
         },
         "type": "object",

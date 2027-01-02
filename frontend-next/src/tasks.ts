@@ -1,8 +1,9 @@
 import { keepPreviousData, type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { type Api, unwrap } from './api/client'
 import type { TaskCreate, TaskRead, TaskSequenceRead, TaskUpdate } from './api/types'
 import { PAGE_SIZE, PICKER_LIMIT } from './contacts'
+import { endOfLocalDay, localDay } from './format'
 import { invalidateSequences } from './sequences'
 import { invalidateTags } from './tags'
 import { useToggleKey, usePendingId } from './useToggleKey'
@@ -144,6 +145,8 @@ export const invalidateTasks = (queryClient: QueryClient) =>
     invalidateTags(queryClient),
     // Completing a profile's review task stamps its "last reviewed" (#110).
     queryClient.invalidateQueries({ queryKey: ['profiles'] }),
+    // The overdue-task figures on /numbers.
+    queryClient.invalidateQueries({ queryKey: ['metrics'] }),
   ])
 
 // An organization's Tasks tab (#691): the open tasks about its people, its deals
@@ -172,20 +175,125 @@ export function useToggleDone(api: Api, scope?: string) {
   const [repeated, setRepeated] = useState<{ title: string; due: string } | null>(null)
   // What ticking off a sequence step did: the next step, or the end (#548).
   const [sequence, setSequence] = useState<TaskSequenceRead | null>(null)
+  // What was just ticked off and can be taken back. Not a sequence step:
+  // un-ticking does not undo what ticking it set off.
+  const [completed, setCompleted] = useState<{ id: string; title: string } | null>(null)
+  // Bumped by clear(), so an answer still on its way does not bring a notice back.
+  const round = useRef(0)
+  // Not mutation.error: a request still on its way when clear() is called must
+  // still be able to report that it failed.
+  const [error, setError] = useState<Error | null>(null)
   const mutation = useMutation({
     mutationKey,
-    mutationFn: (task: TaskRead) =>
+    mutationFn: (task: Pick<TaskRead, 'id' | 'title' | 'done'>) =>
       unwrap(api.PATCH('/tasks/{task_id}', { params: { path: { task_id: task.id } }, body: { done: !task.done } })),
-    onSuccess: async (saved) => {
-      const next = saved.next_occurrence
-      setRepeated(next?.due_date ? { title: next.title, due: next.due_date } : null)
-      setSequence(saved.sequence ?? null)
+    onMutate: () => {
+      setError(null)
+      return { round: round.current }
+    },
+    onError: setError,
+    onSuccess: async (saved, _, started) => {
+      if (started.round === round.current) {
+        const next = saved.next_occurrence
+        setRepeated(next?.due_date ? { title: next.title, due: next.due_date } : null)
+        setSequence(saved.sequence ?? null)
+        setCompleted(saved.done && !saved.is_sequence_step ? { id: saved.id, title: saved.title } : null)
+      }
       await invalidateTasks(queryClient)
       // A sequence moved on, and may have lost the deal.
       if (saved.sequence) await invalidateSequences(queryClient)
     },
   })
-  return { toggle: mutation.mutate, pendingId, error: mutation.error, repeated, sequence }
+  function clear() {
+    round.current += 1
+    setRepeated(null)
+    setSequence(null)
+    setCompleted(null)
+    setError(null)
+  }
+  const undo = () => {
+    if (completed) mutation.mutate({ ...completed, done: true })
+  }
+  return { toggle: mutation.mutate, pendingId, error, repeated, sequence, completed, undo, clear }
+}
+
+// The days the snooze menu offers, as YYYY-MM-DD. "+1 week" counts from the
+// due day when that is still ahead, so it never brings a task forward.
+export function snoozeDays(due: string | null | undefined, now: Date) {
+  // Calendar arithmetic, not milliseconds: a day is not always 24 hours.
+  const plus = (from: Date, days: number) =>
+    localDay(new Date(from.getFullYear(), from.getMonth(), from.getDate() + days).toISOString())
+  const dueDate = due ? new Date(due) : now
+  return {
+    tomorrow: plus(now, 1),
+    nextMonday: plus(now, (8 - now.getDay()) % 7 || 7),
+    nextWeek: plus(dueDate > now ? dueDate : now, 7),
+  }
+}
+
+// Moving a task's due day without opening it. No `version`: only the due date
+// is sent, so there is no edit of someone else's to overwrite.
+export function useSnoozeTask(api: Api) {
+  const queryClient = useQueryClient()
+  const [snoozed, setSnoozed] = useState<{ title: string; day: string } | null>(null)
+  const round = useRef(0)
+  // As in useToggleDone.
+  const [error, setError] = useState<Error | null>(null)
+  const mutation = useMutation({
+    mutationFn: ({ id, day }: { id: string; title: string; day: string }) =>
+      updateTask(api, id, { due_date: endOfLocalDay(day) }),
+    onMutate: () => {
+      setError(null)
+      return { round: round.current }
+    },
+    onError: setError,
+    onSuccess: async (_, { title, day }, started) => {
+      if (started.round === round.current) setSnoozed({ title, day })
+      await invalidateTasks(queryClient)
+    },
+  })
+  function clear() {
+    round.current += 1
+    setSnoozed(null)
+    setError(null)
+  }
+  return {
+    snooze: mutation.mutate,
+    pendingId: mutation.isPending ? mutation.variables.id : undefined,
+    error,
+    snoozed,
+    clear,
+  }
+}
+
+// Ticking and snoozing on one list. Only the latest action has a notice, so
+// starting one clears what came before. Undo belongs to the notice it is on,
+// and leaves it there until it has worked.
+export function useTaskActions(api: Api) {
+  const done = useToggleDone(api)
+  const snooze = useSnoozeTask(api)
+  return {
+    done: {
+      ...done,
+      toggle: (task: Pick<TaskRead, 'id' | 'title' | 'done'>) => {
+        done.clear()
+        snooze.clear()
+        done.toggle(task)
+      },
+      undo: () => {
+        snooze.clear()
+        done.undo()
+      },
+    },
+    snooze: {
+      ...snooze,
+      snooze: (task: { id: string; title: string; day: string }) => {
+        done.clear()
+        snooze.clear()
+        snooze.snooze(task)
+      },
+    },
+  }
 }
 
 // Suggestions for a task picker, by title, open ones first.

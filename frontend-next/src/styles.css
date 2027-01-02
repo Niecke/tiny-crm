@@ -659,6 +659,13 @@ a {
   font-size: 0.95rem;
 }
 
+/* Keeps the task notices clear of each other and of the list. */
+.today-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
 /* A clear day is the good outcome; it gets room, not an apology. */
 .today-clear {
   padding: var(--space-6) 0;
@@ -1536,6 +1543,8 @@ a {
   border-radius: var(--radius-sm);
   background: var(--color-accent-soft);
   color: var(--color-accent);
+  /* A task's title can be a long link with no place to break. */
+  overflow-wrap: anywhere;
 }
 
 /* On an archived record: what it means, and the two ways out of it. */
@@ -2712,6 +2721,31 @@ textarea.input {
   color: var(--color-text-muted);
 }
 
+/* Rows that can be snoozed (#695). The project page's Unlink rows are not. */
+.task-row:has(.task-snooze)>.row-side,
+.task-row:has(.task-snooze)>.row-actions {
+  flex: none;
+}
+
+.button.task-snooze {
+  padding-block: 0;
+}
+
+@media (max-width: 767px) {
+  .task-row:has(.task-snooze) {
+    flex-wrap: wrap;
+  }
+
+  /* The title keeps the first line; lateness and Snooze go under it. */
+  .task-row:has(.task-snooze)>.row-main {
+    flex-basis: calc(100% - 3rem);
+  }
+
+  .task-row:has(.task-snooze)>.row-main+* {
+    margin-left: calc(1.2rem + var(--space-3));
+  }
+}
+
 /* Priority (#137): amber for High, the accent for Medium, and a word on the
    badge either way. Never red — red is overdue ("late"). */
 .badge.priority[data-priority='high'] {
@@ -3259,6 +3293,16 @@ textarea.input {
 .popover.menu-popover {
   width: auto;
   min-width: 12rem;
+}
+
+.listbox-item:has(.snooze-day) {
+  flex-direction: row;
+  justify-content: space-between;
+}
+
+.snooze-day {
+  padding-left: var(--space-4);
+  color: var(--color-text-muted);
 }
 
 /* The deal's value and stage, at the top of its facts column. */

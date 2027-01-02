@@ -6,6 +6,33 @@ import { formatDay, localDay } from '../format'
 import { isOverdue, recurrenceLabel } from '../tasks'
 import { PriorityBadge } from './PriorityBadge'
 
+// The tick box of a task row.
+export function TaskCheck({
+  title,
+  done,
+  isDisabled,
+  onChange,
+}: {
+  title: string
+  done: boolean
+  isDisabled?: boolean
+  onChange: () => void
+}) {
+  return (
+    <Checkbox
+      className="checkbox task-check"
+      isSelected={done}
+      isDisabled={isDisabled}
+      onChange={onChange}
+      aria-label={done ? `Mark “${title}” as not done` : `Mark “${title}” as done`}
+    >
+      <span className="checkbox-box" aria-hidden="true">
+        ✓
+      </span>
+    </Checkbox>
+  )
+}
+
 // Tasks as rows: a tick box, the title (to the task's page), when it is due
 // and what it is about, and its priority. Used by the task list and by every
 // record page's Tasks tab, so the surfaces cannot drift apart (#137).
@@ -38,17 +65,12 @@ export function TaskList({
         const repeats = recurrenceLabel(t, (iso) => formatDay(localDay(iso)))
         return (
           <li key={t.id} className="task-row" data-priority={priorityName(t.priority)} data-done={t.done || undefined}>
-            <Checkbox
-              className="checkbox task-check"
-              isSelected={t.done}
+            <TaskCheck
+              title={t.title}
+              done={t.done}
               isDisabled={pendingId === t.id || Boolean(t.archived_at)}
               onChange={() => onToggle(t)}
-              aria-label={t.done ? `Mark “${t.title}” as not done` : `Mark “${t.title}” as done`}
-            >
-              <span className="checkbox-box" aria-hidden="true">
-                ✓
-              </span>
-            </Checkbox>
+            />
             <span className="row-main">
               <Link to="/tasks/$taskId" params={{ taskId: t.id }} className="row-link task-title">
                 {t.title}
