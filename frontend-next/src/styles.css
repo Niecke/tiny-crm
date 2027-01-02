@@ -1393,6 +1393,8 @@ a {
    has no line under it, so the panel is not cut in two. */
 .tabs {
   display: flex;
+  /* Too many tabs for the panel wrap; a phone scrolls sideways instead. */
+  flex-wrap: wrap;
   gap: var(--space-1);
   padding: var(--space-3) var(--space-4) 0;
   overflow-x: auto;
@@ -3518,6 +3520,7 @@ textarea.input {
 
 
   .tabs {
+    flex-wrap: nowrap;
     gap: 0;
     padding: var(--space-2) var(--space-2) 0;
   }

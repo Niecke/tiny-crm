@@ -164,6 +164,16 @@ query rather than a request per row.
 person's. Deleting an organization is `SET NULL` on its contacts: losing the
 company must never delete the people who worked there.
 
+**On the organization page** (#691) each tab's number is the total of the list
+behind it. **Deals** counts the organization's deals and the deals without an
+organization whose contact works there, open first, then won, then lost.
+**Tasks** counts the open tasks about its contacts, about those deals, or about
+an interaction logged on the organization; one matching several ways counts
+once. **Interactions** counts what is logged on the organization or on one of
+its contacts, named on the row, each entry once. Archived deals, tasks and
+interactions are left out; an archived contact's tasks and interactions are not.
+Deals, Tasks and Interactions show 25 rows a page.
+
 ---
 
 ## Business card scanning
@@ -615,9 +625,14 @@ their `stage_changed_at` — a floor, not the real move — and have no events.
 
 **Ordering.** Expected close date ascending, **NULLs last** — an undated deal
 is not urgent. `?sort=stage_changed_at` puts the longest-waiting deal first.
+`?sort=open_first` (#691) puts open deals first (soonest expected close, undated
+last), then won (`won`, `running`, `completed`), then lost, the decided ones
+newest `closed_at` first.
 
 **Filters.** `?search` (title, organization name, contact name — #269) · `?stage` · `?status` · `?contact_id` ·
-`?organization_id` · `?kind` (`direct` / `tender`) · `?stalled=true` (in play, no next step) · `?overdue=true`
+`?organization_id` (with `include_contacts=true`, also the deals without an
+organization whose contact belongs to it; without `organization_id` that is a
+422) · `?kind` (`direct` / `tender`) · `?stalled=true` (in play, no next step) · `?overdue=true`
 (in play, `expected_close_date` before today — today in `BRIEFING_TIMEZONE`, as
 the briefing has it) · `?revisit=true` (lost, `revisit_at` today or earlier,
 oldest date first unless `sort` is given). On `/deals` the scope menu offers it
@@ -800,6 +815,9 @@ The PATCH response is `TaskCompletionRead` — it carries `next_occurrence` only
 when the server actually created one, so the UI never guesses.
 
 **Filters.** `?search` (title, contact name — #269) · `?include_done` · the three link filters ·
+`?organization_id` (tasks about the organization's contacts, about its live
+deals, including contacts' deals without an organization, or about a live
+interaction linked to it) ·
 `?due_before` (exclusive) · `?due_after` (inclusive; after `due_before` is a 422) — both with a UTC offset, a naive time is a 422 · `?tag` (see Tags).
 Ordering is due date ascending NULLs last, so overdue floats to the top.
 `?sort=priority` (#15) orders by priority descending, then due date ascending
@@ -936,7 +954,9 @@ preselects *After sending: Follow-up task* with **Follow up in (days)** (10). Se
 also moves linked draft deals to lead (see Deals).
 
 **Filters.** `?search` (subject) · `?kind` · `?direction` · `?upcoming` · `?contact_id` ·
-`?organization_id` · `?deal_id` · `?project_id` · `?occurred_after` ·
+`?organization_id` (with `include_contacts=true`, also what is linked only to
+one of its contacts, each entry once; without `organization_id` that is a 422)
+· `?deal_id` · `?project_id` · `?occurred_after` ·
 `?occurred_before` · `?tag` (see Tags). `?occurred_after` and `?occurred_before` bound `occurred_at` inclusively (ISO datetimes),
 for fetching one window such as a calendar month. `?unlinked=true` (#417) lists
 only interactions linked to no contact, organization, deal or project — they
@@ -1814,7 +1834,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/leads` | Lead candidates, best score first, with the total. Search by company; filter by minimum score, verdict, city, industry and status (all in the URL). A candidate's page shows its facts and the report as Markdown, and **Promote** opens a dialog with the deal title and any organizations that look like the same company: for a match by name or Firmenbuch number "Link to … (no new deal)" is preselected, "Use … with a new draft deal" and "Create new organization" stay possible; afterwards you land on the new draft deal (or stay on the lead after a link) and the lead shows a "Promoted" badge with links. **Link to organization** suggests the matches with the reason and has a search for any other organization. Linked leads show the open deal and the last activity, in the table and on the page. |
 | `/profiles` | Profiles & listings: type, status, agency, day rate, availability and last reviewed side by side, so differences between agencies show at a glance. Filter by type and status, sort by last reviewed; overdue rows are highlighted. Organization and contact pages list their linked profiles. |
 | `/deals` | List beside detail, scoped "On my plate" / "Still competing" / "No next step" / "Past expected close" / "Won" / "Finished" / one stage. Each board column header shows its deal count and the sum of its deals' values, one amount per currency, with the number of open-ended deals. Detail moves the deal with stage chips. |
-| `/organizations` | List beside detail: contacts at the company, add-someone-here, attached documents and interactions. |
+| `/organizations` | List beside detail with the tabs Contacts (add-someone-here), Deals, Tasks (tick them off), Interactions (the contacts' too), Documents and Notes. |
 | `/projects` | Project list and detail with its contacts, tasks, documents and interactions. |
 | `/documents` | Upload, pdf.js viewer, markdown render, replace content, attach anywhere. |
 | `/keep-in-touch` | Who to write to (#551), nav entry under Today. `GET /keep-in-touch/` (paged) lists the due contacts, longest without contact first: name, organization, days since the last contact, the last interaction's topic, open deals, the reason in words, and for a reactivation a "Reactivate" badge with the lost deal or finished project linked. **Logged contact** opens `/interactions/new?contactId=…` (plus `dealId` for a lost deal) and returns here after saving, which takes the contact off the list; **Snooze 30 days** acts at once; **Stop** asks first. "Nobody is due." when empty. The dashboard's Waiting panel counts the same list. |
