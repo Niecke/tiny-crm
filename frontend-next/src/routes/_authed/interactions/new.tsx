@@ -17,9 +17,9 @@ const searchSchema = z.object({
   organizationId: z.string().optional().catch(undefined),
   dealId: z.string().optional().catch(undefined),
   projectId: z.string().optional().catch(undefined),
-  // "Log this email" (#131). Not `kind`, which is the list's filter and is
-  // carried through this page.
-  log: z.enum(['email']).optional().catch(undefined),
+  // "Log this email" (#131) and a deal's "Log call": the kind the form starts
+  // on. Not `kind`, which is the list's filter and is carried through this page.
+  log: z.enum(['email', 'call']).optional().catch(undefined),
 })
 
 export const Route = createFileRoute('/_authed/interactions/new')({
@@ -36,7 +36,7 @@ function NewInteraction() {
   // again. The form reads its defaults once, so it waits for the contact.
   const logged = useQuery({
     ...contactQuery(api, contactId ?? ''),
-    enabled: log !== undefined && contactId !== undefined,
+    enabled: log === 'email' && contactId !== undefined,
   })
 
   const mutation = useMutation({
@@ -60,7 +60,7 @@ function NewInteraction() {
         ← Interactions
       </Link>
       <header className="page-header">
-        <h1>{log ? 'Log this email' : 'Log interaction'}</h1>
+        <h1>{log === 'email' ? 'Log this email' : log === 'call' ? 'Log call' : 'Log interaction'}</h1>
       </header>
       {logged.isLoading ? (
         <p className="muted">Loading…</p>
@@ -70,7 +70,7 @@ function NewInteraction() {
             kind: log,
             // Unticked too if the contact could not be loaded.
             follow_up:
-              log === undefined ||
+              log !== 'email' ||
               contactId === undefined ||
               (logged.data !== undefined && channelState(logged.data).emailAllowed),
             contact_id: contactId,

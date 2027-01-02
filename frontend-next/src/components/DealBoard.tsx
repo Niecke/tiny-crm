@@ -14,6 +14,7 @@ import {
 import type { DealRead } from '../api/types'
 import { type Stage, stageLabel, stageOptions, tenderChip, valueSummary } from '../deals'
 import { formatDay } from '../format'
+import { dealTotals, moneyPair } from '../metrics'
 
 const DEAL_TYPE = 'application/x-tinycrm-deal'
 
@@ -88,6 +89,15 @@ function Column({
     <section className="board-column" data-stage={stage} aria-label={label}>
       <h2 className="board-heading">
         {label} <span className="tab-count">{deals.length}</span>
+        {dealTotals(deals).map((total) => {
+          const pair = moneyPair(total)
+          return (
+            <span key={total.currency} className="board-sum">
+              {pair.amount}
+              {pair.openEnded && ` · ${pair.openEnded}`}
+            </span>
+          )
+        })}
       </h2>
       <GridList
         aria-label={`${label} deals`}

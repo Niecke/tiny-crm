@@ -32,6 +32,8 @@ class GoogleStatus(BaseModel):
     # False until a dry run has been confirmed; no sync writes anything before.
     matching_confirmed: bool = False
     mail: GoogleMailStatus = GoogleMailStatus()
+    # Sending mail (#625), off until the user turns it on.
+    mail_sending: bool = False
 
 
 class GoogleConnect(BaseModel):

@@ -26,19 +26,26 @@ const status = (mail: Mail, over: Partial<GoogleStatus> = {}): GoogleStatus => (
   conflict_count: 0,
   matching_confirmed: true,
   mail,
+  mail_sending: false,
   ...over,
 })
 
 const assign = vi.fn()
 
-function setup(initial: GoogleStatus) {
+function setup(initial: GoogleStatus, sendAsked: (string | null)[] = []) {
   let current = initial
   const asked: (string | null)[] = []
   server.use(
     http.get('/google/status', ({ response }) => response(200).json(current)),
     http.get('/google/connect', ({ request, response }) => {
-      asked.push(new URL(request.url).searchParams.get('mail'))
+      const query = new URL(request.url).searchParams
+      asked.push(query.get('mail'))
+      sendAsked.push(query.get('send'))
       return response(200).json({ authorization_url: 'https://accounts.google.example/auth' })
+    }),
+    http.delete('/google/sending', ({ response }) => {
+      current = status(off)
+      return response(204).empty()
     }),
     http.delete('/google/mail', ({ response }) => {
       current = status(off)
@@ -116,5 +123,33 @@ describe('GoogleSyncCard, mail', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Turn off' }))
 
     expect(await screen.findByRole('button', { name: 'Turn on mail reading' })).toBeInTheDocument()
+  })
+})
+
+describe('GoogleSyncCard, sending', () => {
+  beforeEach(() => {
+    assign.mockClear()
+    vi.stubGlobal('location', { ...window.location, assign })
+    return () => vi.unstubAllGlobals()
+  })
+
+  test('goes to Google for the permission to send, not to read', async () => {
+    const send: (string | null)[] = []
+    const mail = setup(status(off), send)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn on sending' }))
+
+    await waitFor(() => expect(assign).toHaveBeenCalledOnce())
+    expect(send).toEqual(['true'])
+    expect(mail).toEqual(['false'])
+  })
+
+  test('says which address sends, and turns off', async () => {
+    setup(status(off, { mail_sending: true }))
+
+    expect(await screen.findByText(/Mail is sent as/)).toHaveTextContent('me@gmail.example')
+    await userEvent.click(screen.getByRole('button', { name: 'Turn off sending' }))
+
+    expect(await screen.findByRole('button', { name: 'Turn on sending' })).toBeInTheDocument()
   })
 })

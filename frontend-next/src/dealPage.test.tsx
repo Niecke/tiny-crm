@@ -7,7 +7,7 @@ import type { ReactNode } from 'react'
 import { describe, expect, test, vi } from 'vitest'
 import type { DealRead, TaskRead } from './api/types'
 import { routeTree } from './routeTree.gen'
-import { deal, interaction, letter, me, note, task } from './test/fixtures'
+import { contact, deal, interaction, letter, me, note, task } from './test/fixtures'
 import { withQueryClient } from './test/query'
 import { http, server, testApi } from './test/server'
 
@@ -624,6 +624,183 @@ describe('deal page', () => {
       renderDealPage()
       expect(await screen.findByText('This deal does not exist, or was deleted.', undefined, wait)).toBeInTheDocument()
       expect(screen.getByRole('link', { name: '← Deals' })).toBeInTheDocument()
+    },
+    TIMEOUT,
+  )
+
+  const linked = { contact_id: 'contact-1', contact_name: 'Maria Huber', organization_id: 'org-1', organization_name: 'ACME' }
+
+  const hrefParams = async (name: string) => {
+    const link = await screen.findByRole('link', { name }, wait)
+    const url = new URL(link.getAttribute('href') ?? '', 'http://app.test')
+    return { path: url.pathname, ...Object.fromEntries(url.searchParams) }
+  }
+
+  test(
+    'what is started on a deal carries its contact and organization',
+    async () => {
+      fakeApi(deal(linked))
+      renderDealPage('?tab=interactions')
+      await loaded()
+      const links = { dealId: 'deal-1', contactId: 'contact-1', organizationId: 'org-1' }
+      expect(await hrefParams('Log call')).toEqual({ path: '/interactions/new', ...links, log: 'call' })
+      expect(await hrefParams('Log interaction')).toEqual({ path: '/interactions/new', ...links })
+      expect(await hrefParams('Follow up')).toEqual({
+        path: '/tasks/new',
+        interactionId: 'interaction-1',
+        interactionSubject: 'Kick-off call',
+        contactId: 'contact-1',
+        contactName: 'Maria Huber',
+        dealId: 'deal-1',
+        dealTitle: 'Platform migration',
+      })
+      await openTab('Tasks')
+      expect(await hrefParams('Add task')).toEqual({
+        path: '/tasks/new',
+        dealId: 'deal-1',
+        dealTitle: 'Platform migration',
+        contactId: 'contact-1',
+        contactName: 'Maria Huber',
+      })
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'a deal without contact or organization links only itself',
+    async () => {
+      fakeApi(deal())
+      renderDealPage('?tab=interactions')
+      await loaded()
+      expect(await hrefParams('Log call')).toEqual({ path: '/interactions/new', dealId: 'deal-1', log: 'call' })
+      expect(await hrefParams('Log interaction')).toEqual({ path: '/interactions/new', dealId: 'deal-1' })
+      expect(await hrefParams('Follow up')).toEqual({
+        path: '/tasks/new',
+        interactionId: 'interaction-1',
+        interactionSubject: 'Kick-off call',
+        dealId: 'deal-1',
+        dealTitle: 'Platform migration',
+      })
+      await openTab('Tasks')
+      expect(await hrefParams('Add task')).toEqual({ path: '/tasks/new', dealId: 'deal-1', dealTitle: 'Platform migration' })
+    },
+    TIMEOUT,
+  )
+
+  test(
+    "a follow-up keeps the interaction's own contact",
+    async () => {
+      fakeApi(deal(linked))
+      server.use(
+        http.get('/interactions/', ({ response }) => response(200).json(page([interaction({ contact_ids: ['contact-2'] })]))),
+        http.get('/contacts/{contact_id}', ({ response }) => response(200).json(contact({ id: 'contact-2', name: 'Ada' }))),
+      )
+      renderDealPage('?tab=interactions')
+      await loaded()
+      const params = await hrefParams('Follow up')
+      expect(params).toMatchObject({ contactId: 'contact-2', dealId: 'deal-1' })
+      expect(params).not.toHaveProperty('contactName')
+    },
+    TIMEOUT,
+  )
+
+  // The names the form looks up for the ids it was opened with.
+  const lookups = () =>
+    server.use(
+      http.get('/contacts/{contact_id}', ({ response }) => response(200).json(contact())),
+      http.get('/organizations/{organization_id}', ({ response }) => response(200).json({ id: 'org-1', name: 'ACME', first_contact_basis: 'postal_or_in_person_only', do_not_contact: false, retention_keep: false, contact_count: 0, created_at: '2026-09-01T08:00:00Z', updated_at: '2026-09-01T08:00:00Z', version: 1 })),
+    )
+
+  test(
+    '"Log call" opens a call linked to all three',
+    async () => {
+      fakeApi(deal(linked))
+      lookups()
+      const sent: unknown[] = []
+      server.use(
+        http.post('/interactions/', async ({ request, response }) => {
+          sent.push(await request.clone().json())
+          return response(201).json(interaction({ kind: 'call' }))
+        }),
+      )
+      renderDealPage('?tab=interactions')
+      await loaded()
+      await userEvent.click(await screen.findByRole('link', { name: 'Log call' }, wait))
+      expect(await screen.findByRole('heading', { level: 1, name: 'Log call' }, wait)).toBeInTheDocument()
+      for (const name of ['Maria Huber', 'ACME', 'Platform migration']) {
+        expect(await screen.findByRole('button', { name: `Unlink ${name}` }, wait)).toBeInTheDocument()
+      }
+      await userEvent.type(screen.getByRole('textbox', { name: 'Subject' }), 'Budget')
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(sent).toHaveLength(1), wait)
+      expect(sent[0]).toMatchObject({
+        kind: 'call',
+        contact_ids: ['contact-1'],
+        organization_ids: ['org-1'],
+        deal_ids: ['deal-1'],
+      })
+    },
+    TIMEOUT,
+  )
+
+  test(
+    '"Add task" opens the task form with the contact and the deal',
+    async () => {
+      fakeApi(deal(linked))
+      lookups()
+      const sent: unknown[] = []
+      server.use(
+        http.post('/tasks/', async ({ request, response }) => {
+          sent.push(await request.clone().json())
+          return response(201).json(task())
+        }),
+      )
+      renderDealPage()
+      await loaded()
+      await userEvent.click(await screen.findByRole('link', { name: 'Add task' }, wait))
+      const title = await screen.findByRole('textbox', { name: 'Title' }, wait)
+      expect(screen.getByRole('combobox', { name: 'Contact' })).toHaveValue('Maria Huber')
+      expect(screen.getByDisplayValue('Platform migration')).toBeInTheDocument()
+      await userEvent.type(title, 'Send slides')
+      await userEvent.click(screen.getByRole('button', { name: /Add task|Create task|Save/ }))
+      await waitFor(() => expect(sent).toHaveLength(1), wait)
+      expect(sent[0]).toMatchObject({ contact_id: 'contact-1', deal_id: 'deal-1' })
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'a note added on a deal is filed under all three, the list stays the deal\'s',
+    async () => {
+      fakeApi(deal(linked))
+      const asked: string[] = []
+      const sent: unknown[] = []
+      server.use(
+        http.get('/notes/', ({ request, response }) => {
+          asked.push(new URL(request.url).search)
+          return response(200).json(page([]))
+        }),
+        http.post('/notes/', async ({ request, response }) => {
+          sent.push(await request.clone().json())
+          return response(201).json(note())
+        }),
+      )
+      renderDealPage('?tab=notes')
+      await loaded()
+      await userEvent.click(await screen.findByRole('button', { name: 'Add note' }, wait))
+      const dialog = await screen.findByRole('dialog')
+      expect(within(dialog).getByText('Platform migration, Maria Huber, ACME')).toBeInTheDocument()
+      await userEvent.type(within(dialog).getByRole('textbox', { name: 'Note' }), 'Call them')
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+      await waitFor(
+        () => expect(sent).toEqual([{ body: 'Call them', contact_id: 'contact-1', organization_id: 'org-1', deal_id: 'deal-1' }]),
+        wait,
+      )
+      expect(asked.length).toBeGreaterThan(0)
+      for (const search of asked) {
+        expect(search).toContain('deal_id=deal-1')
+        expect(search).not.toMatch(/contact_id|organization_id/)
+      }
     },
     TIMEOUT,
   )

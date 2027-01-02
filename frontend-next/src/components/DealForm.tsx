@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import type { DealCreate, DealRead } from '../api/types'
@@ -205,6 +205,9 @@ export function DealForm({
   const tender = dealKind === 'tender'
   const rated = valueType !== 'fixed'
   const decided = isDecided(stage)
+  // The organization taken from a picked contact. The picker reads its label
+  // once, so `round` remounts it, also for the same organization twice.
+  const [filled, setFilled] = useState<{ name: string; round: number }>()
 
   // How the total will come out, as the database computes it: rate × volume
   // when the units agree, nothing when they do not.
@@ -493,10 +496,11 @@ export function DealForm({
             name="organization_id"
             render={({ field }) => (
               <OrganizationPicker
+                key={filled?.round}
                 label={tender ? 'Contracting authority' : 'Organization'}
                 value={field.value}
                 onChange={field.onChange}
-                initialLabel={initial?.organization_name ?? preset.organization?.name}
+                initialLabel={filled?.name ?? initial?.organization_name ?? preset.organization?.name}
               />
             )}
           />
@@ -508,6 +512,12 @@ export function DealForm({
                 value={field.value}
                 onChange={field.onChange}
                 initialLabel={initial?.contact_name ?? preset.contact?.name}
+                onPick={(contact) => {
+                  // Only into an empty field: a chosen organization stays.
+                  if (getValues('organization_id') || !contact.organization_id) return
+                  setValue('organization_id', contact.organization_id, { shouldDirty: true })
+                  setFilled((f) => ({ name: contact.organization_name ?? '', round: (f?.round ?? 0) + 1 }))
+                }}
               />
             )}
           />

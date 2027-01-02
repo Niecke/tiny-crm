@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from app.recurrence import MAX_RECURRENCE_INTERVAL, RecurrenceRule
-from app.schemas.common import VersionedUpdate
+from app.schemas.common import UtcDefaultDatetime, VersionedUpdate
 
 WatchKind = Literal["job_board", "careers_page", "tender_portal", "other"]
 CheckOutcome = Literal["nothing", "found"]
@@ -25,7 +25,7 @@ class WatchCreate(BaseModel):
     # Defaults to now, so a source that has never been swept shows up in
     # "what's due" immediately. Set it to skip the first sweep when the watch
     # is added right after checking the site by hand.
-    next_due_at: datetime | None = None
+    next_due_at: UtcDefaultDatetime | None = None
 
 
 class WatchUpdate(VersionedUpdate):
@@ -38,7 +38,7 @@ class WatchUpdate(VersionedUpdate):
     recurrence_rule: RecurrenceRule | None = None
     recurrence_interval: int | None = Field(default=None, ge=1, le=MAX_RECURRENCE_INTERVAL)
     active: bool | None = None
-    next_due_at: datetime | None = None
+    next_due_at: UtcDefaultDatetime | None = None
 
 
 class WatchRead(BaseModel):
@@ -87,14 +87,14 @@ class WatchFindDeal(BaseModel):
     notes: str | None = None
     # Only on a tender_portal watch, whose find becomes a tender: the one date a
     # tender cannot be allowed to lose between the portal and the briefing.
-    submission_deadline: datetime | None = None
+    submission_deadline: UtcDefaultDatetime | None = None
 
 
 class WatchFindTask(BaseModel):
     """A task created straight from a find. Same reasoning as WatchFindDeal."""
 
     title: str
-    due_date: datetime | None = None
+    due_date: UtcDefaultDatetime | None = None
 
 
 class WatchCheckCreate(BaseModel):
@@ -108,7 +108,7 @@ class WatchCheckCreate(BaseModel):
     create_task: WatchFindTask | None = None
     # Overridable so a sweep done yesterday can be logged today without
     # pretending it happened now; the next due date is computed from it.
-    checked_at: datetime | None = None
+    checked_at: UtcDefaultDatetime | None = None
 
 
 class WatchCheckRead(BaseModel):

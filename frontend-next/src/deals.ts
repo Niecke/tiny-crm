@@ -214,13 +214,17 @@ export function tenderChip(
 }
 
 // Money comes as the exact decimal string the API sent and is never turned
-// into a float: grouped thousands, two decimals, the currency code after.
-export function formatMoney(amount: string, currency: string): string {
+// into a float: grouped thousands and two decimals. What cannot be parsed is
+// shown as it came.
+export function formatAmount(amount: string): string {
   const match = /^(-?)(\d+)(?:\.(\d*))?$/.exec(amount.trim())
-  if (!match) return `${amount} ${currency}`
+  if (!match) return amount
   const [, sign, whole, fraction = ''] = match
-  return `${sign}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${fraction.padEnd(2, '0')} ${currency}`
+  return `${sign}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${fraction.padEnd(2, '0')}`
 }
+
+// The amount with the currency code after.
+export const formatMoney = (amount: string, currency: string): string => `${formatAmount(amount)} ${currency}`
 
 // What a deal is worth, in the shape it is priced in: the total when one can
 // be derived, else the rate. An open-ended engagement shows its rate and says
