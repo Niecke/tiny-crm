@@ -10,6 +10,7 @@ import { DealSequencePanel } from '../../../../components/DealSequencePanel'
 import { DealTabs } from '../../../../components/DealTabs'
 import { LostReasonDialog } from '../../../../components/LostReasonDialog'
 import { Notes, ProfileMain } from '../../../../components/RecordPage'
+import { WonDialog } from '../../../../components/WonDialog'
 import { archiveDeal, dealQuery, deleteDeal, restoreDeal } from '../../../../deals'
 import { formatDate } from '../../../../format'
 import { useArchive } from '../../../../useArchive'
@@ -33,7 +34,7 @@ function DealDetail() {
   const deal = useQuery(dealQuery(api, dealId))
   const [showDone, setShowDone] = useState(false)
   const counts = useDealTabCounts(api, dealId, showDone)
-  const mover = useMoveDeal(api)
+  const mover = useMoveDeal(api, dealId)
   const [now] = useState(() => Date.now())
 
   const archiving = useArchive({
@@ -116,7 +117,8 @@ function DealDetail() {
         />
       </div>
 
-      <LostReasonDialog deal={mover.askingWhy} onConfirm={mover.confirmLost} onCancel={mover.cancelLost} />
+      <LostReasonDialog api={api} deal={mover.askingWhy} onConfirm={mover.confirmLost} onCancel={mover.cancelLost} />
+      <WonDialog asking={mover.askingWon} onConfirm={mover.confirmWon} onCancel={mover.cancelWon} />
     </div>
   )
 }

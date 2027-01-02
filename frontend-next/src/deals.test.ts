@@ -285,6 +285,18 @@ describe('moveDeal', () => {
     expect(bodies).toEqual([{ stage: 'won', lost_reason: null }])
   })
 
+  test('sends the tasks to complete, and no field when there are none', async () => {
+    const bodies = recordStageBodies()
+
+    await moveDeal(testApi(), 'deal-1', 'won', {}, ['task-1', 'task-2'])
+    await moveDeal(testApi(), 'deal-1', 'won', {}, [])
+
+    expect(bodies).toEqual([
+      { stage: 'won', lost_reason: null, complete_task_ids: ['task-1', 'task-2'] },
+      { stage: 'won', lost_reason: null },
+    ])
+  })
+
   test('the lost categories are the closed set the API accepts', () => {
     expect(lostCategoryOptions.map((o) => o.value)).toEqual(['price', 'timing', 'scope', 'competitor', 'no_response', 'other'])
   })

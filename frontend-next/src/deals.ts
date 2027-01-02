@@ -50,6 +50,8 @@ const OPEN: Stage[] = ['draft', ...IN_PLAY]
 const WON: Stage[] = ['won', 'running', 'completed']
 const DECIDED: Stage[] = [...WON, 'lost']
 export const isDecided = (stage: string) => DECIDED.includes(stage as Stage)
+// Won, whether or not the work has started or finished since.
+export const isWonSide = (stage: string) => WON.includes(stage as Stage)
 
 // Won, or the work under way, and still in use: the moment to open the
 // project the deal pays for (#119). A completed deal's work is done.
@@ -382,19 +384,23 @@ export type LostDetails = {
 }
 
 // The lost fields go only with a move to Lost; the API refuses them otherwise.
-export const moveDeal = (api: Api, id: string, stage: Stage, lost: LostDetails = {}) =>
+// `completeTaskIds` are open tasks of the deal to complete along with a move to
+// Won or Lost (#696), sent only when there are some.
+export const moveDeal = (api: Api, id: string, stage: Stage, lost: LostDetails = {}, completeTaskIds: string[] = []) =>
   unwrap(
     api.POST('/deals/{deal_id}/stage', {
       params: { path: { deal_id: id } },
-      body:
-        stage === 'lost'
+      body: {
+        ...(stage === 'lost'
           ? {
               stage,
               lost_reason: lost.reason || null,
               lost_category: lost.category || null,
               revisit_at: lost.revisitAt || null,
             }
-          : { stage, lost_reason: null },
+          : { stage, lost_reason: null }),
+        ...(completeTaskIds.length > 0 && { complete_task_ids: completeTaskIds }),
+      },
     }),
   )
 

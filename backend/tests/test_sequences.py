@@ -801,6 +801,55 @@ async def test_a_stage_past_lead_ends_it_as_advanced(client: AsyncClient, alice:
     assert task["archived_at"] is not None
 
 
+async def move_completing(
+    client: AsyncClient, account: Account, deal_id: str, stage: str, task_id: str
+) -> None:
+    response = await client.post(
+        f"/deals/{deal_id}/stage",
+        json={"stage": stage, "complete_task_ids": [task_id]},
+        headers=account.headers,
+    )
+    assert response.status_code == 200, response.text
+
+
+@pytest.mark.parametrize(
+    ("stage", "ended_as"), [("won", ("advanced", None)), ("lost", ("stopped", "lost"))]
+)
+async def test_a_step_completed_with_the_stage_move_counts_as_done(
+    client: AsyncClient,
+    alice: Account,
+    session_factory: async_sessionmaker[AsyncSession],
+    stage: str,
+    ended_as: tuple[str, str | None],
+) -> None:
+    tpl = await template(client, alice)
+    the_deal = await deal(client, alice)
+    enrollment = await enroll(client, alice, tpl["id"], the_deal["id"])
+    before = await task_count(session_factory)
+
+    await move_completing(client, alice, the_deal["id"], stage, enrollment["current_task_id"])
+
+    ended = await get_enrollment(client, alice, the_deal["id"])
+    assert (ended["status"], ended["end_reason"]) == ended_as
+    assert [s["status"] for s in ended["steps"]] == ["done", "cancelled"]
+    task = await get_task(client, alice, enrollment["current_task_id"])
+    assert task["done"] is True
+    assert task["archived_at"] is None
+    assert await task_count(session_factory) == before
+
+
+async def test_winning_with_the_last_step_does_not_run_the_end_action(
+    client: AsyncClient, alice: Account
+) -> None:
+    tpl = await template(client, alice, [step(0)], end_action="lost")
+    the_deal = await deal(client, alice, stage="lead")
+    enrollment = await enroll(client, alice, tpl["id"], the_deal["id"])
+
+    await move_completing(client, alice, the_deal["id"], "won", enrollment["current_task_id"])
+
+    assert (await get_deal(client, alice, the_deal["id"]))["stage"] == "won"
+
+
 async def test_a_stage_change_through_patch_ends_it_too(
     client: AsyncClient, alice: Account
 ) -> None:

@@ -10,6 +10,7 @@ import { Pagination } from '../../../components/ui/Pagination'
 import { SearchField } from '../../../components/ui/SearchField'
 import { Segmented } from '../../../components/ui/Segmented'
 import { Select } from '../../../components/ui/Select'
+import { WonDialog } from '../../../components/WonDialog'
 import { PAGE_SIZE } from '../../../contacts'
 import {
   BOARD_LIMIT,
@@ -208,7 +209,8 @@ function Deals() {
         </>
       )}
 
-      <LostReasonDialog deal={mover.askingWhy} onConfirm={mover.confirmLost} onCancel={mover.cancelLost} />
+      <LostReasonDialog api={api} deal={mover.askingWhy} onConfirm={mover.confirmLost} onCancel={mover.cancelLost} />
+      <WonDialog asking={mover.askingWon} onConfirm={mover.confirmWon} onCancel={mover.cancelWon} />
     </div>
   )
 }

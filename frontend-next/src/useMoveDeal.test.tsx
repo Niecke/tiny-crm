@@ -1,8 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { HttpResponse } from 'msw'
+import { delay, HttpResponse } from 'msw'
 import { describe, expect, test, vi } from 'vitest'
-import type { DealRead } from './api/types'
-import { deal } from './test/fixtures'
+import type { DealRead, TaskRead } from './api/types'
+import { deal, task } from './test/fixtures'
 import { withQueryClient } from './test/query'
 import { http, server, testApi } from './test/server'
 import { useMoveDeal } from './useMoveDeal'
@@ -33,7 +33,13 @@ function stageEndpoint({ fail = false } = {}) {
   return { handler, bodies, release }
 }
 
+// The lookup of open tasks a win makes first.
+function openTasks(tasks: TaskRead[] = []) {
+  server.use(http.get('/tasks/', ({ response }) => response(200).json({ items: tasks, total: tasks.length, skip: 0, limit: 50 })))
+}
+
 function setup(stage: DealRead['stage'] = 'proposal') {
+  openTasks()
   const { queryClient, wrapper } = withQueryClient()
   const d = deal({ stage })
   queryClient.setQueryData<Page>(BOARD_KEY, {
@@ -77,6 +83,110 @@ describe('useMoveDeal', () => {
     // A mutation lands in the cache the moment it starts.
     expect(queryClient.getMutationCache().getAll()).toHaveLength(0)
     expect(board()?.[0]).toEqual(['deal-1', 'proposal'])
+  })
+
+  test('winning a deal with open tasks asks first and sends the chosen ones', async () => {
+    const endpoint = stageEndpoint()
+    endpoint.release()
+    server.use(endpoint.handler)
+    const { d, result, board } = setup()
+    openTasks([task(), task({ id: 'task-2' })])
+
+    act(() => result.current.move(d, 'won'))
+    expect(result.current.pendingId).toBe(d.id)
+    await waitFor(() => expect(result.current.askingWon?.tasks.items).toHaveLength(2))
+    expect(endpoint.bodies).toEqual([])
+    expect(board()?.[0]).toEqual(['deal-1', 'proposal'])
+
+    act(() => result.current.confirmWon(['task-2']))
+    expect(result.current.askingWon).toBeNull()
+
+    await waitFor(() =>
+      expect(endpoint.bodies).toEqual([{ stage: 'won', lost_reason: null, complete_task_ids: ['task-2'] }]),
+    )
+  })
+
+  test('cancelling the won dialog changes nothing', async () => {
+    const { d, queryClient, result, board } = setup()
+    openTasks([task()])
+
+    act(() => result.current.move(d, 'won'))
+    await waitFor(() => expect(result.current.askingWon).not.toBeNull())
+    act(() => result.current.cancelWon())
+
+    expect(result.current.askingWon).toBeNull()
+    expect(queryClient.getMutationCache().getAll()).toHaveLength(0)
+    expect(board()?.[0]).toEqual(['deal-1', 'proposal'])
+  })
+
+  test('a failed task lookup does not block the win', async () => {
+    const endpoint = stageEndpoint()
+    endpoint.release()
+    server.use(endpoint.handler)
+    const { d, result } = setup()
+    server.use(
+      http.get('/tasks/', ({ response }) => response.untyped(HttpResponse.json({ detail: 'Nope' }, { status: 500 }))),
+    )
+
+    act(() => result.current.move(d, 'won'))
+
+    await waitFor(() => expect(endpoint.bodies).toEqual([{ stage: 'won', lost_reason: null }]))
+    expect(result.current.askingWon).toBeNull()
+  })
+
+  test('a task lookup that stalls gives way to the plain win', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const endpoint = stageEndpoint()
+      endpoint.release()
+      server.use(endpoint.handler)
+      const { d, result } = setup()
+      server.use(http.get('/tasks/', () => delay('infinite')))
+
+      act(() => result.current.move(d, 'won'))
+      await act(() => vi.advanceTimersByTimeAsync(5000))
+
+      await waitFor(() => expect(endpoint.bodies).toEqual([{ stage: 'won', lost_reason: null }]))
+      expect(result.current.askingWon).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test.each(['turns to another deal', 'is left'])(
+    'a page that %s during the lookup still wins the deal, without asking',
+    async (how) => {
+      const endpoint = stageEndpoint()
+      endpoint.release()
+      server.use(endpoint.handler)
+      openTasks([task()])
+      const { wrapper } = withQueryClient()
+      const api = testApi()
+      const { result, rerender, unmount } = renderHook(({ page }) => useMoveDeal(api, page), {
+        wrapper,
+        initialProps: { page: 'deal-1' },
+      })
+
+      act(() => result.current.move(deal(), 'won'))
+      if (how === 'is left') unmount()
+      else rerender({ page: 'deal-2' })
+
+      await waitFor(() => expect(endpoint.bodies).toEqual([{ stage: 'won', lost_reason: null }]))
+      expect(result.current.askingWon).toBeNull()
+    },
+  )
+
+  test('correcting a running deal back to won does not ask', async () => {
+    const endpoint = stageEndpoint()
+    endpoint.release()
+    server.use(endpoint.handler)
+    const { d, result } = setup('running')
+    openTasks([task()])
+
+    act(() => result.current.move(d, 'won'))
+
+    await waitFor(() => expect(endpoint.bodies).toEqual([{ stage: 'won', lost_reason: null }]))
+    expect(result.current.askingWon).toBeNull()
   })
 
   test('a move to Lost asks why first, and sends the reason, category and revisit date', async () => {

@@ -476,6 +476,97 @@ describe('deal page', () => {
     TIMEOUT,
   )
 
+  // Records what the stage endpoint is sent.
+  function recordMoves() {
+    const sent: unknown[] = []
+    server.use(
+      http.post('/deals/{deal_id}/stage', async ({ request, response }) => {
+        sent.push(await request.clone().json())
+        return response(200).json(deal())
+      }),
+    )
+    return sent
+  }
+
+  async function chooseWon() {
+    await userEvent.click(screen.getByRole('button', { name: /Stage/ }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Won' }))
+  }
+
+  const twoTasks = [task(), task({ id: 'task-2', title: 'Follow up on offer' })]
+
+  test(
+    'winning offers the open tasks, checked, and sends the ones left checked',
+    async () => {
+      fakeApi(deal(), { tasks: twoTasks })
+      const sent = recordMoves()
+      renderDealPage()
+      await loaded()
+      await chooseWon()
+      const dialog = await screen.findByRole('dialog', { name: 'Mark as won' }, wait)
+      const first = within(dialog).getByRole('checkbox', { name: /Send the offer/ })
+      expect(first).toBeChecked()
+      expect(within(dialog).getByRole('checkbox', { name: /Follow up on offer/ })).toBeChecked()
+
+      await userEvent.click(first)
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as won' }))
+
+      await waitFor(() => expect(sent).toHaveLength(1), wait)
+      expect(sent[0]).toEqual({ stage: 'won', lost_reason: null, complete_task_ids: ['task-2'] })
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'losing offers the open tasks, unchecked, and sends the checked ones',
+    async () => {
+      fakeApi(deal(), { tasks: twoTasks })
+      const sent = recordMoves()
+      renderDealPage()
+      await loaded()
+      const dialog = await chooseLost()
+      const second = await within(dialog).findByRole('checkbox', { name: /Follow up on offer/ }, wait)
+      expect(second).not.toBeChecked()
+      expect(within(dialog).getByRole('checkbox', { name: /Send the offer/ })).not.toBeChecked()
+
+      await userEvent.click(second)
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as lost' }))
+
+      await waitFor(() => expect(sent).toHaveLength(1), wait)
+      expect(sent[0]).toMatchObject({ stage: 'lost', complete_task_ids: ['task-2'] })
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'without open tasks a win goes straight through',
+    async () => {
+      fakeApi(deal(), { tasks: [] })
+      const sent = recordMoves()
+      renderDealPage()
+      await loaded()
+      await chooseWon()
+
+      await waitFor(() => expect(sent).toEqual([{ stage: 'won', lost_reason: null }]), wait)
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    },
+    TIMEOUT,
+  )
+
+  test(
+    'without open tasks the lost dialog has no task list',
+    async () => {
+      const requests = fakeApi(deal(), { tasks: [] })
+      renderDealPage()
+      await loaded()
+      const before = requests.tasks
+      const dialog = await chooseLost()
+      await waitFor(() => expect(requests.tasks).toBeGreaterThan(before), wait)
+      expect(within(dialog).queryByRole('group', { name: 'Complete open tasks' })).not.toBeInTheDocument()
+    },
+    TIMEOUT,
+  )
+
   test(
     'a failed move is said on the page',
     async () => {

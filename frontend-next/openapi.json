@@ -4239,7 +4239,7 @@
           "deals"
         ],
         "summary": "Change Stage",
-        "description": "Move a deal along the pipeline.\n\nIts own endpoint rather than a PATCH field because moving stage is the one\nedit with consequences — it stamps `closed_at`, pins the probability and\ntakes the lost reason, category and revisit date — and because it is what a kanban drag calls.",
+        "description": "Move a deal along the pipeline.\n\nIts own endpoint rather than a PATCH field because moving stage is the one\nedit with consequences — it stamps `closed_at`, pins the probability and\ntakes the lost reason, category and revisit date — and because it is what a kanban drag calls.\n\nA move to won or lost may also complete some of the deal's open tasks\n(`complete_task_ids`), in the same transaction: either both happen or\nneither. Each is completed as if ticked off; tasks already done or\narchived are left alone rather than refusing the move.",
         "operationId": "change_stage_deals__deal_id__stage_post",
         "security": [
           {
@@ -16767,6 +16767,22 @@
               }
             ],
             "title": "Revisit At"
+          },
+          "complete_task_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complete Task Ids"
           }
         },
         "type": "object",
