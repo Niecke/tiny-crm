@@ -38,7 +38,7 @@ export function ContactTabs({
   const taskToggle = useToggleDone(api)
   const interactionToggle = useToggleHappened(api)
   const [now] = useState(() => Date.now())
-  const tabsRef = useSelectedTabInView(tab, true)
+  const tabsRef = useSelectedTabInView()
 
   // Every tab's records are fetched at once, not when it opens: the labels
   // show counts, and switching tabs should not wait on a request. The panels

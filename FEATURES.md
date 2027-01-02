@@ -164,6 +164,16 @@ query rather than a request per row.
 person's. Deleting an organization is `SET NULL` on its contacts: losing the
 company must never delete the people who worked there.
 
+**On the organization page** (#691) each tab's number is the total of the list
+behind it. **Deals** counts the organization's deals and the deals without an
+organization whose contact works there, open first, then won, then lost.
+**Tasks** counts the open tasks about its contacts, about those deals, or about
+an interaction logged on the organization; one matching several ways counts
+once. **Interactions** counts what is logged on the organization or on one of
+its contacts, named on the row, each entry once. Archived deals, tasks and
+interactions are left out; an archived contact's tasks and interactions are not.
+Deals, Tasks and Interactions show 25 rows a page.
+
 ---
 
 ## Business card scanning
@@ -615,9 +625,14 @@ their `stage_changed_at` — a floor, not the real move — and have no events.
 
 **Ordering.** Expected close date ascending, **NULLs last** — an undated deal
 is not urgent. `?sort=stage_changed_at` puts the longest-waiting deal first.
+`?sort=open_first` (#691) puts open deals first (soonest expected close, undated
+last), then won (`won`, `running`, `completed`), then lost, the decided ones
+newest `closed_at` first.
 
 **Filters.** `?search` (title, organization name, contact name — #269) · `?stage` · `?status` · `?contact_id` ·
-`?organization_id` · `?kind` (`direct` / `tender`) · `?stalled=true` (in play, no next step) · `?overdue=true`
+`?organization_id` (with `include_contacts=true`, also the deals without an
+organization whose contact belongs to it; without `organization_id` that is a
+422) · `?kind` (`direct` / `tender`) · `?stalled=true` (in play, no next step) · `?overdue=true`
 (in play, `expected_close_date` before today — today in `BRIEFING_TIMEZONE`, as
 the briefing has it) · `?revisit=true` (lost, `revisit_at` today or earlier,
 oldest date first unless `sort` is given). On `/deals` the scope menu offers it
@@ -796,10 +811,18 @@ one instance instead of a backlog. Month steps clamp to short months
 (31 Jan + 1 month = 28/29 Feb) and the time of day is preserved. The successor
 inherits description, priority, tags, project links and all three record links.
 
+Un-ticking removes that next instance again if nobody has touched it (never
+edited, not done, not archived, filed under the same projects), so undoing a mis-tap leaves one open task and
+ticking again creates one successor. A touched one stays, and the series is not
+forked.
+
 The PATCH response is `TaskCompletionRead` — it carries `next_occurrence` only
 when the server actually created one, so the UI never guesses.
 
 **Filters.** `?search` (title, contact name — #269) · `?include_done` · the three link filters ·
+`?organization_id` (tasks about the organization's contacts, about its live
+deals, including contacts' deals without an organization, or about a live
+interaction linked to it) ·
 `?due_before` (exclusive) · `?due_after` (inclusive; after `due_before` is a 422) — both with a UTC offset, a naive time is a 422 · `?tag` (see Tags).
 Ordering is due date ascending NULLs last, so overdue floats to the top.
 `?sort=priority` (#15) orders by priority descending, then due date ascending
@@ -842,7 +865,8 @@ A step is `pending`, `open`, `done`, `skipped` or `cancelled`.
 * **Completing** the task (ticking it, or `PATCH /tasks/{id}` with `done`) completes
   the step and opens the next. The response carries `sequence` (template name,
   status, `next_task`, `deal_lost`), and the UI says what happened. Un-ticking a task
-  does not undo a step.
+  does not undo a step. The response's `is_sequence_step` marks a step's task even
+  when nothing moved, so that ticking one again offers no Undo either.
 * **Skip** archives the open task and moves on. `only_if_previous_done` steps are
   skipped when the step before was skipped. **Email** steps are skipped, or refused
   when started by hand, unless there is a basis to email the contact. The offsets of
@@ -936,7 +960,9 @@ preselects *After sending: Follow-up task* with **Follow up in (days)** (10). Se
 also moves linked draft deals to lead (see Deals).
 
 **Filters.** `?search` (subject) · `?kind` · `?direction` · `?upcoming` · `?contact_id` ·
-`?organization_id` · `?deal_id` · `?project_id` · `?occurred_after` ·
+`?organization_id` (with `include_contacts=true`, also what is linked only to
+one of its contacts, each entry once; without `organization_id` that is a 422)
+· `?deal_id` · `?project_id` · `?occurred_after` ·
 `?occurred_before` · `?tag` (see Tags). `?occurred_after` and `?occurred_before` bound `occurred_at` inclusively (ISO datetimes),
 for fetching one window such as a calendar month. `?unlinked=true` (#417) lists
 only interactions linked to no contact, organization, deal or project — they
@@ -1804,7 +1830,7 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 
 | Route | What it does |
 |---|---|
-| `/` | Dashboard: four headline numbers from `GET /metrics/dashboard` (open pipeline and committed work per currency with their open-ended counts, deals won this quarter, stalled and overdue deals), each linking to the page that explains it, above today's tasks and plans from `GET /briefing` and the waiting queues, with a month calendar under the queues (Monday first, previous / next / Today; a solid dot on days with logged interactions, a ring on days with planned ones, the neighbouring months' days in the grid shown muted with their dots, and a day opens a popover listing its interactions with time (in the briefing's timezone, like today's list), kind, subject and links to the contacts and organizations); new deals per week for the last ten weeks run across the full width between the two. Task titles and interaction subjects link to their pages. The numbers fail on their own: today's list never waits for them. On a phone (below 768 px) today's list comes first, then the waiting queues, the four numbers, the weekly chart and the calendar. |
+| `/` | Dashboard: four headline numbers from `GET /metrics/dashboard` (open pipeline and committed work per currency with their open-ended counts, deals won this quarter, stalled and overdue deals), each linking to the page that explains it, above today's tasks and plans from `GET /briefing` (each task with a tick box, Undo and the same Snooze menu as `/tasks`) and the waiting queues, with a month calendar under the queues (Monday first, previous / next / Today; a solid dot on days with logged interactions, a ring on days with planned ones, the neighbouring months' days in the grid shown muted with their dots, and a day opens a popover listing its interactions with time (in the briefing's timezone, like today's list), kind, subject and links to the contacts and organizations); new deals per week for the last ten weeks run across the full width between the two. Task titles and interaction subjects link to their pages. The numbers fail on their own: today's list never waits for them. On a phone (below 768 px) today's list comes first, then the waiting queues, the four numbers, the weekly chart and the calendar. |
 | `/retention` | Data retention: outreach data marked for deletion, oldest last contact first, with Delete, Keep and Delete all (Personal data, above). Nav entry under Admin with a count. |
 | `/numbers` | The dashboard's aggregates from `GET /metrics/dashboard`, with a Week / Month / Quarter / Year switch (`?period=`). One panel per question in DASHBOARD.md, each marked "Now" or the period. **When does it close** is one table per currency of the deals in play by expected close month, with overdue, later and undated rows, showing deals, value and weighted value. Attention counts link to the list behind them (`/deals` scoped "No next step", "Past expected close" or "Due for a revisit", `/contacts` awaiting a reply or untouched, today's briefing). "Did it come off" lists why deals were lost and the results by source; "Am I doing the work" shows interactions by direction; **Delivery** shows running and completed projects with their value and links the quiet ones to `/projects?quiet=true`. The **Outreach** panel (`#outreach`, so `/numbers#outreach` scrolls to it) follows "Am I doing the work": last week and last 90 days side by side, open offers per currency, overdue tasks, new conversations by source and the four rates as "25% · 3 of 12" (a dash when there is nothing to divide by). It also shows sequences stopped by a reply and the sequence steps due by Sunday. It ignores the period switch and says so; keep-in-touch contacts due (linking to `/keep-in-touch`) and active partnerships ("1 of 3 · goal 1–2") are figures, and the LinkedIn figures are a `Pending` placeholder naming #550. Anything not measurable yet is a dashed skeleton naming the issue it waits on, never a zero. |
 | `/search` | Every type's hits for `?q=`, ten each, with "Show all" paging through one type. |
@@ -1814,13 +1840,13 @@ rejection. Every delete asks first, through the same `ConfirmDialog`.
 | `/leads` | Lead candidates, best score first, with the total. Search by company; filter by minimum score, verdict, city, industry and status (all in the URL). A candidate's page shows its facts and the report as Markdown, and **Promote** opens a dialog with the deal title and any organizations that look like the same company: for a match by name or Firmenbuch number "Link to … (no new deal)" is preselected, "Use … with a new draft deal" and "Create new organization" stay possible; afterwards you land on the new draft deal (or stay on the lead after a link) and the lead shows a "Promoted" badge with links. **Link to organization** suggests the matches with the reason and has a search for any other organization. Linked leads show the open deal and the last activity, in the table and on the page. |
 | `/profiles` | Profiles & listings: type, status, agency, day rate, availability and last reviewed side by side, so differences between agencies show at a glance. Filter by type and status, sort by last reviewed; overdue rows are highlighted. Organization and contact pages list their linked profiles. |
 | `/deals` | List beside detail, scoped "On my plate" / "Still competing" / "No next step" / "Past expected close" / "Won" / "Finished" / one stage. Each board column header shows its deal count and the sum of its deals' values, one amount per currency, with the number of open-ended deals. Detail moves the deal with stage chips. On a phone each list row has two parts: title and organization, then stage, value and expected close date (the revisit date under "Due for a revisit"). |
-| `/organizations` | List beside detail: contacts at the company, add-someone-here, attached documents and interactions. |
+| `/organizations` | List beside detail with the tabs Contacts (add-someone-here), Deals, Tasks (tick them off), Interactions (the contacts' too), Documents and Notes. |
 | `/projects` | Project list and detail with its contacts, tasks, documents and interactions. |
 | `/documents` | Upload, pdf.js viewer, markdown render, replace content, attach anywhere. |
 | `/keep-in-touch` | Who to write to (#551), nav entry under Today. `GET /keep-in-touch/` (paged) lists the due contacts, longest without contact first: name, organization, days since the last contact, the last interaction's topic, open deals, the reason in words, and for a reactivation a "Reactivate" badge with the lost deal or finished project linked. **Logged contact** opens `/interactions/new?contactId=…` (plus `dealId` for a lost deal) and returns here after saving, which takes the contact off the list; **Snooze 30 days** acts at once; **Stop** asks first. "Nobody is due." when empty. The dashboard's Waiting panel counts the same list. |
 | `/interactions` | "Planned" vs. "Activity log". "Follow up" on a tile creates a task carrying the interaction and the person. A List / Calendar switch (`?view=calendar`) shows them by month (the dashboard's grid) or by week (`?span=week`, seven Monday-first columns). |
 | `/contacts` | Table of contacts with search over name, job title and organization, filters for status, relation, activity and tags, a sort and an Archived switch; Export vCards, import, Scan card and New contact. With a tag filter, "Keep in touch…" applies in bulk. |
-| `/tasks` | Open tasks, soonest due first, with search, Show done, tags, a sort by due date or priority and Archived; tick them off in the list. Nav badge counts tasks due today or overdue. |
+| `/tasks` | Open tasks, soonest due first, with search, Show done, tags, a sort by due date or priority and Archived; tick them off in the list, with Undo (not for a sequence step). Each open task has a Snooze menu: Tomorrow, Next Monday, +1 week or a picked date, filed as 23:59 local. Nav badge counts tasks due today or overdue. |
 | `/sequences` | Deals in a running outreach sequence, grouped by the step they are on, with the due date or "Late since"; links to `/account/sequences` to edit the sequences. |
 | `/approvals` | What agents propose, in tabs Pending / Approved / Rejected / Invalid; nothing is saved until approved (Agent API, below). Nav badge counts what is pending. |
 | `/system` | The running frontend and backend builds and the health of API and database (from `GET /health` and `GET /version`), with a Recheck button; superusers also see Worker and jobs (Worker and job status, below) and AI usage (all users) ([AI usage](#ai-usage)). |

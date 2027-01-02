@@ -626,6 +626,99 @@ async def test_a_letter_round_trips_and_filters_by_kind(
     assert [i["id"] for i in letters["items"]] == [letter["id"]]
 
 
+async def _acme(client: AsyncClient, account: Account) -> tuple[str, list[str]]:
+    """An organization and two of its contacts, by id."""
+    acme = await create_resource(client, account, "/organizations/", {"name": "ACME"})
+    contacts = [
+        await create_resource(
+            client, account, "/contacts/", {"name": name, "organization_id": acme["id"]}
+        )
+        for name in ("Ada", "Grace")
+    ]
+    return acme["id"], [contact["id"] for contact in contacts]
+
+
+async def _log(client: AsyncClient, account: Account, subject: str, **fields: Any) -> None:
+    await create_resource(
+        client,
+        account,
+        "/interactions/",
+        {"subject": subject, "occurred_at": PAST, **fields},
+    )
+
+
+async def test_an_entry_on_the_organization_and_its_people_is_listed_once(
+    client: AsyncClient, alice: Account
+) -> None:
+    acme, people = await _acme(client, alice)
+    await _log(client, alice, "Workshop", organization_ids=[acme], contact_ids=people)
+
+    response = await client.get(
+        f"/interactions/?organization_id={acme}&include_contacts=true", headers=alice.headers
+    )
+
+    assert response.json()["total"] == 1
+    assert [i["subject"] for i in response.json()["items"]] == ["Workshop"]
+
+
+async def test_include_contacts_finds_entries_logged_on_a_contact_only(
+    client: AsyncClient, alice: Account
+) -> None:
+    acme, people = await _acme(client, alice)
+    await _log(client, alice, "Call with Ada", contact_ids=people[:1])
+    await _log(client, alice, "Unrelated")
+    url = f"/interactions/?organization_id={acme}"
+
+    assert (await client.get(url, headers=alice.headers)).json()["total"] == 0
+    response = await client.get(f"{url}&include_contacts=true", headers=alice.headers)
+    assert [i["subject"] for i in response.json()["items"]] == ["Call with Ada"]
+
+    archived = await client.post(f"/contacts/{people[0]}/archive", headers=alice.headers)
+    assert archived.status_code == 200
+    response = await client.get(f"{url}&include_contacts=true", headers=alice.headers)
+    assert response.json()["total"] == 1
+
+
+async def test_include_contacts_pages_and_combines_with_other_filters(
+    client: AsyncClient, alice: Account
+) -> None:
+    acme, people = await _acme(client, alice)
+    await _log(client, alice, "On ACME", kind="call", organization_ids=[acme])
+    await _log(client, alice, "With both", kind="call", contact_ids=people)
+    await _log(client, alice, "Mail to Ada", kind="email", contact_ids=people[:1])
+    url = f"/interactions/?organization_id={acme}&include_contacts=true"
+
+    subjects: list[str] = []
+    for skip in range(3):
+        page = (await client.get(f"{url}&limit=1&skip={skip}", headers=alice.headers)).json()
+        assert page["total"] == 3
+        subjects += [i["subject"] for i in page["items"]]
+    assert sorted(subjects) == ["Mail to Ada", "On ACME", "With both"]
+
+    calls = (await client.get(f"{url}&kind=call", headers=alice.headers)).json()
+    assert calls["total"] == 2
+
+
+async def test_include_contacts_needs_an_organization(client: AsyncClient, alice: Account) -> None:
+    response = await client.get("/interactions/?include_contacts=true", headers=alice.headers)
+    assert response.status_code == 422
+
+
+async def test_another_users_organization_lists_no_interactions(
+    client: AsyncClient, alice: Account, bob: Account
+) -> None:
+    acme, people = await _acme(client, alice)
+    await _log(client, alice, "On ACME", organization_ids=[acme])
+    await _log(client, alice, "With Ada", contact_ids=people[:1])
+
+    response = await client.get(
+        f"/interactions/?organization_id={acme}&include_contacts=true", headers=bob.headers
+    )
+
+    assert response.json()["items"] == []
+    assert response.json()["total"] == 0
+
+
 @pytest.mark.parametrize(
     ("sent", "moment"),
     [
