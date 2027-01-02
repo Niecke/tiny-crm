@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.19.0](https://github.com/Niecke/tiny-crm/compare/v0.18.0...v0.19.0) (2027-01-02)
+
+
+### Features
+
+* **ai-research:** verify proposed contact data against the web before proposing ([#708](https://github.com/Niecke/tiny-crm/issues/708)) ([9b0c14b](https://github.com/Niecke/tiny-crm/commit/9b0c14bd82ed71f7a6467af2affb2d706ad31383))
+* **contacts:** ask for the contact basis below the email and collapse rare fields ([#719](https://github.com/Niecke/tiny-crm/issues/719)) ([2194ac7](https://github.com/Niecke/tiny-crm/commit/2194ac7b73d7f3f1e7faac80fe919607369608a5))
+* **deals:** link calls, notes and tasks logged on a deal to its contact and organization ([#713](https://github.com/Niecke/tiny-crm/issues/713)) ([ee0a0d9](https://github.com/Niecke/tiny-crm/commit/ee0a0d9d2af1b95575738f493323be83b6eb8d6e))
+* **deals:** offer to complete a deal's open tasks when it is won or lost ([#718](https://github.com/Niecke/tiny-crm/issues/718)) ([fc46cb0](https://github.com/Niecke/tiny-crm/commit/fc46cb0965e5dd0d24e54da244d0cf057623c80b))
+* **deals:** show value and expected close date in the phone deal list ([#716](https://github.com/Niecke/tiny-crm/issues/716)) ([0fda484](https://github.com/Niecke/tiny-crm/commit/0fda484d7c2249afa8068e43decefb25957a4ea5))
+* **mail:** send mail to contacts through Gmail ([#720](https://github.com/Niecke/tiny-crm/issues/720)) ([548f3ac](https://github.com/Niecke/tiny-crm/commit/548f3ac0315910fb12bc0c20d72945813b38a87f))
+* **numbers:** forecast by expected close month and value sums per board column ([#715](https://github.com/Niecke/tiny-crm/issues/715)) ([521bba3](https://github.com/Niecke/tiny-crm/commit/521bba3dfec4c52c2b0d0198bb84f7c7674a45f8))
+* **organizations:** show deals, tasks and the contacts' interactions on the organization page ([#714](https://github.com/Niecke/tiny-crm/issues/714)) ([81c145a](https://github.com/Niecke/tiny-crm/commit/81c145a506013ea4bc845c8fcf4ed9247952c391))
+* **tasks:** complete and snooze tasks from the dashboard and task list ([#717](https://github.com/Niecke/tiny-crm/issues/717)) ([77e3299](https://github.com/Niecke/tiny-crm/commit/77e3299b086bd46c1121653a4dad3adc60b16a85))
+
+
+### Bug Fixes
+
+* **mobile:** wrap the timeline filter and show today's tasks first on the phone dashboard ([#712](https://github.com/Niecke/tiny-crm/issues/712)) ([3fcae7e](https://github.com/Niecke/tiny-crm/commit/3fcae7e847341d7883cd2c83f31aa3bd6373eb82))
+* **sequences:** read datetimes without a UTC offset as UTC instead of failing with 500 ([#721](https://github.com/Niecke/tiny-crm/issues/721)) ([6e7bc85](https://github.com/Niecke/tiny-crm/commit/6e7bc8587a035ac4c5ecefa0e6ec829534ebeaa7))
+
 ## [0.18.0](https://github.com/Niecke/tiny-crm/compare/v0.17.0...v0.18.0) (2026-12-30)
 
 
