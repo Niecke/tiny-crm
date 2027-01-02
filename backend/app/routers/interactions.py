@@ -27,6 +27,7 @@ from app.models.interaction import (
 from app.models.organization import Organization
 from app.models.project import Project
 from app.models.task import Task
+from app.organization_scope import interactions_of
 from app.recurrence import follow_up_due as follow_up_due  # re-exported: letters.py, tests
 from app.routers.deals import apply_stage
 from app.schemas.interaction import (
@@ -92,6 +93,7 @@ async def list_interactions(
     # "Every call about this deal" — with contacts as the only link, there was
     # no way to ask.
     organization_id: UUID | None = None,
+    include_contacts: bool = False,
     deal_id: UUID | None = None,
     project_id: UUID | None = None,
     kind: InteractionKind | None = None,
@@ -116,7 +118,11 @@ async def list_interactions(
     `occurred_after` / `occurred_before` bound `occurred_at` inclusively.
     `unlinked=true` returns only interactions without any link.
     `direction` keeps only outbound, inbound or internal interactions.
+    `include_contacts=true`, with `organization_id`, also returns what is linked
+    only to one of the organization's contacts, each entry once.
     """
+    if include_contacts and organization_id is None:
+        raise HTTPException(status_code=422, detail="include_contacts requires organization_id.")
     query = select(Interaction).where(
         Interaction.user_id == user.id, archived_is(Interaction, archived)
     )
@@ -128,8 +134,14 @@ async def list_interactions(
         query = query.where(Interaction.kind == kind)
     if direction:
         query = query.where(Interaction.direction == direction)
+    # With the contacts' entries too, the organization is not a plain link
+    # filter.
+    linked_organization = organization_id
+    if include_contacts and organization_id is not None:
+        query = query.where(Interaction.id.in_(interactions_of(organization_id, user.id)))
+        linked_organization = None
     for target_id, (_field, _attr, _model, table, column) in zip(
-        (contact_id, organization_id, deal_id, project_id), LINKS, strict=True
+        (contact_id, linked_organization, deal_id, project_id), LINKS, strict=True
     ):
         if target_id is not None:
             query = filter_by_link(query, table, "interaction_id", column, target_id)

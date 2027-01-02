@@ -7,6 +7,7 @@ import type {
   LeadRead,
   LetterRead,
   NoteRead,
+  OrganizationRead,
   OutreachMetrics,
   ProfileRead,
   SequenceEnrollmentRead,
@@ -368,6 +369,19 @@ export const note = (overrides: Partial<NoteRead> = {}): NoteRead => ({
   deal_id: null,
   created_at: '2026-11-01T08:00:00Z',
   updated_at: '2026-11-01T08:00:00Z',
+  version: 1,
+  ...overrides,
+})
+
+export const organization = (overrides: Partial<OrganizationRead> = {}): OrganizationRead => ({
+  id: 'org-1',
+  name: 'ACME',
+  contact_count: 0,
+  first_contact_basis: 'postal_or_in_person_only',
+  do_not_contact: false,
+  retention_keep: false,
+  created_at: '2026-09-01T08:00:00Z',
+  updated_at: '2026-09-01T08:00:00Z',
   version: 1,
   ...overrides,
 })

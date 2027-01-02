@@ -5,10 +5,9 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from sqlalchemy import delete, not_, nulls_last, or_, select
+from sqlalchemy import case, delete, not_, nulls_last, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.sql.elements import UnaryExpression
 
 from app import sequences
 from app.archive import archived_is, require_archived, require_live, set_archived
@@ -36,6 +35,7 @@ from app.models.deal import (
 )
 from app.models.organization import Organization
 from app.models.stage_probability import StageProbability
+from app.organization_scope import deals_of
 from app.routers.briefing import current_time
 from app.schemas.deal import (
     DealCreate,
@@ -314,6 +314,9 @@ async def list_deals(
     status: DealStatus | None = Query(default=None),
     contact_id: UUID | None = Query(default=None),
     organization_id: UUID | None = Query(default=None),
+    # With `organization_id`: also the deals that have no organization but
+    # belong to one of its contacts (#691).
+    include_contacts: bool = Query(default=False),
     # In play, with no open task and nothing planned: the deals nothing in the
     # app would ever bring up again. Implies the stage-age order unless `sort`
     # says otherwise — the one that has sat longest is the one to rescue first.
@@ -335,6 +338,8 @@ async def list_deals(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_active_user),
 ) -> Page[DealRead]:
+    if include_contacts and organization_id is None:
+        raise HTTPException(status_code=422, detail="include_contacts requires organization_id.")
     q = select(Deal).where(Deal.user_id == user.id, archived_is(Deal, archived))
     if search:
         # What the picker row shows: the organization and the contact as well.
@@ -358,7 +363,10 @@ async def list_deals(
     if contact_id is not None:
         q = q.where(Deal.contact_id == contact_id)
     if organization_id is not None:
-        q = q.where(Deal.organization_id == organization_id)
+        if include_contacts:
+            q = q.where(Deal.id.in_(deals_of(organization_id, user.id)))
+        else:
+            q = q.where(Deal.organization_id == organization_id)
     if stalled:
         q = q.where(Deal.stage.in_(IN_PLAY_STAGES), not_(Deal.has_next_step))
     today = DayWindow.containing(now, ZoneInfo(settings.briefing_timezone)).today
@@ -371,20 +379,28 @@ async def list_deals(
     by_revisit = revisit and sort is None
     if sort is None:
         sort = "stage_changed_at" if stalled else "expected_close_date"
-    order: UnaryExpression[Any]
+    order: tuple[Any, ...]
     if by_revisit:
-        order = Deal.revisit_at.asc()
+        order = (Deal.revisit_at.asc(),)
     elif sort == "stage_changed_at":
         # Longest in its current stage first — the deal that has gone quiet is
         # the one to look at. Never NULL, so no placement rule is needed.
-        order = Deal.stage_changed_at.asc()
+        order = (Deal.stage_changed_at.asc(),)
+    elif sort == "open_first":
+        # Open, then won, then lost: open ones by expected close, decided ones
+        # newest decision first.
+        order = (
+            case((Deal.stage.in_(OPEN_STAGES), 0), (Deal.stage.in_(WON_STAGES), 1), else_=2),
+            case((Deal.stage.in_(OPEN_STAGES), Deal.expected_close_date)).asc().nulls_last(),
+            Deal.closed_at.desc().nulls_last(),
+        )
     else:
         # Soonest expected close first, because that is the order the operator
         # has to work them in. A deal with no date is not urgent, so it sorts
         # last rather than first, which is where NULLs would land on ASC.
-        order = nulls_last(Deal.expected_close_date.asc())
+        order = (nulls_last(Deal.expected_close_date.asc()),)
     # id breaks the tie so paging stays stable.
-    result = await session.execute(q.order_by(order, Deal.id.asc()).offset(skip).limit(limit))
+    result = await session.execute(q.order_by(*order, Deal.id.asc()).offset(skip).limit(limit))
     # One query per request, not per row.
     defaults = await stage_defaults(session, user.id)
     return Page[DealRead](

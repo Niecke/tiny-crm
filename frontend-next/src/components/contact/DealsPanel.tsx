@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
-import { linkedDealsQuery, stageLabel, stageTone, valueSummary } from '../../deals'
-import { formatDay } from '../../format'
+import { linkedDealsQuery } from '../../deals'
+import { DealRows } from '../DealRows'
 
 export function DealsPanel({ contactId }: { contactId: string }) {
   const { api } = useRouteContext({ from: '/_authed' })
@@ -21,28 +21,7 @@ export function DealsPanel({ contactId }: { contactId: string }) {
       ) : deals.data.items.length === 0 ? (
         <p className="muted">No deals with this contact.</p>
       ) : (
-        <ul className="rows">
-          {deals.data.items.map((d) => (
-            <li
-              key={d.id}
-              className="deal-row"
-              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-            >
-              <span className="row-main">
-                <Link to="/deals/$dealId" params={{ dealId: d.id }} className="row-link">
-                  {d.title}
-                </Link>
-                <span className="row-meta">
-                  {valueSummary(d) ?? '—'}
-                  {d.expected_close_date ? ` · Expected close ${formatDay(d.expected_close_date)}` : ''}
-                </span>
-              </span>
-              <span className="badge" data-tone={stageTone(d.stage)}>
-                {stageLabel(d.stage)}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <DealRows deals={deals.data.items} />
       )}
     </>
   )

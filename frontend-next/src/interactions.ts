@@ -107,6 +107,27 @@ export const linkedInteractionsQuery = (api: Api, link: InteractionLink, page = 
     placeholderData: keepPreviousData,
   })
 
+// An organization's Interactions tab (#691): also what is logged only on one of
+// its contacts.
+export const organizationInteractionsQuery = (api: Api, organizationId: string, page = 1) =>
+  queryOptions({
+    queryKey: ['interactions', 'by-organization', organizationId, page],
+    queryFn: () =>
+      unwrap(
+        api.GET('/interactions/', {
+          params: {
+            query: {
+              organization_id: organizationId,
+              include_contacts: true,
+              skip: (page - 1) * PAGE_SIZE,
+              limit: PAGE_SIZE,
+            },
+          },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  })
+
 // The Monday of the week `date` is in, for the week view (InteractionWeek).
 export const startOfWeekMonday = (date: CalendarDate) => {
   const weekday = new Date(Date.UTC(date.year, date.month - 1, date.day)).getUTCDay()

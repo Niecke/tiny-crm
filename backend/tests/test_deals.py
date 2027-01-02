@@ -1250,3 +1250,86 @@ async def test_the_revisit_filter_pages_by_date_and_combines(
     assert await listed() == (["First", "Second", "Tender"], 3)
     assert await listed(limit="1", skip="1") == (["Second"], 3)
     assert await listed(kind="tender") == (["Tender"], 1)
+
+
+async def _titles(client: AsyncClient, account: Account, query: str) -> list[str]:
+    response = await client.get(f"/deals/?{query}", headers=account.headers)
+    assert response.status_code == 200, response.text
+    return [deal["title"] for deal in response.json()["items"]]
+
+
+async def test_include_contacts_adds_the_contacts_deals_without_an_organization(
+    client: AsyncClient, alice: Account
+) -> None:
+    acme = await create_resource(client, alice, "/organizations/", {"name": "ACME"})
+    other = await create_resource(client, alice, "/organizations/", {"name": "Globex"})
+    ada = await create_resource(
+        client, alice, "/contacts/", {"name": "Ada", "organization_id": acme["id"]}
+    )
+    await _deal(client, alice, title="Of ACME", organization_id=acme["id"])
+    await _deal(client, alice, title="Of Ada", contact_id=ada["id"])
+    await _deal(
+        client, alice, title="Of Ada for Globex", contact_id=ada["id"], organization_id=other["id"]
+    )
+
+    of_acme = f"organization_id={acme['id']}"
+    assert sorted(await _titles(client, alice, f"{of_acme}&include_contacts=true")) == [
+        "Of ACME",
+        "Of Ada",
+    ]
+    assert await _titles(client, alice, of_acme) == ["Of ACME"]
+    # Search joins the contact table itself, which the subquery must not pick up.
+    assert await _titles(client, alice, f"{of_acme}&include_contacts=true&search=Of+Ada") == [
+        "Of Ada"
+    ]
+
+
+async def test_open_first_orders_open_then_won_then_lost_across_pages(
+    client: AsyncClient, alice: Account
+) -> None:
+    # Created out of order, so that neither insertion nor id explains the result.
+    await _deal(client, alice, title="Lost earlier", stage="lost")
+    await _deal(client, alice, title="Open undated", stage="lead")
+    await _deal(client, alice, title="Won earlier", stage="completed")
+    await _deal(client, alice, title="Open late", stage="draft", expected_close_date="2027-06-01")
+    await _deal(client, alice, title="Lost later", stage="lost")
+    await _deal(client, alice, title="Won later", stage="running")
+    await _deal(
+        client, alice, title="Open soon", stage="proposal", expected_close_date="2027-02-01"
+    )
+
+    titles: list[str] = []
+    for skip in (0, 2, 4, 6):
+        titles += await _titles(client, alice, f"sort=open_first&limit=2&skip={skip}")
+
+    assert titles == [
+        "Open soon",
+        "Open late",
+        "Open undated",
+        "Won later",
+        "Won earlier",
+        "Lost later",
+        "Lost earlier",
+    ]
+
+
+async def test_include_contacts_needs_an_organization(client: AsyncClient, alice: Account) -> None:
+    response = await client.get("/deals/?include_contacts=true", headers=alice.headers)
+    assert response.status_code == 422
+
+
+async def test_another_users_organization_lists_no_deals(
+    client: AsyncClient, alice: Account, bob: Account
+) -> None:
+    acme = await create_resource(client, alice, "/organizations/", {"name": "ACME"})
+    ada = await create_resource(
+        client, alice, "/contacts/", {"name": "Ada", "organization_id": acme["id"]}
+    )
+    await _deal(client, alice, title="Of ACME", organization_id=acme["id"])
+    await _deal(client, alice, title="Of Ada", contact_id=ada["id"])
+
+    response = await client.get(
+        f"/deals/?organization_id={acme['id']}&include_contacts=true", headers=bob.headers
+    )
+    assert response.json()["items"] == []
+    assert response.json()["total"] == 0
