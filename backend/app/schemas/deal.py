@@ -68,8 +68,9 @@ FitReason = Annotated[
 DealStatus = Literal["open", "active", "won", "finished"]
 
 # How the list is ordered. Expected close date is the working order; stage age
-# puts the deals that have sat longest in their current stage first.
-DealSort = Literal["expected_close_date", "stage_changed_at"]
+# puts the deals that have sat longest in their current stage first; open first
+# reads as a customer's history, open, then won, then lost (#691).
+DealSort = Literal["expected_close_date", "stage_changed_at", "open_first"]
 
 # Currency and Money live in schemas/common.py: a contact's known day rate is
 # the same kind of number as a deal's rate, and two definitions would drift.

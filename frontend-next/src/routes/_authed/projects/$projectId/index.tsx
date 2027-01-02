@@ -60,7 +60,7 @@ function ProjectDetail() {
   const queryClient = useQueryClient()
   const project = useQuery(projectQuery(api, projectId))
   const p = project.data
-  const tabsRef = useSelectedTabInView(tab, project.isSuccess)
+  const tabsRef = useSelectedTabInView()
   const [now] = useState(() => Date.now())
 
   // Linked tasks and contacts come back from the project as ids only; each is

@@ -446,3 +446,25 @@ export const stageProbabilityBody = (values: Record<string, string>): StageProba
 
 export const stageProbabilityValues = (rows: StageProbabilityRead[]): Record<string, string> =>
   Object.fromEntries(rows.map((r) => [r.stage, String(r.probability)]))
+
+// An organization's Deals tab (#691): its own deals and those of its people that
+// name no organization, open ones first.
+export const organizationDealsQuery = (api: Api, organizationId: string, page = 1) =>
+  queryOptions({
+    queryKey: ['deals', 'by-organization', organizationId, page],
+    queryFn: () =>
+      unwrap(
+        api.GET('/deals/', {
+          params: {
+            query: {
+              organization_id: organizationId,
+              include_contacts: true,
+              sort: 'open_first',
+              skip: (page - 1) * PAGE_SIZE,
+              limit: PAGE_SIZE,
+            },
+          },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  })

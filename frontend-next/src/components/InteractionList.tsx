@@ -1,5 +1,7 @@
-import { Link } from '@tanstack/react-router'
+import { useQueries } from '@tanstack/react-query'
+import { Link, useRouteContext } from '@tanstack/react-router'
 import type { DealRead, InteractionRead } from '../api/types'
+import { contactQuery } from '../contacts'
 import { formatDateTime } from '../format'
 import { isOverdueInteraction, isPlanned, kindLabel } from '../interactions'
 import { DirectionArrow } from './DirectionArrow'
@@ -17,6 +19,7 @@ export function InteractionList({
   now,
   compact,
   hideContacts,
+  followUpOrganizationId,
   deal,
 }: {
   items: InteractionRead[]
@@ -28,6 +31,9 @@ export function InteractionList({
   compact?: boolean
   // On a contact's page, "with Jane" on every row says nothing.
   hideContacts?: boolean
+  // On an organization's page: a follow-up goes to one of its people, so the
+  // task shows up there.
+  followUpOrganizationId?: string
   // On a deal's tab: a follow-up is about the deal, and with its contact when
   // the interaction names none.
   deal?: Pick<DealRead, 'id' | 'title' | 'contact_id' | 'contact_name'>
@@ -37,7 +43,6 @@ export function InteractionList({
       {items.map((i) => {
         const planned = isPlanned(i, now)
         const overdue = isOverdueInteraction(i, now)
-        const firstContact = i.contact_ids[0]
         return (
           <li key={i.id} className="interaction-row" data-done={i.done || undefined}>
             <span className="row-main">
@@ -89,21 +94,7 @@ export function InteractionList({
               )}
             </span>
             <span className="row-actions">
-              <Link
-                to="/tasks/new"
-                search={{
-                  interactionId: i.id,
-                  interactionSubject: i.subject,
-                  contactId: firstContact ?? deal?.contact_id ?? undefined,
-                  // Only with the deal's own contact: it is not the name of another.
-                  contactName: firstContact ? undefined : (deal?.contact_name ?? undefined),
-                  dealId: deal?.id,
-                  dealTitle: deal?.title,
-                }}
-                className="button button-quiet"
-              >
-                Follow up
-              </Link>
+              <FollowUpLink interaction={i} organizationId={followUpOrganizationId} deal={deal} />
               {/* Only offered while it is still open; undoing it is rare
                   enough to live in the form's Happened box. */}
               {!i.done && (
@@ -116,5 +107,48 @@ export function InteractionList({
         )
       })}
     </ul>
+  )
+}
+
+function FollowUpLink({
+  interaction,
+  organizationId,
+  deal,
+}: {
+  interaction: InteractionRead
+  organizationId?: string
+  deal?: Pick<DealRead, 'id' | 'title' | 'contact_id' | 'contact_name'>
+}) {
+  const { api } = useRouteContext({ from: '/_authed' })
+  const ids = interaction.contact_ids
+  // The same queries as the names on the row, so nothing extra is fetched.
+  const people = useQueries({
+    queries: (organizationId ? ids : []).map((id) => ({ ...contactQuery(api, id), staleTime: 300_000 })),
+  })
+  const theirs = people.find((p) => p.data?.organization_id === organizationId)?.data?.id
+  // A click before the answer is in would take the wrong person along.
+  if (!theirs && people.some((p) => p.isPending)) {
+    return (
+      <Button variant="quiet" isDisabled>
+        Follow up
+      </Button>
+    )
+  }
+  return (
+    <Link
+      to="/tasks/new"
+      search={{
+        interactionId: interaction.id,
+        interactionSubject: interaction.subject,
+        contactId: theirs ?? ids[0] ?? deal?.contact_id ?? undefined,
+        // Only with the deal's own contact: it is not the name of another.
+        contactName: ids[0] ? undefined : (deal?.contact_name ?? undefined),
+        dealId: deal?.id,
+        dealTitle: deal?.title,
+      }}
+      className="button button-quiet"
+    >
+      Follow up
+    </Link>
   )
 }

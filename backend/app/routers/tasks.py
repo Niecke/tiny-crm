@@ -8,7 +8,7 @@ from sqlalchemy import insert, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import sequences
-from app.archive import archived_is, require_archived, require_live, set_archived
+from app.archive import archived_is, live, require_archived, require_live, set_archived
 from app.audit import check_version, erase_history, record_update, snapshot
 from app.auth import current_active_user
 from app.auth.users import User
@@ -20,6 +20,7 @@ from app.models.interaction import Interaction
 from app.models.profile import Profile
 from app.models.project import Project, project_tasks
 from app.models.task import Task
+from app.organization_scope import deals_of, logged_on, people_of
 from app.recurrence import RECURRENCE_RULES, RecurrenceRule, next_due_date
 from app.schemas.page import Page
 from app.schemas.task import (
@@ -148,6 +149,34 @@ async def _spawn_next_occurrence(session: AsyncSession, task: Task) -> Task | No
     return successor
 
 
+async def _withdraw_next_occurrence(
+    session: AsyncSession, task: Task, project_ids: list[str]
+) -> None:
+    """Take back the instance that completing `task` spawned, now it is open again.
+
+    Otherwise a mis-tap leaves the series with two open tasks. Only a successor
+    nobody has touched goes: one that was edited, completed or archived stays,
+    and `_spawn_next_occurrence` then creates no second one. So does one filed
+    under other projects than `project_ids`, the ones `task` handed it: filing
+    from the project's side leaves the task's `version` alone.
+    """
+    successors = await session.scalars(
+        select(Task)
+        .where(Task.recurrence_parent_id == task.id, Task.user_id == task.user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    for successor in successors.all():
+        if (
+            successor.version == 1
+            and not successor.done
+            and successor.archived_at is None
+            and sorted(str(p.id) for p in successor.projects) == project_ids
+        ):
+            await erase_history(session, successor)
+            await session.delete(successor)
+
+
 @router.get("/", response_model=Page[TaskRead])
 async def list_tasks(
     skip: int = Query(default=0, ge=0),
@@ -159,6 +188,12 @@ async def list_tasks(
     contact_id: UUID | None = Query(default=None),
     deal_id: UUID | None = Query(default=None),
     interaction_id: UUID | None = Query(default=None),
+    # Everything about an organization (#691): tasks about its contacts, about
+    # its deals (those without an organization of their own count with their
+    # contact's), or about an interaction logged on it. A task has no
+    # organization of its own, so there is no narrower meaning and no
+    # include_contacts here.
+    organization_id: UUID | None = Query(default=None),
     # The review series of one profile (#110), for its detail page.
     profile_id: UUID | None = Query(default=None),
     # Due before this moment — the nav's "due" count. The client sends the
@@ -191,6 +226,20 @@ async def list_tasks(
         query = query.where(Task.deal_id == deal_id)
     if interaction_id is not None:
         query = query.where(Task.interaction_id == interaction_id)
+    if organization_id is not None:
+        query = query.where(
+            or_(
+                Task.contact_id.in_(people_of(organization_id, user.id)),
+                # Live deals and interactions only: an archived one is not on the
+                # organization's tabs, so it brings no tasks with it.
+                Task.deal_id.in_(deals_of(organization_id, user.id).where(live(Deal))),
+                Task.interaction_id.in_(
+                    select(Interaction.id).where(
+                        Interaction.id.in_(logged_on(organization_id)), live(Interaction)
+                    )
+                ),
+            )
+        )
     if profile_id is not None:
         query = query.where(Task.profile_id == profile_id)
     if due_before is not None:
@@ -309,6 +358,8 @@ async def apply_update(
         await _mark_profile_reviewed(session, task)
         successor = await _spawn_next_occurrence(session, task)
         progress = await sequences.complete_for_task(session, user, task)
+    elif was_done and not task.done:
+        await _withdraw_next_occurrence(session, task, before["project_ids"])
     return task, successor, progress
 
 
@@ -337,6 +388,7 @@ async def update_task(
     await session.commit()
     await session.refresh(task)
     completed = TaskCompletionRead.model_validate(task)
+    completed.is_sequence_step = await sequences.is_step_task(session, task)
     if progress is not None:
         next_task = progress.next_task
         if next_task is not None:
